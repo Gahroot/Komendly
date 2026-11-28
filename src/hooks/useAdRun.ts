@@ -12,7 +12,7 @@ export function useAdRun(runId: string, fallbackData?: RunView) {
   return useSWR<RunView>(`/api/ads/runs/${runId}`, adsFetcher, {
     fallbackData,
     // A trial run completes as soon as its promised ads are ready; extra/motion ads can still land after (engine early-done).
-    refreshInterval: (data) => (data && TERMINAL.has(data.status) ? (data.bonusPending || data.ads.some((a) => !SETTLED.has(a.status)) ? 5000 : 0) : 1500),
+    refreshInterval: (data) => (data && TERMINAL.has(data.status) ? (data.bonusPending || (data.restoring ?? 0) > 0 || data.ads.some((a) => !SETTLED.has(a.status)) ? 5000 : 0) : 1500),
     revalidateOnFocus: true,
     keepPreviousData: true,
   });

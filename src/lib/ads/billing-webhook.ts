@@ -17,6 +17,7 @@ import { recordPaymentFailed, recordWinbackPayment } from "@/lib/growth/winback"
 import { recordTeamHired, stopTeamFor } from "./team/stop";
 import { hiresTeam } from "./team/rules";
 import { bfcmAnnualBonusFor, topupCreditsFor } from "./bfcm";
+import { recordDeliveryIssue } from "./delivery-server";
 
 
 type Meta = Stripe.Metadata | null | undefined;
@@ -39,9 +40,18 @@ async function trackOncePer(name: "purchased" | "renewed", key: "checkoutSession
   if (!seen) await trackAdsEvent(name, data);
 }
 
-async function onCheckoutCompleted(s: Stripe.Checkout.Session) {
+/**
+ * Fulfil one ads Checkout Session. Called by the webhook (completed / async_payment_succeeded) AND by the success page
+ * (billing-sync.ts), so a late or failed webhook never leaves a payer without credits or an unlocked pack. Every effect is
+ * idempotent per session (CreditLedger.stripeRef `checkout:<id>`, once-per-key events), so any order/replay is safe.
+ */
+export async function fulfilCheckoutSession(s: Stripe.Checkout.Session) {
   const ws = await findWorkspace(s.metadata, idOf(s.customer));
-  if (!ws) return;
+  if (!ws) {
+    // Paid but no workspace to credit: nothing can be granted, so make it loud instead of a silent 200.
+    if (s.payment_status === "paid") await recordDeliveryIssue("checkout_unmatched", { props: { checkoutSessionId: s.id, workspaceId: s.metadata?.workspaceId ?? null, customer: idOf(s.customer), amountCents: s.amount_total ?? 0 } });
+    return;
+  }
   // Every paid checkout is a "purchased" AdsEvent; only subscription checkouts reach Meta (Purchase:<sessionId>).
   if (s.payment_status === "paid") {
     await trackOncePer("purchased", "checkoutSessionId", {
@@ -137,14 +147,18 @@ function periodCredits(inv: Stripe.Invoice, plan: { monthlyCredits: number } & P
   return offer ? offerCreditsFor(offer, first) : invoiceIsAnnual(inv) ? annualCredits(plan) : plan.monthlyCredits;
 }
 
-async function onInvoicePaid(inv: Stripe.Invoice) {
+/** Period credits + plan state for a paid subscription invoice (webhook invoice.paid, and the success-page sync). Idempotent per invoice. */
+export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
   const sub = inv.parent?.subscription_details;
   if (!sub || !inv.id) return;
   const ws = await findWorkspace(sub.metadata, idOf(inv.customer));
   const offer = invoiceOffer(inv);
   const planKey = offer?.plan ?? invoicePlanKey(inv);
   const plan = planKey ? getPlan(planKey) : undefined;
-  if (!ws || !plan) return;
+  if (!ws || !plan) {
+    if (inv.amount_paid > 0 && sub.metadata?.product === "ads") await recordDeliveryIssue("checkout_unmatched", { workspaceId: ws?.id ?? null, props: { invoiceId: inv.id, plan: planKey ?? null, workspaceFound: Boolean(ws), amountCents: inv.amount_paid } });
+    return;
+  }
   // Win-back: a previously failed invoice now paid (payment_recovered after a winback email). Never throws.
   if (inv.amount_paid > 0) await recordWinbackPayment(prisma, { userId: ws.ownerId, workspaceId: ws.id, billing: "ads", invoiceId: inv.id, amountCents: inv.amount_paid, ref: inv.id });
   // Credits on new periods (create/cycle). stripeRef = invoice id keeps it idempotent.
@@ -259,8 +273,10 @@ export async function handleAdsStripeEvent(event: Stripe.Event): Promise<boolean
   await commissionsForStripeEvent(event); // partner commissions: wrapped, never throws
   switch (event.type) {
     case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded":
+      // Delayed payment methods complete the session "unpaid" first and pay later (async_payment_succeeded): fulfil both.
       if (event.data.object.metadata?.product !== "ads") return false;
-      await onCheckoutCompleted(event.data.object);
+      await fulfilCheckoutSession(event.data.object);
       return true;
     case "checkout.session.expired": {
       // Abandoned checkout (recovery): make sure the start is recorded (owner of the workspace in its metadata).
@@ -281,7 +297,7 @@ export async function handleAdsStripeEvent(event: Stripe.Event): Promise<boolean
       return true;
     }
     case "invoice.paid":
-      await onInvoicePaid(event.data.object);
+      await fulfilPaidInvoice(event.data.object);
       return true;
     case "customer.subscription.updated":
     case "customer.subscription.deleted":

@@ -29,6 +29,7 @@ import { CheckoutDownsell } from "@/components/ads/checkout-downsell";
 import { PricingBeacon } from "@/components/analytics/pricing-beacon";
 import { CheckoutReturnTracker } from "@/components/analytics/checkout-return-tracker";
 import { loadCheckoutPixel } from "@/lib/ads/checkout-pixel";
+import { syncAdsCheckout } from "@/lib/ads/billing-sync";
 import { isStudioLaunchOfferOpen, STUDIO_LAUNCH_OFFER } from "@/lib/hub/money-model";
 import { trackAdsEvent } from "@/lib/ads/events";
 import { getSelfRefundEligibility } from "@/lib/ads/self-refund";
@@ -60,7 +61,9 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   if (!user) redirect(signedOutBillingRedirect(pickedPlan, billing === "year"));
   const now = new Date();
   const yearly = billing === "year";
-  const ws = await getOrCreateWorkspace(user);
+  let ws = await getOrCreateWorkspace(user);
+  // Fulfil the session here too (idempotent with the webhook): credits and plan show on first paint even if Stripe is late.
+  if (checkout === "success" && (await syncAdsCheckout(session_id, ws.id)) === "fulfilled") ws = await getOrCreateWorkspace(user);
   const ledger = await prisma.creditLedger.findMany({ where: { workspaceId: ws.id }, orderBy: { createdAt: "desc" }, take: 50 });
   const expiring = await expiringCredits(ws.id, ws.creditBalance);
   const configured = isBillingConfigured();

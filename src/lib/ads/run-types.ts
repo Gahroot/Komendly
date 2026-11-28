@@ -30,6 +30,8 @@ export interface AdView {
   /** Bonus ad the workspace hasn't paid for: `assets` is empty and only `lockedPreviewUrl` (blurred poster) is served. */
   locked?: boolean;
   lockedPreviewUrl?: string | null;
+  /** Files were lost (e.g. expired before a payment) and the ad is being re-rendered: show "re-creating", never "no assets". */
+  restoring?: boolean;
 }
 
 export interface RunBonusView {
@@ -70,6 +72,8 @@ export interface RunView {
   freeAds?: number | null;
   /** Bonus ads are still expected for this settled run: keep polling. */
   bonusPending: boolean;
+  /** Ads being re-created because their files were lost; keep polling and show the re-creating notice. */
+  restoring?: number;
   /** Ads -> Ozzy Studio bridge (flag studio_bridge, default off). */
   studio?: { bridge: boolean; freeVideosLeft: number };
 }

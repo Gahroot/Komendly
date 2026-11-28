@@ -7,12 +7,13 @@ import type { AdView, RunView } from "./run-types";
 import { freeTrialAdsFor, isReplacedAd, parseBonus, PREVIEW_RATIO, shouldAwaitBonus, summarizeBonus, trialLockedAdIds } from "./bonus-access";
 import { isBonusUnlockedById, isReferredWorkspace, trialBonusEnabled } from "./bonus-unlock";
 import { studioBridgeEnabled } from "@/lib/studio/bridge-server";
+import { queueRestore, restoringAdIds } from "./delivery-server";
 
 function assetUrls(id: string) {
   return { previewUrl: `/api/ads/assets/${id}/preview`, downloadUrl: `/api/ads/assets/${id}/download` };
 }
 
-function adView(ad: Ad & { assets: AdAsset[] }, unlocked: boolean, packLocked = false): AdView {
+function adView(ad: Ad & { assets: AdAsset[] }, unlocked: boolean, packLocked = false, restoring = false): AdView {
   const bonus = parseBonus(ad.visualBrief);
   const locked = (Boolean(bonus) && !unlocked) || packLocked;
   const preview = ad.assets.find((a) => a.ratio === PREVIEW_RATIO);
@@ -28,6 +29,7 @@ function adView(ad: Ad & { assets: AdAsset[] }, unlocked: boolean, packLocked = 
     body: ad.body,
     cta: ad.cta,
     status: ad.status,
+    ...(restoring ? { restoring: true } : {}),
     ...(bonus ? { bonusKind: bonus.bonusKind, locked, lockedPreviewUrl: locked && preview ? assetUrls(preview.id).previewUrl : null } : {}),
     ...(packLocked && !bonus ? { locked: true, lockedPreviewUrl: still ? `${assetUrls(still.id).previewUrl}?blur=1` : null } : {}),
     // Locked bonus ads expose no full-res asset URLs at all (the asset routes refuse them too).
@@ -62,12 +64,18 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
   });
   if (!run) return null;
   // Ads the engine replaced after a failed quality check stay hidden: the replacement is shown instead.
-  const visible = run.ads.filter((a) => !isReplacedAd(a.qcReport));
+  const listed = run.ads.filter((a) => !isReplacedAd(a.qcReport));
+  // A paying workspace's ready ads whose files are gone (e.g. a $9 unlock of a pack past its TTL) are re-rendered now
+  // instead of showing an empty pack; the engine's 10-min sweep does the same, whichever comes first queues it once.
+  const queued = new Set(await queueRestore({ workspaceId: run.workspaceId, runId: run.id, ads: listed, source: "run_view" }));
+  const visible = queued.size ? listed.map((a) => (queued.has(a.id) ? { ...a, status: "planned" as const } : a)) : listed;
+  const restoring = visible.some((a) => !["ready", "failed", "failed_qc"].includes(a.status)) ? await restoringAdIds(run.id) : new Set<string>();
+  for (const id of queued) restoring.add(id);
   const hasBonusRows = visible.some((a) => parseBonus(a.visualBrief));
   const unlocked = hasBonusRows || run.isTrial ? await isBonusUnlockedById(run.workspaceId) : false;
   const freeAds = run.isTrial && !unlocked ? freeTrialAdsFor(await isReferredWorkspace(run.workspaceId)) : null;
   const packLocked = freeAds === null ? new Set<string>() : trialLockedAdIds(run, visible, unlocked, freeAds);
-  const ads = visible.map((a) => adView(a, unlocked, packLocked.has(a.id)));
+  const ads = visible.map((a) => adView(a, unlocked, packLocked.has(a.id), restoring.has(a.id) && a.status !== "ready"));
   const bonusEnabled = trialBonusEnabled();
   const settled = ["completed", "partial"].includes(run.status);
   const bonusReadyLogged =
@@ -109,6 +117,7 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
     lockedAds: ads.filter((a) => a.locked && !a.bonusKind && a.status === "ready").length,
     bonusPending:
       settled && shouldAwaitBonus({ enabled: bonusEnabled, isTrial: run.isTrial, completedAt: run.completedAt, bonusReadyLogged, pendingBonusAds, now: new Date() }),
+    restoring: ads.filter((a) => a.restoring).length,
     studio: { bridge, freeVideosLeft: studioWs?.studioFreeVideos ?? 0 },
   };
 }

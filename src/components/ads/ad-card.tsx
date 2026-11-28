@@ -24,9 +24,13 @@ const ACTION = "size-8 rounded-full border bg-background/85 shadow-sm backdrop-b
 export function AdCard({ ad, ratio, runId }: { ad: AdView; ratio: Ratio; runId?: string }) {
   const [open, setOpen] = useState(false);
   const gate = useDownloadGate();
+  // Lost files being re-rendered (e.g. a pack unlocked after its files expired) read as "re-creating", never as empty.
+  if (ad.restoring) return <AdSkeletonCard ratio={ratio} label="Re-creating…" />;
   if (ad.status !== "ready") return <AdSkeletonCard ratio={ratio} label={ad.status === "planned" ? "Planned" : ad.status === "qc" ? "Quality check…" : "Rendering…"} />;
   const isMotion = ad.kind === "motion";
   const asset = isMotion ? ad.assets.find((a) => a.mime.startsWith("video/")) : (ad.assets.find((a) => a.ratio === ratio) ?? ad.assets[0]);
+  // Ready but no file in the view yet (the server queues the re-render on this same request for paying workspaces).
+  if (!asset) return <AdSkeletonCard ratio={ratio} label="Preparing…" />;
   const poster = isMotion ? ad.assets.find((a) => a.mime.startsWith("image/"))?.previewUrl : undefined;
   const view = { ...ad, angle: cleanAngle(ad.angle) };
   return (
@@ -54,7 +58,7 @@ export function AdCard({ ad, ratio, runId }: { ad: AdView; ratio: Ratio; runId?:
           )}
           {asset && (
             <Button asChild variant="ghost" size="icon" className={ACTION}>
-              <a href={asset.downloadUrl} download onClick={(e) => {
+              <a href={asset.downloadUrl} onClick={(e) => {
                 if (gate.locked) {
                   e.preventDefault();
                   return gate.open();

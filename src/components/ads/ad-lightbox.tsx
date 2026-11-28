@@ -41,7 +41,7 @@ export function AdLightbox({ ad, initialRatio, open, onOpenChange }: { ad: AdVie
         )}
         {asset && (
           <Button asChild>
-            <a href={asset.downloadUrl} download onClick={(e) => {
+            <a href={asset.downloadUrl} onClick={(e) => {
               if (gate.locked) {
                 e.preventDefault();
                 return gate.open();

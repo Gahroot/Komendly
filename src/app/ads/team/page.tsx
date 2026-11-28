@@ -14,6 +14,7 @@ import { formatCents } from "@/lib/ads/billing-format";
 import { isPaidWorkspace } from "@/lib/ads/billing-gates";
 import { isBillingConfigured } from "@/lib/ads/billing-stripe";
 import { loadCheckoutPixel } from "@/lib/ads/checkout-pixel";
+import { syncAdsCheckout } from "@/lib/ads/billing-sync";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { prisma } from "@/lib/prisma";
 import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
@@ -26,7 +27,9 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   const user = await getCurrentUser();
   if (!user) redirect(`/ads/login?next=${encodeURIComponent("/ads/team")}`);
   const { checkout, session_id } = await searchParams;
-  const access = await requireTeamAccess();
+  let access = await requireTeamAccess();
+  // Fulfil the session here too (idempotent with the webhook) so the hire shows without waiting for Stripe.
+  if (checkout === "success" && (await syncAdsCheckout(session_id, access.workspace.id)) === "fulfilled") access = await requireTeamAccess();
   const ws = access.workspace;
   const status = await loadTeamStatus(access);
   const nextStep = await nextStepFor(ws); // null unless sys_simplicity is on

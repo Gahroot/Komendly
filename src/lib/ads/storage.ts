@@ -1,5 +1,6 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { isMissingObjectError, withRetry } from "./delivery";
 
 /** Presigned URLs never live longer than 10 minutes. */
 export const MAX_PRESIGN_SECONDS = 600;
@@ -48,6 +49,22 @@ export async function getObjectStream(key: string, signal?: AbortSignal): Promis
   const out = await client().send(new GetObjectCommand({ Bucket: env("S3_BUCKET"), Key: key }), { abortSignal: signal });
   if (!out.Body) throw new Error(`Empty object ${key}`);
   return out.Body.transformToWebStream();
+}
+
+/** getObjectStream with retries on transient S3 errors (5xx, throttling, network). Missing objects throw at once. */
+export async function getObjectStreamWithRetry(key: string, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  return withRetry(() => getObjectStream(key, signal), { signal });
+}
+
+/** HEAD the object: true = exists, false = gone (404). Other errors are retried, then thrown. */
+export async function objectExists(key: string): Promise<boolean> {
+  try {
+    await withRetry(() => client().send(new HeadObjectCommand({ Bucket: env("S3_BUCKET"), Key: key })));
+    return true;
+  } catch (err) {
+    if (isMissingObjectError(err)) return false;
+    throw err;
+  }
 }
 
 export async function putObject(key: string, body: Uint8Array | string, contentType: string): Promise<void> {

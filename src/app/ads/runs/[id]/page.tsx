@@ -11,6 +11,7 @@ import { nextStepFor } from "@/lib/customer-intel/state-server";
 import { prisma } from "@/lib/prisma";
 import { CheckoutReturnTracker } from "@/components/analytics/checkout-return-tracker";
 import { loadCheckoutPixel } from "@/lib/ads/checkout-pixel";
+import { syncAdsCheckout } from "@/lib/ads/billing-sync";
 
 export const metadata = { title: "Your ads", robots: { index: false, follow: false } };
 
@@ -35,6 +36,9 @@ export default async function AdRunPage({ params, searchParams }: { params: Prom
       </div>
     );
   }
+  // The $9 unlock returns here: fulfil the session now (idempotent with the webhook) so the pack opens on first paint
+  // even when the webhook is late. loadRunView then sees the payment and re-creates any files that had expired.
+  if (checkout === "success") await syncAdsCheckout(session_id, member.workspace.id);
   const run = await loadRunView(id);
   if (!run) notFound();
   // Outcome verification reads `pack_opened` ("Opened" tier). Nothing wrote it before. One row per run, finished packs only,

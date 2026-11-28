@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -32,6 +32,9 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
   const mainAds = bonusAds.length ? run.ads.filter((a) => !a.bonusKind) : run.ads;
   const bonus: BonusSummary | null = run.bonus ?? null;
   const ready = mainAds.filter((a) => a.status === "ready").length;
+  // "Download all" needs at least one ad with a file (ads being re-created have none yet).
+  const downloadable = run.ads.some((a) => a.status === "ready" && !a.locked && a.assets.length > 0);
+  const restoring = run.restoring ?? 0;
   // Monthly fresh-ad runs (kind "nurture") hold only their locked fresh ad: no main pack to count.
   const freshOnly = bonusAds.length > 0 && bonusAds.every((a) => a.bonusKind === "fresh");
   const total = freshOnly ? mainAds.length : run.staticCount + run.motionCount;
@@ -67,9 +70,9 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
           )}
           {done && <MetaPublishDialog runId={run.id} />}
           {done && <GooglePublishDialog runId={run.id} adIds={live.filter((a) => a.status === "ready").map((a) => a.id)} />}
-          <Button asChild disabled={ready === 0}>
-            <a href={ready ? `/api/ads/runs/${run.id}/download` : undefined} aria-disabled={ready === 0} onClick={(e) => {
-              if (!ready) return;
+          <Button asChild disabled={!downloadable}>
+            <a href={downloadable ? `/api/ads/runs/${run.id}/download` : undefined} aria-disabled={!downloadable} onClick={(e) => {
+              if (!downloadable) return;
               if (gate.locked) {
                 e.preventDefault();
                 return gate.open();
@@ -82,6 +85,15 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
           </Button>
         </div>
       </div>
+      {restoring > 0 && (
+        <div role="status" className="flex items-start gap-3 rounded-2xl border bg-primary/5 p-4 text-sm">
+          <RefreshCw className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
+          <p>
+            <span className="font-medium">We&apos;re re-creating {restoring === 1 ? "1 of your ads" : `${restoring} of your ads`}.</span>{" "}
+            They&apos;ll appear here shortly, usually within a few minutes. You don&apos;t need to do anything: this page updates by itself.
+          </p>
+        </div>
+      )}
       {done && <GoogleRunPanel runId={run.id} />}
       {run.status === "failed" && <p className="text-sm text-destructive">{run.error ?? "This run failed. Unused credits were refunded."}</p>}
       {groups.map(([level, ads]) => (
