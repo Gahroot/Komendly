@@ -2,7 +2,7 @@
  * Avatar Image Generator Script
  *
  * Generates realistic portrait images of diverse actors for video testimonials
- * using FAL AI's nano-banana-pro model.
+ * using Codex image generation (gpt-image-2, ChatGPT subscription; scripts/lib/codex-image.ts). No FAL.
  *
  * Usage:
  *   npx tsx scripts/generate-avatars.ts
@@ -10,7 +10,7 @@
  *   npx tsx scripts/generate-avatars.ts --output ./my-avatars
  */
 
-import { fal } from "@fal-ai/client";
+import { codexImagePng } from "./lib/codex-image";
 import * as fs from "fs";
 import * as path from "path";
 import { config } from "dotenv";
@@ -19,14 +19,6 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 config({ path: ".env" });
 
-const FAL_API_KEY = process.env.FAL_API_KEY;
-
-if (!FAL_API_KEY) {
-  console.error("Error: FAL_API_KEY not found in environment variables");
-  process.exit(1);
-}
-
-fal.config({ credentials: FAL_API_KEY });
 
 // ============================================================================
 // ACTOR DEFINITIONS
@@ -165,33 +157,9 @@ Candid portrait photo of ONE single ${actor.age} ${actor.ethnicity} ${actor.gend
 // IMAGE GENERATION
 // ============================================================================
 
-interface GenerationResult {
-  images: Array<{
-    url: string;
-    width: number;
-    height: number;
-    content_type: string;
-  }>;
-}
-
-async function generateImage(prompt: string): Promise<GenerationResult> {
-  const result = await fal.subscribe("fal-ai/nano-banana-pro", {
-    input: {
-      prompt,
-      aspect_ratio: "9:16",
-      num_images: 1,
-      resolution: "2K",
-      output_format: "png",
-    },
-  });
-
-  return result.data as GenerationResult;
-}
-
-async function downloadImage(url: string, outputPath: string): Promise<void> {
-  const response = await fetch(url);
-  const buffer = await response.arrayBuffer();
-  fs.writeFileSync(outputPath, Buffer.from(buffer));
+/** Portrait (1024x1536) via Codex images on the ChatGPT subscription. */
+async function generateImage(prompt: string): Promise<Buffer> {
+  return codexImagePng(prompt, "1024x1536");
 }
 
 // ============================================================================
@@ -284,10 +252,10 @@ Examples:
       try {
         console.log(`🎨 [${completed + 1}/${totalImages}] Generating ${actor.name} look ${lookIndex}...`);
 
-        const result = await generateImage(prompt);
+        const png = await generateImage(prompt);
 
-        if (result.images && result.images.length > 0) {
-          await downloadImage(result.images[0].url, imagePath);
+        if (png.length > 0) {
+          fs.writeFileSync(imagePath, png);
 
           results.push({
             actorName: actor.name,
