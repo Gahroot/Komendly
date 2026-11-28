@@ -113,3 +113,31 @@ describe('legacy dates', () => {
     expect(parsePostFile('2026-01-03-foo', '---\ntitle: t\n---\n', NOW).date).toBe('2026-01-03T00:00:00.000Z')
   })
 })
+
+describe('hero images', () => {
+  it('parses the image block, legacy string images and missing alt', async () => {
+    const { parseImage, postSocialImage, getPopularTags, MIN_INDEXABLE_TAG_POSTS } = await import('@/lib/blog')
+    expect(parseImage({ src: '/blog/a/hero.jpg', alt: 'Illustration of ad cards', width: 1600, height: 900 }, 'T')).toEqual({ src: '/blog/a/hero.jpg', alt: 'Illustration of ad cards', width: 1600, height: 900 })
+    expect(parseImage('/blog/a.png', 'Title')).toEqual({ src: '/blog/a.png', alt: 'Title' })
+    expect(parseImage({ src: '/blog/a/hero.jpg', width: 'x' }, 'Title')).toEqual({ src: '/blog/a/hero.jpg', alt: 'Title' })
+    expect(parseImage({ alt: 'no src' }, 'T')).toBeUndefined()
+    expect(postSocialImage({ slug: 's', title: 'T' })).toEqual({ url: '/blog/s/card', alt: 'T', width: 1200, height: 630 })
+    const popular = getPopularTags()
+    expect(popular.length).toBeLessThanOrEqual(8)
+    expect(popular.every((t) => t.count >= MIN_INDEXABLE_TAG_POSTS)).toBe(true)
+  })
+
+  it('every published post with an image has a descriptive alt and an existing file under public/ (< 200 KB)', async () => {
+    const fs = await import('fs')
+    const path = await import('path')
+    for (const post of getBlogPosts().filter((p) => p.image)) {
+      const img = post.image!
+      expect(img.alt.split(/\s+/).length, post.slug).toBeGreaterThanOrEqual(5)
+      expect(img.alt, post.slug).not.toBe(post.title)
+      expect(img.width && img.height, post.slug).toBeTruthy()
+      const file = path.join(process.cwd(), 'public', img.src)
+      expect(fs.existsSync(file), img.src).toBe(true)
+      expect(fs.statSync(file).size, img.src).toBeLessThan(200 * 1024)
+    }
+  })
+})

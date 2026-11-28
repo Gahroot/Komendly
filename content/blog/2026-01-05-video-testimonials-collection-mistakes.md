@@ -15,7 +15,11 @@ keywords: >-
   video marketing strategy, social proof
 slug: video-testimonials-collection-mistakes
 featured: false
-image: /blog/2026-01-05-video-testimonials-collection-mistakes.png
+image:
+  src: /blog/2026-01-05-video-testimonials-collection-mistakes/hero.jpg
+  alt: "Illustration of a funnel collecting video testimonials with a few broken clips falling out, representing common collection mistakes"
+  width: 1600
+  height: 900
 ---
 
 ## The Video Testimonial Paradox

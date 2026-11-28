@@ -28,7 +28,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/opengraph-image": ["./src/lib/og/fonts/**", "./public/brand/**"],
     "/twitter-image": ["./src/lib/og/fonts/**", "./public/brand/**"],
-    "/blog/[slug]/opengraph-image": ["./src/lib/og/fonts/**", "./public/brand/**"],
+    "/blog/[slug]/card": ["./src/lib/og/fonts/**", "./public/brand/**"],
     "/gift/[token]/opengraph-image": ["./src/lib/og/fonts/**", "./public/brand/**"],
     "/api/ads/gift-public/[token]/preview": ["./src/lib/og/fonts/**", "./public/brand/**"],
     "/s/[token]/opengraph-image": ["./src/lib/og/fonts/**", "./public/brand/**"],

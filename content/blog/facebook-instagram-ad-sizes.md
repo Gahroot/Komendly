@@ -98,6 +98,11 @@ claims:
     source: 6
   - text: "Adobe GenStudio documents Story templates at 1080 × 1920 pixels with a 9:16 aspect ratio."
     source: 2
+image:
+  src: /blog/facebook-instagram-ad-sizes/hero.jpg
+  alt: "Illustration of square, 4:5 portrait and 9:16 vertical ad frames lined up with a ruler, showing Facebook and Instagram ad sizes"
+  width: 1600
+  height: 900
 ---
 
 For Facebook ad sizes 2026, start with a 4:5 feed image at 1440 × 1800 pixels, following Buffer's guidance.[^3] Adobe documents 9:16 Story templates at 1080 × 1920 pixels.[^2] Build separate feed and vertical layouts, then confirm the requirements and preview for each intended placement before publishing.

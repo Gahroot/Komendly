@@ -139,6 +139,19 @@ function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif' }
+
+/** media:content (+ media:description for the alt text) for a post's hero image. */
+function rssImage(img: NonNullable<BlogPostMeta['image']>): string {
+  const url = img.src.startsWith('http') ? img.src : `${SITE_URL}${img.src}`
+  const type = IMAGE_TYPES[img.src.split('?')[0].split('.').pop()?.toLowerCase() ?? '']
+  const size = img.width && img.height ? ` width="${img.width}" height="${img.height}"` : ''
+  return `      <media:content url="${esc(url)}" medium="image"${type ? ` type="${type}"` : ''}${size}>
+        <media:description type="plain">${esc(img.alt)}</media:description>
+      </media:content>
+`
+}
+
 export function buildRss(posts: BlogPostMeta[]): string {
   const items = posts
     .map(
@@ -150,12 +163,12 @@ export function buildRss(posts: BlogPostMeta[]): string {
       <dc:creator>${esc(p.author)}</dc:creator>
       <description>${esc(stripFootnotes(p.answer ?? p.description))}</description>
 ${p.tags.map((t) => `      <category>${esc(t)}</category>`).join('\n')}
-    </item>`,
+${p.image ? rssImage(p.image) : ''}    </item>`,
     )
     .join('\n')
   const lastBuild = posts.map((p) => p.updated).sort().at(-1)
   return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">
   <channel>
     <title>The Komendly Journal</title>
     <link>${SITE_URL}/blog</link>

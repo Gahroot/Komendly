@@ -1,3 +1,4 @@
+import Image from 'next/image'
 import Link from 'next/link'
 import { formatDate, type BlogPostMeta } from '@/lib/blog'
 
@@ -22,8 +23,17 @@ export function BlogPostCard({ post, featured = false }: BlogPostCardProps) {
 
       {post.image && (
         <div className={`overflow-hidden rounded-md border border-border bg-[var(--studio-ink)] ${featured ? '' : 'mb-5'}`}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={post.image} alt="" className="aspect-video w-full object-cover" />
+          {/* Decorative here: the card's title and link already name the post; the post page carries the alt text */}
+          <Image
+            src={post.image.src}
+            alt=""
+            aria-hidden
+            width={post.image.width ?? 1600}
+            height={post.image.height ?? 900}
+            sizes={featured ? '(min-width: 768px) 640px, 100vw' : '(min-width: 1024px) 360px, (min-width: 768px) 50vw, 100vw'}
+            priority={featured}
+            className="aspect-video h-auto w-full object-cover"
+          />
         </div>
       )}
 

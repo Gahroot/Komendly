@@ -50,7 +50,7 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
     const instructions = legacy ? ['Rewrite this older post into the CONTRACT.md format: every statistic or study (e.g. "79% of consumers ...") must be cited to a real source you open with web search, or removed. Add answer, faq, sources, claims, type, cta. Keep the topic, slug and the original publish date.'] : [];
     const next = await d.revise({ env, db, post: { ...p, date: p.date }, verdicts: fc.verdicts, unlisted: fc.unlisted, lint: [...instructions, ...lint], knowledge });
     const fin = await d.finalize({ ...next, slug, date: p.date }, { knowledge, competitors });
-    const draft = { ...fin.post, slug, date: p.date, updated: p.updated || p.date, published: false, status: 'draft', approved_by: '' };
+    const draft = { ...fin.post, ...(p.image ? { image: p.image } : {}), slug, date: p.date, updated: p.updated || p.date, published: false, status: 'draft', approved_by: '' };
     const r = await d.openPr({ db, env, post: draft, fileText: serializePost(draft), kind: 'refresh', reason: `quality audit: ${reason}`, file, log,
       notes: `\n\n**Quality audit:** the live version fails the current checks (${reason}). It stays up; the gate merges this rewrite only if every check passes. Original date ${p.date} is kept.` });
     await db.query('INSERT INTO post_audits (slug, ok, detail, pr_number) VALUES ($1, false, $2, $3)', [slug, reason, r.number || null]);

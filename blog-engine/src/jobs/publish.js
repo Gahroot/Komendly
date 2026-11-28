@@ -23,7 +23,8 @@ export function prBody({ post, file, dropped = [], kind = 'new', reason = '', no
   ].join('\n');
 }
 
-export async function openPostPr({ db, env, post, fileText, dropped = [], kind = 'new', reason = '', notes = '', log = console, file: existingFile }) {
+/** assets: extra files committed with the post, e.g. its hero image: [{ path: 'public/blog/<slug>/hero.jpg', data: Buffer }] */
+export async function openPostPr({ db, env, post, fileText, dropped = [], kind = 'new', reason = '', notes = '', log = console, file: existingFile, assets = [] }) {
   const repo = repoName(env);
   const branch = `blog/${post.slug}${kind === 'refresh' ? '-refresh-' + new Date().toISOString().slice(0, 10) : ''}`;
   const file = existingFile || `${CONTENT_DIR}/${post.slug}.md`;
@@ -31,6 +32,10 @@ export async function openPostPr({ db, env, post, fileText, dropped = [], kind =
     await git(dir, ['checkout', '-B', branch]);
     await mkdir(path.join(dir, CONTENT_DIR), { recursive: true });
     await writeFile(path.join(dir, file), fileText);
+    for (const a of assets) {
+      await mkdir(path.dirname(path.join(dir, a.path)), { recursive: true });
+      await writeFile(path.join(dir, a.path), a.data);
+    }
     return commitAndPush(dir, branch, `${kind === 'refresh' ? 'Refresh' : 'Draft'} post: ${post.title}`, env);
   }, { env });
   if (!pushed) return { skipped: 'no changes' };

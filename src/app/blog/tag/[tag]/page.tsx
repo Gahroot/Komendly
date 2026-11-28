@@ -1,6 +1,6 @@
 import { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { MIN_INDEXABLE_TAG_POSTS, getAllTags, getBlogPostsByTag, getTagName, tagSlug } from '@/lib/blog'
+import { MIN_INDEXABLE_TAG_POSTS, getAllTags, getBlogPostsByTag, getPopularTags, getTagName, tagSlug } from '@/lib/blog'
 import { breadcrumbJsonLd, collectionPageJsonLd, graph } from '@/lib/seo/jsonld'
 import { BlogPostCard } from '@/components/blog-post-card'
 import { BlogTagPills } from '@/components/blog-tag-pills'
@@ -34,7 +34,8 @@ export default async function TagPage({ params }: PageProps) {
   const name = getTagName(tag)
   if (!name) notFound()
   const posts = getBlogPostsByTag(tag)
-  const allTags = getAllTags()
+  const popular = getPopularTags().map((t) => t.tag)
+  const pillTags = popular.some((t) => tagSlug(t) === tagSlug(name)) ? popular : [...popular, name]
   const path = `/blog/tag/${tagSlug(name)}`
 
   return (
@@ -53,7 +54,7 @@ export default async function TagPage({ params }: PageProps) {
         </p>
       </header>
 
-      <BlogTagPills tags={allTags} active={tagSlug(name)} />
+      <BlogTagPills tags={pillTags} active={tagSlug(name)} />
 
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {posts.map((post) => (

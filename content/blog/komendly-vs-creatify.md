@@ -97,6 +97,11 @@ claims:
     source: 6
   - text: "Creatify’s AdFlow is a node-based visual builder."
     source: 5
+image:
+  src: /blog/komendly-vs-creatify/hero.jpg
+  alt: "Illustration of a website turning into ad cards on one side and a clapperboard producing vertical video clips on the other, comparing two AI ad tools"
+  width: 1600
+  height: 900
 ---
 
 Choose Komendly if you want on-brand static and animated ad creatives from your website URL. Choose Creatify for its URL-to-video avatar workflow.[^2] The useful Komendly vs Creatify comparison is which workflow produces ads you would actually approve, at a cost and effort level you can sustain.

@@ -72,6 +72,7 @@ test('draft: picks highest-priority open topic, skips duplicates, opens PR, gate
   const st = Object.fromEntries((await db.query('SELECT slug, status FROM topics')).rows.map((t) => [t.slug, t.status]));
   assert.equal(st['best-ai-video-testimonial-tools'], 'duplicate');
   assert.equal(st['komendly-vs-adcreative-ai'], 'drafted');
+  assert.equal(p.image, undefined, 'no FAL key -> no image');
   assert.match((await draft.run({ db, env, log, deps })).skipped, /daily quota/);
   assert.match((await draft.run({ db, env: {}, log, deps })).skipped, /GITHUB_TOKEN/);
 });
@@ -144,4 +145,26 @@ test('buildPost normalises Codex output to CONTRACT.md', () => {
   assert.equal(p.cta, 'ads');
   assert.ok(p.description.length <= 160);
   assert.equal(p.sources[0].accessed, '2026-11-07');
+});
+
+test('draft: hero image is committed in the same PR with frontmatter image + alt', async () => {
+  const db = await memDb();
+  const opened = [];
+  const image = { src: '/blog/komendly-vs-adcreative-ai/hero.jpg', alt: 'Illustration of two ad workbenches side by side comparing AI ad generators', width: 1600, height: 900 };
+  const deps = {
+    topics: async () => [{ slug: 'komendly-vs-adcreative-ai', title: 'Komendly vs AdCreative.ai', type: 'comparison', primary_keyword: 'komendly vs adcreative.ai', priority: 1 }],
+    competitors: async () => [], knowledge: async () => loadKnowledge(), existing: async () => [],
+    complete: async () => RAW({ image: { scene: 'two workbenches', alt: image.alt } }),
+    finalize: async (post) => ({ post, dropped: [], issues: [] }),
+    heroImage: async (post) => { assert.equal(post.image_brief.alt, image.alt); return { file: { path: 'public/blog/komendly-vs-adcreative-ai/hero.jpg', data: Buffer.from('j') }, image }; },
+    openPr: async (a) => { opened.push(a); return { number: 4 }; },
+    gate: async () => ({ outcome: 'merged' }), now: () => new Date()
+  };
+  const r = await draft.run({ db, env: { GITHUB_TOKEN: 't' }, log, deps });
+  assert.equal(r.image, image.src);
+  assert.deepEqual(opened[0].assets.map((a) => a.path), ['public/blog/komendly-vs-adcreative-ai/hero.jpg']);
+  const p = parsePost(opened[0].fileText);
+  assert.deepEqual(p.image, image);
+  assert.equal(p.image_brief, undefined, 'brief is not written to frontmatter');
+  assert.match(opened[0].notes, /Hero image/);
 });

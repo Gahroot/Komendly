@@ -4,7 +4,7 @@ import YAML from 'yaml';
 const one = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 export const slugify = (s) => one(s).toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
 
-export const ORDER = ['title', 'slug', 'description', 'date', 'updated', 'author', 'type', 'tags', 'published', 'status', 'approved_by',
+export const ORDER = ['title', 'slug', 'description', 'date', 'updated', 'author', 'type', 'tags', 'image', 'published', 'status', 'approved_by',
   'primary_keyword', 'secondary_keywords', 'answer', 'key_takeaways', 'competitors', 'cta', 'faq', 'sources', 'claims'];
 
 const isDate = (v) => v instanceof Date;
@@ -41,6 +41,7 @@ export function serializePost(post) {
     if (k === 'sources') v = v.map((s) => ({ id: Number(s.id), title: one(s.title), ...(s.publisher ? { publisher: one(s.publisher) } : {}), url: one(s.url), accessed: one(s.accessed) }));
     if (k === 'claims') v = v.map((c) => ({ text: one(c.text), source: c.source === '' || c.source == null ? null : Number(c.source) }));
     if (k === 'faq') v = v.map((f) => ({ q: one(f.q), a: one(f.a) }));
+    if (k === 'image' && typeof v === 'object') v = { src: one(v.src), alt: one(v.alt), ...(v.width ? { width: Number(v.width) } : {}), ...(v.height ? { height: Number(v.height) } : {}) };
     data[k] = v;
   }
   const y = YAML.stringify(data, { lineWidth: 0, defaultStringType: 'QUOTE_DOUBLE', defaultKeyType: 'PLAIN' })

@@ -25,6 +25,23 @@ export function mdxIssues(md) {
   return issues;
 }
 
+const GENERIC_ALT = /^(image|img|photo|picture|hero|hero image|illustration|banner|thumbnail|featured image|untitled)$/i;
+
+/** Hero image block: {src, alt, width, height}; alt text is required and must describe the image. */
+export function imageIssues(image) {
+  if (image === undefined || image === null || image === '') return [];
+  if (typeof image !== 'object' || Array.isArray(image)) return ['image must be {src, alt, width, height}'];
+  const e = [];
+  if (!/^\/blog\/[a-z0-9-]+\/[a-z0-9._-]+\.(jpe?g|png|webp)$/.test(String(image.src || ''))) e.push('image.src must be /blog/<slug>/<file>.jpg|png|webp');
+  const alt = String(image.alt || '').trim();
+  if (!alt) e.push('image needs alt text');
+  else if (GENERIC_ALT.test(alt) || /\.(jpe?g|png|webp|gif)$/i.test(alt) || words(alt) < 4) e.push(`image alt "${alt}" is too generic (describe what the image shows)`);
+  else if (alt.length > 200) e.push('image alt is over 200 chars');
+  if (/[<>{}]/.test(alt)) e.push('image alt: "<", ">", "{" or "}" not allowed');
+  for (const k of ['width', 'height']) if (!(Number.isInteger(Number(image[k])) && Number(image[k]) > 0)) e.push(`image.${k} must be a positive integer`);
+  return e;
+}
+
 /**
  * Validates a parsed post against CONTRACT.md.
  * opts: { filename (e.g. "content/blog/x.md"), knownSlugs (Set of existing slugs for internal-link checks), requireApproved }
@@ -79,6 +96,7 @@ export function validatePost(post, { filename, knownSlugs, requireApproved = fal
   if (!body.trim()) e.push('empty body');
   if (/^#\s/m.test(stripCode(body))) e.push('body must not contain an H1 (the title is the H1)');
   e.push(...mdxIssues(body));
+  e.push(...imageIssues(post.image));
   for (const [k, v] of [['answer', post.answer], ['title', post.title], ['description', post.description], ...(post.faq || []).flatMap((f, i) => [[`faq ${i + 1}`, f && f.q], [`faq ${i + 1}`, f && f.a]])]) {
     if (/[<>{}]/.test(String(v || ''))) e.push(`${k}: "<", ">", "{" or "}" not allowed`);
   }

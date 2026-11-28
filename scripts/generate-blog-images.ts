@@ -1,401 +1,131 @@
 /**
- * Blog Image Generator Script
+ * Blog hero image generator (FAL nano-banana-pro, ~$0.15/image at 2K).
  *
- * Generates images for blog posts that don't have images using
- * FAL AI's nano-banana-pro model (Google's image generation).
+ * One on-brand 16:9 hero per post, saved as public/blog/<slug>/hero.jpg (1600x900, < 200 KB; JPG so it also works as
+ * og:image / RSS media everywhere; next/image serves AVIF/WebP on the page),
+ * and an `image: {src, alt, width, height}` block added to the post's frontmatter (see docs/blog-contract.md).
+ * The scene and alt text per post come from scripts/blog-hero-briefs.json (hand-written: alt describes what the image shows).
+ * The style prompt is mirrored in blog-engine/src/images.js; keep them in step.
  *
  * Usage:
- *   npx tsx scripts/generate-blog-images.ts --all
- *   npx tsx scripts/generate-blog-images.ts --slug=my-blog-post
- *   npx tsx scripts/generate-blog-images.ts --dry-run
+ *   FAL_API_KEY=... npx tsx scripts/generate-blog-images.ts --all            # posts without an image block
+ *   FAL_API_KEY=... npx tsx scripts/generate-blog-images.ts --slug=my-post --force
+ *   npx tsx scripts/generate-blog-images.ts --all --dry-run
  */
+import * as fs from 'fs'
+import * as path from 'path'
+import { fal } from '@fal-ai/client'
+import matter from 'gray-matter'
+import sharp from 'sharp'
+import { config } from 'dotenv'
 
-import { fal } from "@fal-ai/client";
-import OpenAI from "openai";
-import * as fs from "fs";
-import * as path from "path";
-import matter from "gray-matter";
-import { config } from "dotenv";
+config({ path: '.env.local' })
 
-// Load environment variables
-config({ path: ".env.local" });
-config({ path: ".env" });
+const BLOG_DIR = path.join(process.cwd(), 'content/blog')
+const PUBLIC_DIR = path.join(process.cwd(), 'public')
+const BRIEFS = path.join(process.cwd(), 'scripts/blog-hero-briefs.json')
+export const WIDTH = 1600
+export const HEIGHT = 900
+const MAX_BYTES = 200 * 1024
 
-const FAL_API_KEY = process.env.FAL_API_KEY;
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+export const STYLE =
+  'Wide 16:9 editorial illustration for a marketing blog header. Modern flat-vector style with soft grain, gentle depth and soft glow. ' +
+  'Palette: deep ink navy-purple background (#0c0820), electric violet (#7b3cf0) and soft lavender (#a970ff) shapes, warm gold accents (#ffcf4a). ' +
+  'Clean composition with breathing room, subject centred. ' +
+  'Strictly no text, letters, numbers, words, captions, logos, brand marks or watermarks anywhere. No real brands or products. ' +
+  'No realistic human faces or real people: any people are faceless stylised figures or hands. No user-interface screenshots, no charts, no metrics.'
 
-if (!FAL_API_KEY) {
-  console.error("Error: FAL_API_KEY not found in environment variables");
-  process.exit(1);
-}
+interface Brief { scene: string; alt: string }
 
-if (!OPENAI_API_KEY) {
-  console.error("Error: OPENAI_API_KEY not found in environment variables");
-  process.exit(1);
-}
-
-fal.config({ credentials: FAL_API_KEY });
-
-const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
-
-// ============================================================================
-// CONFIGURATION
-// ============================================================================
-
-const BLOG_DIR = path.join(process.cwd(), "content/blog");
-const OUTPUT_DIR = path.join(process.cwd(), "public/blog");
-
-interface BlogPostMeta {
-  slug: string;
-  title: string;
-  description: string;
-  image?: string;
-  filePath: string;
-}
-
-// ============================================================================
-// BLOG POST UTILITIES
-// ============================================================================
-
-function getBlogPostsWithoutImages(): BlogPostMeta[] {
-  if (!fs.existsSync(BLOG_DIR)) {
-    return [];
+function postFile(slug: string): string | null {
+  for (const ext of ['.mdx', '.md']) {
+    const f = path.join(BLOG_DIR, slug + ext)
+    if (fs.existsSync(f)) return f
   }
+  return null
+}
 
-  const files = fs.readdirSync(BLOG_DIR).filter(
-    (file) => file.endsWith(".mdx") || file.endsWith(".md")
-  );
+function hasImageBlock(raw: string): boolean {
+  const img = matter(raw).data.image
+  return Boolean(img && typeof img === 'object' && img.src && img.alt)
+}
 
-  const posts: BlogPostMeta[] = [];
-
-  for (const file of files) {
-    const filePath = path.join(BLOG_DIR, file);
-    const fileContent = fs.readFileSync(filePath, "utf-8");
-    const { data } = matter(fileContent);
-
-    // Skip if already has an image
-    if (data.image) {
-      continue;
+/** Adds/replaces the `image:` block in the YAML frontmatter, leaving every other line untouched. */
+export function setImageFrontmatter(raw: string, image: { src: string; alt: string; width: number; height: number }): string {
+  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)
+  if (!m) throw new Error('no frontmatter')
+  const lines = m[1].split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (/^image:/.test(lines[i])) {
+      while (i + 1 < lines.length && /^\s+/.test(lines[i + 1])) i++ // drop nested lines of an old block
+      continue
     }
-
-    // Skip unpublished posts
-    if (data.published === false) {
-      continue;
-    }
-
-    const slug = file.replace(/\.(mdx|md)$/, "");
-
-    posts.push({
-      slug,
-      title: data.title || slug,
-      description: data.description || "",
-      image: data.image,
-      filePath,
-    });
+    out.push(lines[i])
   }
-
-  return posts;
+  out.push('image:', `  src: ${image.src}`, `  alt: ${JSON.stringify(image.alt)}`, `  width: ${image.width}`, `  height: ${image.height}`)
+  return `---\n${out.join('\n')}\n---${raw.slice(m[0].length)}`
 }
 
-function getBlogPostBySlug(slug: string): BlogPostMeta | null {
-  if (!fs.existsSync(BLOG_DIR)) {
-    return null;
+export async function toHeroJpg(input: Buffer): Promise<Buffer> {
+  const base = sharp(input).resize(WIDTH, HEIGHT, { fit: 'cover', position: 'attention' })
+  for (const quality of [82, 74, 66, 58, 50]) {
+    const buf = await base.clone().jpeg({ quality, mozjpeg: true }).toBuffer()
+    if (buf.length <= MAX_BYTES) return buf
   }
-
-  // Try both .mdx and .md extensions
-  const extensions = [".mdx", ".md"];
-
-  for (const ext of extensions) {
-    const filePath = path.join(BLOG_DIR, `${slug}${ext}`);
-
-    if (fs.existsSync(filePath)) {
-      const fileContent = fs.readFileSync(filePath, "utf-8");
-      const { data } = matter(fileContent);
-
-      return {
-        slug,
-        title: data.title || slug,
-        description: data.description || "",
-        image: data.image,
-        filePath,
-      };
-    }
-  }
-
-  return null;
+  throw new Error('could not get the hero under 200 KB')
 }
 
-// ============================================================================
-// IMAGE PROMPT GENERATION
-// ============================================================================
-
-async function generateImagePrompt(
-  title: string,
-  description: string
-): Promise<string> {
-  const completion = await openai.chat.completions.create({
-    model: "gpt-4o-mini",
-    messages: [
-      {
-        role: "system",
-        content: `You are an expert at creating image prompts for blog header images.
-Generate a single, detailed image prompt that would make an engaging 16:9 blog header image.
-
-Rules:
-- Create a visually striking, professional image concept
-- Focus on abstract concepts, metaphors, or symbolic imagery related to the topic
-- Do NOT include text, words, or typography in the image
-- Avoid generic stock photo looks - be creative and specific
-- Include lighting, mood, color palette, and style details
-- Keep it under 200 characters
-- Do NOT include any people or faces
-- Focus on objects, environments, abstract concepts, or technology visuals`,
-      },
-      {
-        role: "user",
-        content: `Create an image prompt for a blog post with:
-Title: "${title}"
-Description: "${description}"
-
-Return ONLY the image prompt, nothing else.`,
-      },
-    ],
-    max_tokens: 100,
-    temperature: 0.8,
-  });
-
-  return completion.choices[0]?.message?.content?.trim() || title;
-}
-
-// ============================================================================
-// IMAGE GENERATION
-// ============================================================================
-
-interface GenerationResult {
-  images: Array<{
-    url: string;
-    width: number;
-    height: number;
-    content_type: string;
-  }>;
-}
-
-async function generateImage(prompt: string): Promise<GenerationResult> {
-  const result = await fal.subscribe("fal-ai/nano-banana-pro", {
-    input: {
-      prompt,
-      aspect_ratio: "16:9",
-      num_images: 1,
-      resolution: "2K",
-      output_format: "png",
-    },
-  });
-
-  return result.data as GenerationResult;
-}
-
-async function downloadImage(url: string, outputPath: string): Promise<void> {
-  const response = await fetch(url);
-  const buffer = await response.arrayBuffer();
-  fs.writeFileSync(outputPath, Buffer.from(buffer));
-}
-
-// ============================================================================
-// MDX UPDATE
-// ============================================================================
-
-function updateMdxFrontmatter(filePath: string, imagePath: string): void {
-  const fileContent = fs.readFileSync(filePath, "utf-8");
-  const { data, content } = matter(fileContent);
-
-  // Update the image field
-  data.image = imagePath;
-
-  // Reconstruct the file with updated frontmatter
-  const updatedContent = matter.stringify(content, data);
-  fs.writeFileSync(filePath, updatedContent);
-}
-
-// ============================================================================
-// MAIN SCRIPT
-// ============================================================================
-
-interface GenerationStats {
-  total: number;
-  success: number;
-  failed: number;
-  skipped: number;
-}
-
-async function processPost(
-  post: BlogPostMeta,
-  dryRun: boolean
-): Promise<"success" | "failed" | "skipped"> {
-  const outputPath = path.join(OUTPUT_DIR, `${post.slug}.png`);
-  const webPath = `/blog/${post.slug}.png`;
-
-  // Skip if image already exists locally
-  if (fs.existsSync(outputPath)) {
-    console.log(`  Skipping: Image already exists at ${outputPath}`);
-    return "skipped";
-  }
-
-  if (dryRun) {
-    console.log(`  [DRY RUN] Would generate image for: ${post.title}`);
-    console.log(`  [DRY RUN] Output path: ${outputPath}`);
-    return "skipped";
-  }
-
-  try {
-    // Generate image prompt using OpenAI
-    console.log(`  Generating image prompt...`);
-    const imagePrompt = await generateImagePrompt(post.title, post.description);
-    console.log(`  Prompt: "${imagePrompt}"`);
-
-    // Generate image using FAL AI
-    console.log(`  Generating image with FAL AI...`);
-    const result = await generateImage(imagePrompt);
-
-    if (!result.images || result.images.length === 0) {
-      console.error(`  Error: No image returned from FAL AI`);
-      return "failed";
-    }
-
-    // Download and save the image
-    console.log(`  Downloading image...`);
-    await downloadImage(result.images[0].url, outputPath);
-    console.log(`  Saved image to: ${outputPath}`);
-
-    // Update MDX frontmatter
-    console.log(`  Updating frontmatter...`);
-    updateMdxFrontmatter(post.filePath, webPath);
-    console.log(`  Updated ${post.filePath} with image: ${webPath}`);
-
-    return "success";
-  } catch (error) {
-    console.error(`  Error processing ${post.slug}:`, error);
-    return "failed";
-  }
+async function generate(slug: string, brief: Brief, dryRun: boolean): Promise<string> {
+  const file = postFile(slug)
+  if (!file) return `${slug}: no post file`
+  const src = `/blog/${slug}/hero.jpg`
+  if (dryRun) return `${slug}: [dry run] ${src}`
+  const key = process.env.FAL_API_KEY || process.env.FAL_KEY
+  if (!key) throw new Error('FAL_API_KEY not set')
+  fal.config({ credentials: key })
+  const result = await fal.subscribe('fal-ai/nano-banana-pro', {
+    input: { prompt: `${STYLE}\n\nScene: ${brief.scene}.`, aspect_ratio: '16:9', num_images: 1, resolution: '2K', output_format: 'png' },
+  })
+  const url = (result.data as { images?: { url: string }[] }).images?.[0]?.url
+  if (!url) throw new Error(`${slug}: no image returned`)
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`${slug}: download ${res.status}`)
+  const jpg = await toHeroJpg(Buffer.from(await res.arrayBuffer()))
+  const out = path.join(PUBLIC_DIR, src)
+  fs.mkdirSync(path.dirname(out), { recursive: true })
+  fs.writeFileSync(out, jpg)
+  fs.writeFileSync(file, setImageFrontmatter(fs.readFileSync(file, 'utf-8'), { src, alt: brief.alt, width: WIDTH, height: HEIGHT }))
+  return `${slug}: ${src} (${Math.round(jpg.length / 1024)} KB)`
 }
 
 async function main() {
-  const args = process.argv.slice(2);
-
-  // Parse arguments
-  let processAll = false;
-  let targetSlug: string | null = null;
-  let dryRun = false;
-
-  for (const arg of args) {
-    if (arg === "--all") {
-      processAll = true;
-    } else if (arg.startsWith("--slug=")) {
-      targetSlug = arg.replace("--slug=", "");
-    } else if (arg === "--dry-run") {
-      dryRun = true;
-    } else if (arg === "--help") {
-      console.log(`
-Blog Image Generator
-
-Usage:
-  npx tsx scripts/generate-blog-images.ts [options]
-
-Options:
-  --all            Process all blog posts without images
-  --slug=<slug>    Process a specific blog post by slug
-  --dry-run        Show what would be done without making changes
-  --help           Show this help message
-
-Examples:
-  npx tsx scripts/generate-blog-images.ts --all
-  npx tsx scripts/generate-blog-images.ts --slug=my-blog-post
-  npx tsx scripts/generate-blog-images.ts --all --dry-run
-      `);
-      process.exit(0);
+  const args = process.argv.slice(2)
+  const dryRun = args.includes('--dry-run')
+  const force = args.includes('--force')
+  const only = args.find((a) => a.startsWith('--slug='))?.slice(7)
+  const concurrency = Number(args.find((a) => a.startsWith('--concurrency='))?.slice(14) ?? 4)
+  if (!only && !args.includes('--all')) {
+    console.error('Use --all or --slug=<slug> (plus --force to regenerate, --dry-run to preview)')
+    process.exit(1)
+  }
+  const briefs: Record<string, Brief> = JSON.parse(fs.readFileSync(BRIEFS, 'utf-8'))
+  const slugs = (only ? [only] : Object.keys(briefs)).filter((slug) => {
+    if (!briefs[slug]) { console.error(`${slug}: no brief in scripts/blog-hero-briefs.json`); return false }
+    const file = postFile(slug)
+    return force || !file || !hasImageBlock(fs.readFileSync(file, 'utf-8'))
+  })
+  console.log(`${slugs.length} post(s) to process`)
+  let failed = 0
+  const queue = [...slugs]
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    for (let slug = queue.shift(); slug; slug = queue.shift()) {
+      try { console.log(await generate(slug, briefs[slug], dryRun)) }
+      catch (e) { failed++; console.error(`${slug}: FAILED ${(e as Error).message}`) }
     }
-  }
-
-  if (!processAll && !targetSlug) {
-    console.error("Error: Must specify --all or --slug=<slug>");
-    console.log("Use --help for usage information");
-    process.exit(1);
-  }
-
-  // Ensure output directory exists
-  if (!fs.existsSync(OUTPUT_DIR)) {
-    fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-  }
-
-  console.log(`\n📷 Blog Image Generator`);
-  console.log(`========================`);
-  if (dryRun) {
-    console.log(`Mode: DRY RUN (no changes will be made)`);
-  }
-  console.log(`Output directory: ${OUTPUT_DIR}\n`);
-
-  const stats: GenerationStats = {
-    total: 0,
-    success: 0,
-    failed: 0,
-    skipped: 0,
-  };
-
-  if (targetSlug) {
-    // Process single post
-    const post = getBlogPostBySlug(targetSlug);
-
-    if (!post) {
-      console.error(`Error: Blog post not found: ${targetSlug}`);
-      process.exit(1);
-    }
-
-    console.log(`Processing: ${post.title}`);
-    stats.total = 1;
-
-    const result = await processPost(post, dryRun);
-    stats[result]++;
-  } else {
-    // Process all posts without images
-    const posts = getBlogPostsWithoutImages();
-
-    if (posts.length === 0) {
-      console.log("No blog posts without images found.");
-      process.exit(0);
-    }
-
-    console.log(`Found ${posts.length} posts without images:\n`);
-    posts.forEach((p, i) => console.log(`  ${i + 1}. ${p.title}`));
-    console.log("");
-
-    stats.total = posts.length;
-
-    for (let i = 0; i < posts.length; i++) {
-      const post = posts[i];
-      console.log(`\n[${i + 1}/${posts.length}] ${post.title}`);
-
-      const result = await processPost(post, dryRun);
-      stats[result]++;
-
-      // Rate limiting - wait 1s between requests
-      if (i < posts.length - 1 && result === "success") {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    }
-  }
-
-  // Summary
-  console.log(`\n========================`);
-  console.log(`Summary:`);
-  console.log(`  Total: ${stats.total}`);
-  console.log(`  Success: ${stats.success}`);
-  console.log(`  Failed: ${stats.failed}`);
-  console.log(`  Skipped: ${stats.skipped}`);
-
-  if (!dryRun && stats.success > 0) {
-    console.log(`\nEstimated cost: $${(stats.success * 0.15).toFixed(2)} (at $0.15/image)`);
-  }
-
-  console.log(`\nDone!`);
+  }))
+  if (!dryRun) console.log(`Done. ${slugs.length - failed} generated, ${failed} failed, est. cost $${((slugs.length - failed) * 0.15).toFixed(2)}`)
+  if (failed) process.exit(1)
 }
 
-main().catch(console.error);
+if (process.argv[1]?.endsWith('generate-blog-images.ts')) main()

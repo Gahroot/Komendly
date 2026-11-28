@@ -127,6 +127,11 @@ claims:
     source: 9
   - text: "The FTC says an avatar used as a testimonial can violate the rule if the underlying testimonial is fake or false, and avatar use can also be deceptive under the FTC Act."
     source: 9
+image:
+  src: /blog/best-ai-ugc-ad-tools/hero.jpg
+  alt: "Illustration of four vertical phone screens with faceless presenter silhouettes, comparing AI UGC video ad tools"
+  width: 1600
+  height: 900
 ---
 
 For AI UGC ads, my shortlist is Arcads for actor-led creative, Creatify for product-link videos, Pippit for template experimentation, and Icon when the brief calls for human-made UGC.[^1][^3][^6][^5] Choose according to what the ad must communicate. I would use a presenter to explain an objection, real people to describe personal experience, and static or animated creative to test a visually clear offer.

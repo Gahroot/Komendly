@@ -7,6 +7,11 @@ tags: [video testimonials, AI video generation, ROI, cost savings, business valu
 keywords: "AI video generation cost, prompt engineering waste, failed AI generations, video testimonial ROI, reliable AI tools"
 slug: "why-komendly-costs-more-worth-it"
 featured: false
+image:
+  src: /blog/2026-01-03-why-komendly-costs-more-worth-it/hero.jpg
+  alt: "Illustration of a balance scale weighing a pile of failed, glitched video attempts against one polished video testimonial"
+  width: 1600
+  height: 900
 ---
 
 Everyone says Komendly is expensive.

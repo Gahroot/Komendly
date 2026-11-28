@@ -7,6 +7,11 @@ tags: [video testimonials, social proof, AI marketing, customer reviews, video p
 keywords: "video testimonials, customer testimonials, social proof, video marketing 2025, AI avatars, testimonial production"
 slug: "why-businesses-not-enough-video-testimonials"
 featured: false
+image:
+  src: /blog/2026-01-03-why-businesses-not-enough-video-testimonials/hero.jpg
+  alt: "Illustration of a mostly empty shelf holding one video testimonial beside an hourglass and camera gear, showing how hard video testimonials are to produce"
+  width: 1600
+  height: 900
 ---
 
 You know the stat: video testimonials drive 77% conversion lift, 39% higher conversion rates, and 27x more engagement than text reviews.

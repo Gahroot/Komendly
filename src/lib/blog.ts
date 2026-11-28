@@ -24,6 +24,14 @@ export interface PostSource {
   accessed?: string
 }
 
+/** Hero image (frontmatter `image`). Legacy posts may give a bare path string; it parses with the post title as alt. */
+export interface PostImage {
+  src: string
+  alt: string
+  width?: number
+  height?: number
+}
+
 export interface BlogPostMeta {
   slug: string
   title: string
@@ -35,7 +43,7 @@ export interface BlogPostMeta {
   /** Display name of the resolved author */
   author: string
   authorSlug: string
-  image?: string
+  image?: PostImage
   tags: string[]
   published: boolean
   readingTime: string
@@ -141,20 +149,41 @@ function parseSources(v: unknown): PostSource[] {
   return out.sort((a, b) => a.id - b.id)
 }
 
+function posInt(v: unknown): number | undefined {
+  const n = Number(v)
+  return Number.isInteger(n) && n > 0 ? n : undefined
+}
+
+/** `image: /path.png` (legacy) or `image: {src, alt, width, height}`. Alt falls back to the post title. */
+export function parseImage(v: unknown, title: string): PostImage | undefined {
+  if (typeof v === 'string') {
+    const src = str(v)
+    return src ? { src, alt: title } : undefined
+  }
+  if (!v || typeof v !== 'object') return undefined
+  const rec = v as Record<string, unknown>
+  const src = str(rec.src ?? rec.url)
+  if (!src) return undefined
+  const width = posInt(rec.width)
+  const height = posInt(rec.height)
+  return { src, alt: str(rec.alt) ?? title, ...(width && height ? { width, height } : {}) }
+}
+
 /** Turn raw frontmatter + body into post data. `now` is only used when a post has no date at all. */
 export function parsePost(slug: string, data: Record<string, unknown>, content: string, now: Date = new Date()): BlogPost {
   // Legacy posts use `publishDate` or only a YYYY-MM-DD filename prefix
   const date = toIsoDate(data.date) ?? toIsoDate(data.publishDate) ?? toIsoDate(/^\d{4}-\d{2}-\d{2}/.exec(slug)?.[0]) ?? now.toISOString()
   const author = resolveAuthor(str(data.author))
+  const title = str(data.title) ?? slug
   return {
     slug,
-    title: str(data.title) ?? slug,
+    title,
     description: str(data.description) ?? '',
     date,
     updated: toIsoDate(data.updated) ?? date,
     author: author.name,
     authorSlug: author.slug,
-    image: str(data.image),
+    image: parseImage(data.image, title),
     tags: strList(data.tags),
     published: data.published !== false,
     readingTime: readingTime(content).text,
@@ -237,6 +266,21 @@ export function getBlogPostsByTag(slug: string): BlogPostMeta[] {
   return getBlogPosts().filter((post) => post.tags.some((t) => tagSlug(t) === wanted))
 }
 
+/** Tags with at least `min` posts, most-used first (ties alphabetical). */
+export function getPopularTags(min = MIN_INDEXABLE_TAG_POSTS, limit = 8): { tag: string; count: number }[] {
+  const counts = new Map<string, { tag: string; count: number }>()
+  for (const post of getBlogPosts())
+    for (const slug of new Set(post.tags.map(tagSlug))) {
+      const tag = post.tags.find((t) => tagSlug(t) === slug)!
+      const cur = counts.get(slug)
+      counts.set(slug, { tag: cur?.tag ?? tag, count: (cur?.count ?? 0) + 1 })
+    }
+  return Array.from(counts.values())
+    .filter((t) => t.count >= min)
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    .slice(0, limit)
+}
+
 /** Unique tags (first-seen spelling per slug), sorted. */
 export function getAllTags(): string[] {
   const bySlug = new Map<string, string>()
@@ -267,6 +311,16 @@ export function getRelatedPosts(post: BlogPostMeta, all: BlogPostMeta[], limit =
     .sort((a, b) => b.score - a.score || new Date(b.p.date).getTime() - new Date(a.p.date).getTime())
     .slice(0, limit)
     .map((x) => x.p)
+}
+
+/** Generated text card used as the social image when a post has no hero image. */
+export const POST_CARD_SIZE = { width: 1200, height: 630 } as const
+export const postCardPath = (slug: string) => `/blog/${slug}/card`
+
+/** The post's social/structured-data image: its hero, or the generated card as fallback. */
+export function postSocialImage(post: Pick<BlogPostMeta, 'slug' | 'title' | 'image'>): { url: string; alt: string; width?: number; height?: number } {
+  if (post.image) return { url: post.image.src, alt: post.image.alt, width: post.image.width, height: post.image.height }
+  return { url: postCardPath(post.slug), alt: post.title, ...POST_CARD_SIZE }
 }
 
 /** Format date for display */

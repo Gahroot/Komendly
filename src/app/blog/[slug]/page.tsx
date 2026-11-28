@@ -1,7 +1,8 @@
 import { Metadata } from 'next'
+import Image from 'next/image'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { categoryForType, getBlogPost, getBlogPosts, getBlogSlugs, getRelatedPosts, tagSlug } from '@/lib/blog'
+import { MIN_INDEXABLE_TAG_POSTS, categoryForType, getBlogPost, getBlogPosts, getBlogPostsByTag, getBlogSlugs, getRelatedPosts, postSocialImage, tagSlug } from '@/lib/blog'
 import { extractToc, insertAfterSecondSection, stripFootnotes, transformFootnotes } from '@/lib/blog-content'
 import { getAuthorBySlug, resolveAuthor } from '@/lib/authors'
 import { renderMDX } from '@/lib/mdx'
@@ -32,15 +33,12 @@ export async function generateStaticParams() {
   return getBlogSlugs().map((slug) => ({ slug }))
 }
 
-function ogImage(post: { slug: string; image?: string }): string {
-  return post.image ?? `/blog/${post.slug}/opengraph-image`
-}
-
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
   const post = getBlogPost(slug)
   if (!post) return {}
   const path = `/blog/${post.slug}`
+  const image = postSocialImage(post)
   return {
     title: post.title,
     description: post.description,
@@ -56,13 +54,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       modifiedTime: post.updated,
       authors: [absoluteUrl(`/blog/author/${post.authorSlug}`)],
       tags: post.tags,
-      images: [ogImage(post)],
+      images: [image],
     },
     twitter: {
       card: 'summary_large_image',
       title: post.title,
       description: post.description,
-      images: [ogImage(post)],
+      images: [{ url: image.url, alt: image.alt }],
     },
   }
 }
@@ -90,12 +88,13 @@ export default async function BlogPostPage({ params }: PageProps) {
     { name: post.title, path: `/blog/${post.slug}` },
   ]
   const url = absoluteUrl(`/blog/${post.slug}`)
+  const social = postSocialImage(post)
 
   return (
     <main className="relative z-10 px-4 pb-12 pt-10 sm:px-6 sm:pt-16">
       <JsonLd
         data={graph(
-          blogPostingJsonLd({ ...post, answer: post.answer && stripFootnotes(post.answer) }, author, ogImage(post)),
+          blogPostingJsonLd({ ...post, answer: post.answer && stripFootnotes(post.answer) }, author, { ...social, caption: social.alt }),
           faqJsonLd(post.faq, url),
           breadcrumbJsonLd(crumbs),
         )}
@@ -104,11 +103,18 @@ export default async function BlogPostPage({ params }: PageProps) {
         <header className="studio-rise mb-10">
           <Breadcrumbs items={[...crumbs.slice(0, -1), { name: post.title }]} />
           <div className="mb-5 flex flex-wrap gap-2">
-            {post.tags.map((tag) => (
-              <Link key={tag} href={`/blog/tag/${tagSlug(tag)}`} className="spell-chip rounded-full px-2.5 py-1 text-xs font-medium">
-                {tag}
-              </Link>
-            ))}
+            {post.tags.map((tag) =>
+              // Thin tag hubs are noindex: show the tag but don't link to them
+              getBlogPostsByTag(tagSlug(tag)).length >= MIN_INDEXABLE_TAG_POSTS ? (
+                <Link key={tag} href={`/blog/tag/${tagSlug(tag)}`} className="spell-chip rounded-full px-2.5 py-1 text-xs font-medium">
+                  {tag}
+                </Link>
+              ) : (
+                <span key={tag} className="spell-chip rounded-full px-2.5 py-1 text-xs font-medium">
+                  {tag}
+                </span>
+              ),
+            )}
           </div>
 
           <h1 className="font-display mb-5 text-4xl font-medium leading-[1.1] tracking-[-0.02em] text-foreground sm:text-5xl">
@@ -120,16 +126,23 @@ export default async function BlogPostPage({ params }: PageProps) {
           <Byline author={author} date={post.date} updated={post.updated} readingTime={post.readingTime} />
         </header>
 
+        {post.image && (
+          <figure className="studio-frame mb-10 rounded-2xl p-3 hover:transform-none">
+            <Image
+              src={post.image.src}
+              alt={post.image.alt}
+              width={post.image.width ?? 1600}
+              height={post.image.height ?? 900}
+              priority
+              sizes="(min-width: 768px) 68ch, 100vw"
+              className="aspect-video h-auto w-full rounded-md object-cover"
+            />
+          </figure>
+        )}
+
         {post.answer && <QuickAnswer answer={post.answer} />}
         {post.keyTakeaways.length > 0 && <KeyTakeaways items={post.keyTakeaways} />}
         {showToc && <TableOfContents items={toc} />}
-
-        {post.image && (
-          <div className="studio-frame mb-10 rounded-2xl p-3 hover:transform-none">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={post.image} alt={post.title} className="aspect-video w-full rounded-md object-cover" />
-          </div>
-        )}
 
         <div className="text-[17px] leading-[1.75] text-foreground sm:text-[18px]">{content}</div>
 

@@ -60,6 +60,11 @@ claims:
     source: 2
   - text: "In its June 2026 update, Meta said it would begin automatically detecting ads created or edited using third-party AI tools through industry-standard signals and would apply an AI info label in About this ad when detected."
     source: 3
+image:
+  src: /blog/make-facebook-ads-from-website/hero.jpg
+  alt: "Illustration of a product photo, headline and brand colours lifting out of a website and assembling into a Facebook ad"
+  width: 1600
+  height: 900
 ---
 
 To make Facebook ads from website content, choose a page with a clear offer, extract its benefits and visuals, and turn those ingredients into a focused ad. You can design it manually or use Komendly’s Ozzy to generate static and animated creatives from the URL. Then check the message against the destination page before publishing.

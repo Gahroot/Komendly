@@ -151,6 +151,11 @@ claims:
     source: 8
   - text: "Quickads offers managed creative services and a creative-plus-campaign-management option."
     source: 8
+image:
+  src: /blog/best-ai-ad-generator-small-business/hero.jpg
+  alt: "Illustration of an AI machine at a small shop counter printing a stack of ad creatives while a shopkeeper and customer look on"
+  width: 1600
+  height: 900
 ---
 
 Komendly is my pick for small businesses wanting website-to-ad static and animated creatives. Choose Creatify for URL-to-video and AI avatars,[^2] Canva for design control,[^5] or Pencil for text, image, and video assets.[^4] The best AI ad generator for small business depends on your required output, brand accuracy, budget, and editing time.

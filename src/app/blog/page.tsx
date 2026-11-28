@@ -1,6 +1,6 @@
 import { Metadata } from 'next'
 import Image from 'next/image'
-import { CATEGORIES, getAllTags, getBlogPosts } from '@/lib/blog'
+import { CATEGORIES, getBlogPosts, getPopularTags } from '@/lib/blog'
 import { blogJsonLd, breadcrumbJsonLd, graph } from '@/lib/seo/jsonld'
 import { BlogPostCard } from '@/components/blog-post-card'
 import { BlogTagPills } from '@/components/blog-tag-pills'
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 
 export default function BlogPage() {
   const posts = getBlogPosts()
-  const tags = getAllTags()
+  const tags = getPopularTags().map((t) => t.tag)
   const counts = Object.fromEntries(CATEGORIES.map((c) => [c.slug, posts.filter((p) => c.types.includes(p.type)).length]))
   const [featured, ...rest] = posts
 
@@ -49,7 +49,7 @@ export default function BlogPage() {
       </header>
 
       <CategoryNav counts={counts} />
-      {tags.length > 0 && <BlogTagPills tags={tags} active={null} />}
+      <BlogTagPills tags={tags} active={null} />
 
       {!featured ? (
         <div className="py-16 text-center">

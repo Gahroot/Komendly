@@ -131,6 +131,11 @@ claims:
     source: 8
   - text: "AdCreative.ai's pricing FAQ defines a credit as a download of a generated creative and says generation is unlimited."
     source: 8
+image:
+  src: /blog/icon-alternatives/hero.jpg
+  alt: "Illustration of two paths, an AI ad generator on one side and a faceless creator filming with a ring light on the other, comparing AI ad software with done-for-you UGC"
+  width: 1600
+  height: 900
 ---
 
 The best Icon alternatives depend on what you need next: Komendly for website-based static and animated ads, Creatify for product-link videos,[^3] Arcads for AI-actor creative,[^5] or AdCreative.ai for creative scoring.[^8] If your brief requires human creators filming your product, Icon's current service deserves consideration.[^9]

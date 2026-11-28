@@ -13,6 +13,7 @@ import { claimsLint } from '../claims.js';
 import { loadKnowledge, runtimeKnowledge } from '../knowledge.js';
 import { loadCompetitors, loadTopics, seedTopics, competitorFacts } from '../seed.js';
 import { BRAND, EDITORIAL, productFacts } from '../prompts.js';
+import { generateHeroImage } from '../images.js';
 
 export const draftsPerDay = (env = process.env) => Math.max(0, Number(env.DRAFTS_PER_DAY ?? 2));
 export const todayNY = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
@@ -48,7 +49,9 @@ export function buildPost(raw, { today, topic = {} }) {
     faq: (raw.faq || []).filter((f) => f && f.q && f.a).slice(0, 8).map((f) => ({ q: String(f.q), a: String(f.a) })),
     sources: (raw.sources || []).map((s, i) => ({ id: Number(s.id) || i + 1, title: String(s.title || ''), publisher: s.publisher ? String(s.publisher) : '', url: String(s.url || ''), accessed: today })),
     claims: (raw.claims || []).filter((c) => c && c.text).map((c) => ({ text: String(c.text), source: c.source ?? '' })),
-    body: String(raw.body || '').trim()
+    body: String(raw.body || '').trim(),
+    // Hero brief from the writer (not serialized; used once to generate the image)
+    ...(raw.image && typeof raw.image === 'object' && raw.image.scene && raw.image.alt ? { image_brief: { scene: String(raw.image.scene), alt: String(raw.image.alt) } } : {})
   };
 }
 
@@ -89,7 +92,8 @@ Problems: ${JSON.stringify(issues)}
 For an unsourced claim: cite a DIFFERENT real page you open with web search, or remove the statement from the body and claims.
 Current post JSON:
 ${JSON.stringify(post)}`, { env, db, job: 'draft', search: true });
-  return { ...buildPost(raw, { today, topic: { slug: post.slug, primary_keyword: post.primary_keyword, type: post.type, cta: post.cta, competitors: post.competitors } }) };
+  const next = buildPost(raw, { today, topic: { slug: post.slug, primary_keyword: post.primary_keyword, type: post.type, cta: post.cta, competitors: post.competitors } });
+  return { ...next, image_brief: next.image_brief || post.image_brief, ...(post.image ? { image: post.image } : {}) };
 }
 
 /** Rewrite from the gate's feedback (verdicts, unlisted statements, lint, dead sources). */
@@ -109,7 +113,7 @@ Unverifiable sources: ${JSON.stringify(dropped)}
 Current post JSON:
 ${JSON.stringify(post)}`, { env, db, job: 'draft', search: true });
   const next = buildPost(raw, { today: post.date, topic: { slug: post.slug, primary_keyword: post.primary_keyword, type: post.type, cta: post.cta, competitors: post.competitors } });
-  return { ...next, date: post.date, updated: post.updated || post.date };
+  return { ...next, date: post.date, updated: post.updated || post.date, ...(post.image ? { image: post.image } : {}) };
 }
 
 /** Next topic: resumable pending draft first, then open topics by priority (seed order), skipping duplicates. */
@@ -171,8 +175,12 @@ export async function draftOne({ db, env, log, d, knowledge, competitors }) {
     await db.query("UPDATE topics SET status = 'failed', updated_at = now() WHERE id = $1", [topic.id]);
     throw Object.assign(new Error(`only ${fin.post.sources.length} sources verified for ${post.slug}; refusing to open PR`), { retryable: false });
   }
-  const notes = fin.issues.length ? `\n\n## Automated checks (pre-gate)\n${fin.issues.map((i) => `- ${i}`).join('\n')}` : '';
-  const r = await d.openPr({ db, env, post: fin.post, fileText: serializePost(fin.post), dropped: fin.dropped, log, notes });
+  // Hero image (optional): generated once, committed in the same PR; any failure just ships the post without one.
+  const hero = fin.post.image ? null : await d.heroImage(fin.post, { env, log });
+  const final = hero ? { ...fin.post, image: hero.image } : fin.post;
+  const notes = (fin.issues.length ? `\n\n## Automated checks (pre-gate)\n${fin.issues.map((i) => `- ${i}`).join('\n')}` : '')
+    + (hero ? `\n\n**Hero image:** \`${hero.file.path}\` (alt: "${hero.image.alt}")` : '');
+  const r = await d.openPr({ db, env, post: final, fileText: serializePost(final), dropped: fin.dropped, log, notes, assets: hero ? [hero.file] : [] });
   await db.query("UPDATE topics SET status = 'drafted', post_slug = $2, updated_at = now() WHERE id = $1", [topic.id, fin.post.slug]);
   if (r.number && autoPublish(env)) {
     try { r.gate = await d.gate({ db, env, log, number: r.number }); }
@@ -181,13 +189,13 @@ export async function draftOne({ db, env, log, d, knowledge, competitors }) {
       else { r.gate = { error: e.message.slice(0, 500), retry: 'next hourly gate run' }; log.error(`[gate] PR #${r.number}: ${e.message}`); }
     }
   }
-  return { slug: fin.post.slug, ...r, issues: fin.issues, ...(duplicates.length ? { duplicates } : {}) };
+  return { slug: fin.post.slug, ...r, image: hero ? hero.image.src : null, issues: fin.issues, ...(duplicates.length ? { duplicates } : {}) };
 }
 
 export async function run({ db, env = process.env, log = console, deps = {} }) {
   if (!llmConfigured(env)) return { skipped: 'not configured: LLM_PROVIDER_ORDER must be codex' };
   if (!githubConfigured(env)) return { skipped: 'not configured: GITHUB_TOKEN' };
-  const d = { complete: completeJson, finalize: finalizePost, openPr: openPostPr, gate: gateOne, existing: existingArticles,
+  const d = { complete: completeJson, finalize: finalizePost, openPr: openPostPr, gate: gateOne, existing: existingArticles, heroImage: generateHeroImage,
     competitors: loadCompetitors, topics: loadTopics, knowledge: runtimeKnowledge, now: () => new Date(), ...deps };
   await seedTopics(db, await d.topics());
   const today = todayNY(d.now());

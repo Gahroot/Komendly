@@ -70,6 +70,11 @@ claims:
     source: 3
   - text: "Hootsuite’s Facebook and Instagram metrics documentation states that Clicks (all) can include link clicks, reactions, comments and shares."
     source: 3
+image:
+  src: /blog/facebook-ads-cost-small-business/hero.jpg
+  alt: "Illustration of gold coins flowing from a jar into a phone showing an ad, next to a calculator for planning a small business ad budget"
+  width: 1600
+  height: 900
 ---
 
 For Facebook ads, WordStream’s 2026 US benchmarks report **$0.60 per click for traffic campaigns** and **$27.39 per lead for leads campaigns**, as of November 2026.[^1] A small business should treat these as planning references, then set its budget using an affordable acquisition cost, a defined test goal, and separate creative and management expenses.

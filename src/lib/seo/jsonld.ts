@@ -160,7 +160,22 @@ export function faqJsonLd(faq: FaqItem[], pageUrl: string): JsonLd | null {
   }
 }
 
-export function blogPostingJsonLd(post: BlogPostMeta, author: Author, imageUrl: string): JsonLd {
+/** A bare URL, or a sized image (rendered as an ImageObject). */
+export type JsonLdImage = string | { url: string; width?: number; height?: number; caption?: string }
+
+function imageLd(image: JsonLdImage): string | JsonLd {
+  if (typeof image === 'string') return absoluteUrl(image)
+  const url = absoluteUrl(image.url)
+  return {
+    '@type': 'ImageObject',
+    url,
+    contentUrl: url,
+    ...(image.width && image.height ? { width: image.width, height: image.height } : {}),
+    ...(image.caption ? { caption: image.caption } : {}),
+  }
+}
+
+export function blogPostingJsonLd(post: BlogPostMeta, author: Author, image: JsonLdImage): JsonLd {
   const url = absoluteUrl(`/blog/${post.slug}`)
   const isComparison = post.type === 'comparison' || post.type === 'alternatives'
   const things = post.competitors.map((name) => ({ '@type': 'Thing', name }))
@@ -173,7 +188,7 @@ export function blogPostingJsonLd(post: BlogPostMeta, author: Author, imageUrl: 
     dateModified: post.updated,
     author: { '@type': 'Person', '@id': personId(author), name: author.name, url: authorUrl(author) },
     publisher: { '@type': 'Organization', '@id': ORG_ID, name: SITE_NAME, logo: { '@type': 'ImageObject', url: LOGO_URL } },
-    image: absoluteUrl(imageUrl),
+    image: imageLd(image),
     mainEntityOfPage: { '@type': 'WebPage', '@id': url },
     url,
     inLanguage: 'en',

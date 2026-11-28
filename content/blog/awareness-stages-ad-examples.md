@@ -78,6 +78,11 @@ claims:
     source: 2
   - text: "Joanna Wiebe recommends matching landing-page messaging to the visitor's awareness stage rather than sending every ad to the same landing page."
     source: 2
+image:
+  src: /blog/awareness-stages-ad-examples/hero.jpg
+  alt: "Illustration of five rising steps each holding a different ad card, representing ads for the five stages of awareness"
+  width: 1600
+  height: 900
 ---
 
 Stages of awareness ads change their opening message according to what the buyer already knows: the problem, possible solutions, or your product.[^1] For someone unfamiliar with the problem, begin with a relevant situation; for someone considering your product, answer their doubts; for someone ready to act, explain the offer.[^3] Below, you’ll find an example angle, headline, visual, and next step for each stage.

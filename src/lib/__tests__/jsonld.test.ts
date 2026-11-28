@@ -69,6 +69,15 @@ describe('feeds', () => {
     expect(rss).toContain('<title>A &amp; B</title>')
     expect(rss).toContain('<link>https://www.komendly.com/blog/komendly-vs-x</link>')
   })
+  it('hero image: ImageObject in JSON-LD and media:content in RSS', () => {
+    const image = { src: '/blog/komendly-vs-x/hero.jpg', alt: 'Illustration of two ad workbenches & a beam', width: 1600, height: 900 }
+    const ld = blogPostingJsonLd({ ...post, image }, resolveAuthor('Nolan Grout'), { url: image.src, width: 1600, height: 900, caption: image.alt })
+    expect(ld.image).toEqual({ '@type': 'ImageObject', url: 'https://www.komendly.com/blog/komendly-vs-x/hero.jpg', contentUrl: 'https://www.komendly.com/blog/komendly-vs-x/hero.jpg', width: 1600, height: 900, caption: image.alt })
+    const rss = buildRss([{ ...post, image }])
+    expect(rss).toContain('xmlns:media="http://search.yahoo.com/mrss/"')
+    expect(rss).toContain('<media:content url="https://www.komendly.com/blog/komendly-vs-x/hero.jpg" medium="image" type="image/jpeg" width="1600" height="900">')
+    expect(rss).toContain('Illustration of two ad workbenches &amp; a beam')
+  })
 })
 
 describe('first-touch attribution', () => {

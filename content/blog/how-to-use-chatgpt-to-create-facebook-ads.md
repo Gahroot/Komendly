@@ -124,6 +124,11 @@ claims:
     source: 4
   - text: "Meta documents that newly created ads enter a pending state and require approval before running."
     source: 5
+image:
+  src: /blog/how-to-use-chatgpt-to-create-facebook-ads/hero.jpg
+  alt: "Illustration of chat bubbles on a laptop producing ad cards that flow into a phone feed, showing an AI chat assistant used to create Facebook ads"
+  width: 1600
+  height: 900
 ---
 
 Give ChatGPT a factual business brief, ask for distinct Facebook ad angles and copy, then generate images or use a connected creative tool to make the files. ChatGPT supports ad-copy drafts and image creation.[^1][^2] Review the assets before publishing. Below, you’ll follow a prompt-only workflow first, then use Komendly’s custom connector to create finished ad packs from a website URL.

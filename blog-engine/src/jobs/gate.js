@@ -278,7 +278,7 @@ async function reviseInCheckout(dir, posts, g, texts, { env, deps, db, round, br
       lint: [...detail('claims lint').split('; '), ...detail('validator').split('; ')].filter(Boolean),
       dropped: detail('sources resolve').split(', ').filter(Boolean), completeImpl: deps.complete });
     const fin = await finalize({ ...next, slug, date: post.date }, { fetchImpl: deps.fetch });
-    const out = { ...fin.post, slug, date: post.date, published: false, status: 'draft', approved_by: '' };
+    const out = { ...fin.post, ...(post.image ? { image: post.image } : {}), slug, date: post.date, published: false, status: 'draft', approved_by: '' };
     await writeFile(file, serializePost(out));
     await db.query('UPDATE posts SET draft_md = $2, updated_at = now() WHERE slug = $1', [slug, serializePost(out)]);
     changed.push(slug);

@@ -86,6 +86,11 @@ claims:
     source: 4
   - text: "Pippit supports previewing generated videos and using Edit more to add captions, apply transitions, or refine camera movement."
     source: 4
+image:
+  src: /blog/animate-product-photos-for-ads/hero.jpg
+  alt: "Illustration of an unbranded product bottle lifting out of a still photo with motion trails into a vertical video ad frame"
+  width: 1600
+  height: 900
 ---
 
 To animate product photos for ads without filming, keep an accurate product photograph at the center and build a short sequence around it: reveal the benefit, introduce the offer, and finish with a clear action. Start with restrained text or background movement. Before publishing, compare the animation with the original photo and reject changes to the product’s appearance.

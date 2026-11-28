@@ -64,6 +64,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified: post.updated,
     changeFrequency: 'monthly',
     priority: 0.7,
+    ...(post.image ? { images: [post.image.src.startsWith('http') ? post.image.src : `${SITE_URL}${post.image.src}`] } : {}),
   }))
 
   const categoryPages: MetadataRoute.Sitemap = CATEGORIES.flatMap((c) => {
