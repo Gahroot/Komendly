@@ -62,7 +62,7 @@ export async function restorePaidAssets(ctx: JobContext, paid: string[], limit =
       if (typeof src !== "string" || (await db.adAsset.count({ where: { adId: src } })) === 0) continue;
     }
     const ok = await db.$transaction(async (tx) => {
-      const moved = await tx.ad.updateMany({ where: { id: ad.id, status: "ready" }, data: { status: "planned" } });
+      const moved = await tx.ad.updateMany({ where: { id: ad.id, status: "ready" }, data: { status: "planned", qcAttempts: 0 } }); // it passed QC once; give the re-render a fresh QC budget
       if (moved.count !== 1) return false;
       await enqueue(tx, { type: ad.kind === "motion" ? "render_motion" : "render_static", runId: ad.runId, adId: ad.id, workspaceId: ad.workspaceId, priority: priorityFor(false, 20), payload: { reason: "assets_expired_restore" } });
       return true;
