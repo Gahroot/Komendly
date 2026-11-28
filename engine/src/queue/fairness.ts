@@ -9,6 +9,19 @@
 // start work is boosted by type here rather than trusted to its enqueued priority.
 // A reserved slot lane (startLaneLimits) keeps capacity for start work when renders fill a worker.
 
+// - paid work outranks unpaid work everywhere (PAID_BOOST > every other boost combined): jobs of trial runs of
+//   workspaces that never paid, gift/nurture runs and locked bonus work (priority <= BONUS_FLOOR) are claimed only
+//   when no paid job is due. Run-less jobs (cleanup, studio, publishing) are not demoted. Within each tier the rules
+//   above apply unchanged; the reserved start lane still lets a trial's extract/plan start under paid load.
+
+export const PAID_BOOST = 20_000;
+/** Jobs at or below this raw priority are bonus/upsell work (BONUS_PRIORITY = -3000): never in the paid tier. */
+export const BONUS_FLOOR = -1000;
+/** CreditLedger reasons that make a workspace "paid at least once" (same rule as cleanup's paidWorkspaceIds). */
+export const PAID_LEDGER_REASONS = ["topup", "subscription_grant"] as const;
+/** AdRun.kind values that are free side runs (gift-policy.ts isFreeRun), never paid work even when isTrial=false. */
+export const FREE_RUN_KINDS = ["gift", "nurture"] as const;
+
 export const START_BOOST = 10_000;
 export const FIRST_AD_BOOST = 1_000;
 export const QC_BOOST = 2_000;

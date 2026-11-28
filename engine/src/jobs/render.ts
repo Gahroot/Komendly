@@ -22,6 +22,15 @@ import { renderedBody } from "../render/composed/prompt";
 import { BONUS_PRIORITY, bonusKindOf, fallbackOf, isLocked } from "./trial-fill";
 import { onBonusTerminal, storyFrame } from "./bonus";
 import { brandingFor } from "../growth/viral-branding";
+import { runTransientBudget, SnoozeJobError, withSnooze } from "./snooze";
+import { isPaidRun } from "./paid";
+
+/** A render module that failed to load (bad deploy, missing binary) is waited for (~1.5 h), not a dead ad. */
+const MODULE_WAIT = { counter: "moduleWaits", max: 8, baseMs: 60_000, capMs: 15 * 60_000 } as const;
+/** A bonus story waits for its source ad's image (in flight, or being restored after an asset sweep): ~1 day. */
+export const STORY_SOURCE_WAIT = { counter: "storySourceWaits", max: 60, baseMs: 60_000, capMs: 30 * 60_000 } as const;
+/** Paid runs get more QC attempts (LLM judge schema failures are not the ad's fault). */
+export const PAID_QC_MAX_ATTEMPTS = 5;
 
 /** Templates show body copy only up to this length (shortBody); longer bodies are shortened, not dropped. */
 export const BODY_FIT_MAX = 70;
@@ -137,7 +146,12 @@ export function motionBrief(bp: { audience?: string | null; mainOffer?: string |
   return { ...(bp?.audience ? { audience: bp.audience } : {}), ...(bp?.mainOffer ? { offer: bp.mainOffer } : {}), pains, facts };
 }
 
+/** render_static / render_motion: transient failures and "not ready yet" waits snooze (jobs/snooze.ts) instead of failing. */
 export async function renderJob(ctx: JobContext): Promise<unknown> {
+  return withSnooze(ctx, () => renderAd(ctx), { maxTransient: () => runTransientBudget(ctx.db, ctx.job.runId) });
+}
+
+async function renderAd(ctx: JobContext): Promise<unknown> {
   const { db, storage, job } = ctx;
   if (!job.adId) throw new PermanentJobError("render job without adId");
   const ad = await db.ad.findUnique({ where: { id: job.adId }, include: { run: { include: { brandProfile: true } } } });
@@ -166,7 +180,7 @@ export async function renderJob(ctx: JobContext): Promise<unknown> {
     let renderMeta: Record<string, unknown> | null = null;
     if (ad.kind === "motion") {
       const m = await loadMotionModule();
-      if (!m.ok) throw new PermanentJobError(m.error);
+      if (!m.ok) throw new SnoozeJobError(m.error, MODULE_WAIT);
       const res = await m.mod.renderMotionAd({
         spec,
         brand,
@@ -211,7 +225,7 @@ export async function renderJob(ctx: JobContext): Promise<unknown> {
       if (composed?.files) renderMeta = { ...renderMeta, bodyShown: Boolean(renderedBody(spec)) || !spec.body };
       if (composed?.files) files = composed.files;
       const m = composed?.files ? null : await loadStaticModule();
-      if (m && !m.ok) throw new PermanentJobError(m.error);
+      if (m && !m.ok) throw new SnoozeJobError(m.error, MODULE_WAIT);
       let cur = spec;
       for (let fit = 0; m?.ok; fit++) {
         try {
@@ -229,6 +243,8 @@ export async function renderJob(ctx: JobContext): Promise<unknown> {
           files = res.files;
           const tpl = (res as { template?: unknown }).template;
           if (typeof tpl === "string" && renderMeta) renderMeta = { ...renderMeta, template: tpl };
+          const imageError = (res as { imageError?: unknown }).imageError;
+          if (typeof imageError === "string" && renderMeta) renderMeta = { ...renderMeta, imageFallback: imageError.slice(0, 300) };
           // Record the background family so later ads in the run can spread across families.
           const reports = (res as { reports?: Array<{ field?: unknown; bodyShown?: unknown }> }).reports ?? [];
           const field = reports.find((r) => typeof r.field === "string")?.field;
@@ -287,6 +303,7 @@ export async function renderJob(ctx: JobContext): Promise<unknown> {
     if (renderMeta) renderMeta = { ...renderMeta, phases };
     log("info", "render phases", { id: job.id, adId: ad.id, runId: run.id, kind: ad.kind, ...phases });
     const cost = ctx.usage.reduce((a, u) => a + u.costMicros, 0);
+    const paid = await isPaidRun(db, run);
     // Re-check before touching the ad: another render may have taken over while this one ran.
     const late = await supersededReason(db, job, ctx.config.workerId);
     if (late) {
@@ -317,6 +334,7 @@ export async function renderJob(ctx: JobContext): Promise<unknown> {
         adId: ad.id,
         workspaceId: run.workspaceId,
         priority: locked ? BONUS_PRIORITY : priorityFor(run.isTrial, 30),
+        ...(paid && !locked ? { maxAttempts: PAID_QC_MAX_ATTEMPTS } : {}),
         payload: { durations: files.map((f) => ({ ratio: f.ratio, durationSec: f.durationSec ?? null })) },
       });
       return true;
@@ -336,18 +354,42 @@ export async function renderJob(ctx: JobContext): Promise<unknown> {
 
 interface StorySource { png: Buffer; template: string | null; frameOnly: boolean }
 
+/** True for a storage "object not found" error (the row outlived its file, e.g. after an asset sweep). */
+export function isMissingObject(e: unknown): boolean {
+  const o = e as { name?: unknown; Code?: unknown; $metadata?: { httpStatusCode?: unknown } } | null;
+  return o?.name === "NoSuchKey" || o?.name === "NotFound" || o?.Code === "NoSuchKey" || o?.$metadata?.httpStatusCode === 404;
+}
+
+/**
+ * What a bonus story can do about its source ad right now (pure): "use" its image, "wait" (source still rendering/in QC,
+ * or ready but its files are gone / being restored), or "gone" (source deleted or failed for good: no story possible).
+ */
+export function storySourceState(src: { status: string; assets: Array<{ mime: string; ratio: string }> } | null): "use" | "wait" | "gone" {
+  if (!src || src.status === "failed" || src.status === "failed_qc") return "gone";
+  if (src.status !== "ready") return "wait";
+  return src.assets.some((a) => a.mime.startsWith("image/") && a.ratio !== "poster" && a.ratio !== "preview") ? "use" : "wait";
+}
+
 /** Source of a bonus story: the approved ad's image, and its template when it can be re-rendered natively at 9:16. */
 async function storySource(ctx: JobContext, visualBrief: unknown): Promise<StorySource> {
   const srcId = (visualBrief as { bonusOf?: unknown } | null)?.bonusOf;
   if (typeof srcId !== "string") throw new PermanentJobError("bonus story without bonusOf");
   const src = await ctx.db.ad.findUnique({ where: { id: srcId }, include: { assets: true } });
-  const img = src?.assets.find((a) => a.mime === "image/png" && a.ratio !== "poster" && a.ratio !== "preview") ?? src?.assets.find((a) => a.mime.startsWith("image/") && a.ratio !== "poster" && a.ratio !== "preview");
-  if (!src || !img) throw new PermanentJobError("bonus story source has no image");
+  const state = storySourceState(src);
+  if (state === "gone") throw new PermanentJobError(`bonus story source ${src ? `ended ${src.status}` : "was deleted"}`);
+  if (state === "wait" || !src) throw new SnoozeJobError(`bonus story source ${srcId} has no image yet (${src?.status ?? "?"})`, STORY_SOURCE_WAIT);
+  const img = src.assets.find((a) => a.mime === "image/png" && a.ratio !== "poster" && a.ratio !== "preview") ?? src.assets.find((a) => a.mime.startsWith("image/") && a.ratio !== "poster" && a.ratio !== "preview");
+  if (!img) throw new SnoozeJobError(`bonus story source ${srcId} has no image yet`, STORY_SOURCE_WAIT);
   const vb = (src.visualBrief as { render?: { path?: unknown; template?: unknown }; spec?: { visual?: { generateImagery?: unknown } } } | null) ?? {};
   const template = typeof vb.render?.template === "string" ? vb.render.template : null;
   // Composed (AI image) or generated-imagery ads are re-framed from the same image: no new image generation.
   const frameOnly = vb.render?.path !== "template" || !template || vb.spec?.visual?.generateImagery === true;
-  return { png: await ctx.storage.get(img.storageKey), template, frameOnly };
+  const png = await ctx.storage.get(img.storageKey).catch((e: unknown) => {
+    // Row without its object (swept, restore pending): wait for the source's re-render, like a missing row.
+    if (isMissingObject(e)) throw new SnoozeJobError(`bonus story source ${srcId} file is missing`, STORY_SOURCE_WAIT);
+    throw e;
+  });
+  return { png, template, frameOnly };
 }
 
 async function framedStory(story: StorySource, workDir: string): Promise<{ files: Array<{ ratio: Ratio; path: string; mime: string; width: number; height: number; bytes: number }>; meta: Record<string, unknown> }> {

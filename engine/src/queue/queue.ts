@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import type { Db } from "../db";
 import type { JobType } from "../../../src/lib/ads/contracts";
 import { retryDelayMs } from "./backoff";
-import { AGE_CAP, AGE_STEP_SEC, DEFAULT_FAIRNESS, FIRST_AD_BOOST, QC_BOOST, START_BOOST, type FairnessTypes } from "./fairness";
+import { AGE_CAP, AGE_STEP_SEC, BONUS_FLOOR, DEFAULT_FAIRNESS, FIRST_AD_BOOST, FREE_RUN_KINDS, PAID_BOOST, PAID_LEDGER_REASONS, QC_BOOST, START_BOOST, type FairnessTypes } from "./fairness";
 
 export interface ClaimedJob {
   id: string;
@@ -40,6 +40,8 @@ export async function claimJobs(
   const start = [...fairness.start];
   const render = [...fairness.render];
   const qc = [...fairness.qc];
+  const freeKinds = [...FREE_RUN_KINDS];
+  const paidReasons = [...PAID_LEDGER_REASONS];
   const rows = await db.$queryRaw<ClaimedJob[]>`
     UPDATE "AdJob" j SET status = 'running', "lockedBy" = ${workerId}, "lockedAt" = now(), attempts = j.attempts + 1
     WHERE j.id IN (
@@ -48,6 +50,12 @@ export async function claimJobs(
         AND (${scopeRunId}::text IS NULL OR c."runId" = ${scopeRunId}::text)
       ORDER BY (
         c.priority
+        -- Paid tier (fairness.ts): everything except bonus work, free side runs and trials of never-paid workspaces.
+        + CASE WHEN c.priority <= ${BONUS_FLOOR} THEN 0
+            WHEN c."runId" IS NULL THEN ${PAID_BOOST}
+            WHEN EXISTS (SELECT 1 FROM "AdRun" pr WHERE pr.id = c."runId" AND pr.kind <> ALL(${freeKinds}::text[])
+              AND (pr."isTrial" = false OR EXISTS (SELECT 1 FROM "CreditLedger" l WHERE l."workspaceId" = pr."workspaceId" AND l.reason::text = ANY(${paidReasons}::text[]))))
+            THEN ${PAID_BOOST} ELSE 0 END
         + CASE WHEN c.type = ANY(${start}::text[]) AND NOT (c.payload ? 'replaceAdId') THEN ${START_BOOST} ELSE 0 END
         -- QC always outranks renders (short, gates readiness); the first ad's QC goes first of all QC.
         + CASE WHEN c.type = ANY(${qc}::text[]) THEN ${QC_BOOST}
@@ -111,8 +119,14 @@ export async function failJob(
   return dead ? "dead" : "failed";
 }
 
+/** ±20% jitter on a positive delay (0 stays 0), so jobs released together don't all wake at the same instant. */
+export function jittered(delayMs: number, random: () => number = Math.random): number {
+  return delayMs > 0 ? Math.round(delayMs * (0.8 + random() * 0.4)) : 0;
+}
+
 /** Put a job back without spending an attempt (e.g. provider not configured, shutdown). */
 export async function releaseJob(db: Db, id: string, delayMs: number, note?: string): Promise<void> {
+  delayMs = jittered(delayMs);
   await db.$executeRaw`
     UPDATE "AdJob" SET status = 'queued', attempts = GREATEST(attempts - 1, 0), "lockedBy" = NULL, "lockedAt" = NULL,
       "runAt" = now() + (${delayMs}::int * interval '1 millisecond'), "lastError" = COALESCE(${note ?? null}, "lastError")
@@ -160,6 +174,40 @@ export async function recoverOrphanedJobs(db: Db, selfWorkerId: string, deadMs: 
       "finishedAt" = CASE WHEN COALESCE((j.payload->>'restarts')::int, 0) + 1 >= ${MAX_RESTARTS} THEN now() ELSE NULL END
     WHERE j.status = 'running' AND j."lockedBy" IS NOT NULL AND j."lockedBy" <> ${selfWorkerId}
       AND NOT EXISTS (SELECT 1 FROM "EngineHeartbeat" h WHERE h.id = j."lockedBy" AND h."updatedAt" > now() - (${deadMs}::int * interval '1 millisecond'))`;
+}
+
+/**
+ * Snooze (Oban's `{:snooze, seconds}`): the handler can't make progress yet (transient provider/storage error, a
+ * source it depends on isn't ready) and wants to run again later WITHOUT spending an attempt or failing anything.
+ * The runner marks the current row succeeded when the handler returns, so the continuation is a fresh row with the
+ * same type/run/ad/priority/maxAttempts, payload + `patch` (the caller's wait counters), due after `delayMs`.
+ * `restarts` (crash counter of the old row) is not carried over.
+ */
+export async function snoozeJob(
+  db: Db | Prisma.TransactionClient,
+  job: Pick<ClaimedJob, "id" | "type" | "runId" | "adId" | "workspaceId" | "payload" | "maxAttempts">,
+  delayMs: number,
+  patch: Record<string, unknown>,
+  reason: string,
+  now: Date = new Date(),
+): Promise<string> {
+  const cur = await db.adJob.findUnique({ where: { id: job.id }, select: { priority: true } });
+  const { restarts: _restarts, ...payload } = job.payload;
+  const row = await db.adJob.create({
+    data: {
+      type: job.type,
+      runId: job.runId,
+      adId: job.adId,
+      workspaceId: job.workspaceId,
+      payload: { ...payload, ...patch, snoozedFrom: job.id } as Prisma.InputJsonValue,
+      priority: cur?.priority ?? 0,
+      maxAttempts: job.maxAttempts,
+      runAt: new Date(now.getTime() + Math.max(0, delayMs)),
+      lastError: `snoozed: ${reason}`.slice(0, 4000),
+    },
+    select: { id: true },
+  });
+  return row.id;
 }
 
 /** Engine-internal job types the web app never enqueues ("bonus": trial upsell, see jobs/bonus.ts). */

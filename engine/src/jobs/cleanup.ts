@@ -4,8 +4,9 @@ import { isBrandKey } from "../storage/keys";
 import { reapOrphans, reaperOptionsFromEnv } from "../queue/reaper";
 import type { JobContext } from "./context";
 import { purgeLeadsJob } from "./lead-retention";
-import { enqueue, priorityFor } from "../queue/queue";
+import { paidWorkspaceIds } from "./paid";
 import { bonusKindOf } from "./trial-fill";
+import { deliveryWatch, requeueAd } from "./delivery-watch";
 
 export async function cleanupJob(ctx: JobContext): Promise<unknown> {
   const { db, storage } = ctx;
@@ -25,17 +26,17 @@ export async function cleanupJob(ctx: JobContext): Promise<unknown> {
     await db.adAsset.updateMany({ where: { id: { in: rows.filter((r) => isBrandKey(r.storageKey)).map((r) => r.id) } }, data: { expiresAt: null } });
     deleted += keys.length;
   }
-  const restored = await restorePaidAssets(ctx, paid).catch(() => 0);
+  // Delivery guarantee watchdog: restores swept paid packs (was restorePaidAssets), re-queues lost renders, flags
+  // stuck/dead work and undelivered purchases, emails the owner (delivery-watch.ts).
+  const delivery = await deliveryWatch({ db, storage, now: ctx.now() }, paid).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
+  const restored = "byKind" in delivery ? (delivery.healedByKind.no_assets ?? 0) : 0;
   // Meta leads: 180-day retention (prd.md R6).
   const leads = await purgeLeadsJob(ctx).catch(() => null);
-  return { deleted, restored, ...reaped, leads };
+  return { deleted, restored, ...reaped, leads, delivery };
 }
 
 /** Workspaces that have paid at least once (a top-up such as the $9 unlock, or a plan grant). */
-export async function paidWorkspaceIds(db: JobContext["db"]): Promise<string[]> {
-  const rows = await db.creditLedger.findMany({ where: { reason: { in: ["topup", "subscription_grant"] } }, select: { workspaceId: true }, distinct: ["workspaceId"] });
-  return rows.map((r) => r.workspaceId);
-}
+export { paidWorkspaceIds } from "./paid";
 
 /** Expired assets, never those of a paying workspace. */
 export function expiredUnpaidWhere(now: Date, paid: string[]) {
@@ -61,13 +62,7 @@ export async function restorePaidAssets(ctx: JobContext, paid: string[], limit =
       const src = (ad.visualBrief as { bonusOf?: unknown } | null)?.bonusOf;
       if (typeof src !== "string" || (await db.adAsset.count({ where: { adId: src } })) === 0) continue;
     }
-    const ok = await db.$transaction(async (tx) => {
-      const moved = await tx.ad.updateMany({ where: { id: ad.id, status: "ready" }, data: { status: "planned", qcAttempts: 0 } }); // it passed QC once; give the re-render a fresh QC budget
-      if (moved.count !== 1) return false;
-      await enqueue(tx, { type: ad.kind === "motion" ? "render_motion" : "render_static", runId: ad.runId, adId: ad.id, workspaceId: ad.workspaceId, priority: priorityFor(false, 20), payload: { reason: "assets_expired_restore" } });
-      return true;
-    });
-    if (ok) n++;
+    if (await requeueAd(db, ad, ["ready"], "assets_expired_restore")) n++; // fresh QC budget: it passed QC once
   }
   return n;
 }

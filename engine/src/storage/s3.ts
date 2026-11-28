@@ -1,5 +1,5 @@
 // S3-compatible client for the Railway bucket (virtual-host style by default).
-import { DeleteObjectsCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectsCommand, GetObjectCommand, HeadBucketCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { isBrandKey } from "./keys";
 
@@ -10,6 +10,8 @@ export interface Storage {
   /** Deletes run objects; refuses brand-profile keys. */
   deleteRunObjects(keys: string[]): Promise<number>;
   ping(): Promise<void>;
+  /** HEAD: false only when the object is definitely gone (404); other errors throw. Optional so test fakes needn't implement it. */
+  exists?(key: string): Promise<boolean>;
 }
 
 export function createStorage(env: NodeJS.ProcessEnv = process.env): Storage {
@@ -47,6 +49,16 @@ export function createStorage(env: NodeJS.ProcessEnv = process.env): Storage {
     },
     async ping() {
       await s3.send(new HeadBucketCommand({ Bucket: bucket }));
+    },
+    async exists(key) {
+      try {
+        await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: AbortSignal.timeout(10_000) });
+        return true;
+      } catch (e) {
+        const err = e as { name?: string; $metadata?: { httpStatusCode?: number } };
+        if (err.name === "NotFound" || err.name === "NoSuchKey" || err.$metadata?.httpStatusCode === 404) return false;
+        throw e;
+      }
     },
   };
 }

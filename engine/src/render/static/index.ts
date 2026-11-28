@@ -56,6 +56,8 @@ export function bodyProbe(body: string | null | undefined): string | null {
 export interface DetailedStaticRenderResult extends StaticRenderResult {
   template: TemplateId;
   reports: RatioReport[];
+  /** Generated imagery failed (provider error/limit/moderation): the ad was rendered without it. */
+  imageError?: string;
 }
 
 const IMAGE_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".gif": "image/gif", ".avif": "image/avif" };
@@ -167,6 +169,30 @@ function siteDomain(brand: BrandKit): string | null {
   return null;
 }
 
+/**
+ * Generated imagery for a spec that asks for it. Image provider fallback: a failed generation (5xx after its retries,
+ * usage limit, moderation) must not cost the ad, so it returns no visual + the error and the ad is rendered with the
+ * brand's real imagery or a text layout instead. Only an abort propagates.
+ */
+export async function generatedVisual(
+  provider: StaticRenderInput["provider"],
+  spec: AdSpec,
+  palette: Palette,
+  ratios: Ratio[],
+  usage: UsageMeter[],
+  signal?: AbortSignal,
+): Promise<{ generated: Visual | null; imageError?: string }> {
+  if (!spec.visual.generateImagery) return { generated: null };
+  try {
+    const img = await provider.image({ prompt: buildImageryPrompt(spec, palette), size: imageSize(ratios), quality: "high", background: "opaque", signal });
+    usage.push(img.usage);
+    return { generated: { uri: `data:image/png;base64,${img.png.toString("base64")}`, hasFace: false, generated: true, fit: "cover" } };
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return { generated: null, imageError: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function renderStaticAdWith(browser: Browser, input: StaticRenderInput): Promise<DetailedStaticRenderResult> {
   const { spec, brand, ratios, workDir, provider, signal } = input;
   const logoInfo = brand.logoPath ? await analyzeLogo(brand.logoPath) : null;
@@ -175,12 +201,7 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
   const usage: UsageMeter[] = [];
   const { real, scene } = await pickVisuals(spec, brand);
 
-  let generated: Visual | null = null;
-  if (spec.visual.generateImagery) {
-    const img = await provider.image({ prompt: buildImageryPrompt(spec, palette), size: imageSize(ratios), quality: "high", background: "opaque", signal });
-    usage.push(img.usage);
-    generated = { uri: `data:image/png;base64,${img.png.toString("base64")}`, hasFace: false, generated: true, fit: "cover" };
-  }
+  const { generated, imageError } = await generatedVisual(provider, spec, palette, ratios, usage, signal);
 
   const sceneVisual = scene ?? generated;
   const anyVisual = real ?? generated;
@@ -288,7 +309,7 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
       await page.close();
     }
   }
-  return { files, usage, template, reports };
+  return { files, usage, template, reports, ...(imageError ? { imageError } : {}) };
 }
 
 export async function launchRenderBrowser(): Promise<Browser> {

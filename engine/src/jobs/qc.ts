@@ -22,6 +22,7 @@ import { BONUS_PRIORITY, countTypeAds, hedgeEnabled, isLocked, maxTypeAds, READY
 import { log } from "../log";
 import { onBonusTerminal } from "./bonus";
 import { markDeliveredAssets } from "../growth/viral-branding";
+import { isPaidRun } from "./paid";
 
 /** Intended copy for the vision check; says so when the layout omits the body by design (no false "body missing"). */
 export function intendedCopy(spec: { headline: string; body?: string; cta?: string }, visualBrief: unknown): string {
@@ -39,6 +40,20 @@ export function maxQcRerenders(run: { kind?: string | null }): number {
 }
 export const MAX_ASSET_BYTES = 30 * 1024 * 1024;
 export const MAX_VIDEO_SECONDS = 60;
+
+/** Technical check names (technicalChecks): a render failing any of these is never delivered nor "rescued". */
+export function isTechnicalCheck(name: string): boolean {
+  return /^(file|dims|size|duration)_/.test(name);
+}
+
+/**
+ * Paid-run rescue (pure): a paid static whose QC budget is spent gets ONE more render in safe template mode
+ * (typographic layout, no photo, no generated imagery) instead of going failed_qc, but only when every technical
+ * check passed and it has not had the rescue yet. The rescued render goes through full QC again.
+ */
+export function wantsPaidSafeFallback(o: { paid: boolean; kind: string; locked: boolean; alreadyRescued: boolean; failed: Check[] }): boolean {
+  return o.paid && o.kind === "static" && !o.locked && !o.alreadyRescued && o.failed.length > 0 && !o.failed.some((c) => isTechnicalCheck(c.name));
+}
 
 export interface Check {
   name: string;
@@ -195,7 +210,12 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
         },
       });
     }
-  } else if (ad.qcAttempts < maxQcRerenders(run)) {
+  } else if (ad.qcAttempts < maxQcRerenders(run) || (await rescuePaid(ctx, ad, run, spec, checks, facts, report))) {
+    if (ad.qcAttempts >= maxQcRerenders(run)) {
+      // Rescued by rescuePaid (safe template re-render queued): nothing else to do here.
+      await maybeFinalizeRun(db, run.id, now);
+      return { pass, failed: checks.filter((c) => !c.pass).map((c) => c.name), rescued: "safe_template" };
+    }
     const failed = checks.filter((c) => !c.pass);
     const feedback = failed.map((c) => `${c.name}: ${c.detail ?? "failed"}`).join("\n");
     // Fix the cause, not just re-render: rewrite copy and/or swap the image.
@@ -271,6 +291,55 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
   return { pass, failed: checks.filter((c) => !c.pass).map((c) => c.name) };
 }
 
+
+/**
+ * Paid run, QC budget spent: queue one safe template re-render (see wantsPaidSafeFallback). Returns true when queued.
+ * Copy failures are still revised (grounding/buyer-moment would fail the same words again).
+ */
+async function rescuePaid(
+  ctx: JobContext,
+  ad: { id: string; kind: string; visualBrief: unknown },
+  run: { id: string; workspaceId: string; isTrial: boolean; kind: string; extraction: unknown },
+  spec: ReturnType<typeof specFromAd>,
+  checks: Check[],
+  facts: Fact[],
+  report: Prisma.InputJsonValue,
+): Promise<boolean> {
+  const { db } = ctx;
+  const failed = checks.filter((c) => !c.pass);
+  const vb = (ad.visualBrief as Record<string, unknown> | null) ?? {};
+  const locked = isLocked(ad.visualBrief);
+  // Cheap pure gate first; the paid lookup only when it would matter.
+  if (!wantsPaidSafeFallback({ paid: true, kind: ad.kind, locked, alreadyRescued: vb.paidSafeFallback === true, failed })) return false;
+  if (!(await isPaidRun(db, run))) return false;
+  const ex = ExtractionSchema.safeParse(run.extraction);
+  const siblings = await db.ad.findMany({ where: { runId: run.id, kind: "static", id: { not: ad.id } }, select: { visualBrief: true } });
+  let next = typographicSpec(spec, siblings.map((s) => (s.visualBrief as { layout?: string } | null)?.layout ?? ""), ex.success ? ex.data.mainOffer : null);
+  const { copy } = classifyFailures(failed);
+  if (copy.length) next = await reviseCopy(ctx, next, copy, facts).catch(() => next);
+  const feedback = failed.map((c) => `${c.name}: ${c.detail ?? "failed"}`).join("\n");
+  const newCost = BigInt(Math.round(ctx.usage.reduce((a, u) => a + u.costMicros, 0)));
+  await db.$transaction(async (tx) => {
+    await tx.ad.update({
+      where: { id: ad.id },
+      data: {
+        status: "planned",
+        qcAttempts: { increment: 1 },
+        qcReport: report,
+        costMicros: { increment: newCost },
+        headline: next.headline,
+        hook: next.hook,
+        body: next.body ?? null,
+        cta: next.cta ?? null,
+        claims: next.claims as unknown as Prisma.InputJsonValue,
+        visualBrief: { ...vb, ...next.visual, spec: next, fallback: "type", paidSafeFallback: true } as unknown as Prisma.InputJsonValue,
+      },
+    });
+    await enqueue(tx, { type: "render_static", runId: run.id, adId: ad.id, workspaceId: run.workspaceId, priority: priorityFor(false, 25), payload: { qcFeedback: feedback, reason: "paid_safe_fallback" } });
+  });
+  log("info", "paid qc rescue: safe template re-render", { adId: ad.id, runId: run.id, failed: failed.map((c) => c.name) });
+  return true;
+}
 
 /** Instrumentation: log + event when a run reaches READY_MILESTONE ready pack ads (time-to-6 from confirm). */
 async function logReadyMilestone(db: JobContext["db"], run: { id: string; workspaceId: string; userId: string | null; isTrial: boolean; confirmedAt: Date | null }, now: Date): Promise<void> {

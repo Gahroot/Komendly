@@ -5,6 +5,17 @@ import { ExtractionSchema, type Extraction } from "../../../src/lib/ads/contract
 import type { BrandKit } from "../render/static/types";
 import type { Storage } from "../storage/s3";
 import { isBlankLogo, logoInk } from "./blank-logo";
+import { transientReason } from "../providers/errors";
+
+/**
+ * A brand file that can't be fetched is skipped (renderers use the wordmark/other assets), but only when it is really
+ * gone: a transient storage error (throttling, 5xx, network) is rethrown so the render retries instead of silently
+ * delivering a paid ad without its logo, fonts or photos.
+ */
+export function skipUnlessTransient(e: unknown): null {
+  if (transientReason(e)) throw e;
+  return null;
+}
 
 function asArray<T>(v: unknown): T[] {
   return Array.isArray(v) ? (v as T[]) : [];
@@ -29,20 +40,20 @@ export async function buildBrandKit(
     await writeFile(file, await storage.get(key));
     return file;
   };
-  const rawLogo = logoKey ? await fetchTo(logoKey).catch(() => null) : null;
+  const rawLogo = logoKey ? await fetchTo(logoKey).catch(skipUnlessTransient) : null;
   // A placeholder app icon (solid plate, almost no mark) is worse than no logo: renderers use the brand-name wordmark.
   const logoPath = rawLogo && isBlankLogo(await logoInk(rawLogo)) ? null : rawLogo;
   // Spec'd assets first, then the rest (renderers may pick alternates), capped at 8.
   const order = [...assets].sort((a, b) => Number(wantedAssetKeys.includes(b.key)) - Number(wantedAssetKeys.includes(a.key))).slice(0, 8);
   const local: BrandKit["assets"] = [];
   for (const a of order) {
-    const p2 = await fetchTo(a.key).catch(() => null);
+    const p2 = await fetchTo(a.key).catch(skipUnlessTransient);
     if (p2) local.push({ ...a, path: p2 });
   }
   const fontFiles: NonNullable<BrandKit["fontFiles"]> = [];
   for (const f of fonts) {
     if (f.sourceUrl?.startsWith("ws/")) {
-      const fp = await fetchTo(f.sourceUrl).catch(() => null);
+      const fp = await fetchTo(f.sourceUrl).catch(skipUnlessTransient);
       if (fp) fontFiles.push({ family: f.family, role: f.role, path: fp });
     }
   }
