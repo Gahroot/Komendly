@@ -20,7 +20,7 @@ export const PRIVATE_PATHS = [
 ] as const
 
 /** Crawlable but not worth indexing (auth forms, email confirmation): noindex via metadata/header, not robots.txt. */
-export const NOINDEX_PATHS = ['/login', '/register', '/ads/login', '/ads/signup', '/verify-email', '/r/', '/gift/'] as const
+export const NOINDEX_PATHS = ['/login', '/register', '/ads/login', '/ads/signup', '/verify-email', '/r/', '/gift/', '/demo-sites/'] as const
 
 /** Search and AI answer-engine crawlers explicitly welcomed on public pages. */
 export const ALLOWED_BOTS = [

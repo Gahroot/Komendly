@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { FBC_COOKIE, FIRST_TOUCH_COOKIE, FIRST_TOUCH_MAX_AGE, LAST_TOUCH_COOKIE, firstTouchFromUrl, serializeFirstTouch } from "@/lib/analytics/first-touch";
 import { ROUTE_HEADER, isRefusedForApiKey, parseBearer } from "@/lib/agent-keys/policy";
 import { assistantTouchUrl } from "@/lib/oauth/assistant-touch";
+import { demoSiteRewrite } from "@/lib/demo-sites";
 import { VISITOR_COOKIE } from "@/lib/offer-intel/cookie";
 import { ANON_ID_COOKIE, EXP_COOKIE, EXP_COOKIE_MAX_AGE, applyOverride, completeAssignments, parseAssignments, serializeAssignments } from "@/lib/analytics/experiments";
 
@@ -104,6 +105,7 @@ const publicPrefixes = [
   "/makeover", "/nominate", "/rescue", "/launch-gifts", "/giveaways", "/nonprofits", "/react", "/reviews-to-ads", "/challenge", "/vote", // Creative hub pages
   "/100-businesses", "/business-of-the-day", "/seasonal", "/approve/", "/showcase", // Public progress, BOTD, seasonal releases, approve links, opt-in showcases
   "/api/testimonials/price-survey", // Van Westendorp survey: anonymous /pricing visitors answer too (rate-limited)
+  "/demo-sites/",          // Static demo business sites (invented, noindex) that the /examples ads are made from
 ];
 
 // Routes that require active subscription (not just authentication)
@@ -117,6 +119,10 @@ const subscriptionRequiredApiPrefixes = [
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Demo business sites (invented, noindex): <slug>.komendly.com and /demo-sites/<slug> serve public/demo-sites/<slug>/index.html.
+  const demo = demoSiteRewrite(request.headers.get("host"), pathname);
+  if (demo) return NextResponse.rewrite(new URL(demo, request.url));
 
   // Personal API keys (agents): `Authorization: Bearer kmd_...` on /api/*. The route handler resolves the key
   // (getCurrentUser); here we refuse forbidden routes early and stamp the trusted route header it relies on.
