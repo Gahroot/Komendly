@@ -4,6 +4,8 @@ import { isBrandKey } from "../storage/keys";
 import { reapOrphans, reaperOptionsFromEnv } from "../queue/reaper";
 import type { JobContext } from "./context";
 import { purgeLeadsJob } from "./lead-retention";
+import { enqueue, priorityFor } from "../queue/queue";
+import { bonusKindOf } from "./trial-fill";
 
 export async function cleanupJob(ctx: JobContext): Promise<unknown> {
   const { db, storage } = ctx;
@@ -23,9 +25,10 @@ export async function cleanupJob(ctx: JobContext): Promise<unknown> {
     await db.adAsset.updateMany({ where: { id: { in: rows.filter((r) => isBrandKey(r.storageKey)).map((r) => r.id) } }, data: { expiresAt: null } });
     deleted += keys.length;
   }
+  const restored = await restorePaidAssets(ctx, paid).catch(() => 0);
   // Meta leads: 180-day retention (prd.md R6).
   const leads = await purgeLeadsJob(ctx).catch(() => null);
-  return { deleted, ...reaped, leads };
+  return { deleted, restored, ...reaped, leads };
 }
 
 /** Workspaces that have paid at least once (a top-up such as the $9 unlock, or a plan grant). */
@@ -37,4 +40,34 @@ export async function paidWorkspaceIds(db: JobContext["db"]): Promise<string[]> 
 /** Expired assets, never those of a paying workspace. */
 export function expiredUnpaidWhere(now: Date, paid: string[]) {
   return { expiresAt: { lt: now }, ...(paid.length ? { ad: { workspaceId: { notIn: paid } } } : {}) };
+}
+
+/**
+ * A paying workspace's ready ads whose files were already swept (e.g. someone paid $9 to unlock a pack
+ * older than the asset TTL) are re-rendered from their saved copy and design. Bonus stories wait until
+ * the ad they are framed from has its image back. Each ad is re-queued once (it leaves "ready").
+ */
+export async function restorePaidAssets(ctx: JobContext, paid: string[], limit = 40): Promise<number> {
+  if (!paid.length) return 0;
+  const { db } = ctx;
+  const ads = await db.ad.findMany({
+    where: { workspaceId: { in: paid }, status: "ready", assets: { none: {} } },
+    select: { id: true, kind: true, runId: true, workspaceId: true, visualBrief: true, run: { select: { isTrial: true } } },
+    take: limit,
+  });
+  let n = 0;
+  for (const ad of ads) {
+    if (bonusKindOf(ad.visualBrief) === "story") {
+      const src = (ad.visualBrief as { bonusOf?: unknown } | null)?.bonusOf;
+      if (typeof src !== "string" || (await db.adAsset.count({ where: { adId: src } })) === 0) continue;
+    }
+    const ok = await db.$transaction(async (tx) => {
+      const moved = await tx.ad.updateMany({ where: { id: ad.id, status: "ready" }, data: { status: "planned" } });
+      if (moved.count !== 1) return false;
+      await enqueue(tx, { type: ad.kind === "motion" ? "render_motion" : "render_static", runId: ad.runId, adId: ad.id, workspaceId: ad.workspaceId, priority: priorityFor(false, 20), payload: { reason: "assets_expired_restore" } });
+      return true;
+    });
+    if (ok) n++;
+  }
+  return n;
 }
