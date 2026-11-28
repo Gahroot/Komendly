@@ -62,7 +62,7 @@ test('draft: picks highest-priority open topic, skips duplicates, opens PR, gate
     openPr: async ({ post, fileText }) => { opened.push({ post, fileText }); await db.query("INSERT INTO posts (slug, status, kind, pr_number) VALUES ($1,'draft','new',3) ON CONFLICT (slug) DO UPDATE SET pr_number = 3", [post.slug]); return { number: 3 }; },
     gate: async () => ({ outcome: 'merged' }), now: () => new Date()
   };
-  const env = { GITHUB_TOKEN: 't', DRAFTS_PER_DAY: '1' };
+  const env = { GITHUB_TOKEN: 't', DRAFTS_PER_DAY: '1', BLOG_HERO_IMAGES: 'off' };
   const r = await draft.run({ db, env, log, deps });
   assert.equal(r.number, 3);
   assert.match(prompts[0], /Slug \(use exactly\): komendly-vs-adcreative-ai/);
@@ -72,7 +72,7 @@ test('draft: picks highest-priority open topic, skips duplicates, opens PR, gate
   const st = Object.fromEntries((await db.query('SELECT slug, status FROM topics')).rows.map((t) => [t.slug, t.status]));
   assert.equal(st['best-ai-video-testimonial-tools'], 'duplicate');
   assert.equal(st['komendly-vs-adcreative-ai'], 'drafted');
-  assert.equal(p.image, undefined, 'no FAL key -> no image');
+  assert.equal(p.image, undefined, 'hero images off -> no image');
   assert.match((await draft.run({ db, env, log, deps })).skipped, /daily quota/);
   assert.match((await draft.run({ db, env: {}, log, deps })).skipped, /GITHUB_TOKEN/);
 });

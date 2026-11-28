@@ -114,6 +114,11 @@ claims:
     source: 7
   - text: "Meta Blueprint documents combining hero creative and shoppable products in a single ad."
     source: 7
+image:
+  src: /blog/shopify-facebook-ads-strategy/hero.jpg
+  alt: "Illustration of a small online store of stacked product boxes with a target and ad cards in orbit, planning a store's Facebook ads strategy"
+  width: 1600
+  height: 900
 ---
 
 A practical **Shopify Facebook ads strategy** starts with connected accounts, verified purchase tracking, and a clear limit on what you can afford to pay for an order. My recommended starting point for a small store is one product offer, one simple sales campaign, and a few distinct creative concepts. Evaluate purchases against contribution margin before increasing spend.

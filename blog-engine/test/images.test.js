@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateHeroImage, heroBrief, heroImageConfigured } from '../src/images.js';
+import { generateHeroImage, heroBrief } from '../src/images.js';
 import { validatePost, imageIssues } from '../src/validator.js';
 import { parsePost, serializePost } from '../src/frontmatter.js';
 import { goodPost } from './fixtures.js';
@@ -8,36 +8,41 @@ import { goodPost } from './fixtures.js';
 const log = { log() {}, error() {} };
 const IMAGE = { src: '/blog/komendly-vs-adcreative-ai/hero.jpg', alt: 'Illustration of two ad workbenches side by side comparing AI ad generators', width: 1600, height: 900 };
 
-test('no FAL key -> no image, no network call', async () => {
-  assert.equal(heroImageConfigured({}), false);
+test('not logged in to Codex -> no image, no network call', async () => {
   let called = false;
-  assert.equal(await generateHeroImage(goodPost(), { env: {}, fetchImpl: async () => { called = true; }, log }), null);
+  assert.equal(await generateHeroImage(goodPost(), { env: {}, creds: null, fetchImpl: async () => { called = true; }, log }), null);
+  assert.equal(called, false);
+  assert.equal(await generateHeroImage(goodPost(), { env: { BLOG_HERO_IMAGES: 'off' }, creds: { token: 't' }, fetchImpl: async () => { called = true; }, log }), null);
   assert.equal(called, false);
 });
 
-test('generates the hero from the writer brief; reads the key at call time', async () => {
+test('generates the hero via Codex images (subscription), from the writer brief', async () => {
   const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, init });
-    if (url.startsWith('https://fal.run/')) return { ok: true, json: async () => ({ images: [{ url: 'https://cdn.example/x.png' }] }) };
-    return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
-  };
+  const fetchImpl = async (url, init) => { calls.push({ url, init }); return { status: 200, text: async () => JSON.stringify({ data: [{ b64_json: Buffer.from('png').toString('base64') }] }) }; };
   const post = { ...goodPost(), image_brief: { scene: 'two workbenches turning web pages into ad cards', alt: 'Illustration of two workbenches turning web pages into ad cards' } };
-  const r = await generateHeroImage(post, { env: { FAL_API_KEY: 'k' }, fetchImpl, encode: async () => Buffer.from('jpg'), log });
-  assert.equal(calls[0].init.headers.authorization, 'Key k');
+  const r = await generateHeroImage(post, { env: {}, creds: { token: 'tok', accountId: 'acc' }, fetchImpl, encode: async (b) => Buffer.concat([Buffer.from('jpg:'), b]), log });
+  assert.equal(calls[0].url, 'https://chatgpt.com/backend-api/codex/images/generations');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer tok');
+  assert.equal(calls[0].init.headers['chatgpt-account-id'], 'acc');
   const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.model, 'gpt-image-2');
   assert.match(body.prompt, /no text/i);
   assert.match(body.prompt, /two workbenches/);
-  assert.equal(body.aspect_ratio, '16:9');
-  assert.deepEqual(r.file, { path: 'public/blog/komendly-vs-adcreative-ai/hero.jpg', data: Buffer.from('jpg') });
+  assert.equal(r.file.path, 'public/blog/komendly-vs-adcreative-ai/hero.jpg');
+  assert.equal(r.file.data.toString(), 'jpg:png');
+  assert.equal(r.cost, 0);
   assert.deepEqual(r.image, { src: '/blog/komendly-vs-adcreative-ai/hero.jpg', alt: post.image_brief.alt, width: 1600, height: 900 });
   assert.deepEqual(imageIssues(r.image), []);
 });
 
-test('provider failure -> null (the post still ships)', async () => {
-  const fetchImpl = async () => ({ ok: false, status: 403, text: async () => 'Exhausted balance' });
-  assert.equal(await generateHeroImage(goodPost(), { env: { FAL_API_KEY: 'k' }, fetchImpl, log }), null);
-  assert.equal(await generateHeroImage(goodPost(), { env: { FAL_API_KEY: 'k' }, fetchImpl: async () => { throw new Error('timeout'); }, log }), null);
+test('5xx retried then succeeds; 4xx / network exhaustion -> null (the post still ships)', async () => {
+  let n = 0;
+  const flaky = async () => (++n < 3 ? { status: 502, text: async () => 'bad gateway' } : { status: 200, text: async () => JSON.stringify({ data: [{ b64_json: 'cG5n' }] }) });
+  const ok = await generateHeroImage(goodPost(), { env: {}, creds: { token: 't' }, fetchImpl: flaky, encode: async (b) => b, sleep: async () => {}, log });
+  assert.ok(ok); assert.equal(n, 3);
+  const refused = async () => ({ status: 429, text: async () => '{"error":{"type":"usage_limit_reached"}}' });
+  assert.equal(await generateHeroImage(goodPost(), { env: {}, creds: { token: 't' }, fetchImpl: refused, sleep: async () => {}, log }), null);
+  assert.equal(await generateHeroImage(goodPost(), { env: {}, creds: { token: 't' }, fetchImpl: async () => { throw new Error('timeout'); }, sleep: async () => {}, log }), null);
 });
 
 test('missing/unusable brief falls back to a topic scene with descriptive alt', () => {

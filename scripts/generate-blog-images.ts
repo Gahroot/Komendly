@@ -1,5 +1,7 @@
 /**
- * Blog hero image generator (FAL nano-banana-pro, ~$0.15/image at 2K).
+ * Blog hero image generator: Codex image generation (gpt-image-2) on the ChatGPT subscription, the same endpoint as the
+ * ads engine (engine/src/providers/codex-images.ts) and ezcoder's generate_image tool. No FAL. Reads ~/.codex/auth.json
+ * (or $CODEX_HOME/auth.json; log in with `codex login`), never prints or writes it.
  *
  * One on-brand 16:9 hero per post, saved as public/blog/<slug>/hero.jpg (1600x900, < 200 KB; JPG so it also works as
  * og:image / RSS media everywhere; next/image serves AVIF/WebP on the page),
@@ -8,13 +10,14 @@
  * The style prompt is mirrored in blog-engine/src/images.js; keep them in step.
  *
  * Usage:
- *   FAL_API_KEY=... npx tsx scripts/generate-blog-images.ts --all            # posts without an image block
- *   FAL_API_KEY=... npx tsx scripts/generate-blog-images.ts --slug=my-post --force
+ *   npx tsx scripts/generate-blog-images.ts --all            # posts without an image block
+ *   npx tsx scripts/generate-blog-images.ts --slug=my-post --force
  *   npx tsx scripts/generate-blog-images.ts --all --dry-run
  */
 import * as fs from 'fs'
 import * as path from 'path'
-import { fal } from '@fal-ai/client'
+import * as os from 'os'
+import { randomUUID } from 'crypto'
 import matter from 'gray-matter'
 import sharp from 'sharp'
 import { config } from 'dotenv'
@@ -76,22 +79,52 @@ export async function toHeroJpg(input: Buffer): Promise<Buffer> {
   throw new Error('could not get the hero under 200 KB')
 }
 
+function codexCreds(): { token: string; accountId?: string } {
+  const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')
+  const t = JSON.parse(fs.readFileSync(path.join(home, 'auth.json'), 'utf-8')).tokens ?? {}
+  if (!t.access_token) throw new Error('Codex not logged in (run `codex login`)')
+  return { token: t.access_token, accountId: t.account_id }
+}
+
+/** Codex image call; retries 5xx / network errors up to 4 times with jittered backoff (never 4xx). */
+export async function codexImagePng(prompt: string): Promise<Buffer> {
+  const { token, accountId } = codexCreds()
+  const version = '0.166.0'
+  const body = JSON.stringify({ prompt, background: 'opaque', model: 'gpt-image-2', quality: 'high', size: '1536x1024' })
+  const turnId = randomUUID()
+  for (let attempt = 0; ; attempt++) {
+    let res: Response, text: string
+    try {
+      res = await fetch('https://chatgpt.com/backend-api/codex/images/generations', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}`,
+          ...(accountId ? { 'chatgpt-account-id': accountId } : {}),
+          originator: 'codex_cli_rs', 'User-Agent': `codex_cli_rs/${version} (${os.type()} ${os.release()}; ${os.arch()})`,
+          version, 'x-codex-image-turn-id': turnId,
+        },
+        body, signal: AbortSignal.timeout(300_000),
+      })
+      text = await res.text()
+    } catch (e) {
+      if (attempt >= 4) throw e
+      await new Promise((r) => setTimeout(r, 500 * 2 ** attempt * (0.9 + Math.random() * 0.2)))
+      continue
+    }
+    if (res.status >= 500 && attempt < 4) { await new Promise((r) => setTimeout(r, 500 * 2 ** attempt * (0.9 + Math.random() * 0.2))); continue }
+    if (res.status < 200 || res.status >= 300) throw new Error(`codex image ${res.status}: ${text.slice(0, 200)}`)
+    const b64 = (JSON.parse(text) as { data?: { b64_json?: string }[] }).data?.map((d) => d.b64_json).find((x) => typeof x === 'string' && x.length > 0)
+    if (!b64) throw new Error('codex image returned no image (possibly moderation)')
+    return Buffer.from(b64, 'base64')
+  }
+}
+
 async function generate(slug: string, brief: Brief, dryRun: boolean): Promise<string> {
   const file = postFile(slug)
   if (!file) return `${slug}: no post file`
   const src = `/blog/${slug}/hero.jpg`
   if (dryRun) return `${slug}: [dry run] ${src}`
-  const key = process.env.FAL_API_KEY || process.env.FAL_KEY
-  if (!key) throw new Error('FAL_API_KEY not set')
-  fal.config({ credentials: key })
-  const result = await fal.subscribe('fal-ai/nano-banana-pro', {
-    input: { prompt: `${STYLE}\n\nScene: ${brief.scene}.`, aspect_ratio: '16:9', num_images: 1, resolution: '2K', output_format: 'png' },
-  })
-  const url = (result.data as { images?: { url: string }[] }).images?.[0]?.url
-  if (!url) throw new Error(`${slug}: no image returned`)
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`${slug}: download ${res.status}`)
-  const jpg = await toHeroJpg(Buffer.from(await res.arrayBuffer()))
+  const jpg = await toHeroJpg(await codexImagePng(`${STYLE}\n\nScene: ${brief.scene}.`))
   const out = path.join(PUBLIC_DIR, src)
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, jpg)
@@ -104,7 +137,7 @@ async function main() {
   const dryRun = args.includes('--dry-run')
   const force = args.includes('--force')
   const only = args.find((a) => a.startsWith('--slug='))?.slice(7)
-  const concurrency = Number(args.find((a) => a.startsWith('--concurrency='))?.slice(14) ?? 4)
+  const concurrency = Number(args.find((a) => a.startsWith('--concurrency='))?.slice(14) ?? 2)
   if (!only && !args.includes('--all')) {
     console.error('Use --all or --slug=<slug> (plus --force to regenerate, --dry-run to preview)')
     process.exit(1)
@@ -124,7 +157,7 @@ async function main() {
       catch (e) { failed++; console.error(`${slug}: FAILED ${(e as Error).message}`) }
     }
   }))
-  if (!dryRun) console.log(`Done. ${slugs.length - failed} generated, ${failed} failed, est. cost $${((slugs.length - failed) * 0.15).toFixed(2)}`)
+  if (!dryRun) console.log(`Done. ${slugs.length - failed} generated, ${failed} failed (Codex subscription, no per-image cost)`)
   if (failed) process.exit(1)
 }
 
