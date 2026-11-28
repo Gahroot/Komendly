@@ -33,10 +33,16 @@ export interface AdSample {
 }
 
 export const AD_SAMPLES: readonly AdSample[] = [
-  { src: "/ads/samples/maxteriors-ad-0.jpg", awareness: "problem_aware", angle: "Wanting holiday lights without another climb up the ladder", alt: "Maxteriors ad: I want the lights, not another trip up the ladder", tilt: "-0.6deg" },
-  { src: "/ads/samples/yaatuber-ad-6.jpg", awareness: "problem_aware", angle: "Realizing the important click is hard for viewers to see", alt: "Yaatuber ad: One tiny click. More editing.", tilt: "0.5deg" },
-  { src: "/ads/samples/maxteriors-ad-8.jpg", awareness: "solution_aware", angle: "Relief when the installation is no longer your unfinished job", alt: "Maxteriors ad: Your Govee lights are finally out of the box.", tilt: "-0.4deg" },
-  { src: "/ads/samples/yaatuber-ad-4.jpg", awareness: "problem_aware", angle: "Hesitating to commit to audio cleanup without hearing it", alt: "Yaatuber ad: Can I hear the cleanup before I commit?", tilt: "0.6deg" },
-  { src: "/ads/samples/maxteriors-ad-4.jpg", awareness: "problem_aware", angle: "Holiday decorating turning into untangling work", alt: "Maxteriors ad: You planned to decorate, not untangle lights", tilt: "-0.5deg" },
-  { src: "/ads/samples/yaatuber-ad-8.jpg", awareness: "solution_aware", angle: "Wanting to focus on teaching rather than planning zoom edits", alt: "Yaatuber ad: Keep your mind on what you're teaching.", tilt: "0.4deg" },
+  { src: "/ads/samples/ridgeback-ad-3.jpg", awareness: "problem_aware", angle: "Wanting a free roof inspection after a storm", alt: "Ridgeback Roofing ad: After the storm, book a free roof inspection", tilt: "-0.6deg" },
+  { src: "/ads/samples/maple-ad-2.jpg", awareness: "problem_aware", angle: "A chipped tooth that needs an emergency slot", alt: "Maple Lane Family Dental ad: A chipped tooth calls for an emergency dental slot", tilt: "0.5deg" },
+  { src: "/ads/samples/fernwood-ad-1.jpg", awareness: "problem_aware", angle: "Wanting to enjoy the yard instead of mowing it", alt: "Fernwood Yard & Garden ad: I'd rather sit outside than mow again", tilt: "-0.4deg" },
+  { src: "/ads/samples/coldfront-ad-3.jpg", awareness: "problem_aware", angle: "A furnace breaking down at dinnertime", alt: "Coldfront Heating & Air ad: Dinnertime is no time for a furnace breakdown", tilt: "0.6deg" },
+  { src: "/ads/samples/maxteriors-ad-0.jpg", awareness: "problem_aware", angle: "Wanting holiday lights without another climb up the ladder", alt: "Maxteriors ad: I want the lights, not another trip up the ladder", tilt: "-0.5deg" },
+  { src: "/ads/samples/saltwater-ad-5.jpg", awareness: "solution_aware", angle: "Comparing chemical peels across too many tabs", alt: "Saltwater Aesthetics med spa ad: Three tabs open and still comparing chemical peels?", tilt: "0.4deg" },
+  { src: "/ads/samples/gearhouse-ad-3.jpg", awareness: "problem_aware", angle: "The oil change still on the Saturday to-do list", alt: "Gearhouse Auto Repair ad: Saturday morning and the oil change is still on the list", tilt: "-0.6deg" },
+  { src: "/ads/samples/ridgeback-ad-2.jpg", awareness: "problem_aware", angle: "A dripping skylight that needs repair", alt: "Ridgeback Roofing ad: Can that dripping skylight be repaired?", tilt: "0.5deg" },
+  { src: "/ads/samples/coldfront-ad-2.jpg", awareness: "problem_aware", angle: "Warm air from the vents in summer", alt: "Coldfront Heating & Air ad: Does warm air mean it's time for AC repair?", tilt: "-0.4deg" },
+  { src: "/ads/samples/gearhouse-ad-4.jpg", awareness: "solution_aware", angle: "Seeing the price before approving a repair", alt: "Gearhouse Auto Repair ad: Can I see the price before approving AC repair?", tilt: "0.6deg" },
+  { src: "/ads/samples/maple-ad-3.jpg", awareness: "problem_aware", angle: "Putting off a dental checkup month after month", alt: "Maple Lane Family Dental ad: Another month passes with a dental checkup unbooked", tilt: "-0.5deg" },
+  { src: "/ads/samples/yaatuber-ad-6.jpg", awareness: "problem_aware", angle: "Realizing the important click is hard for viewers to see", alt: "Yaatuber ad: One tiny click. More editing.", tilt: "0.4deg" },
 ];

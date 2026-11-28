@@ -60,6 +60,7 @@ export default function ExamplesPage() {
               </li>
             ))}
           </ul>
+          <p className="mt-4 text-xs text-white/55">Made by Ozzy from real websites, including demo businesses we built to show more trades.</p>
           <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
             <CtaButton href="/free-ads">Get free ads</CtaButton>
             <Link href="/ad-examples" className="text-sm text-[var(--studio-gold)] underline-offset-4 hover:underline">Browse real customer ads by industry →</Link>
