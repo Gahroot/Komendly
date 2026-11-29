@@ -2,7 +2,7 @@
 // the engine on Fri 4 Dec 2026 12:00-18:00 America/Los_Angeles to unpaid ads users who signed up on or after 1 Oct 2026.
 // Fixed plain text (never the AI copywriter), no tracked links, Reply-To Nolan. Pure + no package imports (the engine
 // imports it; ../bfcm.ts is in engine/Dockerfile's COPY lines). Rules: no promised results, no invented numbers (all
-// prices/credits come from bfcm.ts), never "email verification required", never one-click Meta publishing.
+// prices/credits come from bfcm.ts), never "email verification required", never a claim of instant Meta publishing.
 import { BFCM_ENDS_AT, BFCM_UNLOCK_LINE, isBfcmActive } from "../bfcm";
 import type { LifecycleCandidate } from "./select";
 

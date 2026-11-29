@@ -22,6 +22,9 @@ import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { prisma } from "@/lib/prisma";
 import { serveVariantForVisitor } from "@/lib/offer-intel/server";
 import { ExposeOnMount } from "@/components/experiments/expose-on-mount";
+import { BfcmBanner } from "@/components/ads/bfcm-offer";
+import { BFCM_ENDS_AT, BFCM_UNLOCK_BONUS_CREDITS, isBfcmActive } from "@/lib/ads/bfcm";
+import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 
 export const metadata: Metadata = {
   title: { absolute: `Komendly — ${DREAM_HEADLINE}` },
@@ -45,6 +48,7 @@ export default async function HomePage() {
         <StudioHero signedIn={signedIn} variant={heroVariant} offer={offerExp?.payload ?? null} />
         {offerExp && <ExposeOnMount experimentKey="home_headline_outcome_vs_free_first" />}
         <div className="relative bg-[linear-gradient(180deg,#140818,#0c0820_30%)]">
+          {isBfcmActive() && <div className="px-4 pt-6"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} href="/black-friday" cta="Get my free ads" text={`Cyber Week: ${PUBLIC_OFFER.freeAds} free ads from your website, then the rest of your pack for $${UNLOCK_PACK.priceCents / 100} with ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits for new ads (normally ${UNLOCK_PACK.credits}).`} /></div>}
           <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 sm:pt-20">
             <TeamOffer hireHref={signedIn ? hirePath : `/ads/signup?next=${encodeURIComponent(hirePath)}`} freeHref="/#studio-url" spotsLeft={spotsLeft} />
           </section>
