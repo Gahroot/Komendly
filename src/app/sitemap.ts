@@ -15,6 +15,7 @@ import { loadAdlibReport } from '@/lib/growth/adlib-report-server'
 import { loadPublicCaseStudies } from '@/lib/growth/proof-server'
 import { benchmarkPath, benchmarkTrades, BENCHMARKS_BASE } from '@/lib/growth/organic/benchmarks'
 import { organicPaths } from '@/lib/growth/organic/registry'
+import { newGeneratorPages } from '@/lib/growth/organic/generators'
 import { CATEGORIES as TRADE_CATEGORIES, SEASONS, IDEAS_BASE, allAnglePages, ideasPath } from '@/lib/growth/trade-playbooks'
 
 function latest(dates: string[]): string | undefined {
@@ -22,6 +23,8 @@ function latest(dates: string[]): string | undefined {
 }
 
 import { GENERATED_TRADE_SLUGS } from '@/lib/growth/free-ads-trades'
+import { IG_SLUGS, instagramPath } from '@/lib/growth/instagram-trade-pages'
+import { SEASONAL_TRADES, seasonalTradePath } from '@/lib/growth/seasonal-trade-pages'
 
 export const revalidate = 3600
 
@@ -47,9 +50,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/ad-examples`, changeFrequency: 'weekly', priority: 0.7 },
     { url: `${SITE_URL}/tools`, changeFrequency: 'monthly', priority: 0.8 },
     { url: `${SITE_URL}/tools/competitor-ad-watch`, changeFrequency: 'monthly', priority: 0.7 },
+    { url: `${SITE_URL}/tools/review-video-ad`, changeFrequency: 'monthly', priority: 0.7 },
+    { url: `${SITE_URL}/tools/animated-video-ad`, changeFrequency: 'monthly', priority: 0.7 },
     { url: `${SITE_URL}/seasonal`, changeFrequency: 'monthly', priority: 0.6 },
     ...SEASONS.map((s) => ({ url: `${SITE_URL}/seasonal/${s.key}`, changeFrequency: 'monthly' as const, priority: 0.5 })),
+    ...SEASONAL_TRADES.map((x) => ({ url: `${SITE_URL}${seasonalTradePath(x.season, x.trade)}`, changeFrequency: 'monthly' as const, priority: 0.6 })),
+    ...IG_SLUGS.map((t) => ({ url: `${SITE_URL}${instagramPath(t)}`, changeFrequency: 'monthly' as const, priority: 0.7 })),
     ...FREE_TOOLS.map((t) => ({ url: `${SITE_URL}/tools/${t.slug}`, changeFrequency: 'monthly' as const, priority: 0.7 })),
+    // Generator pages with their own route (brand preview tools); ad-maker and ad-templates are listed above / in organicPaths
+    ...newGeneratorPages().map((g) => ({ url: `${SITE_URL}${g.path}`, changeFrequency: 'monthly' as const, priority: 0.7 })),
     // Only once the Chrome Web Store listing is live (the page is noindex until then).
     ...(CHROME_EXTENSION_URL ? [{ url: `${SITE_URL}${CHROME_EXTENSION_PATH}`, changeFrequency: 'monthly' as const, priority: 0.6 }] : []),
     { url: `${SITE_URL}/ad-of-the-week`, changeFrequency: 'weekly', priority: 0.6 },

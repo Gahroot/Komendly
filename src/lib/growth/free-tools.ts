@@ -8,7 +8,7 @@ export type FreeToolSlug =
   | "slogan-generator" | "hook-generator" | "caption-generator" | "cta-generator" | "hashtag-generator"
   | "testimonial-generator" | "google-review-reply-generator" | "promo-ad-generator" | "business-name-generator"
   | "ugc-script-generator" | "linkedin-ad-copy-generator" | "google-ads-headline-generator" | "youtube-ad-script-generator" | "ad-mockup-generator"
-  | "meta-ad-check";
+  | "meta-ad-check" | "meta-ads-audit" | "ad-score" | "competitor-ad-teardown";
 
 /** Job a tool does (hub grouping). */
 export type ToolGroup = "make" | "write" | "check" | "reviews" | "brand";
@@ -39,6 +39,8 @@ export const LEGACY_TOOL_SLUGS: Readonly<Record<string, FreeToolSlug>> = {
   "review-to-ad": "testimonial-generator",
   "ad-size-checker": "ad-size-guide",
   "hashtag-helper": "hashtag-generator",
+  "meta-ad-check": "meta-ads-audit",
+  "ad-copy-grader": "ad-score",
 };
 
 export const FREE_TOOLS: readonly FreeTool[] = [
@@ -52,20 +54,21 @@ export const FREE_TOOLS: readonly FreeTool[] = [
     slug: "ad-copy-generator", name: "Ad copy generator", group: "write", ai: true,
     description: "Describe your business and get Facebook and Instagram ad headlines, primary text and hooks, or Google Ads headlines and descriptions that fit the limits. Free, no sign-up.",
     blurb: "Headlines, primary text and hooks for Facebook and Instagram, or Google search ad copy.",
-    related: ["google-ads-headline-generator", "linkedin-ad-copy-generator", "ad-copy-grader"],
+    related: ["google-ads-headline-generator", "linkedin-ad-copy-generator", "ad-score"],
     faq: [
       { q: "Is the ad copy generator really free?", a: "Yes. No account, no card. There is a daily limit per visitor so the tool stays fast for everyone." },
       { q: "How long should a Facebook ad headline be?", a: "Aim for about 27-40 characters. Longer headlines get cut off on mobile feeds, so lead with the benefit." },
     ],
   },
   {
-    slug: "ad-copy-grader", name: "Ad copy grader", group: "check", ai: false,
-    description: "Paste your Facebook or Instagram ad headline and text and get an instant score out of 100 with concrete fixes: length, hook, clarity, call to action and more.",
-    blurb: "Paste your ad text, get a score out of 100 and the exact fixes that raise it.",
+    slug: "ad-score", name: "Ad score", group: "check", ai: false,
+    description: "Paste your Facebook or Instagram ad and get a score out of 100 on 4 direct-response rules (callout, concrete outcome, one call to action, plain words), plus one rewritten version in plain words. Free, 3 a day.",
+    blurb: "Score your ad on callout, outcome, one CTA and plain words, and get one rewrite.",
+    related: ["meta-ads-audit", "competitor-ad-teardown", "ad-copy-generator"],
     faq: [
-      { q: "How is the score calculated?", a: "Eight checks drawn from Meta's own guidance and what works for small-business ads: headline length, text length, a hook in the first line, a clear call to action, specific numbers, 'you' focus, readability and no all-caps shouting." },
-      { q: "Is my ad text saved?", a: "No. The grader runs entirely in your browser." },
-      { q: "What is a good score?", a: "80+ is ready to test. Below 60, fix the red items first." },
+      { q: "How is the score calculated?", a: "4 rules, 25 points each: a callout that says who the ad is for, a concrete outcome with one real detail, exactly one clear call to action, and plain words. The page shows each rule and the fact behind every point." },
+      { q: "Is my ad text saved?", a: "No. We score it and write the rewrite, then show both to you. We don't keep the text." },
+      { q: "Why only 3 a day?", a: "Each rewrite is written by AI, so we cap it at 3 per visitor per day to keep it free." },
     ],
   },
   {
@@ -206,14 +209,24 @@ export const FREE_TOOLS: readonly FreeTool[] = [
     ],
   },
   {
-    slug: "meta-ad-check", name: "Meta Ad Check", group: "check", ai: false,
-    description: "Paste your Facebook Page or website and get a free score of the Facebook and Instagram ads you run right now, from the public Meta Ad Library: live ads, oldest ad, format mix, tired ads and local rivals.",
-    blurb: "See your live Facebook ads the way the Meta Ad Library shows them, scored, with tired ads flagged.",
-    related: ["ad-copy-grader", "ad-maker"],
+    slug: "meta-ads-audit", name: "Meta ads audit", group: "check", ai: false,
+    description: "Paste your Facebook Page and get a free audit of the ads you run now, from the public Meta Ad Library: live ads, stale ads over 60 days, formats and offers, compared with your trade's benchmark, with a score and 3-5 fixes.",
+    blurb: "Audit your live Facebook ads against your trade's benchmark: score, stale ads and 3-5 fixes.",
+    related: ["competitor-ad-teardown", "ad-score", "ad-maker"],
     faq: [
-      { q: "Where does the data come from?", a: "Only from the public Meta Ad Library (active ads shown in the US). We don't log in to your account and don't see spend or results." },
-      { q: "Who sees my report?", a: "Only people with the private link. Reports are not indexed by search engines and rivals are never shown your score." },
-      { q: "Is the Meta Ad Check made by Meta?", a: "No. It is a free tool by Komendly that reads Meta's public Ad Library." },
+      { q: "Where does the data come from?", a: "Only from the public Meta Ad Library (active ads shown in the US) and Komendly's Ad Library snapshot of local advertisers. We don't log in to your account and don't see spend or results." },
+      { q: "Who sees my audit?", a: "Only you. The audit shows on your screen and is not published or indexed." },
+      { q: "Is this made by Meta?", a: "No. It is a free tool by Komendly that reads Meta's public Ad Library." },
+    ],
+  },
+  {
+    slug: "competitor-ad-teardown", name: "Competitor ad teardown", group: "check", ai: false,
+    description: "Paste a competitor's Facebook Page and see their live ads from the public Meta Ad Library: how many, how long each has run, formats, offers, hooks and buttons, plus a plain teardown of what works and what's missing. Free, 3 a day.",
+    blurb: "See a rival's live Facebook ads, how long each has run, and what they do well or miss.",
+    related: ["meta-ads-audit", "ad-score", "ad-maker"],
+    faq: [
+      { q: "Is it legal to look at a competitor's ads?", a: "Yes. Meta publishes every active ad in its public Ad Library so anyone can see it. We read that library; we don't log in to anyone's account." },
+      { q: "Who sees the teardown?", a: "Only you. We never publish it or show it to the competitor." },
     ],
   },
 ];

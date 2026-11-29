@@ -6,6 +6,7 @@ import { ADLIB_REPORT_PATH, leaderboardPath } from "@/lib/growth/adlib-report";
 import { ADLIB_SNAPSHOT, loadAdlibReport } from "@/lib/growth/adlib-report-server";
 import { BENCHMARKS_BASE, benchmarkPath, benchmarkTrades, describeDelta, tradeBenchmark } from "@/lib/growth/organic/benchmarks";
 import { breadcrumbJsonLd, graph } from "@/lib/seo/jsonld";
+import { GENERATED_TRADE_SLUGS } from "@/lib/growth/free-ads-trades";
 
 export const revalidate = 86400;
 export const dynamicParams = false;
@@ -41,6 +42,7 @@ export default async function Page({ params }: { params: Promise<{ trade: string
       <nav className="mt-8 flex flex-wrap gap-2 text-sm" aria-label="Related">
         {lb && <Link className={linkCls} href={leaderboardPath(t.slug)}>Longest-running {t.label.toLowerCase()} ads</Link>}
         {t.playbook && <Link className={linkCls} href={`/ad-examples/${t.playbook}`}>{t.label} ad examples</Link>}
+        {(t.slug === "roofers" || GENERATED_TRADE_SLUGS.includes(t.slug)) && <Link className={linkCls} href={`/free-ads/${t.slug}`}>Free Facebook ads for {t.label.toLowerCase()}</Link>}
         <Link className={linkCls} href={BENCHMARKS_BASE}>All trades</Link>
       </nav>
     </PageShell>

@@ -83,7 +83,7 @@ export default function OzzyStudioPage() {
               Tell Ozzy what you want. Get a <em className="italic text-[var(--studio-gold)]">scroll&#8209;stopping</em> video.
             </h1>
             <p className="studio-rise mt-5 max-w-xl text-pretty text-base text-muted-foreground sm:text-lg" style={{ ["--rise-delay" as string]: "160ms" }}>
-              Chat with Ozzy to make video ads, motion graphics and animations. Or edit your own footage with captions. Ask for changes in the chat.
+              One sentence in. A finished animated ad out, in your logo and colors. Or edit your own footage with captions. Ask for changes in the chat.
             </p>
             <div className="mt-6" aria-hidden><OzzyLazy size={112} perch="ledge" pose={{ form: "creator", expression: "happy", motion: "idle" }} /></div>
             <div className="studio-rise w-full max-w-2xl" style={{ ["--rise-delay" as string]: "240ms" }}>

@@ -9,6 +9,7 @@ import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import { FREE_TOOLS, TOOL_GROUPS } from "@/lib/growth/free-tools";
 import { RESOURCE_TOOLS } from "@/lib/growth/organic/registry";
+import { newGeneratorPages } from "@/lib/growth/organic/generators";
 import { toolCtaHref } from "@/lib/growth/free-tools-links";
 import { freeToolsEnabled } from "@/lib/growth/free-tools-server";
 import { breadcrumbJsonLd, freeToolJsonLd, graph } from "@/lib/seo/jsonld";
@@ -53,6 +54,15 @@ export default async function ToolsHub() {
                 </Link>
               </li>
             ))}
+            {group === "reviews" && (
+              <li>
+                <Link href="/tools/review-video-ad" className="studio-frame block h-full rounded-xl p-6 transition hover:brightness-110">
+                  <p className="font-display text-xl font-medium">Review video ad maker</p>
+                  <p className="mt-2 text-sm text-muted-foreground">Turn a real review from your website into a short animated video ad.</p>
+                  <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Video · free</p>
+                </Link>
+              </li>
+            )}
           </ul>
           </section>
           ))}
@@ -60,12 +70,21 @@ export default async function ToolsHub() {
         ) : (
           <p className="mx-auto mt-12 max-w-xl text-center text-muted-foreground">Our free tools are on a short break. Back soon! Ozzy can still make you free ads from your website.</p>
         )}
+        {on && <div className="mx-auto max-w-4xl"><section className="mt-14" aria-labelledby="gen-title">
+            <h2 id="gen-title" className="font-display text-2xl font-medium">Ad generators: see your ads first</h2>
+            <ul className="mt-5 grid gap-5 sm:grid-cols-2">
+              {newGeneratorPages().map((g) => (
+                <li key={g.slug}><Link href={g.path} className="studio-frame block h-full rounded-xl p-6 transition hover:brightness-110"><p className="font-display text-xl font-medium">{g.name}</p><p className="mt-2 text-sm text-muted-foreground">{g.blurb}</p><p className="mt-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Preview free · no sign-up</p></Link></li>
+              ))}
+            </ul>
+          </section></div>}
         <div className="mx-auto max-w-4xl"><section className="mt-14" aria-labelledby="more-title">
             <h2 id="more-title" className="font-display text-2xl font-medium">Planning and resources</h2>
             <ul className="mt-5 grid gap-5 sm:grid-cols-2">
               {RESOURCE_TOOLS.map((t) => (
                 <li key={t.slug}><Link href={`/tools/${t.slug}`} className="studio-frame block h-full rounded-xl p-6 transition hover:brightness-110"><p className="font-display text-xl font-medium">{t.name}</p><p className="mt-2 text-sm text-muted-foreground">{t.blurb}</p></Link></li>
               ))}
+              <li><Link href="/tools/animated-video-ad" className="studio-frame block h-full rounded-xl p-6 transition hover:brightness-110"><p className="font-display text-xl font-medium">Animated video ad maker</p><p className="mt-2 text-sm text-muted-foreground">One sentence in. A finished animated ad out, in your logo and colors.</p></Link></li>
               <li><Link href="/ad-copy-library" className="studio-frame block h-full rounded-xl p-6 transition hover:brightness-110"><p className="font-display text-xl font-medium">Ad copy library</p><p className="mt-2 text-sm text-muted-foreground">Curated headlines and ad text by trade.</p></Link></li>
               <li><Link href="/ad-inspiration" className="studio-frame block h-full rounded-xl p-6 transition hover:brightness-110"><p className="font-display text-xl font-medium">Ad inspiration search</p><p className="mt-2 text-sm text-muted-foreground">Search hooks, offers and headlines by trade.</p></Link></li>
               <li><Link href="/compare" className="studio-frame block h-full rounded-xl p-6 transition hover:brightness-110"><p className="font-display text-xl font-medium">Compare ad tools</p><p className="mt-2 text-sm text-muted-foreground">Sourced, fair comparisons with other ad creative tools.</p></Link></li>

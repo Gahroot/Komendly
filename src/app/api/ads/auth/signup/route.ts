@@ -15,6 +15,8 @@ import { KLY_COOKIE, sameInbox } from "@/lib/kly/claim";
 import { prisma } from "@/lib/prisma";
 import { linkKlyLeadAtSignup } from "@/lib/kly/attribution";
 import { claimOutboundGift } from "@/lib/kly/gift-claim";
+import { REVIEW_TOOL_COOKIE } from "@/lib/growth/review-video-tool";
+import { claimToolVideoAtSignup } from "@/lib/growth/review-video-tool-server";
 import { ANON_ID_COOKIE, EXP_COOKIE, parseAssignments } from "@/lib/analytics/experiments";
 import { normalizeTrade, TRADE_COOKIE } from "@/lib/ads/trade";
 import { tagWorkspaceTrade } from "@/lib/ads/trade-server";
@@ -72,6 +74,8 @@ export async function POST(request: NextRequest) {
       workspace,
       fp: fingerprintFrom(request),
     });
+    // Free review-video tool (/tools/review-video-ad set kmd_rv): the video joins this workspace. Never throws.
+    await claimToolVideoAtSignup(request.cookies.get(REVIEW_TOOL_COOKIE)?.value, workspace.id);
     // Ozzy Studio invite (/studio/invite/<token>): the friend gets 2 free videos. Never fails sign-up.
     const studioInvite = request.cookies.get(STUDIO_INVITE_COOKIE)?.value;
     if (studioInvite) await claimStudioInviteAtSignup({ token: studioInvite, user, workspace, fp: fingerprintFrom(request), friendIsNew: true });

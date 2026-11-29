@@ -2,7 +2,7 @@
 // Reward ladder (per contacted lead, in [0,1]): click 0.1 < positive reply 0.3 < signup 0.6 < paid 1.0 (+revenue).
 import type { Prisma } from "@prisma/client";
 import { AD_GOALS, AWARENESS_LEVELS } from "../../src/lib/ads/contracts";
-import { checkVariant, EMAIL_FORMATS, GIFT_TIMINGS, NOLAN_COPY, SEED_COPY, type CopyDimension, type GiftTiming } from "../../src/lib/ads/outbound/copy";
+import { checkVariant, EMAIL_FORMATS, GIFT_TIMINGS, NOLAN_COPY, NOLAN_SIGNOFF, SEED_COPY, type CopyDimension, type GiftTiming, type SeedCopy } from "../../src/lib/ads/outbound/copy";
 import type { Db } from "./db";
 import { partnerSeedArms, syncPartnerArms } from "./partner-segments";
 import { decide } from "./settings";
@@ -149,6 +149,20 @@ export function judgeArms(arms: readonly ArmStats[], minSamples = MIN_SAMPLES): 
 export const SEED_NICHES = NICHES.map((n) => n.niche);
 export const SEED_CITIES = METROS;
 
+/**
+ * Nov 29 rewrite ($100M Leads, cold outreach: personalize, big fast value, one ask; audit in
+ * docs/audit/cold-email-rewrite-2026-11-29.md). Each body opens with a callout (the lead's trade or city), then the
+ * concrete outcome (free ads from their website), then one easy ask. Timing "any": true whether the ad is pre-made or drawn when they open {link}. These run NEXT TO
+ * the q-* arms (kept live as the control), so the governor's no-positive window keeps counting from the q-* arms.
+ */
+export const NOV29_COPY: SeedCopy[] = [
+  // Callout (trade + city), then the concrete outcome (ads from their own site, first 10 free), then one easy ask.
+  { dimension: "body", key: "n29-found-you", timing: "any", template: ["I found {business} while looking up {niche} in {city}.", "", "I'm Nolan from Komendly. You get Facebook ads made from your own website, ready for you to post. Open this to see yours:", "", "{link}", "", "Your first 10 ads are free. No card needed.", "", "Want all 10? Reply yes.", "", NOLAN_SIGNOFF].join("\n") },
+  { dimension: "body", key: "n29-city-ad", timing: "any", template: ["For {niche} in {city}: Facebook ads made from the {business} website.", "", "{link}", "", "I'm Nolan from Komendly. You get ads you can post on Facebook today. Your first 10 are free. No card needed.", "", "Reply with the one job you want more of. I'll aim your next ads at it.", "", NOLAN_SIGNOFF].join("\n") },
+  { dimension: "body", key: "n29-facebook-q", timing: "any", template: ["Do people in {city} see {business} on Facebook?", "", "I'm Nolan from Komendly. We make Facebook ads for {niche} from their own website. Open this to see yours:", "", "{link}", "", "You get ads ready to post. Your first 10 are free. No card needed.", "", "Want them? Reply yes.", "", NOLAN_SIGNOFF].join("\n") },
+  { dimension: "subject", key: "n29-trade-city", timing: "any", template: "for {niche} in {city}" },
+];
+
 export interface SeedArm {
   dimension: Dimension;
   key: string;
@@ -157,7 +171,7 @@ export interface SeedArm {
 
 export function seedArms(): SeedArm[] {
   const out: SeedArm[] = [
-    ...SEED_COPY.filter((c) => !c.retired).map((c) => ({ dimension: c.dimension as Dimension, key: c.key, content: { template: c.template, ...(c.audience === "agency" ? { audience: "agency" } : {}), timing: c.timing } })),
+    ...[...SEED_COPY, ...NOV29_COPY].filter((c) => !c.retired).map((c) => ({ dimension: c.dimension as Dimension, key: c.key, content: { template: c.template, ...(c.audience === "agency" ? { audience: "agency" } : {}), timing: c.timing } })),
     // Gift made before the email (ad in the email) vs drawn live when the prospect opens the link (no AI spend on
     // the ~98% who never click, so volume isn't capped by the Codex plan).
     { dimension: "gift_timing", key: "prebuilt", content: { timing: "prebuilt" } },

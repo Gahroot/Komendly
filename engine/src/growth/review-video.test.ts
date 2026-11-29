@@ -41,3 +41,20 @@ describe.skipIf(!hasFfmpeg)("renders a real mp4 locally ($0)", () => {
     expect(statSync(out).size).toBeGreaterThan(10_000);
   }, 60_000);
 });
+
+describe("free tool render (review-video-ad)", () => {
+  const tool = { ...p, toolToken: "t".repeat(24), pasted: true, rating: null };
+  it("adds the komendly.com corner mark only to the preview, and a pasted review never says 'published on'", () => {
+    expect(buildScenes(tool).map((s) => s.svg).join("")).not.toContain("komendly.com</text>");
+    const marked = buildScenes(tool, { mark: true });
+    expect(marked.every((s) => s.svg.includes(">komendly.com</text></svg>"))).toBe(true);
+    const all = marked.map((s) => s.svg).join("");
+    expect(all).toContain("Customer review · acme.com");
+    expect(all).not.toContain("Review published on");
+  });
+  it("scales the preview down", () => {
+    const a = quoteVideoArgs(["a.png", "b.png"], [2, 2], "o.mp4", { width: 540, crf: 30 }).join(" ");
+    expect(a).toContain("[pre]scale=540:-2[vout]");
+    expect(a).toContain("-crf 30");
+  });
+});

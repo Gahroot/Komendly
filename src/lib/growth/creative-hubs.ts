@@ -189,6 +189,7 @@ const SEASON_WINDOWS: Record<string, { start: [number, number]; end: [number, nu
   "black-friday": { start: [11, 10], end: [12, 2] }, spring: { start: [2, 15], end: [5, 31] }, summer: { start: [5, 15], end: [8, 31] }, fall: { start: [8, 25], end: [11, 30] },
   winter: { start: [11, 25], end: [2, 28] }, "back-to-school": { start: [7, 10], end: [9, 10] }, "tax-season": { start: [1, 15], end: [4, 15] }, "new-year": { start: [12, 20], end: [1, 31] },
   "valentines-day": { start: [1, 25], end: [2, 14] }, "mothers-day": { start: [4, 20], end: [5, 14] }, "holiday-season": { start: [11, 20], end: [12, 25] },
+  "storm-season": { start: [3, 1], end: [11, 30] },
 };
 const md = (d: Date) => (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
 const inWin = (d: Date, w: { start: [number, number]; end: [number, number] }) => {

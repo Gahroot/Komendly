@@ -1,7 +1,7 @@
-import { ResourceToolPage, resourceMetadata } from "@/components/resources/tool-page";
+import { GeneratorPageView, generatorMetadata } from "@/components/tools/generator-page";
 
-export const revalidate = 3600;
-export const metadata = resourceMetadata("ad-templates");
+export const revalidate = 300;
+export const metadata = generatorMetadata("ad-templates");
 export default function Page() {
-  return <ResourceToolPage slug="ad-templates" />;
+  return <GeneratorPageView slug="ad-templates" />;
 }

@@ -3,7 +3,7 @@
 // names. Budgets are starting-test guidance only. Builders live in trade-playbooks.ts.
 
 export type TradeCategory = "home-services" | "health-beauty" | "auto" | "professional" | "food-events";
-export type SeasonKey = "black-friday" | "spring" | "summer" | "fall" | "winter" | "back-to-school" | "tax-season" | "new-year" | "valentines-day" | "mothers-day" | "holiday-season";
+export type SeasonKey = "black-friday" | "spring" | "summer" | "fall" | "winter" | "back-to-school" | "tax-season" | "new-year" | "valentines-day" | "mothers-day" | "holiday-season" | "storm-season";
 export type Ticket = "low" | "mid" | "high";
 export type TradeAction = "call" | "quote" | "book" | "visit" | "order";
 
@@ -43,7 +43,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     proof: ["your state license number and insurance", "drone or ladder photos from real jobs", "reviews that name the neighborhood"],
     formats: "Before/after photo pairs and a 15-second walk-the-roof or drone video. Lead forms suit replacements; a call button suits active leaks.",
     ticket: "high", action: "quote", peak: "Spring through fall, plus the days right after hail or wind storms in your area.",
-    seasonal: { spring: "Post-winter roof check: a free inspection with photos of anything that moved or cracked.", fall: "Fix it before the snow: book inspections while the weather still allows repairs.", "tax-season": "Point refund season at the repair people keep putting off; mention financing only if you really offer it.", "black-friday": "Lock this year's price for a spring install with a deposit, if your supplier pricing allows it." },
+    seasonal: { spring: "Post-winter roof check: a free inspection with photos of anything that moved or cracked.", fall: "Fix it before the snow: book inspections while the weather still allows repairs.", "tax-season": "Point refund season at the repair people keep putting off; mention financing only if you really offer it.", "black-friday": "Lock this year's price for a spring install with a deposit, if your supplier pricing allows it.", "storm-season": "Build a free-inspection ad before storms come. Switch it on the day after hail or high wind hits your area." },
     note: "After storms, skip scare tactics and never promise that insurance will pay. Say you'll document the damage with photos and let the homeowner decide." }),
   P({ slug: "plumbers", category: "home-services", term: "plumbing", services: ["leak and drain repair", "water heater repair and replacement", "sewer line work", "fixture installs"],
     hooks: ["Water where it shouldn't be? Turn off the main valve, then call.", "Cold shower again this morning?", "That slow drain is a warning, not a quirk.", "Upfront price before we start, every time."],
@@ -58,7 +58,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     proof: ["NATE-certified techs, if yours are", "brands you install and service", "reviews that mention how fast you came out"],
     formats: "A call-button ad for no-heat and no-AC repairs, a photo ad for tune-ups, and a short video of a tech explaining a replacement quote.",
     ticket: "high", action: "call", peak: "The first hot week of summer and the first cold snap of winter; shoulder seasons are for tune-ups and maintenance plans.",
-    seasonal: { spring: "AC tune-up before the first heat wave, with a set price and online booking.", summer: "Keep a no-AC repair ad ready to switch on during heat waves.", fall: "Furnace and heat pump tune-ups before the first cold night.", "black-friday": "Maintenance plan discount for the year, or a smart thermostat add-on with an install." },
+    seasonal: { spring: "AC tune-up before the first heat wave, with a set price and online booking.", summer: "Keep a no-AC repair ad ready to switch on during heat waves.", fall: "Furnace and heat pump tune-ups before the first cold night.", winter: "Keep a no-heat repair ad paused and switch it on the night the forecast drops below freezing.", "black-friday": "Maintenance plan discount for the year, or a smart thermostat add-on with an install." },
     note: "Mention rebates or tax credits only when you can name the program and the customer qualifies; programs change often." }),
   P({ slug: "electricians", category: "home-services", term: "electrician", services: ["panel upgrades", "EV charger installs", "lighting and fixtures", "troubleshooting and repairs"],
     hooks: ["Breaker trips every time the microwave runs?", "Bought an EV? Your garage needs a charger.", "Lights flicker when the AC kicks on?", "Old panel, new appliances: is it time?"],
@@ -161,7 +161,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     proof: ["ISA-certified arborist, if you have one", "insurance (customers ask)", "photos of careful removals near houses"],
     formats: "Short videos of a removal near a house, and before/after yard photos. Call buttons for storm damage.",
     ticket: "mid", action: "quote", peak: "Storm season, late winter dormant pruning and fall.",
-    seasonal: { spring: "Trim before storm season.", fall: "Remove dead limbs before winter weather.", winter: "Dormant-season pruning, often easier to schedule." } }),
+    seasonal: { spring: "Trim before storm season.", fall: "Remove dead limbs before winter weather.", winter: "Dormant-season pruning, often easier to schedule.", "storm-season": "Storm cleanup: fallen limbs and trees off the house, with photos for the homeowner's records." } }),
   P({ slug: "locksmiths", category: "home-services", term: "locksmith", services: ["home and car lockouts", "rekeying", "lock installs", "car key replacement"],
     hooks: ["Locked out? Here's what it costs before we drive over.", "Just moved in? Rekey every lock.", "Lost your only car key?", "Upgrade to a smart lock, installed today."],
     offers: ["a stated lockout service price range", "a rekey price per lock", "a new-homeowner rekey package"],
@@ -578,5 +578,6 @@ export const SEASONS: readonly SeasonDef[] = [
   { key: "new-year", name: "New Year", when: "late December through January", timing: "Start the week after Christmas.", occasion: "new-year" },
   { key: "valentines-day", name: "Valentine's Day", when: "February 14", timing: "Start 2 weeks before and stop when you're booked out.", occasion: "valentines-day" },
   { key: "mothers-day", name: "Mother's Day", when: "the second Sunday in May", timing: "Start 2 weeks before; most gift purchases happen in the last week.", occasion: "mothers-day" },
+  { key: "storm-season", name: "Storm season", when: "spring hail and wind storms through the end of hurricane season, March to November in much of the US", timing: "Build your storm ads before the season starts. Switch them on the day after a storm hits your area, and pause them when calls slow down." },
   { key: "holiday-season", name: "Holiday season", when: "Thanksgiving to New Year's Eve", timing: "Start in early November with booking and pre-order deadlines.", occasion: "christmas" },
 ];

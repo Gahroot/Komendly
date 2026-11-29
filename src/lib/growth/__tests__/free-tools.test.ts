@@ -11,7 +11,10 @@ describe("free tools registry", () => {
       expect(t.slug).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
       expect(t.faq.length).toBeGreaterThan(0);
     }
-    expect(getFreeTool("ad-copy-grader")?.ai).toBe(false);
+    expect(getFreeTool("ad-score")?.ai).toBe(false);
+    expect(getFreeTool("ad-copy-grader")).toBeUndefined();
+    expect(LEGACY_TOOL_SLUGS["meta-ad-check"]).toBe("meta-ads-audit");
+    expect(LEGACY_TOOL_SLUGS["ad-copy-grader"]).toBe("ad-score");
     expect(isFreeToolSlug("nope")).toBe(false);
     expect(isAiTool("ad-copy-generator")).toBe(true);
     expect(isAiTool("ad-size-guide")).toBe(false);

@@ -25,11 +25,17 @@ export type GroupBy = "channel" | "source" | "campaign" | "content";
 
 /** Which bucket a touch belongs to: Meta paid (fbclid or utm_source facebook/instagram/meta), blog, other UTM, organic content, referral, direct. */
 const CONTENT_LANDING = /^\/(ad-examples|blog|tools)(\/|$)/;
+/** Trade landing pages (/free-ads/<trade>, not /free-ads/from/<code>): the trade slug is the campaign. */
+const FREE_ADS_TRADE_LANDING = /^\/free-ads\/(?!from(?:\/|$))([a-z0-9-]+)\/?$/;
+export function freeAdsTradeLanding(landing: string | null | undefined): string | null {
+  return FREE_ADS_TRADE_LANDING.exec((landing ?? "").split(/[?#]/)[0] ?? "")?.[1] ?? null;
+}
 
 export function classifyTouch(t: FirstTouch | null | undefined): SourceKey {
   const source = t?.utm_source?.toLowerCase() ?? (t?.referrer ? t.referrer.toLowerCase() : "(direct)");
   // Organic content (no UTM, landed on a content page): the page is the campaign.
-  const contentPage = t && !t.utm_source && !t.utm_campaign && t.landing && CONTENT_LANDING.test(t.landing) ? t.landing : null;
+  const noUtm = t && !t.utm_source && !t.utm_campaign;
+  const contentPage = noUtm && t.landing && CONTENT_LANDING.test(t.landing) ? t.landing : noUtm ? freeAdsTradeLanding(t.landing) : null;
   const campaign = t?.utm_campaign ?? contentPage ?? "(none)";
   const content = t?.utm_content ?? "(none)";
   let channel: Channel = "direct";

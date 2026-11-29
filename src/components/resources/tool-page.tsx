@@ -58,7 +58,7 @@ export function ResourceToolPage({ slug }: { slug: ResourceSlug }) {
   );
 }
 
-function TemplateGrid() {
+export function TemplateGrid() {
   return (
     <div className="space-y-8">
       {TEMPLATE_LAYOUTS.map((l) => (

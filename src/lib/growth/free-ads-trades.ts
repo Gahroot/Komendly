@@ -32,8 +32,14 @@ export function freeAdsTrade(slug: string | null | undefined): FreeAdsTrade | nu
   return FREE_ADS_TRADES.find((t) => t.slug === slug) ?? null;
 }
 
-/** Trades with a generated /free-ads/<slug> page (roofers has its own hand-written page). */
-export const GENERATED_TRADE_SLUGS: readonly string[] = FREE_ADS_TRADES.filter((t) => t.slug !== "roofers").map((t) => t.slug);
+/** Newer /free-ads/<slug> pages for trades with Ad Library benchmark data (copy + data picks: free-ads-niche.ts). Not in the picker. */
+export const NICHE_TRADE_SLUGS: readonly string[] = [
+  "dentists", "cosmetic-dentists", "orthodontists", "med-spas", "botox-fillers", "laser-hair-removal", "chiropractors", "auto-repair",
+  "auto-detailing", "tire-shops", "window-tint", "car-dealerships", "personal-injury-lawyers", "solar-installers", "martial-arts", "yoga-pilates-studios",
+];
+
+/** Trades with a generated /free-ads/<slug> page (roofers has its own hand-written page). Also feeds the sitemap. */
+export const GENERATED_TRADE_SLUGS: readonly string[] = [...FREE_ADS_TRADES.filter((t) => t.slug !== "roofers").map((t) => t.slug), ...NICHE_TRADE_SLUGS];
 
 /** Picker options: top trades, then "other". */
 export function pickerOptions(): Array<{ value: string; label: string }> {

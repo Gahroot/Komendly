@@ -22,8 +22,11 @@ import "@/components/studio/studio.css";
 export const revalidate = 300;
 export const dynamicParams = false;
 
+/** Tools with their own static route folder (src/app/tools/<slug>/page.tsx): not rendered here. */
+const OWN_PAGE = new Set<string>(["meta-ads-audit", "ad-score", "competitor-ad-teardown", "ad-maker"]);
+
 export function generateStaticParams() {
-  return [...FREE_TOOLS.map((t) => t.slug), ...Object.keys(LEGACY_TOOL_SLUGS)].map((slug) => ({ slug }));
+  return [...FREE_TOOLS.map((t) => t.slug).filter((s) => !OWN_PAGE.has(s)), ...Object.keys(LEGACY_TOOL_SLUGS)].map((slug) => ({ slug }));
 }
 
 interface PageProps { params: Promise<{ slug: string }> }

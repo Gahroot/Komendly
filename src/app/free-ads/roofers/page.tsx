@@ -4,9 +4,11 @@ import Link from "next/link";
 import { Check, ExternalLink, Quote, ShieldCheck } from "lucide-react";
 import { TemplateAdCard } from "@/components/ad-examples/playbook-parts";
 import { DeviceCookie } from "@/components/ads/device-cookie";
+import { NicheAdvice, NicheDataBlock, NicheFaqBlock, NicheHowMade, NicheRealAds } from "@/components/ads/free-ads-niche-blocks";
 import { FreeAdsUrlForm } from "@/components/ads/free-ads-url-form";
 import { TradeCookie } from "@/components/ads/trade-cookie";
 import { TrackOnMount } from "@/components/analytics/track-on-mount";
+import { JsonLd } from "@/components/json-ld";
 import { fraunces } from "@/components/studio/fonts";
 import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioNav } from "@/components/studio/studio-nav";
@@ -19,13 +21,17 @@ import { autopilotOfferCopy } from "@/lib/ads/roofer-offer";
 import { ROOFERS } from "@/lib/ads/trade";
 import { ADLIB_REPORT_PATH, type AdlibReport } from "@/lib/growth/adlib-report";
 import adlibSnapshot from "@/lib/growth/adlib-report-data.json";
+import { nicheData, nichePage, nicheTitle, type NichePage } from "@/lib/growth/free-ads-niche";
 import { tradePage } from "@/lib/growth/trade-playbooks";
+import { breadcrumbJsonLd, faqJsonLd, graph } from "@/lib/seo/jsonld";
+import { absoluteUrl } from "@/lib/site";
 
 // Roofer landing page for the Free Ad Pack (Meta ads aimed at roofing company owners). Same pack, same form and the
 // same no-card terms as /free-ads; only the words and examples change. Static on purpose (publicly cacheable via the
 // next.config.ts marketing-pages rule). TradeCookie tags the visitor so sign-up records trade=roofers on the workspace.
+const NICHE = nichePage(ROOFERS) as NichePage;
 export const metadata: Metadata = {
-  title: `Free Facebook ads for roofing companies: ${FREE_TRIAL_ADS} ads from your website`,
+  title: nicheTitle(NICHE),
   description: `For roofing company owners. Paste your website. Get ${FREE_TRIAL_ADS} Facebook ads for your roofing company in a few minutes. Free, no card.`,
   alternates: { canonical: "/free-ads/roofers" },
   openGraph: { title: "A steady flow of homeowners asking for roof quotes, without you running Facebook ads", description: `${FREE_TRIAL_ADS} Facebook ads made from your roofing company's website. Free, no card.`, url: "/free-ads/roofers" },
@@ -46,6 +52,7 @@ const ROOFER_ROW = REPORT.byTrade.find((t) => t.slug === ROOFERS) ?? null;
 const ONE_AD_SHARE = ROOFER_ROW ? Math.round(100 - ROOFER_ROW.multiAdShare) : null;
 
 const EXAMPLES = tradePage(ROOFERS)?.examples ?? [];
+const DATA = nicheData(REPORT, ROOFERS);
 
 const STEPS = [
   { n: "1", t: "Paste your website", d: "Only the address. No forms, no design files." },
@@ -55,8 +62,7 @@ const STEPS = [
 
 const FAQ = [
   { q: "Is it free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You pay only if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
-  { q: "I'm not good with computers. Can I do this?", a: "Yes. If you can type your website address, you can do this. We do the design and the writing." },
-  { q: "Where can I run the ads?", a: "On Facebook, Instagram or anywhere you advertise. They come in the feed size. They're yours to use." },
+  ...NICHE.faq,
   { q: "Do I have to sign up for anything after?", a: "No. The free ads are yours either way. Want Ozzy's team to run them for you? That's a separate monthly plan. You can pick it later." },
 ];
 
@@ -99,6 +105,7 @@ export default function FreeAdsRoofersPage() {
   const offer = autopilotOfferCopy();
   return (
     <StudioRoot className={`${fraunces.variable} min-h-screen bg-[#0c0820]`}>
+      <JsonLd data={graph(breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Free ads", path: "/free-ads" }, { name: "Roofing companies", path: "/free-ads/roofers" }]), faqJsonLd(FAQ, absoluteUrl("/free-ads/roofers")))} />
       <DeviceCookie />
       <TradeCookie trade={ROOFERS} />
       <TrackOnMount event="landing_view" params={{ page: "free_ads_roofers", trade: ROOFERS }} />
@@ -137,6 +144,10 @@ export default function FreeAdsRoofersPage() {
           </section>
         )}
 
+        <NicheDataBlock data={DATA} />
+        <NicheRealAds data={DATA} who={NICHE.who} />
+        <NicheAdvice page={NICHE} />
+
         <section className="mx-auto max-w-5xl px-4 pb-14 sm:px-6" aria-labelledby="how-title">
           <h2 id="how-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">How it works</h2>
           <ol className="mt-6 grid gap-4 md:grid-cols-3">
@@ -169,14 +180,8 @@ export default function FreeAdsRoofersPage() {
           </div>
         </section>
 
-        <section className="mx-auto max-w-3xl px-4 pb-14 sm:px-6" aria-labelledby="faq-title">
-          <h2 id="faq-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Questions</h2>
-          <dl className="mt-6 space-y-6">
-            {FAQ.map((f) => (
-              <div key={f.q}><dt className="text-lg font-semibold">{f.q}</dt><dd className="mt-1 text-base text-foreground/80">{f.a}</dd></div>
-            ))}
-          </dl>
-        </section>
+        <NicheFaqBlock faq={FAQ} />
+        <NicheHowMade page={NICHE} data={DATA} />
 
         <section className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-24 text-center sm:px-6" aria-labelledby="close-title">
           <h2 id="close-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">See your roofing ads before you spend a cent</h2>

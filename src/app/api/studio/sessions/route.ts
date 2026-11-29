@@ -9,8 +9,10 @@ import { trackAdsEvent } from "@/lib/ads/events";
 import { DEVICE_COOKIE, fingerprintFrom } from "@/lib/ads/run";
 import { claimStudioFreeVideo, revokeStudioFreeVideos } from "@/lib/studio/abuse";
 import { forwardStudioFirstRender } from "@/lib/studio/analytics";
+import { STUDIO_TOOL_SLUG, STUDIO_TOOL_STARTER_ID, STUDIO_TOOL_MESSAGES } from "@/lib/studio/tool";
+import { studioToolCapState } from "@/lib/studio/tool-server";
 
-const Body = z.object({ starterId: z.string().max(40).optional(), prompt: z.string().max(8000).optional() });
+const Body = z.object({ starterId: z.string().max(40).optional(), prompt: z.string().max(8000).optional(), source: z.literal(STUDIO_TOOL_SLUG).optional() });
 
 function titleFrom(prompt: string | undefined, starterTitle: string | undefined): string {
   if (starterTitle) return starterTitle;
@@ -28,6 +30,9 @@ export async function POST(request: NextRequest) {
     const starter = STUDIO_STARTERS.find((s) => s.id === parsed.data.starterId);
     // Free-video abuse guard (one free video per person): blocked -> no free video, the first message hits the paywall.
     let freeVideo = !isPaidWorkspace(workspace) && workspace.studioFreeVideos > 0;
+    const fromTool = parsed.data.source === STUDIO_TOOL_SLUG;
+    // /tools/animated-video-ad: global daily cap on free runs it starts (STUDIO_TOOL_DAILY_CAP).
+    if (fromTool && freeVideo && (await studioToolCapState()).full) throw new AdsHttpError(429, "tool_cap", STUDIO_TOOL_MESSAGES.cap_reached);
     const guard = freeVideo ? await claimStudioFreeVideo({ workspaceId: workspace.id, userId: user.id, email: user.email, fp: fingerprintFrom(request) }) : null;
     if (guard && !guard.ok) {
       freeVideo = false;
@@ -39,11 +44,11 @@ export async function POST(request: NextRequest) {
         workspaceId: workspace.id,
         userId: user.id,
         title: titleFrom(parsed.data.prompt, starter?.title),
-        starterId: starter?.id ?? null,
+        starterId: fromTool ? STUDIO_TOOL_STARTER_ID : (starter?.id ?? null),
         freeVideo,
       },
     });
-    await trackAdsEvent("studio_session_started", { workspaceId: workspace.id, userId: user.id, props: { starterId: starter?.id, fromPrompt: !!parsed.data.prompt?.trim(), free: freeVideo } });
+    await trackAdsEvent("studio_session_started", { workspaceId: workspace.id, userId: user.id, props: { starterId: starter?.id, fromPrompt: !!parsed.data.prompt?.trim(), free: freeVideo, ...(fromTool ? { source: STUDIO_TOOL_SLUG } : {}) } });
     await forwardStudioFirstRender(workspace.id, user.id);
     const res = NextResponse.json({ session: sessionSummary(session), ...(guard && !guard.ok ? { freeBlocked: true, reason: guard.reason } : {}) }, { status: 201 });
     // The ads flow's first-party device cookie (fingerprint for the free-video guard); set it if /ads never did.

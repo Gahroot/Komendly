@@ -94,7 +94,13 @@ const publicPrefixes = [
   "/ad-inspiration",
   "/reports/",             // Public data reports (aggregate, anonymous; ISR daily) + their CSV downloads
   "/api/ad-check",         // Meta Ad Check (no sign-up): queue + poll by unguessable token (rate-limited, daily cap, kill switch sys_ad_check)
+  "/api/tools/animated-video-ad", // Free animated video ad tool (no sign-up): site + cap + queue check only, queues nothing (rate-limited, STUDIO_TOOL_DAILY_CAP)
+  "/api/tools/review-video", // Free /tools/review-video-ad (no sign-up): start + token-checked poll/preview; download checks the session itself (sys_review_video_tool, 2/IP/day, 1/domain, daily cap)
+  "/api/ad-teardown",      // Competitor ad teardown (no sign-up): queue + poll by unguessable token (3/IP/day, daily cap, kill switch sys_ad_check)
+  "/api/meta-ads-audit",   // Meta ads audit (no sign-up): queue + poll by unguessable token (3/IP/day, kill switch sys_ad_check)
+  "/api/ad-score",         // Ad score + one AI rewrite (no sign-up; 3/IP/day, kill switch sys_free_tools)
   "/api/free-tools",       // Free /tools (no sign-up): AI job queue + poll + usage beacon (rate-limited, daily cap, kill switch sys_free_tools)
+  "/api/free-tools/brand-preview", // /tools generator pages: website -> brand colors, logo, 3 ad drafts (no sign-up; per-IP + AI rate limits, sys_free_tools)
   "/shopify",              // Embedded Shopify admin app (App Bridge session token, no cookies; sys_shopify)
   "/api/shopify/",         // Shopify app API (session-token auth), HMAC-verified webhooks, health, signed open link
   "/api/integrations/jobber/", // Jobber app: OAuth authorize/callback (signed state + PKCE), HMAC-verified webhook, link (checks the session itself)

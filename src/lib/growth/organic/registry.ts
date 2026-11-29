@@ -43,7 +43,7 @@ export const RESOURCE_TOOLS: readonly ResourceTool[] = [
     faq: [{ q: "Is the budget a benchmark?", a: "No. It is a starting test size, because results depend on your market. Judge by your own cost per lead." }, { q: "Are my answers stored?", a: "No. The quiz runs in your browser." }] },
   { slug: "ad-templates", name: "Free ad templates", embeddable: false,
     description: "Download free editable ad templates (SVG) in square, portrait and Story sizes: big offer, photo with headline, customer review and event announcement. Works in Canva, Figma and Photopea.",
-    blurb: "12 editable SVG ad templates: offer, photo, review and event, in 3 sizes.",
+    blurb: "4 ad layouts filled with your logo, colors and words from your site. Free SVG downloads.",
     h1: "Free ad templates you can edit",
     intro: "Four layouts in the three sizes Facebook and Instagram use. The text is live, so open a file in Canva, Figma, Photopea or any vector editor, swap in your words and photo, and export.",
     tips: ["Replace every [bracket] with real details.", "Use your own photo and logo; keep one message per ad.", "Export a JPG or PNG for the ad manager."],

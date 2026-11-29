@@ -16,7 +16,7 @@ import { useUploads } from "./use-uploads";
 /** sessionStorage handoff: the new chat page sends this once on mount. */
 export const pendingKey = (id: string) => `studio-send:${id}`;
 
-export function StudioHome({ sessions, account, initialPrompt, initialRemix = null }: { sessions: SessionSummary[]; account: StudioAccountView; initialPrompt: string | null; initialRemix?: string | null }) {
+export function StudioHome({ sessions, account, initialPrompt, initialRemix = null, initialSource }: { sessions: SessionSummary[]; account: StudioAccountView; initialPrompt: string | null; initialRemix?: string | null; initialSource?: string }) {
   const router = useRouter();
   const [value, setValue] = useState("");
   const [starterId, setStarterId] = useState<string | undefined>();
@@ -25,12 +25,13 @@ export function StudioHome({ sessions, account, initialPrompt, initialRemix = nu
   const uploads = useUploads({ onError: (m) => toast.error(m) });
   const once = useRef(false);
 
-  const start = async (content: string, uploadIds: string[], starter?: string) => {
+  const start = async (content: string, uploadIds: string[], starter?: string, source?: string) => {
     setBusy(true);
     ozzy.emit({ type: "url:submit" });
-    const r = await api<{ session: SessionSummary }>("/api/studio/sessions", { body: { prompt: content, starterId: starter } });
+    const r = await api<{ session: SessionSummary }>("/api/studio/sessions", { body: { prompt: content, starterId: starter, ...(source ? { source } : {}) } });
     if (!r.ok) {
       setBusy(false);
+      setValue((v) => v || content);
       ozzy.emit({ type: "error", kind: "network" });
       return toast.error(r.error);
     }
@@ -43,7 +44,7 @@ export function StudioHome({ sessions, account, initialPrompt, initialRemix = nu
     if (initialRemix?.trim()) return;
     if (initialPrompt?.trim() && !once.current) {
       once.current = true;
-      void start(initialPrompt.trim(), []);
+      void start(initialPrompt.trim(), [], undefined, initialSource);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

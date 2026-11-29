@@ -30,6 +30,7 @@ export const GROWTH_SYSTEMS = [
   { key: "jobber", label: "Jobber App Marketplace", stage: "acquire", utmSource: "jobber", cycleMinutes: 7 * 24 * 60, silentAlertHours: 24 * 14 },
   { key: "ad_check", label: "Meta Ad Check grader", stage: "acquire", utmSource: "ad_check", cycleMinutes: 15, silentAlertHours: 72 },
   { key: "chrome_ext", label: "Chrome extension (Remake this ad)", stage: "acquire", utmSource: "chrome_ext", cycleMinutes: 24 * 60, silentAlertHours: 24 * 14 },
+  { key: "review_video_tool", label: "Free review-video tool (/tools/review-video-ad, $0 engine render)", stage: "acquire", utmSource: "review_video_tool", cycleMinutes: 24 * 60, silentAlertHours: 24 * 14 },
   { key: "ad_watch", label: "Competitor ad watch (weekly email)", stage: "acquire", utmSource: "ad_watch", cycleMinutes: 60, silentAlertHours: 24 * 14 },
   { key: "meta_results", label: "Weekly Meta results report", stage: "keep", utmSource: "meta_results", cycleMinutes: 60, silentAlertHours: 24 * 8 },
   { key: "lead_alerts", label: "Instant Meta lead alerts", stage: "keep", utmSource: "lead_alert", cycleMinutes: 60, silentAlertHours: 24 * 30 },

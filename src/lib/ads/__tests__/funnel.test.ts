@@ -158,3 +158,16 @@ describe("realVisits (visitor count: one real visitor per ad click per day)", ()
     expect(realVisits([...burst, { props: { anonId: "ok" }, createdAt: at("2026-11-08T15:00:00Z") }], new Set()).visits).toHaveLength(1);
   });
 });
+
+describe("free-ads trade landings", () => {
+  it("a /free-ads/<trade> first touch without UTM is organic with campaign = the trade", () => {
+    expect(classifyTouch({ referrer: "google.com", landing: "/free-ads/dentists" })).toEqual({ channel: "organic", source: "google.com", campaign: "dentists", content: "(none)" });
+    expect(classifyTouch({ landing: "/free-ads/plumbers/" })).toMatchObject({ channel: "organic", campaign: "plumbers" });
+    expect(classifyTouch({ fbclid: "x", landing: "/free-ads/roofers" })).toMatchObject({ channel: "meta_paid", campaign: "roofers" });
+  });
+  it("UTM still wins; /free-ads and /free-ads/from/<code> are not trades", () => {
+    expect(classifyTouch({ utm_source: "facebook", utm_campaign: "c1", landing: "/free-ads/roofers" })).toMatchObject({ channel: "meta_paid", campaign: "c1" });
+    expect(classifyTouch({ referrer: "google.com", landing: "/free-ads" })).toMatchObject({ channel: "referral", campaign: "(none)" });
+    expect(classifyTouch({ referrer: "google.com", landing: "/free-ads/from/abc" })).toMatchObject({ channel: "referral", campaign: "(none)" });
+  });
+});

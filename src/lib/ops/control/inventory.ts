@@ -30,7 +30,7 @@ const MARKERS: Record<string, string[]> = {
 };
 // Event-driven systems: no output is normal until the trigger happens.
 const CRON_OF: Record<string, string> = { revenue_digest: "/api/cron/revenue-digest", indexnow: "/api/cron/indexnow", content_queue: "/api/cron/content-queue", newsletter: "/api/cron/newsletter", funnel_monitor: "/api/cron/funnel-monitor", incidents: "/api/cron/ops-watchdog" };
-const IDLE_OK = new Set(["guarantee_watch", "cancel_save", "lead_alerts", "creative_outreach", "creative_publish", "checkout_recovery", "winback", "jobber", "zapier", "shopify", "chrome_ext", "agency_ops", "activation_rescue", "reactivation", "expansion", "proof", "data_report", "ops_digest", "exec_brief"]);
+const IDLE_OK = new Set(["guarantee_watch", "cancel_save", "lead_alerts", "creative_outreach", "creative_publish", "checkout_recovery", "winback", "jobber", "zapier", "shopify", "chrome_ext", "review_video_tool", "agency_ops", "activation_rescue", "reactivation", "expansion", "proof", "data_report", "ops_digest", "exec_brief"]);
 const REVENUE_CRITICAL = new Set(["checkout_recovery", "winback", "activation", "proof", "nurture", "cancel_save", "guarantee_watch", "funnel_monitor", "reliability", "review_gifts"]);
 
 export const SYSTEM_CAPABILITIES: Capability[] = GROWTH_SYSTEMS.map((s) => ({

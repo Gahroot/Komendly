@@ -25,6 +25,7 @@ import { Bullets, ChipLinks, Faq, PaidNote, TemplateAdCard } from "@/components/
 import { ADLIB_REPORT_PATH, leaderboardPath } from "@/lib/growth/adlib-report";
 import { loadAdlibReport } from "@/lib/growth/adlib-report-server";
 import { breadcrumbJsonLd, faqJsonLd, galleryPageJsonLd, graph } from "@/lib/seo/jsonld";
+import { instagramPathFor } from "@/lib/growth/instagram-trade-pages";
 import "@/components/studio/studio.css";
 
 // Programmatic SEO page per industry. Rendered for any known industry; noindex below MIN_INDEXABLE_INDUSTRY_ADS consented ads.
@@ -109,6 +110,7 @@ export default async function IndustryPage({ params }: PageProps) {
   const h1 = trade?.h1 ?? `Facebook ad examples for ${i.plural}`;
   const adlib = await loadAdlibReport();
   const adlibTrades = adlib.byTrade.filter((t) => t.playbook === i.slug);
+  const igPath = instagramPathFor(i.slug);
 
   return (
     <StudioRoot className={`${fraunces.variable} min-h-screen bg-[#0c0820]`}>
@@ -137,6 +139,7 @@ export default async function IndustryPage({ params }: PageProps) {
               Looking for Google ads? <a href="#google-ads" className="text-[var(--studio-gold)] hover:underline">See the search ad examples</a> or read the full guide to <Link href={googleCombo.path} className="text-[var(--studio-gold)] hover:underline">{googleCombo.entry.primaryQuery}</Link>.
             </p>
           )}
+          {igPath && <p className="mt-4 text-sm text-muted-foreground">On Instagram? See <Link href={igPath} className="text-[var(--studio-gold)] hover:underline">Instagram ad examples for {i.plural}</Link>: feed, Story and Reel ideas.</p>}
           {ads.length > 0 && <p className="mt-4 font-mono text-xs uppercase tracking-[0.14em] text-[var(--studio-gold)]">{ads.length} real {ads.length === 1 ? "ad" : "ads"} · shared with permission</p>}
           {ads.length === 0 && <HeroFreePack href={galleryCtaHref(i.slug, "hero")} />}
         </header>

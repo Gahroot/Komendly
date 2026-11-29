@@ -28,7 +28,7 @@ const TOOLS_FOR: Record<GalleryKind, string[]> = {
   platform: ["ad-size-checker", "ad-headline-generator", "caption-generator"],
   format: ["ad-size-checker", "hook-generator", "promo-ad-generator"],
   occasion: ["promo-ad-generator", "slogan-generator", "hook-generator"],
-  combo: ["ad-budget-calculator", "ad-headline-generator", "ad-copy-grader"],
+  combo: ["ad-budget-calculator", "ad-headline-generator", "ad-score"],
 };
 
 export function ctaHref(page: GalleryPageDef, content: string): string {
@@ -84,7 +84,7 @@ function mergeFaq(first: ReadonlyArray<{ q: string; a: string }>, rest: Readonly
 
 const chip = "inline-flex rounded-full border border-border px-3.5 py-1.5 text-sm text-muted-foreground transition-colors hover:border-[var(--studio-gold)] hover:text-foreground";
 
-export async function GalleryLanding({ pageKey }: { pageKey: string }) {
+export async function GalleryLanding({ pageKey, extraLinks = [] }: { pageKey: string; extraLinks?: ReadonlyArray<{ href: string; label: string }> }) {
   const d = await loadGalleryPageData(pageKey);
   if (!d) notFound();
   const { page, ads, content } = d;
@@ -179,6 +179,7 @@ export async function GalleryLanding({ pageKey }: { pageKey: string }) {
             <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">More ad examples</h2>
             <ul className="mt-4 flex flex-wrap gap-2">
               {industry && <li><Link href={`/ad-examples/${industry.slug}`} className={chip}>{industry.singular} ad examples</Link></li>}
+              {extraLinks.map((l) => <li key={l.href}><Link href={l.href} className={chip}>{l.label}</Link></li>)}
               {related.map((r) => <li key={r.key}><Link href={r.path} className={chip}>{anchorText(r.key, page.key)}</Link></li>)}
               <li><Link href="/ad-examples" className="inline-flex rounded-full px-3.5 py-1.5 text-sm text-[var(--studio-gold)] hover:underline">All ad examples</Link></li>
             </ul>
