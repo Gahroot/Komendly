@@ -52,7 +52,7 @@ export const SHARED_COPY = {
   exampleLabel: "Demo business. It is invented, and so is its website.",
   draftsAi: "Ozzy, our AI, wrote these drafts from your page. Check every fact before you run them.",
   draftsQuick: "Our AI was busy, so these drafts use the words on your page. Edit them to fit.",
-  publish: "You post the ads yourself in Meta Ads Manager, or connect your account and approve each one.",
+  publish: "You post the ads yourself in Meta Ads Manager. Our app shows you how, step by step.",
 };
 
 const P = (p: GeneratorPage) => p;
