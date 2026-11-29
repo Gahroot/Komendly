@@ -5,6 +5,7 @@
 import { ADS_GUARANTEE, ADS_PLANS, ADS_TOPUPS, LAUNCH_QUARTER, offerFirstPaymentCents } from "../billing-config";
 import { STUDIO_LAUNCH_OFFER } from "../../hub/money-model";
 import { STUDIO_INVITE, STUDIO_MAX_SECONDS, STUDIO_PRICE, STUDIO_STARTERS, STUDIO_UPLOAD_LIMITS } from "../../studio/contracts";
+import { WRITING_RULES } from "../../writing-style";
 import type { EmailCopy } from "./copy";
 import { isTestEmail, lastCappedSendAt, MIN_GAP_MS, spreadSlot, TRANSACTIONAL_KINDS } from "./select";
 
@@ -257,7 +258,9 @@ Hard rules:
 - Prices: only the exact prices given in FACTS. No percentages, no coupons.
 - No links or URLs in the text (buttons are added for you). No emojis. No ALL CAPS.
 - Total words across paragraphs: at most 110. 2 to 4 short paragraphs; the first is a greeting line using the first name if given.
-- Never create urgency that isn't in FACTS.`;
+- Never create urgency that isn't in FACTS.
+
+${WRITING_RULES}`;
 
 export function buildStudioCopyPrompt(ctx: StudioCopyContext, now: Date): string {
   const left = ctx.offerClosesAt ? Math.max(0, Math.round((ctx.offerClosesAt.getTime() - now.getTime()) / H)) : null;

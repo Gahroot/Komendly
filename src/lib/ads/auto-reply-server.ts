@@ -5,6 +5,7 @@ import { sendAdsMail } from "./mailer";
 import { reviewGate, type TextFn } from "@/lib/growth/review-gate";
 import { gatewayText } from "@/lib/ai-gateway/client";
 import { kbAnswer } from "@/lib/ops/kb";
+import { withWritingRules } from "@/lib/writing-style";
 import { getSelfRefundEligibility } from "./self-refund";
 import { ANSWER_FACTS, AUTO_HEADER, buildAutoReply, CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, classifyByRules, guardrailBlock, loopSkipReason, needsHuman, parseCategory, repliesTo, SENDER_WINDOW_MS, threadKey, type ReplyCategory } from "./auto-reply";
 
@@ -73,7 +74,7 @@ export async function handleAutoReply(r: InboundReply, text: TextFn = webText): 
     if (category === "how_to" || category === "interested" || category === "objection") {
       // Deterministic knowledge-base answer first (src/lib/ops/kb.ts, facts from public-offer.ts); the model only answers what the KB does not cover.
       ctx.answer = kbAnswer(r.text)?.answer.slice(0, 600) ?? await text({
-        system: "You write ONE short paragraph (max 60 words, plain text, no greeting, no sign-off, no links) answering a customer's email as Nolan, Komendly's founder. Warm, honest. Use ONLY the facts given. Never promise leads, sales or results. If unsure, say you'll check.",
+        system: withWritingRules("You write ONE short paragraph (max 60 words, plain text, no greeting, no sign-off, no links) answering a customer's email as Nolan, Komendly's founder. Warm, honest. Use ONLY the facts given. Never promise leads, sales or results. If unsure, say you'll check."),
         prompt: `FACTS:\n${ANSWER_FACTS}\n\nTheir email:\n${r.text.slice(0, 2000)}`,
       }).then((x) => x.text.trim().slice(0, 600) || null).catch(() => null);
     }
@@ -81,7 +82,7 @@ export async function handleAutoReply(r: InboundReply, text: TextFn = webText): 
     if (!body) return { ...out, skipped: "nothing to send" };
 
     const gate = await reviewGate(text, { system: "inbound_auto_reply", kind: "email", itemKey: `reply:${r.emailId}`, content: body, facts: ANSWER_FACTS });
-    await prisma.adsEvent.create({ data: { name: "review_gate", props: { system: "inbound_auto_reply", kind: "email", itemKey: `reply:${r.emailId}`, approved: gate.approved, reasons: gate.verdict.reasons, attempt: 1 } } }).catch(() => {});
+    await prisma.adsEvent.create({ data: { name: "review_gate", props: { system: "inbound_auto_reply", kind: "email", itemKey: `reply:${r.emailId}`, approved: gate.approved, reasons: gate.verdict.reasons, attempt: 1, ...(gate.style.length ? { style: gate.style } : {}) } } }).catch(() => {});
     if (!gate.approved || !gate.content) return { ...out, skipped: "review gate blocked" };
 
     const subject = `Re: ${r.subject.replace(/^\s*((re|fw|fwd)\s*:\s*)+/i, "").trim() || "your message"}`.slice(0, 200);

@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import { getPlan, ADS_GUARANTEE } from "../ads/billing-config";
 import type { EmailCopy } from "../ads/lifecycle/copy";
 import { isTestEmail } from "../ads/lifecycle/select";
+import { WRITING_RULES } from "../writing-style";
 
 export const WINBACK_SYSTEM = "winback" as const;
 export type Billing = "ads" | "testimonials";
@@ -341,7 +342,9 @@ export function winbackCopyContext(c: WinbackCase, step: WinbackStep, o: { first
 
 export const WINBACK_MAX_SUBJECT = 60;
 export const WINBACK_COPY_SYSTEM = `You write short, plain, kind emails for Komendly to customers whose card payment failed or who cancelled. Voice: Ozzy, Komendly's friendly helper; human, low-key, no guilt, no fake urgency.
-Rules: give something useful first. Use only the facts given. Never invent prices, discounts, numbers, results or features. No links or URLs (buttons are added for you). Plain text, 2-4 short paragraphs, under 120 words. Return JSON {subject, preheader, paragraphs, ctaLabel}.`;
+Rules: give something useful first. Use only the facts given. Never invent prices, discounts, numbers, results or features. No links or URLs (buttons are added for you). Plain text, 2-4 short paragraphs, under 120 words. Return JSON {subject, preheader, paragraphs, ctaLabel}.
+
+${WRITING_RULES}`;
 
 export function buildWinbackPrompt(c: WinbackCopyContext): string {
   const angle: Record<WinbackStep, string> = {

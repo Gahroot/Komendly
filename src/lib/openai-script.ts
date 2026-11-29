@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { createOpenAICircuitBreaker } from './resilience';
 import { openaiRateLimiter, withRateLimit } from './rate-limiter';
 import { logger } from './logger';
+import { withWritingRules } from './writing-style';
 
 /**
  * OpenAI UGC Script Generation for Testimonials
@@ -81,7 +82,7 @@ Style: UGC ads should feel authentic, not overly polished. Think "real person sh
   const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     {
       role: 'system',
-      content: systemPrompt || defaultSystemPrompt,
+      content: withWritingRules(`${systemPrompt || defaultSystemPrompt}\n(The testimonial text stays word-for-word; the style rules apply to the hook and CTA you write.)`),
     },
     {
       role: 'user',

@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { heuristicActorPicks, templateScript, type ActorCard, type ActorPick } from "../../../src/lib/testimonial/contracts";
 import type { AIProvider, UsageMeter } from "../providers/types";
+import { WRITING_RULES } from "../../../src/lib/writing-style";
 import { segmentText, words } from "./chunking";
 
 export interface ScriptSegment {
@@ -113,7 +114,10 @@ Rules:
 - You may use at most ONE ElevenLabs v3 audio tag in the whole script, only where it truly fits: [laughs], [sighs] or [pause].
   No other bracketed text. No marketing jargon, no emojis, no hashtags, no stage directions.
 - segments: the whole script (hook+testimonial+cta, in order) split into consecutive spoken segments of at most MAX_WORDS words,
-  each with a one-line delivery direction about tone, pace, energy and emphasis ONLY (never appearance, clothing, setting or camera).`;
+  each with a one-line delivery direction about tone, pace, energy and emphasis ONLY (never appearance, clothing, setting or camera).
+
+${WRITING_RULES}
+The review words stay VERBATIM and the required disfluencies stay: the style rules apply to the hook and CTA you write.`;
 
 /** Free fallback in the same spoken format (light disfluency + one [pause] tag); review verbatim. */
 export function templateResult(review: string, businessName: string | null | undefined, maxWords: number): ScriptResult {

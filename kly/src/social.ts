@@ -10,6 +10,7 @@ import type { Db } from "./db";
 import { errMsg, log } from "./log";
 import { ask, type AIProvider } from "./ai";
 import { addCost, type KlySettingsRow } from "./settings";
+import { WRITING_RULES } from "../../src/lib/writing-style";
 import {
   SOCIAL_CONSENTED_STATUSES, checkCaption, etDay, etHour, fallbackCaptions, ownedContent, pickContent, publishFacebook, publishInstagram,
   showcaseContent, socialGate, socialLink, type FetchFn, type SocialContent, type SocialPlatform,
@@ -25,7 +26,9 @@ Rules: short (2-4 sentences), warm, genuinely useful, light Aussie flavour. No h
 Ozzy made the ad in the post; never tell people to copy it or swap in their own details: Ozzy makes ads for THEIR business from their website.
 Never claim people in the videos are real customers or that anything is unscripted or real footage.
 facebook: must include this exact link once: {fb}
-instagram: no links or URLs at all; say "link in bio".`;
+instagram: no links or URLs at all; say "link in bio".
+
+${WRITING_RULES}`;
 
 /** Two captions from MiMo (via the provider stack), checked; template captions when the AI is off or fails twice. */
 export async function writeCaptions(provider: AIProvider | null, c: SocialContent, db: Db | null, now: Date): Promise<Record<SocialPlatform, string>> {

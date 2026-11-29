@@ -6,6 +6,8 @@
 // Benchmark (21 Nov 2026, goal folder bench/: 46 labelled items x2, incl. 16 held out): rules-only precheck caught 0-11% of
 // bad items; precheck + AI reviewer caught 97-100% and blocked 0-8% of good ones (~7-12s each). So: gate AI-written or
 // data-filled items before they go out; review fixed templates once per version, not per send.
+// `style` (styleNotes from src/lib/writing-style.ts) is ADVISORY only: logged with the decision, never a reason to reject.
+import { styleNotes } from "../writing-style";
 
 /** Komendly hard rules (autopilot plan s5) + the true public offer. The reviewer rejects any breach. */
 export const HARD_RULES: readonly string[] = [
@@ -115,7 +117,9 @@ export function parseVerdict(raw: unknown): ReviewVerdict {
 }
 
 export type TextFn = (req: { system: string; prompt: string; jsonSchema?: Record<string, unknown> }) => Promise<{ text: string; json?: unknown }>;
-export type ReviewLog = (e: { system: string; kind: string; itemKey: string; approved: boolean; reasons: string[]; attempt: number }) => Promise<void>;
+export type ReviewLog = (e: { system: string; kind: string; itemKey: string; approved: boolean; reasons: string[]; attempt: number; style?: string[] }) => Promise<void>;
+
+const safeStyle = (content: string): string[] => { try { return styleNotes(content); } catch { return []; } };
 
 /** One review: deterministic precheck, then the AI reviewer. Fails closed on any error. */
 export async function reviewOnce(text: TextFn, item: ReviewItem): Promise<ReviewVerdict> {
@@ -137,16 +141,18 @@ export async function reviewGate(
   text: TextFn,
   item: ReviewItem,
   opts: { revise?: (item: ReviewItem, v: ReviewVerdict) => Promise<string | null>; log?: ReviewLog } = {},
-): Promise<{ approved: boolean; content: string | null; verdict: ReviewVerdict }> {
+): Promise<{ approved: boolean; content: string | null; verdict: ReviewVerdict; style: string[] }> {
   let current = item;
   for (let attempt = 1; attempt <= 2; attempt++) {
     const v = await reviewOnce(text, current);
-    await opts.log?.({ system: current.system, kind: current.kind, itemKey: current.itemKey, approved: v.approved, reasons: v.reasons, attempt }).catch(() => {});
-    if (v.approved) return { approved: true, content: current.content, verdict: v };
-    if (attempt === 2 || !opts.revise) return { approved: false, content: null, verdict: v };
+    // Advisory house-style notes (never affect approval).
+    const style = safeStyle(current.content);
+    await opts.log?.({ system: current.system, kind: current.kind, itemKey: current.itemKey, approved: v.approved, reasons: v.reasons, attempt, ...(style.length ? { style } : {}) }).catch(() => {});
+    if (v.approved) return { approved: true, content: current.content, verdict: v, style };
+    if (attempt === 2 || !opts.revise) return { approved: false, content: null, verdict: v, style };
     const next = await opts.revise(current, v).catch(() => null);
-    if (!next) return { approved: false, content: null, verdict: v };
+    if (!next) return { approved: false, content: null, verdict: v, style };
     current = { ...current, content: next };
   }
-  return { approved: false, content: null, verdict: { approved: false, reasons: ["unreachable"] } };
+  return { approved: false, content: null, verdict: { approved: false, reasons: ["unreachable"] }, style: [] };
 }

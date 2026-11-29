@@ -3,6 +3,7 @@
 // a given claim; numbers anywhere must already exist in the source text. Everything else falls back.
 import { z } from "zod";
 import type { AdSpec } from "../../../../src/lib/ads/contracts";
+import { AD_WRITING_RULES } from "../../../../src/lib/writing-style";
 import type { AIProvider, UsageMeter } from "../../providers/types";
 import { balanceLines } from "./composition";
 
@@ -119,6 +120,7 @@ export function buildHypeBrief(spec: AdSpec, brandName: string, brief: HypeBrief
     "endLine: at most 7 words, the one thing to remember, said plainly (the payoff of the pain). Do not repeat the brand name or the CTA (both are already on the end card). No new claims.",
     "Never invent numbers, results, guarantees, prices or testimonials. Numbers only if they appear in the input. emphasis: one word of the card to colour, or null.",
     "Reply with JSON only.",
+    AD_WRITING_RULES,
   ].join("\n");
   const prompt = JSON.stringify(
     {

@@ -3,6 +3,7 @@
 // Content (tips + sample ads for FICTIONAL demo businesses) is engine-written into GalleryPage rows, keyed by page key.
 // A page is indexable only when it has substance (pageSubstance); near-duplicate content vs siblings is rejected.
 import { INDUSTRIES } from "../ads/industries";
+import { WRITING_RULES } from "../writing-style";
 import type { IndustryContent } from "./industry-examples";
 import { COMBO_VOCAB, FORMAT_VOCAB, OCCASION_VOCAB, PLATFORM_VOCAB, type VocabEntry } from "./vocabulary";
 
@@ -201,7 +202,7 @@ const TASK: Record<GalleryKind, (e: VocabEntry, industry?: (typeof INDUSTRIES)[n
 export function galleryPagePrompt(page: GalleryPageDef, avoid?: string): { system: string; prompt: string } {
   const industry = page.industry ? INDUSTRIES.find((i) => i.slug === page.industry) : undefined;
   return {
-    system: "You write practical ad guidance for small-business owners. Plain words, concrete, honest. Never claim guarantees, cures, rankings or awards, never invent statistics. Business names must be clearly fictional, ordinary small-business names (not real brands).",
+    system: "You write practical ad guidance for small-business owners. Plain words, concrete, honest. Never claim guarantees, cures, rankings or awards, never invent statistics. Business names must be clearly fictional, ordinary small-business names (not real brands).\n\n" + WRITING_RULES,
     prompt: [
       TASK[page.kind](page.entry, industry, page),
       `The page already says (don't repeat these): ${page.entry.guidance.join(" | ")}`,

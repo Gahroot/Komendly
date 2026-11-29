@@ -13,6 +13,7 @@ WORKDIR /app
 # Kly generates Prisma from the root schema and imports shared web files + the engine's Codex provider/queue directly.
 COPY prisma/schema.prisma prisma/schema.prisma
 COPY src/lib/ads/contracts.ts src/lib/ads/contracts.ts
+COPY src/lib/writing-style.ts src/lib/writing-style.ts
 COPY src/lib/ads/billing-config.ts src/lib/ads/billing-config.ts
 # The hot follow-up copy quotes the public offer (hot-followup.ts imports public-offer.ts, which imports bonus-access.ts).
 COPY src/lib/ads/public-offer.ts src/lib/ads/bonus-access.ts src/lib/ads/

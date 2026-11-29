@@ -4,6 +4,7 @@
 // dropped, never truncated), no generic keywords, numbers/prices only when they appear in the extracted facts.
 // Framework-free (the engine imports this folder): the AI call is injected as a GatewayTextFn.
 import type { GatewayRequest, GatewayTextFn } from "../../../ai-gateway/core";
+import { AD_WRITING_RULES } from "../../../writing-style";
 import { LIMITS, type GeoPick, type KeywordPick, type SearchCopy } from "./types";
 import { cleanText, dedupe, displayWidth, pathText } from "./text";
 
@@ -333,6 +334,7 @@ export function googleDraftRequest(run: DraftRunInput): GatewayRequest {
     "descriptions: 4, each one complete sentence of at most 90 characters, ending with a period.",
     "services: the products/services the business sells, 1-4 words each, lowercase, as people would search them (e.g. 'replacement windows'). Not offers like 'free estimates' or 'financing'.",
     "serviceAreas: the places the facts say the business serves or is located in, written as in the facts.",
+    AD_WRITING_RULES,
   ].join("\n");
   const prompt = JSON.stringify({
     businessName: run.brandName, website: run.landingPage, mainOffer: run.mainOffer ?? "", audience: run.audience ?? "", location: run.location ?? "",

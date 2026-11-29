@@ -5,7 +5,7 @@ import { parsePost, serializePost } from '../frontmatter.js';
 import { openPostPr } from './publish.js';
 import { autoPublish, gateOne } from './gate.js';
 import { runtimeKnowledge } from '../knowledge.js';
-import { BRAND, productFacts } from '../prompts.js';
+import { BRAND, productFacts, WRITING_RULES } from '../prompts.js';
 
 /** rows: [{ slug, impressions, clicks, position }] -> [{ slug, reason, priority }] */
 export function findCandidates(rows) {
@@ -44,7 +44,7 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
   let imp = saved && saved.suggestion, id = saved && saved.id;
   if (!imp) {
     const k = await d.knowledge(env);
-    imp = await d.complete(`You are the SEO/AEO editor of the #1 SEO agency. ${BRAND}\n\n${productFacts(k)}`,
+    imp = await d.complete(`You are the SEO/AEO editor of the #1 SEO agency. ${BRAND}\n\n${productFacts(k)}\n\n${WRITING_RULES}`,
       `Improve this post's search snippet and answer-engine readiness. Problem: ${cand.reason}. Queries it ranks for: ${JSON.stringify(queries)}.
 Title: ${post.title}\nDescription: ${post.description}\nAnswer: ${post.answer}\nFAQ: ${JSON.stringify(post.faq || [])}\nSources (only these may back new claims): ${JSON.stringify(post.sources || [])}
 Return JSON {"title" (<= 65 chars, keeps the primary keyword),"description" (120-160 chars),"answer" (40-70 words),"faq":[{"q","a"}],"new_claims":[{"text","source"}]}. No "<" or "{" characters. No new Komendly facts beyond the product facts.`,

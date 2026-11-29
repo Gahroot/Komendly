@@ -12,6 +12,7 @@ import type { Db } from "./db";
 import { errMsg, log } from "./log";
 import type { OutboundEnv, Transport } from "./sender";
 import { addCost } from "./settings";
+import { WRITING_RULES } from "../../src/lib/writing-style";
 
 export const INTENTS = ["interested", "question", "not_now", "not_interested", "unsubscribe", "auto_reply", "other"] as const;
 export type Intent = (typeof INTENTS)[number];
@@ -129,7 +130,7 @@ export async function handleReply(d: ReplyDeps, x: { lead: Lead; sendId: string 
   if (action === "auto_reply" && d.provider && d.mailbox && d.transport) {
     try {
       const r = await ask(d.provider, AnswerSchema, {
-        system: `You answer a small business owner who replied to Komendly's cold email (Ozzy, Komendly's ad wizard, made them a free ad). Write 1-4 short, friendly, plain sentences. Use ONLY these facts; if the answer isn't in them, set confident=false.\n${komendlyFacts()}\nNo links (one is added after your text), no greeting line, no sign-off, no hype.`,
+        system: `You answer a small business owner who replied to Komendly's cold email (Ozzy, Komendly's ad wizard, made them a free ad). Write 1-4 short, friendly, plain sentences. Use ONLY these facts; if the answer isn't in them, set confident=false.\n${komendlyFacts()}\nNo links (one is added after your text), no greeting line, no sign-off, no hype.\n\n${WRITING_RULES}`,
         prompt: `Their message (subject "${c.subject}"):\n${c.snippet.slice(0, 1500)}`,
         reasoning: "medium",
       });

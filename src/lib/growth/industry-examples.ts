@@ -2,6 +2,7 @@
 // The engine writes one IndustryExample row per industry (Codex Sol): "what works" tips + sample ads for FICTIONAL
 // demo businesses, always labelled as samples on the page. Real customer ads (consented) come from src/lib/ads/gallery.ts.
 import { z } from "zod";
+import { AD_WRITING_RULES } from "../writing-style";
 
 export const SAMPLE_AD = z.object({
   business: z.string().min(2).max(60), // fictional demo business name
@@ -60,7 +61,7 @@ export function pickIndustriesForCycle(allSlugs: readonly string[], existing: Re
 
 export function industryPrompt(i: { singular: string; plural: string; offer: string }): { system: string; prompt: string } {
   return {
-    system: "You write Facebook/Instagram ad guidance for small-business owners. Plain words, concrete, honest. Never claim guarantees, cures, rankings or awards. Business names must be clearly fictional, ordinary small-business names (not real brands).",
+    system: "You write Facebook/Instagram ad guidance for small-business owners. Plain words, concrete, honest. Never claim guarantees, cures, rankings or awards. Business names must be clearly fictional, ordinary small-business names (not real brands).\n\n" + AD_WRITING_RULES,
     prompt: `Industry: ${i.plural} (customers come for ${i.offer}).\nWrite:\n- intro: 2 sentences on what makes ${i.singular} ads work on Facebook and Instagram.\n- whatWorks: 4 tips (title + one-sentence detail) specific to ${i.plural}.\n- samples: 4 sample ads for 4 different FICTIONAL ${i.singular} businesses in different US towns, each with a different angle (offer, social proof, problem/solution, seasonal). Write them as templates for a US audience (US spelling, US holidays, dollar prices). Fields: business, city (a US city with state, e.g. "Tulsa, OK"), headline (<=40 chars), primaryText (2-4 sentences, ends with a call to action), hook, offer, cta (button text), angle (one sentence: why it works).`,
   };
 }

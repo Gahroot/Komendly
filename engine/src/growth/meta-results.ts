@@ -20,6 +20,7 @@ import {
 } from "../../../src/lib/ads/team/report";
 import { recordSystemRun, systemEnabled } from "../../../src/lib/growth/systems";
 import type { ReviewItem } from "../../../src/lib/growth/review-gate";
+import { WRITING_RULES } from "../../../src/lib/writing-style";
 import type { Db } from "../db";
 import { errMsg, log } from "../log";
 import { structured } from "../providers/structured";
@@ -111,7 +112,7 @@ const POLISH_SYSTEM = [
   "Keep EVERY number, amount, date and count exactly as written; add no new numbers; drop none.",
   "Keep the words measured / estimated / unknown next to the numbers they label. Never promise or predict results. Add no actions the text doesn't mention.",
   "Return JSON {paragraphs: string[]}.",
-].join(" ");
+].join(" ") + `\n\n${WRITING_RULES}`;
 
 /** Deterministic paragraphs, optionally reworded by Codex. Any failure, number change or gate rejection -> the fixed text. */
 export async function teamReportBlock(

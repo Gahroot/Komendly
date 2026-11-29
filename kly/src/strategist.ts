@@ -2,6 +2,7 @@
 // validated by the same compliance checks), and writes a short insight. Bounded: <= MAX_ACTIVE arms per copy/angle
 // dimension, <= 3 new segments a day.
 import { COPY_STYLE_GUIDE } from "../../src/lib/ads/outbound/copy";
+import { WRITING_RULES } from "../../src/lib/writing-style";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { getRelevantKnowledge, knowledgeForPrompt } from "../../src/lib/optimizer/knowledge";
@@ -80,7 +81,7 @@ const SYSTEM = [
   "ad_angle: goal one of leads|sales|awareness|traffic|auto and awareness one of unaware|problem_aware|solution_aware|product_aware|most_aware.",
   "segment: a niche of businesses that can pay for ads (plural, lowercase, e.g. 'med spas', 'pool builders', 'marketing agencies'), optional city 'City, ST' (omit to search all metros), audience local|agency. Favor niches with high customer value and heavy ad spend, and niches like those that converted.",
   "Copy variants may set audience agency (pitch: speed across all their clients); default is local businesses.",
-].join(" ");
+].join(" ") + `\n\nEvery subject, body and followup you propose follows these rules:\n${WRITING_RULES}`;
 
 export async function strategistTick(db: Db, provider: AIProvider | null, now: Date): Promise<string | null> {
   if (!provider || (await decidedSince(db, "insight", dayStart(now)))) return null;

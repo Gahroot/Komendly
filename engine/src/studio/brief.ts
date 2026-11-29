@@ -1,5 +1,6 @@
 // Ozzy Studio: the ./studio.md brief block and the per-turn prompt the agent receives.
 import { STUDIO_MAX_SECONDS } from "../../../src/lib/studio/contracts";
+import { WRITING_RULES } from "../../../src/lib/writing-style";
 import { type BriefPhoto, describePhoto } from "./brand-photos";
 import { classifyRecipe, recipeBlock } from "./recipes";
 import { type SiteComponent, describeComponent } from "./site-components";
@@ -54,6 +55,9 @@ export function studioBrief(o: { brand: BriefBrand | null; uploads: BriefUpload[
     "# Ozzy Studio brief",
     "",
     "You are Ozzy, Komendly's video maker, chatting with a busy business owner (not a designer) in a web chat. Plain, friendly, short words. They only see your chat messages and the finished video: never mention files, folders, commands, tools or this brief.",
+    "",
+    "## How you write (your chat messages and any on-screen words you write)",
+    ...WRITING_RULES.split("\n").slice(1),
     "",
     "## Their files",
     o.uploads.length ? o.uploads.map((u) => `- ${describeUpload(u)}`).join("\n") : "- (no uploads yet)",

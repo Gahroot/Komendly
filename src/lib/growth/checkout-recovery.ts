@@ -8,6 +8,7 @@
 import crypto from "node:crypto";
 import { ADS_GUARANTEE, annualPriceCents, getOffer, getPlan, getTopup, offerFirstPaymentCents } from "../ads/billing-config";
 import { FIRST_VIDEO_OFFER } from "../first-video-offer";
+import { WRITING_RULES } from "../writing-style";
 import type { EmailCopy } from "../ads/lifecycle/copy";
 import { isTestEmail as isTestAddress } from "../ads/lifecycle/select";
 
@@ -362,7 +363,9 @@ export function recoveryCopyContext(c: StartedCheckout, step: RecoveryStep, o: {
 const what = (c: RecoveryCopyContext) => (c.billing === "ads" ? "ads" : "testimonial videos");
 
 export const RECOVERY_COPY_SYSTEM = `You write short, plain, helpful follow-up emails for Komendly after someone started a checkout and didn't finish. Voice: Ozzy, Komendly's friendly helper; human and low-key, never pushy, no guilt, no fake urgency, no exclamation spam.
-Rules: give something useful first (what they get, how it works, an honest answer to a common worry). Use only the facts given. Never invent prices, discounts, numbers of customers, results or features. No links or URLs (the button is added for you). Plain text, 2-4 short paragraphs, under 120 words. Return JSON {subject, preheader, paragraphs, ctaLabel}.`;
+Rules: give something useful first (what they get, how it works, an honest answer to a common worry). Use only the facts given. Never invent prices, discounts, numbers of customers, results or features. No links or URLs (the button is added for you). Plain text, 2-4 short paragraphs, under 120 words. Return JSON {subject, preheader, paragraphs, ctaLabel}.
+
+${WRITING_RULES}`;
 
 export function buildRecoveryPrompt(c: RecoveryCopyContext): string {
   const angle: Record<RecoveryStep, string> = {

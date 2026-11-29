@@ -1,6 +1,8 @@
 // Direct-response copy rules distilled from Alex Hormozi ($100M Leads, $100M Offers, Money Models launch kit),
 // cut down to what a small local business's Meta ads can use. Truth and Meta policy override every technique.
 // COPY_DOCTRINE goes to the planner; copyProblems() is the deterministic gate run at plan time and in QC.
+// Rule J carries the house writing style (src/lib/writing-style.ts, ad variant). Style is advice: copyProblems() never rejects on it.
+import { AD_WRITING_RULES } from "../../../src/lib/writing-style";
 
 export const COPY_DOCTRINE = `DIRECT-RESPONSE COPY (every ad = callout + value + one CTA)
 A. CALLOUT FIRST: the first words make the right buyer think "this is for me". Best for local: AREA + TYPE OF PERSON ("Towson homeowners", "Leeds dog owners"), the more local the better; or a trade/role/occasion label ("Salon owners", "Planning a wedding?"); or a yes-question / if-then about their situation ("If your gutters overflow every storm..."). Take the place and audience only from AUDIENCE, MAIN OFFER and FACTS. Every hook format must still make clear who it is for within the headline.
@@ -12,7 +14,9 @@ F. SPECIFIC BEATS VAGUE: name the actual thing, place and detail ("Same-day boil
 G. HEADLINE: aim for two of relevance (their situation), proximity (their area), timeliness (a real season or offer date), unusual, conflict.
 H. CTA: one action, verb first, naming what the click gets ("Book your free quote", "Reserve a table"). Add a reason to act now ONLY when the brief states real scarcity or urgency (limited slots, a dated or seasonal offer, a stated capacity). Otherwise give no deadline. Never invent deadlines, spots left, countdowns, discounts, bonuses or offer names.
 I. NO OUTCOME GUARANTEES: never promise or guarantee leads, sales, bookings, revenue or ROI.
-J. PLAIN: words a 9-year-old reads, short active sentences, no adverbs or filler (very, super, really, actually).`;
+J. PLAIN: words a 9-year-old reads (below a 3rd-grade reading level), present tense, active voice, no adverbs or filler (very, super, really, actually, way), positive wording, no redundant or unnecessary words. Headlines and CTAs may be fragments; any full sentence keeps to one comma. Full rules below.
+
+${AD_WRITING_RULES}`;
 
 /** Generic CTAs that don't say what the click gets ($100M Leads: "Don't be clever, be clear"). */
 export const VAGUE_CTAS = [
