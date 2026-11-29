@@ -3,22 +3,23 @@ import { BFCM_ANNUAL_BONUS_CREDITS, BFCM_ENDS_AT, BFCM_UNLOCK_BONUS_CREDITS, bfc
 import { annualCredits, BFCM_ANNUAL_PRICES, bfcmAnnualFor, getPlan, intervalFromPriceId, planFromPriceId, UNLOCK_PACK, getTopup } from "@/lib/ads/billing-config";
 import { knownPrices } from "@/lib/offer-intel/coherence";
 
-describe("BFCM deadline (Mon 30 Nov 2026 23:59:59 America/Los_Angeles)", () => {
-  it("is open on Black Friday and until the last second of Cyber Monday, closed one second later", () => {
+describe("BFCM deadline (Cyber Week: Fri 4 Dec 2026 23:59:59 America/Los_Angeles)", () => {
+  it("is open on Black Friday and until the last second of Fri 4 Dec, closed one second later", () => {
     expect(isBfcmActive(new Date("2026-11-28T17:00:00Z"))).toBe(true);
-    // 23:59:59 PST on Mon 30 Nov = 07:59:59Z on 1 Dec
-    expect(isBfcmActive(new Date("2026-12-01T07:59:59Z"))).toBe(true);
-    expect(isBfcmActive(new Date("2026-12-01T08:00:00Z"))).toBe(false);
+    // 23:59:59 PST on Fri 4 Dec = 07:59:59Z on 5 Dec
+    expect(isBfcmActive(new Date("2026-12-01T08:00:00Z"))).toBe(true);
+    expect(isBfcmActive(new Date("2026-12-05T07:59:59Z"))).toBe(true);
+    expect(isBfcmActive(new Date("2026-12-05T08:00:00Z"))).toBe(false);
     expect(isBfcmActive(new Date("2026-12-10T00:00:00Z"))).toBe(false);
   });
   it("matches the Pacific wall clock (PST, not PDT)", () => {
     const pt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", dateStyle: "full", timeStyle: "long" }).format(BFCM_ENDS_AT);
-    expect(pt).toMatch(/Monday, November 30, 2026 at 11:59:59 PM PST/);
+    expect(pt).toMatch(/Friday, December 4, 2026 at 11:59:59 PM PST/);
   });
   it("counts down to a fixed instant: same answer for every visitor, 0 after", () => {
-    const now = new Date("2026-11-30T07:59:59Z");
+    const now = new Date("2026-12-04T07:59:59Z");
     expect(bfcmRemainingMs(now)).toBe(24 * 3_600_000);
-    expect(bfcmRemainingMs(new Date("2026-12-03T00:00:00Z"))).toBe(0);
+    expect(bfcmRemainingMs(new Date("2026-12-06T00:00:00Z"))).toBe(0);
     expect(formatBfcmLeft(24 * 3_600_000)).toBe("1d 00h left");
     expect(formatBfcmLeft(0)).toBe("");
   });

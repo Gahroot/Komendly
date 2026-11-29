@@ -37,9 +37,9 @@ export function BfcmBanner({ endsAt, serverNow, href, cta, text }: { endsAt: str
   const left = useBfcmRemaining(endsAt, serverNow);
   if (left <= 0) return null;
   return (
-    <aside aria-label="Black Friday offer" className="mx-auto my-4 flex w-full max-w-4xl flex-col gap-2 rounded-2xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+    <aside aria-label="Cyber Week offer" className="mx-auto my-4 flex w-full max-w-4xl flex-col gap-2 rounded-2xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
       <div className="space-y-0.5">
-        <p className="font-semibold">Black Friday to Cyber Monday</p>
+        <p className="font-semibold">Cyber Week sale</p>
         <p className="text-muted-foreground">{text}</p>
         <p className="tabular-nums text-xs font-medium text-primary">{BFCM_DEADLINE_LINE} ({formatBfcmLeft(left)})</p>
       </div>
@@ -60,9 +60,9 @@ export function BfcmOffer({ state, placement, showAnnual = false }: { state: Bfc
   const annualOn = annual.length > 0 && (showAnnual || !unlock);
   if (!unlock && !annualOn) return null;
   return (
-    <section aria-label="Black Friday offer" className="space-y-4 rounded-2xl border-2 border-primary bg-primary/5 p-4 sm:p-6">
+    <section aria-label="Cyber Week offer" className="space-y-4 rounded-2xl border-2 border-primary bg-primary/5 p-4 sm:p-6">
       <div className="space-y-1">
-        <p className="text-xs font-semibold uppercase tracking-wide text-primary">Black Friday to Cyber Monday</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-primary">Cyber Week sale</p>
         <Deadline endsAt={state.endsAt} serverNow={state.serverNow} />
       </div>
       {unlock && (
@@ -77,7 +77,7 @@ export function BfcmOffer({ state, placement, showAnnual = false }: { state: Bfc
       )}
       {annualOn && (
         <div className="space-y-3">
-          <h2 className="text-xl font-semibold">{unlock ? "Or pay for the year at the Black Friday price" : "Pay for the year at the Black Friday price"}</h2>
+          <h2 className="text-xl font-semibold">{unlock ? "Or pay for the year at the Cyber Week price" : "Pay for the year at the Cyber Week price"}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {annual.map((v) => (
               <div key={v.plan} className="flex flex-col gap-2 rounded-xl border bg-background p-4">

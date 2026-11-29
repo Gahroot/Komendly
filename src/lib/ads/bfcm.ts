@@ -1,4 +1,4 @@
-// Black Friday to Cyber Monday 2026 offer (owner brief 2026-11-27). Pure: safe in client components.
+// Black Friday to Cyber Monday 2026 offer (owner brief 2026-11-27), extended once to Cyber Week (owner, 29 Nov: ends Fri 4 Dec). Pure: safe in client components.
 // One real deadline, enforced on the server (checkout route + offer API + page renders): Cyber Monday, Mon 30 Nov 2026
 // 23:59:59 America/Los_Angeles (PST, UTC-8) = 2026-12-01T07:59:59Z (owner: "until Monday night"). After it every BFCM surface disappears by itself and the
 // checkout refuses promo=bfcm. Nothing resets: the countdown is to this fixed instant, never per visitor.
@@ -10,11 +10,11 @@ import { BFCM_ANNUAL_PRICES, getPlan, UNLOCK_PACK, type AdsTopupPack, type Promo
 export const BFCM_PROMO = "bfcm";
 /** Fri 27 Nov 2026 (Black Friday) 00:00 PT: live as soon as it deploys. */
 export const BFCM_STARTS_AT = new Date("2026-11-27T08:00:00.000Z");
-/** Last valid moment (inclusive): Mon 30 Nov 2026 23:59:59 PT. */
-export const BFCM_ENDS_AT = new Date("2026-12-01T07:59:59.000Z");
+/** Last valid moment (inclusive): Fri 4 Dec 2026 23:59:59 PT (Cyber Week; was Mon 30 Nov). Never extend again. */
+export const BFCM_ENDS_AT = new Date("2026-12-05T07:59:59.000Z");
 /** The deadline in words, everywhere the offer is shown. */
-export const BFCM_DEADLINE_LINE = "Ends Monday night (Nov 30, 11:59 pm PT)";
-export const BFCM_ENDED_LINE = "The Black Friday offer ended on Monday night (Nov 30, 11:59 pm PT).";
+export const BFCM_DEADLINE_LINE = "Ends Friday night (Dec 4, 11:59 pm PT)";
+export const BFCM_ENDED_LINE = "The Cyber Week offer ended on Friday night (Dec 4, 11:59 pm PT).";
 
 /** Extra credits on the BFCM $9 unlock: 3 + 7 = 10 credits (10 brand-new single-size ads). */
 export const BFCM_UNLOCK_BONUS_CREDITS = 7;

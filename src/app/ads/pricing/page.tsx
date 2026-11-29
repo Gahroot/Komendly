@@ -27,7 +27,7 @@ export default async function AdsPricingPage({ searchParams }: { searchParams: P
     <div className="min-h-screen">
       <AdsNav signedIn={signedIn} />
       <PricingBeacon page="/ads/pricing" />
-      {isBfcmActive() && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={bfcmPricingLine()} href="/ads/bfcm" cta="See the Black Friday prices" /></div>}
+      {isBfcmActive() && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={bfcmPricingLine()} href="/ads/bfcm" cta="See the Cyber Week prices" /></div>}
       <OzzyPricing
         yearly={yearly}
         basePath="/ads/pricing"

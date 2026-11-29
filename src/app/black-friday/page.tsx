@@ -23,8 +23,8 @@ import { prisma } from "@/lib/prisma";
 export const revalidate = 60;
 
 export const metadata: Metadata = {
-  title: `Black Friday: ${FREE_TRIAL_ADS} free ads from your website`,
-  description: `Paste your website and get ${FREE_TRIAL_ADS} ready-to-post ads free, no card. Black Friday to Cyber Monday prices on what comes next.`,
+  title: `Cyber Week: ${FREE_TRIAL_ADS} free ads from your website`,
+  description: `Paste your website and get ${FREE_TRIAL_ADS} ready-to-post ads free, no card. Cyber Week prices on what comes next, until Friday.`,
   alternates: { canonical: "/black-friday" },
   robots: { index: false, follow: true },
 };
@@ -44,7 +44,7 @@ export default async function BlackFridayPage() {
         <section className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-12 pt-4 text-center sm:px-6 sm:pt-14" aria-labelledby="bf-title">
           {active && (
             <p className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-1.5 text-sm font-semibold uppercase tracking-[0.1em] text-[var(--studio-gold)]">
-              Black Friday to Cyber Monday
+              Cyber Week sale
             </p>
           )}
           <h1 id="bf-title" className="font-display mt-3 text-balance text-[2.4rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-6xl">
@@ -59,7 +59,7 @@ export default async function BlackFridayPage() {
 
         {active && (
           <section className="mx-auto max-w-3xl px-4 pb-16 sm:px-6" aria-labelledby="bf-offer">
-            <h2 id="bf-offer" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Then, until Monday night only</h2>
+            <h2 id="bf-offer" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Then, until Friday night only</h2>
             <p className="mt-2 text-lg text-foreground/90">{BFCM_DEADLINE_LINE}</p>
             <ol className="mt-6 space-y-4">
               <li className="rounded-xl border border-border p-4 sm:p-5">

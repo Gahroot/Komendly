@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     // buyer got 3 credits instead of 10 because the run-screen unlock button had no promo tag).
     const bfcm = parsed.data.promo === BFCM_PROMO || (kind === "topup" && key === UNLOCK_PACK.key && isBfcmActive());
     const bfcmAnnual = bfcm && annual && !studioLaunch ? bfcmAnnualFor(key) : undefined;
-    if (bfcm && !(bfcmAnnual || (kind === "topup" && key === UNLOCK_PACK.key))) return NextResponse.json({ error: "That option isn't part of the Black Friday offer.", code: "invalid" }, { status: 400 });
+    if (bfcm && !(bfcmAnnual || (kind === "topup" && key === UNLOCK_PACK.key))) return NextResponse.json({ error: "That option isn't part of the Cyber Week offer.", code: "invalid" }, { status: 400 });
     if (bfcm && !isBfcmActive()) return NextResponse.json({ error: BFCM_ENDED_LINE, code: "offer_expired" }, { status: 410 });
     const freeMonth = kind === FREE_MONTH_KIND;
     const item = kind === "plan" || freeMonth ? getPlan(freeMonth ? "starter" : key) : kind === "offer" ? getOffer(key) : getTopup(key);

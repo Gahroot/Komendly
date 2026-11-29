@@ -7,7 +7,7 @@ import { BFCM_ENDED_LINE } from "@/lib/ads/bfcm";
 import { getBfcmState } from "@/lib/ads/bfcm-server";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 
-export const metadata = { title: "Black Friday offer", robots: { index: false, follow: false } };
+export const metadata = { title: "Cyber Week offer", robots: { index: false, follow: false } };
 
 /** Signed-in BFCM offer (linked from pricing): the $9 unlock if there's a free pack, and the annual prepay plans. */
 export default async function AdsBfcmPage() {
@@ -23,7 +23,7 @@ export default async function AdsBfcmPage() {
           <BfcmOffer state={state} placement="bfcm_page" showAnnual />
         ) : (
           <div className="space-y-3 rounded-2xl border p-6">
-            <p className="font-semibold">{state ? "There's nothing in the Black Friday offer for this account right now." : BFCM_ENDED_LINE}</p>
+            <p className="font-semibold">{state ? "There's nothing in the Cyber Week offer for this account right now." : BFCM_ENDED_LINE}</p>
             <p className="text-sm text-muted-foreground">You can still see every plan on the pricing page.</p>
             <Link href="/ads/billing" className="text-sm font-medium text-primary underline-offset-4 hover:underline">Go to billing</Link>
           </div>

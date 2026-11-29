@@ -24,7 +24,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
       <SiteHeader />
       <PricingBeacon page="/pricing" />
       {/* CDN-cached page: the strip hides itself at the deadline; the checkout enforces it. */}
-      {isBfcmActive() && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={bfcmPricingLine()} href="/ads/bfcm" cta="See the Black Friday prices" /></div>}
+      {isBfcmActive() && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={bfcmPricingLine()} href="/ads/bfcm" cta="See the Cyber Week prices" /></div>}
       <OzzyPricing
         yearly={yearly}
         basePath="/pricing"
