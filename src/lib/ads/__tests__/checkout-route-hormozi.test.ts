@@ -122,21 +122,21 @@ describe("BFCM checkout (promo=bfcm)", () => {
     vi.setSystemTime(new Date("2026-11-28T18:00:00Z"));
     await post({ kind: "topup", key: "unlock_pack", placement: "unlock_pack" });
     expect(stripe.checkout.sessions.create.mock.calls.at(-1)![0].payment_intent_data.metadata.promo).toBe("bfcm");
-    vi.setSystemTime(new Date("2026-12-01T09:00:00Z"));
+    vi.setSystemTime(new Date("2026-12-05T09:00:00Z"));
     await post({ kind: "topup", key: "unlock_pack", placement: "unlock_pack" });
     expect(stripe.checkout.sessions.create.mock.calls.at(-1)![0].payment_intent_data.metadata.promo).toBeUndefined();
   });
-  it("annual autopilot uses the BFCM price; refused after Mon 30 Nov 23:59:59 PT", async () => {
+  it("annual autopilot uses the BFCM price; refused after Fri 4 Dec 23:59:59 PT (Cyber Week)", async () => {
     process.env.STRIPE_ADS_BFCM_AUTOPILOT_ANNUAL_PRICE_ID = "price_bf_auto";
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-01T07:59:00Z"));
+    vi.setSystemTime(new Date("2026-12-05T07:59:00Z"));
     const ok = await post({ kind: "plan", key: "autopilot", interval: "year", promo: "bfcm" });
     expect(ok.status).toBe(200);
     const p = stripe.checkout.sessions.create.mock.calls[0][0];
     expect(p.mode).toBe("subscription");
     expect(p.line_items[0].price).toBe("price_bf_auto");
     expect(p.subscription_data.metadata).toMatchObject({ plan: "autopilot", interval: "year", promo: "bfcm" });
-    vi.setSystemTime(new Date("2026-12-01T08:00:00Z"));
+    vi.setSystemTime(new Date("2026-12-05T08:00:00Z"));
     const late = await post({ kind: "plan", key: "autopilot", interval: "year", promo: "bfcm" });
     expect(late.status).toBe(410);
   });

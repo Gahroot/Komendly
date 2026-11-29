@@ -92,6 +92,7 @@ export function bfcmAnnualViews(): BfcmAnnualView[] {
 /** One line for the pricing pages. */
 export function bfcmPricingLine(): string {
   const [dept, auto] = bfcmAnnualViews();
+  if (!dept || !auto) return "";
   return `Pay for a year and keep the difference: ${dept.name} ${dept.price}/year (12 monthly payments: ${dept.twelveMonthly}), ${auto.name} ${auto.price}/year (${auto.twelveMonthly}). Bonus credits included.`;
 }
 

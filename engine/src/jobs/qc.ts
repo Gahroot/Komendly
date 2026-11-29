@@ -10,6 +10,7 @@ import { classifyFailures, reviseCopy, swapImage } from "./revise";
 import { rejectedAssetKeys } from "./plan";
 import { untrusted } from "../prompts/doctrine";
 import { GROUNDING_SYSTEM, VISION_SYSTEM } from "../prompts/qc";
+import { copyProblems, sourceText } from "../prompts/copy-rules";
 import { structured } from "../providers/structured";
 import { enqueue, priorityFor } from "../queue/queue";
 import { PermanentJobError, type JobContext } from "./context";
@@ -136,6 +137,9 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
     ctx.usage,
   );
   checks.push({ name: "grounded", pass: g.pass && g.unsupported.length === 0, detail: g.unsupported.map((u) => `${u.text}: ${u.why}`).join("; ") || undefined });
+  // Deterministic copy rules: invented urgency/numbers, outcome guarantees, personal-attribute callouts, vague CTA.
+  const copyIssues = copyProblems(spec, sourceText(run.extraction, run.corrections, facts));
+  checks.push({ name: "copy_rules", pass: copyIssues.length === 0, detail: copyIssues.join("; ") || undefined });
 
   // (b) vision on the first image (poster for motion)
   const img = ad.assets.find((a) => a.mime.startsWith("image/") && a.ratio !== "poster") ?? ad.assets.find((a) => a.ratio === "poster");
@@ -157,7 +161,7 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
     );
     for (const c of v.checks) {
       // A video's poster is its end card (brand + CTA): the buyer's moment lives in its opening, judged below.
-      if (onScreen.length && c.name === "buyer_moment") continue;
+      if (onScreen.length && (c.name === "buyer_moment" || c.name === "audience_callout")) continue;
       checks.push({ name: `vision_${c.name}`, pass: c.pass, detail: c.detail });
     }
     if (onScreen.length) {

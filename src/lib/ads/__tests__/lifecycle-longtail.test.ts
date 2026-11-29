@@ -56,7 +56,8 @@ describe("long tail schedule", () => {
     const sent = simulate(c, at(T0, -2), 240);
     const kinds = sent.map((s) => s.kind);
     expect(new Set(kinds).size).toBe(kinds.length);
-    expect(kinds).toEqual(["ads_ready", "founder_note", "how_to_run", "offer_24h", "last_chance", "day7_downsell", "day10_free_ads", "day14_tip", "day21_examples", "day30_checkin", ...FRESH_KINDS]);
+    // T0 = 1 Dec 2026, so the one-off Cyber Week email (Fri 4 Dec) lands between last_chance and day7.
+    expect(kinds).toEqual(["ads_ready", "founder_note", "how_to_run", "offer_24h", "last_chance", "cyber_week_last_day", "day7_downsell", "day10_free_ads", "day14_tip", "day21_examples", "day30_checkin", ...FRESH_KINDS]);
     for (let i = 1; i < sent.length; i++) {
       const cur = sent[i];
       const prev = sent[i - 1];

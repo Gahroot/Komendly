@@ -1,6 +1,7 @@
 // Lifecycle email schedule: which email (if any) a user is due right now. Pure; shared by the
 // engine loop (sends) and /admin/ads/emails (dry-run view). No package imports (engine imports it).
 import { LAUNCH_QUARTER } from "../billing-config";
+import { CYBER_WEEK_LAST_DAY, cyberWeekAudience, cyberWeekWindowOpen } from "./cyber-week";
 
 export const FRESH_KINDS = ["fresh_m1", "fresh_m2", "fresh_m3", "fresh_m4", "fresh_m5", "fresh_m6"] as const;
 export type FreshKind = (typeof FRESH_KINDS)[number];
@@ -17,6 +18,8 @@ export const LIFECYCLE_KINDS = [
   "refreshed_pack",
   // $9 "Unlock this pack" buyers (unlock-emails.ts): thanks ~10 min after paying, then day 3 and day 7 if no subscription.
   "unlock_thanks", "unlock_day3", "unlock_day7",
+  // One-off: Fri 4 Dec 2026 12:00-18:00 PT, "Cyber Week ends tonight" (cyber-week.ts) to unpaid users signed up since 1 Oct.
+  "cyber_week_last_day",
 ] as const;
 export type LifecycleKind = (typeof LIFECYCLE_KINDS)[number];
 /** Kinds the scheduler sends by itself (refreshed_pack is triggered by ops only). */
@@ -126,7 +129,7 @@ export function lastCappedSendAt(sent: ReadonlyArray<{ kind: string; at: Date }>
 
 // Test / internal addresses never get lifecycle email: our own domain, Resend test sinks, e2e accounts, and
 // LIFECYCLE_EXCLUDE (comma-separated emails, e.g. the owner's personal accounts).
-const TEST_RE = /(^e2e[-+].*@|@(?:[a-z0-9-]+\.)*(?:get)?komendly\.com$|@prestyj\.com$|^integration-testing@zapier\.com$|@resend\.dev$|\.test$)/i; // @getkomendly.com = our own sending domain (platform-review and funnel-test accounts live there); subdomains too (Shopify review account @shopify.users.komendly.com); @prestyj.com = the owner's company (Shopify test store)
+const TEST_RE = /(^e2e[-+].*@|^ngrout70|^sold@nolangrout\.com$|^meta-reviewer|@(?:[a-z0-9-]+\.)*(?:get)?komendly\.com$|@prestyj\.com$|^integration-testing@zapier\.com$|@resend\.dev$|\.test$)/i; // @getkomendly.com = our own sending domain (platform-review and funnel-test accounts live there); subdomains too (Shopify review account @shopify.users.komendly.com); @prestyj.com = the owner's company (Shopify test store)
 export function isTestEmail(email: string, exclude: string | undefined = typeof process !== "undefined" ? process.env.LIFECYCLE_EXCLUDE : undefined): boolean {
   const e = email.trim().toLowerCase();
   if (TEST_RE.test(e)) return true;
@@ -156,6 +159,8 @@ export function scheduleFor(c: LifecycleCandidate, start: Date = freeAdsWaysStar
     out.push({ kind: "verify_nudge", from: at(c.signedUpAt, 1), until: at(c.signedUpAt, 24) });
     out.push({ kind: "verify_nudge_2", from: at(c.signedUpAt, 24), until: at(c.signedUpAt, 72) });
   }
+  // Real deadline, one 6h window: ahead of the regular drips so they don't take its slot under the 24h cap.
+  if (cyberWeekAudience(c)) out.push({ kind: "cyber_week_last_day", from: CYBER_WEEK_LAST_DAY.from, until: CYBER_WEEK_LAST_DAY.until });
   // Verified but never started their free ads (and the trial wasn't refused): nudge from the verification time.
   const v = c.emailVerifiedAt;
   if (v && c.adsSignup && !c.paid && !c.startedRun && !c.trialBlocked && !c.trialRunId) {
@@ -232,6 +237,7 @@ export function dueEmail(c: LifecycleCandidate, now: Date, start: Date = freeAds
   for (const s of scheduleFor(c, start)) {
     if (suppressedFor(c, s.kind) || alreadySent(c, s.kind) || now < s.from || now >= s.until) continue;
     if (s.kind === "free_ads_ways" && inOfferSequence(c, now)) continue;
+    if (s.kind === "cyber_week_last_day" && !cyberWeekWindowOpen(now)) continue;
     if (s.kind === "founder_note") {
       // Exempt from the 24h cap (it follows ads_ready), but never within quietMs of any other lifecycle email.
       const other = c.sent.reduce((m, x) => (TRANSACTIONAL_KINDS.has(x.kind) || FOUNDER_IGNORES.has(x.kind) ? m : Math.max(m, x.at.getTime())), 0);

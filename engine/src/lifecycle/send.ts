@@ -8,6 +8,7 @@ import { looksLikeAgency } from "../../../src/lib/ads/lifecycle/facts";
 import { freeAdsBlock, type LinkBlock } from "../../../src/lib/ads/lifecycle/free-ads";
 import { founderFrom, founderNote } from "../../../src/lib/ads/lifecycle/founder";
 import { isUnlockKind, UNLOCK_REPLY_TO, unlockEmail, type UnlockKind } from "../../../src/lib/ads/lifecycle/unlock-emails";
+import { CYBER_WEEK_KIND, cyberWeekEmail, cyberWeekVariant, cyberWeekWindowOpen } from "../../../src/lib/ads/lifecycle/cyber-week";
 import { loadLifecycleCandidates } from "../../../src/lib/ads/lifecycle/load";
 import { BEST_AD_KINDS, dueEmail, isFreshKind, offerWindowStart, rankAdsForEmail, isStartKind, isVerifyKind, refreshedPackAllowed, type LifecycleCandidate, type LifecycleKind } from "../../../src/lib/ads/lifecycle/select";
 import { renderLifecycleHtml, renderLifecycleText, unsubscribeHeaders, type LifecycleEmailInput } from "../../../src/lib/ads/lifecycle/template";
@@ -164,6 +165,7 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
   const verify = isVerifyKind(kind);
   const brand = await brandContext(deps.db, verify ? null : runId, c.paid);
   if (isUnlockKind(kind)) return sendUnlockEmail(deps, c, kind, { runId, brandName: brand.brandName, dryRun: opts.dryRun });
+  if (kind === CYBER_WEEK_KIND) return sendCyberWeekEmail(deps, c, { runId, brandName: brand.brandName, dryRun: opts.dryRun });
   if (kind === "founder_note") return sendFounderNote(deps, c, { runId, brandName: brand.brandName, dryRun: opts.dryRun });
   const verification = verify && !opts.dryRun ? await issueVerification(deps.db, c.userId, now) : null;
   const fresh = isFreshKind(kind) && opts.nurture?.state === "ready" ? opts.nurture : null;
@@ -325,6 +327,42 @@ async function sendUnlockEmail(deps: LifecycleDeps, c: LifecycleCandidate, kind:
     return result;
   }
   const claim = await deps.db.adsEvent.create({ data: { name: "email_sent", userId: c.userId, workspaceId: c.workspaceId, runId: o.runId, props: { kind, subject: mail.subject, source: "fixed", autopilotOffered: autopilotOpen } } });
+  try {
+    await deps.send({ to: c.email, from: founderFrom(env.LIFECYCLE_FOUNDER_FROM), replyTo: UNLOCK_REPLY_TO, subject: mail.subject, text: mail.text, html: "", headers: unsubscribeHeaders(unsubscribeUrl) });
+    log("info", "lifecycle email sent", { userId: c.userId, kind });
+    return { ...result, status: "sent" };
+  } catch (e) {
+    await deps.db.adsEvent.delete({ where: { id: claim.id } }).catch(() => undefined);
+    log("warn", "lifecycle email failed", { userId: c.userId, kind, error: errMsg(e) });
+    return { ...result, status: "failed", detail: errMsg(e) };
+  }
+}
+
+/**
+ * cyber_week_last_day: fixed plain text from Nolan (cyber-week.ts), Reply-To nolan@prestyj.com, same claim + unsubscribe
+ * header as the rest. Re-checks the window at send time (a slow tick never sends after 18:00 PT or after BFCM_ENDS_AT).
+ */
+async function sendCyberWeekEmail(deps: LifecycleDeps, c: LifecycleCandidate, o: { runId: string | null; brandName: string | null; dryRun: boolean }): Promise<SendResult> {
+  const env = deps.env ?? process.env;
+  const now = deps.now?.() ?? new Date();
+  const base = appUrl(env);
+  const kind = CYBER_WEEK_KIND;
+  const variant = cyberWeekVariant(c);
+  const unsubscribeUrl = `${base}/api/ads/email-unsubscribe?t=${signEmailToken({ p: "unsub", u: c.userId }, env.LIFECYCLE_EMAIL_SECRET ?? "")}`;
+  const mail = cyberWeekEmail({
+    firstName: c.name?.trim().split(/\s+/)[0] ?? null,
+    brandName: o.brandName,
+    variant: variant ?? "start",
+    url: variant === "ready" && o.runId ? `${base}/ads/runs/${o.runId}` : `${base}/ads/app`,
+    unsubscribeUrl,
+  });
+  const result: SendResult = { userId: c.userId, email: c.email, kind, subject: mail.subject, source: "fallback", status: "dry_run", detail: "fixed founder copy" };
+  if (!variant || !cyberWeekWindowOpen(now)) return { ...result, status: "skipped", detail: !variant ? "no ready pack and no fresh start" : "outside the Cyber Week window" };
+  if (o.dryRun) {
+    log("info", "lifecycle email (dry run)", { ...result, text: mail.text });
+    return result;
+  }
+  const claim = await deps.db.adsEvent.create({ data: { name: "email_sent", userId: c.userId, workspaceId: c.workspaceId, runId: o.runId, props: { kind, subject: mail.subject, source: "fixed", variant } } });
   try {
     await deps.send({ to: c.email, from: founderFrom(env.LIFECYCLE_FOUNDER_FROM), replyTo: UNLOCK_REPLY_TO, subject: mail.subject, text: mail.text, html: "", headers: unsubscribeHeaders(unsubscribeUrl) });
     log("info", "lifecycle email sent", { userId: c.userId, kind });

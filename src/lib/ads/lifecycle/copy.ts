@@ -125,6 +125,7 @@ const STAGE: Record<LifecycleKind, string> = {
   unlock_thanks: "Never used: fixed plain-text copy in unlock-emails.ts.",
   unlock_day3: "Never used: fixed plain-text copy in unlock-emails.ts.",
   unlock_day7: "Never used: fixed plain-text copy in unlock-emails.ts.",
+  cyber_week_last_day: "Never used: fixed plain-text copy in cyber-week.ts.",
   refreshed_pack: "We re-ran their free ad pack because the first one delivered fewer ads than promised; their full pack is now ready. Goal: apologise briefly and get them to look. No prices needed.",
 };
 
@@ -362,6 +363,7 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
     case "unlock_thanks":
     case "unlock_day3":
     case "unlock_day7":
+    case "cyber_week_last_day":
       // Never used: the engine sends unlock-emails.ts copy as plain text. Kept so the switch is exhaustive.
       return { subject: `your ${ctx.brandName ?? "komendly"} ads`, preheader: "", paragraphs: [hi], ctaLabel: "See my ads" };
     case "refreshed_pack":

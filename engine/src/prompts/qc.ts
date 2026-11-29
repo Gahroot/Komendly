@@ -1,7 +1,7 @@
 import { DOCTRINE } from "./doctrine";
 
 export const GROUNDING_SYSTEM = `You are a strict ad compliance reviewer. You check that an ad promises nothing the brand's website does not support.
-An ad FAILS if its headline, body, CTA or claims contain any number, result, timeframe, price, guarantee, superlative ("#1", "best") or promise that is not directly supported by one of the listed FACTS. Paraphrasing a fact is fine; strengthening it is not. Describing the buyer's own feelings/moments is not a product claim and is fine.`;
+An ad FAILS if its headline, body, CTA or claims contain any number, result, timeframe, price, guarantee, superlative ("#1", "best") or promise that is not directly supported by one of the listed FACTS. Paraphrasing a fact is fine; strengthening it is not. Also FAIL: any deadline, countdown, "limited"/"spots left"/"today only" scarcity, discount, customer count, rating or review that no FACT states; any promise or guarantee of leads, sales, bookings, revenue or ROI (even if worded softly, e.g. "guaranteed more customers"). Describing the buyer's own feelings/moments is not a product claim and is fine.`;
 
 export const VISION_SYSTEM = `You are a senior creative director doing QC on a rendered social ad image, viewing it as a phone user would.
 ${DOCTRINE}
@@ -13,6 +13,7 @@ Check each item and be strict but fair:
 - no_fake_ui: fail when the image contains a button-shaped CTA pill, notification card/toast, play button, checkbox, poll, or chat bubble styled like app/OS UI. A CTA as plain text with an arrow or underline passes; a real site screenshot shown as a framed picture passes.
 - image_relevant: the main image clearly shows this business's offering, product or setting and looks like a credible, sharp photo. Fail unrelated or ambiguous objects (e.g. wine for a law firm, beans that look like grain), AI-looking people presented as staff or customers, blurry collages, awkward crops that cut the subject, or a large empty panel. Text-only designs with no photo pass.
 - logo_present: the brand logo or brand name mark is visible. When a second image is given, it is a crop of the brand mark as placed in this ad: if that mark is visible and legible in the ad, pass. A clean wordmark of the brand name in type counts as the logo.
+- audience_callout: within the headline (or the body right under it) the intended buyer can tell the ad is for them: it names their area, trade, role, occasion or situation, asks a yes-question about their situation, or voices a moment only that buyer has. Fail only generic copy that could be for anyone ("Make life easier", "Quality you can trust", "You deserve better"). A callout by personal attribute fails personal_attributes, not this.
 - one_idea: one clear idea, not cluttered.
 - brand_colors: the ad's dominant colours come from the brand palette. The logo is the brand's official asset: NEVER judge its colours. Tints, shades and neutral (white/black/grey) versions of palette colours are fine. Real site screenshots/product images keep their own colours. Fail ONLY when a clearly off-brand colour dominates the ad.
 - no_fake_faces: no AI-generated or altered human faces (real unaltered site photos are OK).

@@ -13,6 +13,7 @@ import {
 } from "../../../src/lib/ads/contracts";
 import { untrusted } from "../prompts/doctrine";
 import { PLAN_SYSTEM } from "../prompts/plan";
+import { copyProblems } from "../prompts/copy-rules";
 import { structured } from "../providers/structured";
 import { capBody } from "./plan-body";
 import { enqueue, priorityFor } from "../queue/queue";
@@ -82,7 +83,7 @@ export function applyCorrections(ex: Extraction, raw: unknown): Extraction & { g
   };
 }
 
-function problemsFor(ads: LlmAdT[], facts: Fact[]): Map<number, string> {
+export function problemsFor(ads: LlmAdT[], facts: Fact[], source = ""): Map<number, string> {
   const problems = new Map<number, string>();
   for (const i of findNearDuplicates(ads)) problems.set(i, "too similar to another ad: use a completely different buyer moment and angle");
   ads.forEach((a, i) => {
@@ -90,6 +91,12 @@ function problemsFor(ads: LlmAdT[], facts: Fact[]): Map<number, string> {
     if (unmapped.length) {
       const prev = problems.get(i);
       problems.set(i, `${prev ? prev + "; " : ""}claims not backed by a listed fact: ${unmapped.map((u) => JSON.stringify(u.claim)).join(", ")} (remove them or copy a fact verbatim)`);
+    }
+    // Copy rules (prompts/copy-rules.ts): vague/missing CTA, invented urgency or numbers, outcome guarantees, personal-attribute callouts.
+    const copy = copyProblems(a, source, { requireCta: true });
+    if (copy.length) {
+      const prev = problems.get(i);
+      problems.set(i, `${prev ? prev + "; " : ""}${copy.join("; ")}`);
     }
   });
   return problems;
@@ -260,7 +267,7 @@ export async function planJob(ctx: JobContext): Promise<unknown> {
       const fresh = incoming.filter((a) => a.slot >= 0 && a.slot < slots.length && (ads[a.slot] === undefined || flagged.has(a.slot)));
       for (const a of fresh) ads[a.slot] = a;
       const known = ads.map((x, i) => ({ x, i })).filter((p): p is { x: LlmAdT; i: number } => p.x !== undefined);
-      const probs = problemsFor(known.map((p) => p.x), facts);
+      const probs = problemsFor(known.map((p) => p.x), facts, brief);
       for (const f of fresh) {
         const k = known.findIndex((p) => p.i === f.slot);
         const why = probs.get(k);

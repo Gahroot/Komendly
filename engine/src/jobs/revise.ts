@@ -8,7 +8,7 @@ import type { JobContext } from "./context";
 import { mapClaimsToFacts, type Fact } from "./grounding";
 import type { Check } from "./qc";
 
-export const COPY_CHECKS = ["vision_plain_words", "vision_buyer_moment", "grounded", "claim_mapped", "vision_no_cut_text", "vision_headline_readable", "vision_no_fake_testimonial", "vision_personal_attributes", "vision_offer_clear"];
+export const COPY_CHECKS = ["vision_plain_words", "vision_buyer_moment", "grounded", "claim_mapped", "vision_no_cut_text", "vision_headline_readable", "vision_no_fake_testimonial", "vision_personal_attributes", "vision_offer_clear", "vision_audience_callout", "copy_rules"];
 const IMAGE_WORDS = /screenshot|image|photo|asset|picture|left-side|right-side|embedded|ui\b/i;
 
 export function classifyFailures(failed: Check[]): { copy: Check[]; image: Check[] } {
