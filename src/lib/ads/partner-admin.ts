@@ -57,6 +57,58 @@ export async function applyAsPartner(user: User, workspace: AdsWorkspace, input:
   return { ok: true };
 }
 
+// ---------------------------------------------------------------------------
+// Review reminder: applicants are told "usually within 2 business days". If an application still waits after 48 h,
+// the admins get ONE reminder (same mail path as the apply notice). Never approves anything. Run daily by funnel-monitor.
+
+export const PARTNER_REVIEW_REMINDER = "partner_review_reminder";
+export const PARTNER_REVIEW_AFTER_MS = 48 * 3_600_000;
+
+/** Pure: applications waiting 48 h+ with no reminder sent since they were (re)submitted. */
+export function partnersDueReminder(
+  pending: readonly { id: string; updatedAt: Date }[],
+  reminders: readonly { partnerId: string; at: Date }[],
+  now: Date,
+): string[] {
+  return pending
+    .filter((p) => now.getTime() - p.updatedAt.getTime() >= PARTNER_REVIEW_AFTER_MS)
+    .filter((p) => !reminders.some((r) => r.partnerId === p.id && r.at >= p.updatedAt))
+    .map((p) => p.id);
+}
+
+export async function remindStalePartnerApplications(now: Date = new Date()): Promise<{ reminded: number }> {
+  const pending = await prisma.adsPartner.findMany({
+    where: { status: "applied", updatedAt: { lte: new Date(now.getTime() - PARTNER_REVIEW_AFTER_MS) } },
+    select: { id: true, updatedAt: true, company: true, userId: true, workspaceId: true },
+    take: 50,
+  });
+  if (!pending.length) return { reminded: 0 };
+  const oldest = new Date(Math.min(...pending.map((p) => p.updatedAt.getTime())));
+  const sent = await prisma.adsEvent.findMany({ where: { name: PARTNER_REVIEW_REMINDER, createdAt: { gte: oldest } }, select: { props: true, createdAt: true } });
+  const reminders = sent.flatMap((e) => {
+    const id = (e.props as { partnerId?: unknown } | null)?.partnerId;
+    return typeof id === "string" ? [{ partnerId: id, at: e.createdAt }] : [];
+  });
+  const due = pending.filter((p) => partnersDueReminder(pending, reminders, now).includes(p.id));
+  if (!due.length) return { reminded: 0 };
+  const users = await prisma.user.findMany({ where: { id: { in: due.map((p) => p.userId) } }, select: { id: true, email: true } });
+  const emailOf = new Map(users.map((u) => [u.id, u.email]));
+  const base = appBaseUrl(SHARE_ORIGIN);
+  const lines = [
+    `${due.length === 1 ? "A partner application has" : `${due.length} partner applications have`} waited more than 48 hours. We tell applicants we reply within 2 business days.`,
+    ...due.map((p) => `${p.company ?? emailOf.get(p.userId) ?? p.id} · applied ${p.updatedAt.toISOString().slice(0, 10)}`),
+  ];
+  const m = mail("Partner applications waiting", lines, { label: "Review applications", href: `${base}/admin/ads/partners` }, "Partner applications are waiting for review.");
+  let mailed = false;
+  for (const to of await adminEmails()) {
+    await sendAdsMail({ to, subject: `Reminder: ${due.length} partner application${due.length === 1 ? "" : "s"} waiting`, ...m }).then(() => { mailed = true; }).catch((err) => console.error("[partner] reminder failed", err));
+  }
+  if (!mailed) return { reminded: 0 };
+  // One reminder per (re)submission: recorded so later ticks skip it (raw row, like funnel-monitor's funnel_check).
+  await prisma.adsEvent.createMany({ data: due.map((p) => ({ name: PARTNER_REVIEW_REMINDER, workspaceId: p.workspaceId, userId: p.userId, props: { partnerId: p.id } })) });
+  return { reminded: due.length };
+}
+
 export async function approvePartner(partnerId: string, actor: User, note: string | null): Promise<ActionResult> {
   const partner = await prisma.adsPartner.findUnique({ where: { id: partnerId } });
   if (!partner) return { ok: false, error: "Partner not found" };

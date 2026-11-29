@@ -39,3 +39,18 @@ describe("weekly swap guide", () => {
     expect(all).not.toMatch(/guarantee|leads guaranteed|more sales/i);
   });
 });
+
+describe("copy text and screenshots (RF-029)", () => {
+  it("copies primary text then headline; headline only when there is no body", async () => {
+    const { adCopyText } = await import("../launch-guide");
+    expect(adCopyText({ headline: " Fresh bread ", body: "Order tonight." })).toBe("Primary text:\nOrder tonight.\n\nHeadline:\nFresh bread");
+    expect(adCopyText({ headline: "Fresh bread", body: null })).toBe("Headline:\nFresh bread");
+  });
+  it("the Monday swap allows a screenshot and points to Copy text; no 'one-click'", async () => {
+    const { WEEKLY_SWAP_STEPS, LAUNCH_GUIDE_STEPS } = await import("../launch-guide");
+    const all = [...WEEKLY_SWAP_STEPS, ...LAUNCH_GUIDE_STEPS].map((s) => s.text).join(" ");
+    expect(WEEKLY_SWAP_STEPS[0].text).toMatch(/or take a screenshot/);
+    expect(all).toMatch(/Copy text/);
+    expect(all).not.toMatch(/one-click/i);
+  });
+});

@@ -45,10 +45,13 @@ describe("unlock email copy", () => {
     for (const kind of ["unlock_thanks", "unlock_day3"] as const) expect(unlockEmail({ ...base, kind, autopilotOpen: false }).text).not.toContain("$97");
   });
   it("day 7 changes the terms (do it yourself) and promises no results", () => {
-    const e = unlockEmail({ ...base, kind: "unlock_day7" });
+    // Both first-month offers closed: only the real monthly prices, never $97.
+    const e = unlockEmail({ ...base, kind: "unlock_day7", autopilotOpen: false });
     expect(e.text).toContain("Ozzy Ad Department");
     expect(e.text).toContain("$197/month");
     expect(e.text).not.toContain("$97");
+    // Growth Autopilot first month still open (server window): day 7 offers it too.
+    expect(unlockEmail({ ...base, kind: "unlock_day7" }).text).toContain("Growth Autopilot is $97 your first month, then $297/month");
     for (const k of ["unlock_thanks", "unlock_day3", "unlock_day7"] as const) expect(unlockEmail({ ...base, kind: k }).text).not.toMatch(/guarantee(d)? (leads|sales|results)|get you (leads|sales)/i);
   });
 });

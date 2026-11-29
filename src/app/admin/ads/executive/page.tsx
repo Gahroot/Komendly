@@ -5,6 +5,7 @@ import { loadCycleInput, E } from "@/lib/exec/load";
 import { FIRST10_TARGET, loadFirst10Progress } from "@/lib/exec/first10";
 import { strategicCycle } from "@/lib/exec/strategic-cycle";
 import { scoreboardSentence } from "@/lib/exec/validation-mode";
+import { loadStoppedOrDry } from "@/lib/ops/system-modes";
 import { prisma } from "@/lib/prisma";
 import { AdminAdsShell } from "../_components/admin-ads-shell";
 import { InputActionForm } from "../_components/input-action-form";
@@ -26,6 +27,7 @@ async function Executive() {
   const { input, measured, blocked } = await loadCycleInput(prisma, now, "/admin/ads/executive");
   const out = strategicCycle(input);
   const f10 = await loadFirst10Progress(prisma);
+  const sys = await loadStoppedOrDry(prisma, now);
   const [builds, opps, learned] = await Promise.all([
     prisma.adsEvent.count({ where: { name: E.build, props: { path: ["status"], equals: "pending" } } }).catch(() => 0),
     prisma.adsEvent.findMany({ where: { name: E.opportunity }, orderBy: { createdAt: "desc" }, take: 3 }).catch(() => []),
@@ -73,6 +75,8 @@ async function Executive() {
           ))}
         </CardContent>
       </Card>
+
+      <SystemsCard sys={sys} />
 
       <Card>
         <CardHeader><CardTitle>Primary constraint: {top?.label ?? "not enough data"}</CardTitle></CardHeader>
@@ -134,5 +138,36 @@ async function Executive() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+const MODE_STYLE = { LIVE: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200", DRY: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200", OFF: "bg-muted text-muted-foreground" } as const;
+
+/** LIVE / DRY / OFF per system (same flags + heartbeats as the monitor). DRY = runs on schedule, logs, sends nothing. */
+function SystemsCard({ sys }: { sys: Awaited<ReturnType<typeof loadStoppedOrDry>> }) {
+  const by = (m: "LIVE" | "DRY" | "OFF") => sys.modes.filter((r) => r.mode === m);
+  const live = by("LIVE"), dry = by("DRY"), off = by("OFF");
+  const klyLines = sys.lines.filter((l) => /^(Kly|Paused|Could not read)/.test(l));
+  const tag = (m: keyof typeof MODE_STYLE) => <span className={`rounded px-1.5 py-0.5 font-mono text-xs ${MODE_STYLE[m]}`}>{m}</span>;
+  return (
+    <Card>
+      <CardHeader><CardTitle>Systems: {live.length} live · {dry.length} dry · {off.length} off</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {klyLines.length > 0 && (
+          <div className="space-y-1 rounded-lg border border-amber-400/50 p-3">
+            {klyLines.map((l) => <p key={l}>{l}</p>)}
+          </div>
+        )}
+        {dry.map((r) => (
+          <div key={r.key} className="rounded-lg border p-3">
+            <p>{tag("DRY")} <b>{r.label}</b> · would have acted on <b>{r.wouldAct}</b> last cycle{r.lastRunAt ? ` (${r.lastRunAt.slice(0, 16).replace("T", " ")} UTC)` : ""}{r.health === "failing" || r.health === "stalled" ? <span className="text-red-600"> · {r.health}{r.lastError ? `: ${r.lastError.slice(0, 120)}` : ""}</span> : null}</p>
+            <p className="text-xs text-muted-foreground">{r.goLive}</p>
+          </div>
+        ))}
+        {live.map((r) => <p key={r.key}>{tag("LIVE")} {r.label} <span className={`text-xs ${r.health === "healthy" ? "text-muted-foreground" : "text-red-600"}`}>({r.health.replace("_", " ")})</span></p>)}
+        {off.length > 0 && <details><summary className="cursor-pointer text-muted-foreground">{off.length} off</summary>{off.map((r) => <p key={r.key} className="text-xs">{tag("OFF")} {r.label}</p>)}</details>}
+        <p className="text-xs text-muted-foreground">Dry systems never raise SYSTEM DOWN. Switching one live is your call (unset its *_DRY_RUN env var); nothing here changes flags.</p>
+      </CardContent>
+    </Card>
   );
 }

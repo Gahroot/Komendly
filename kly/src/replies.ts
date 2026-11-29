@@ -1,7 +1,8 @@
 // Reply handling: AI-classify each human reply's intent; interested/question -> a short threaded auto-answer from the
 // same mailbox (known facts only, max 2 per lead), anything uncertain -> founder alert; not_interested/unsubscribe ->
 // suppress; not_now -> noted; auto_reply/OOO -> ignored.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { ADS_GUARANTEE, ADS_PLANS } from "../../src/lib/ads/billing-config";
 import { claimLink, signature, unsubscribeHeaders, unsubscribeLink } from "../../src/lib/ads/outbound/copy";
@@ -156,4 +157,47 @@ export async function handleReply(d: ReplyDeps, x: { lead: Lead; sendId: string 
     [`${lead.businessName} (${lead.website}) replied; Kly did not answer automatically (${why}).`, "", `From: ${c.fromAddress ?? lead.email}`, `Subject: ${c.subject}`, "", c.snippet || "(no text)", "", `Claim link: ${claimUrl}`, "Answer them from the outbound mailbox. Their sequence is stopped."].join("\n"),
   ).catch((e: unknown) => log("warn", "kly reply alert failed", { error: errMsg(e) }));
   return `alerted (${intent})`;
+}
+
+// ---------------------------------------------------------------------------
+// Web inbox record: every human inbound message is also an AdsEvent "email_replied" (/admin/ads/inbox reads these), so a
+// reply survives a missing/failed alert email and a reply matching no lead is kept instead of dropped.
+
+export const REPLY_EVENT = "email_replied";
+
+export interface InboundReplyProps {
+  source: "kly";
+  /** Dedupe + "Mark handled" key in the web inbox: "kly:<Message-ID>" (or a content hash when there is none). */
+  emailId: string;
+  from: string | null;
+  subject: string;
+  snippet: string;
+  /** Same as snippet: the web inbox shows props.text. */
+  text: string;
+  mailbox: string | null;
+  leadId: string | null;
+  /** classifyInbound kind: reply | unsubscribe | other. */
+  kind: string;
+  receivedAt: string;
+}
+
+/** Pure: the AdsEvent props for one inbound message. */
+export function inboundReplyProps(c: InboundClass, x: { mailbox: string | null; leadId: string | null; inboundMessageId: string | null; now: Date }): InboundReplyProps {
+  const snippet = c.snippet.slice(0, 2000);
+  const emailId = `kly:${x.inboundMessageId ?? createHash("sha256").update([x.mailbox, c.fromAddress, c.subject, snippet].join("\n")).digest("hex").slice(0, 32)}`;
+  return { source: "kly", emailId, from: c.fromAddress, subject: c.subject.slice(0, 300), snippet, text: snippet, mailbox: x.mailbox, leadId: x.leadId, kind: c.kind, receivedAt: x.now.toISOString() };
+}
+
+/** Write the inbox row once per message (a re-polled message is skipped). Never throws; returns true when written. */
+export async function recordInboundReply(db: Db, c: InboundClass, x: { mailbox: string | null; leadId: string | null; workspaceId?: string | null; inboundMessageId: string | null; now: Date }): Promise<boolean> {
+  const props = inboundReplyProps(c, x);
+  try {
+    const dup = await db.adsEvent.findFirst({ where: { name: REPLY_EVENT, props: { path: ["emailId"], equals: props.emailId } }, select: { id: true } });
+    if (dup) return false;
+    await db.adsEvent.create({ data: { name: REPLY_EVENT, workspaceId: x.workspaceId ?? null, props: props as unknown as Prisma.InputJsonValue } });
+    return true;
+  } catch (e) {
+    log("warn", "kly reply not recorded in the web inbox", { emailId: props.emailId, error: errMsg(e) });
+    return false;
+  }
 }

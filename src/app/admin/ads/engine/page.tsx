@@ -21,7 +21,7 @@ export default async function AdminAdsEnginePage() {
 
 async function loadEngine() {
   const [beats, depth] = await Promise.all([
-    prisma.engineHeartbeat.findMany({ orderBy: [{ kind: "asc" }, { id: "asc" }] }),
+    prisma.engineHeartbeat.findMany({ where: { kind: { not: "cursor" } }, orderBy: [{ kind: "asc" }, { id: "asc" }] }),
     prisma.adJob.groupBy({ by: ["type", "status"], _count: { _all: true } }),
   ]);
   return { beats, depth, now: Date.now() };

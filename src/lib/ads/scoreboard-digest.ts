@@ -10,6 +10,8 @@ export type DigestFacts = {
   /** Cold emails sent all-time (Kly), for the "500 actions, no sign-ups" rule. */
   klySendsTotal: number;
   now: Date;
+  /** "Stopped or dry" lines (src/lib/ops/system-modes.ts); defaults to board.stopped (set by loadScoreboard). */
+  stopped?: string[];
 };
 
 const DEC15 = Date.UTC(2026, 11, 15);
@@ -50,7 +52,11 @@ function weekLine(w: ScoreWeek): string {
 export function digestMessage(f: DigestFacts, adminUrl: string): { subject: string; text: string } {
   const flags = digestFlags(f);
   const paying = f.checkpoints.find((r) => r.key === "paying")?.live ?? "0";
+  const stopped = f.stopped ?? f.board.stopped;
   const lines = [
+    "STOPPED OR DRY",
+    ...(stopped === undefined ? ["- Not loaded: check /admin/ads/executive."] : stopped.length ? stopped.map((x) => `- ${x}`) : ["- Nothing: every system that is switched on is live."]),
+    "",
     `Komendly weekly scoreboard: ${paying} of 10 paying customers.`,
     "",
     flags.length ? "CHANGE COURSE" : "No course-change rule triggered this week.",

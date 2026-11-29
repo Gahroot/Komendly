@@ -9,7 +9,8 @@ import { LiveTracker } from "@/components/ads/team/live-tracker";
 import { TeamApp } from "@/components/ads/team/team-app";
 import { TeamOffer, type TeamOfferProps } from "@/components/ads/team/team-offer";
 import { getCurrentUser } from "@/lib/auth";
-import { AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, priceIdFor } from "@/lib/ads/billing-config";
+import { AUTOPILOT_LAUNCH, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, offerCouponId, priceIdFor } from "@/lib/ads/billing-config";
+import { autopilotOffer } from "@/lib/ads/offer-value";
 import { formatCents } from "@/lib/ads/billing-format";
 import { isPaidWorkspace } from "@/lib/ads/billing-gates";
 import { isBillingConfigured } from "@/lib/ads/billing-stripe";
@@ -41,13 +42,17 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
     const paid = isPaidWorkspace(ws);
     const configured = isBillingConfigured() && !!plan && !!priceIdFor(plan);
     const spotsLeft = await foundingSpotsLeft(prisma);
-    const launch = configured && spotsLeft > 0 ? (await getAutopilotLaunchState(ws.id)).open : false;
+    // Same rule as the offer API: the $97 month needs its coupon, else checkout refuses it.
+    const launch = configured && spotsLeft > 0 && Boolean(offerCouponId(AUTOPILOT_LAUNCH)) ? (await getAutopilotLaunchState(ws.id)).open : false;
+    // The button charges what the card shows: $97 only through the autopilot_launch offer (the coupon is applied for kind "offer").
+    const live = autopilotOffer(launch);
     offer = {
       launch,
       priceLabel: formatCents(plan?.priceCents ?? 0),
+      todayLabel: formatCents(live.todayCents),
       regularPriceLabel: formatCents(AUTOPILOT_REGULAR_PRICE_CENTS),
       spotsFull: spotsLeft <= 0,
-      checkout: !configured ? null : { kind: "plan", key: "autopilot" },
+      checkout: !configured ? null : live.body,
       switchInPortal: paid && !!ws.stripeCustomerId,
       blockedReason: ws.suspendedAt ? "This account is on hold. Write to nolan@komendly.com." : !status.isOwner ? "Ask the account owner to hire the team." : null,
     };

@@ -44,7 +44,7 @@ export function buildLedger(f: LedgerFacts, caps: readonly Capability[] = CAPABI
       revenueCritical: c.revenueCritical, where: c.where,
     };
   });
-  const counts = { operational: 0, idle_by_design: 0, off: 0, failing: 0, silent: 0, unproven: 0 } as Record<CapabilityStatus, number>;
+  const counts = { operational: 0, idle_by_design: 0, off: 0, failing: 0, silent: 0, unproven: 0, dry: 0 } as Record<CapabilityStatus, number>;
   const findings: Finding[] = [];
   for (const r of rows) {
     counts[r.status]++;

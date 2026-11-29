@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import Link from "next/link";
 import { CalendarClock, Film, ShieldCheck, Smartphone, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,21 +8,21 @@ import { AUTOPILOT_FOUNDING_LINE, getPlan, LAUNCH_QUARTER, LAUNCH_QUARTER_GUARAN
 import { checkoutTerms } from "@/lib/ads/public-offer";
 import type { BonusSummary } from "@/lib/ads/bonus-access";
 import { postOfferEvent } from "@/lib/ads/offer-client";
-import { firstInSession } from "@/lib/ads/offer-session";
+import { firstInSession, useShownWhenVisible } from "@/lib/ads/offer-session";
 import { OfferCountdown, trackOfferView } from "./launch-quarter-card";
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(0)}`;
 
 /**
  * The real, buyable Launch Quarter as soon as the trial has its first ready ads (placement early_offer), shown right
- * under the gallery while the rest keeps rendering. Non-blocking, dismissible; dismissing hands over to the downsell.
+ * under the gallery while the rest keeps rendering. Non-blocking, dismissible; dismissing hides only this nudge.
  */
 export function OfferNudge({ runId, ready, bonus, remainingMs, onDismiss, valueLine = null }: { valueLine?: string | null; runId: string; ready: number; bonus: BonusSummary | null; remainingMs: number | null; onDismiss: () => void }) {
-  useEffect(() => {
+  const shownRef = useShownWhenVisible<HTMLElement>(true, () => {
     if (!firstInSession(`early_offer_shown:${runId}`)) return;
     trackOfferView("early_offer", { ready });
     postOfferEvent("offer_nudge_shown", { placement: "early_offer", runId, ready, offer: LAUNCH_QUARTER.key });
-  }, [runId, ready]);
+  });
   const hero = getPlan(LAUNCH_QUARTER.plan);
   const autopilot = getPlan("autopilot");
   if (!hero) return null;
@@ -37,7 +36,7 @@ export function OfferNudge({ runId, ready, bonus, remainingMs, onDismiss, valueL
   return (
     <div className="space-y-2">
     {valueLine && <p className="text-sm text-muted-foreground">{valueLine}</p>}
-    <aside className="glow-primary relative rounded-2xl border-2 border-primary bg-primary/5 p-4 sm:p-6" aria-label="Keep these coming">
+    <aside ref={shownRef} className="glow-primary relative rounded-2xl border-2 border-primary bg-primary/5 p-4 sm:p-6" aria-label="Keep these coming">
       <Button type="button" variant="ghost" size="icon" className="absolute right-2 top-2 size-7" onClick={dismiss} aria-label="Not now">
         <X className="size-4" />
       </Button>

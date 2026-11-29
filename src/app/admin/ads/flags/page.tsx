@@ -12,6 +12,7 @@ const FLAGS = [
   { key: "meta_publish", label: "Meta publishing", description: "Let paid workspaces publish ads to Meta." },
   { key: "lifecycle_email", label: "Lifecycle emails", description: "Engine sends the post-sign-up / post-trial email sequence (preview at Admin > Emails)." },
   { key: "growth_weekly_review", label: "Weekly ecosystem review email", description: "Monday cron emails the owner a plain-English growth ecosystem report and suspends growth systems with 500+ actions and no sign-ups. OFF = nothing is sent or changed." },
+  { key: "reels_first_approved", label: "First reel approved", description: "Kly holds its very first reel until this is on. Watch the reel from the founder alert email first. After the first reel posts, this flag no longer matters." },
 ] as const;
 
 export default async function AdminAdsFlagsPage() {

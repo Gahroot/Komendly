@@ -5,10 +5,12 @@ import { Lock, PlayCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AUTOPILOT_UPGRADE_HREF } from "@/lib/ads/autopilot";
 import { loadAutopilot } from "@/lib/ads/autopilot-server";
-import { WEEKLY_TEASER } from "@/lib/ads/weekly-drop";
+import { WEEKLY_FAIL_COPY, WEEKLY_TEASER } from "@/lib/ads/weekly-drop";
+import { loadWeeklyFail } from "@/lib/ads/weekly-drop-server";
 import { WEEKLY_SWAP_STEPS, WEEKLY_SWAP_TITLE } from "@/lib/ads/launch-guide";
 import { AutopilotControls } from "./autopilot-controls";
 import { ResultsSummary } from "./results-summary";
+import { WeeklyRetryButton } from "./weekly-retry-button";
 
 export async function WeeklyDropCard({ workspace }: { workspace: { id: string; adsPlan: string; subscriptionStatus: string; suspendedAt: Date | null } }) {
   const ap = await loadAutopilot(workspace);
@@ -27,8 +29,9 @@ export async function WeeklyDropCard({ workspace }: { workspace: { id: string; a
   }
   const d = ap.lastDrop;
   const done = d ? ["completed", "partial", "failed", "canceled"].includes(d.status) : false;
+  const fail = d && d.ads.length === 0 ? await loadWeeklyFail(workspace.id, d.runId).catch(() => null) : null;
   return (
-    <Card>
+    <Card id="weekly-drop" className="scroll-mt-20">
       <CardHeader>
         <CardTitle className="text-base font-semibold">Ozzy Autopilot</CardTitle>
         <CardDescription>{ap.nextDrop}. Fresh ads{ap.includeVideo ? " and a new video" : ""} every week, steered by your focus.</CardDescription>
@@ -42,7 +45,14 @@ export async function WeeklyDropCard({ workspace }: { workspace: { id: string; a
           <div className="space-y-2">
             <p className="text-sm font-medium">Last drop: {d.title}</p>
             {d.ads.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{done ? "No ads this week." : "Ozzy is making this week's ads. We'll email you when they're ready."}</p>
+              fail ? (
+                <div className="space-y-2">
+                  <p className="text-sm text-muted-foreground" role="status">{fail.thisWeek ? WEEKLY_FAIL_COPY[fail.state] : "That drop's ads didn't come out. Your next drop comes as usual."}</p>
+                  {fail.thisWeek && fail.state === "failed_can_try" && <WeeklyRetryButton />}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">{done ? "This drop has no ready ads. Write to nolan@komendly.com and we'll look into it." : "Ozzy is making this week's ads. We'll email you when they're ready."}</p>
+              )
             ) : (
               <Link href={d.url} className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {d.ads.map((a) => (

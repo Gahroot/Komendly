@@ -336,5 +336,5 @@ export function formatDate(dateString: string): string {
 /** Blog CTA link with UTM params (see content contract). */
 export function ctaHref(slug: string, position: string): string {
   const q = new URLSearchParams({ utm_source: 'blog', utm_medium: 'article', utm_campaign: slug, utm_content: position })
-  return `/?${q.toString()}#studio-url`
+  return `/free-ads?${q.toString()}`
 }

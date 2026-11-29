@@ -13,11 +13,11 @@ import { FREE_MONTH_KIND, freeMonthCheckoutParams } from "@/lib/ads/referral-bil
 import { referralSummary } from "@/lib/ads/referrals";
 import { isStudioLaunchOfferOpen, STUDIO_LAUNCH_OFFER } from "@/lib/hub/money-model";
 import { isLegacyTestimonialSubscriber } from "@/lib/first-video-offer";
-import { hiresTeam } from "@/lib/ads/team/rules";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { workspaceTrade } from "@/lib/ads/trade-server";
 import { BFCM_ENDED_LINE, BFCM_PROMO, isBfcmActive } from "@/lib/ads/bfcm";
 import { bfcmAnnualFor } from "@/lib/ads/billing-config";
+import { checkoutReturnUrls, launchOfferTerms, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
 
 // Studio launch offer: {plan: "growth", offer: "studio_launch"} (or {kind: "plan", key: "growth", offer: "studio_launch"}):
 // the existing Growth monthly price + bonus credits on the first invoice (webhook), only inside the 72h window.
@@ -125,18 +125,16 @@ export async function POST(request: NextRequest) {
       customer: customerId,
       line_items: [{ price: priceId, quantity: 1 }],
       metadata,
-      ...komendlyCheckoutText(autopilot ? "autopilot" : founding ? "founding" : recurring ? "plan" : "pack"),
+      // Launch offers say the real first charge and renewal ("$97 today, then $197/month") above the pay button.
+      ...komendlyCheckoutText(autopilot ? "autopilot" : founding ? "founding" : recurring ? "plan" : "pack", { terms: launchCoupon ? (offer ? launchOfferTerms(offer) : launchOfferTerms(LAUNCH_QUARTER, item.priceCents)) : null }),
       ...(recurring
         ? { subscription_data: { metadata, ...(freeMonth ? { trial_period_days: freeMonthCheckoutParams().trialDays } : {}) } }
-        : { payment_intent_data: { metadata, setup_future_usage: "off_session" as const } }),
-      // Card on file: one-time payments save the card on the customer (setup_future_usage above; subscriptions save it
-      // anyway), and every later Checkout shows the saved card so the next purchase is one tap.
-      saved_payment_method_options: { allow_redisplay_filters: ["always", "limited", "unspecified"] },
+        : { payment_intent_data: oneTimePaymentIntentData(metadata) }),
+      // Card on file (shared with the recovery resume route): the next purchase shows the saved card.
+      ...savedCardOptions(),
       ...(launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : unlockCredit && couponId ? { discounts: [{ coupon: couponId }] } : {}),
       ...(freeMonth ? { payment_method_collection: freeMonthCheckoutParams().payment_method_collection } : {}),
-      // Hiring Ozzy's team (Growth Autopilot / Agency) lands on the team page; everything else (Ad Department too) on billing.
-      success_url: `${appUrl()}${hiresTeam(kind, kind === "offer" ? offer?.plan : key) ? "/ads/team" : unlockRunId ? `/ads/runs/${unlockRunId}` : "/ads/billing"}?checkout=success${kind === "topup" && key === UNLOCK_PACK.key ? `&bought=${UNLOCK_PACK.key}` : ""}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${appUrl()}/ads/billing?checkout=canceled${kind === "topup" || freeMonth ? "" : `&declined=${encodeURIComponent(key)}`}`,
+      ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth }),
     });
     const trade = await workspaceTrade(ws.id);
     await trackAdsEvent("checkout_started", { workspaceId: ws.id, userId: user.id, props: { kind, key, sessionId: session.id, ...(trade ? { trade } : {}), ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key, app: "studio", amountCents: item.priceCents, currency: "USD" } : {}), ...(annual ? { interval: "year" } : {}), ...(bfcm ? { promo: BFCM_PROMO } : {}), ...(placement ? { placement } : {}), ...(unlockCredit ? { coupon: "unlock_pack_credit" } : {}) } });

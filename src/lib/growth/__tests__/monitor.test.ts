@@ -41,3 +41,16 @@ describe("provider + monitor", () => {
     expect(alertEmail("x", { action: "none" }, "u")).toBeNull();
   });
 });
+
+describe("dry systems", () => {
+  it("never alert in dry mode, however long they produce nothing", () => {
+    const dry = beat({ dry: true, lastOutputAt: null, firstRunAt: "2026-01-01T00:00:00Z" });
+    expect(decideSystemAlert(sys, true, dry, now)).toEqual({ health: "dry", decision: { action: "none" } });
+  });
+  it("clears an open incident without a recovery email when switched to dry", () => {
+    expect(decideSystemAlert(sys, true, beat({ dry: true, alertedAt: "x", alertReason: "silent: ..." }), now).decision).toEqual({ action: "clear" });
+  });
+  it("still alerts a dry system that is failing or stalled", () => {
+    expect(decideSystemAlert(sys, true, beat({ dry: true, lastOkAt: "2026-11-18T11:00:00Z", lastError: "boom" }), now).decision.action).toBe("alert");
+  });
+});

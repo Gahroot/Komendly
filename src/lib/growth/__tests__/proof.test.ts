@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  breachAlert, buildCaseStudies, cancelSaveDue, firstWinDue, firstWinNote, guaranteeBreach, journey, latestConsents, measureWindow, nudgeDue, nudgeNote,
+  breachAlert, breachAlerted, buildCaseStudies, CLOCK_NOT_STARTED, CONNECTING_LINE, cancelSaveDue, firstWinDue, firstWinNote, guaranteeBreach, journey, latestConsents, measureWindow, nudgeDue, nudgeNote,
   proofDayDue, proofWindow, resultsNote, signConsent, verifyConsent, RESULTS_EMPTY, type ConsentRow, type Measured, type ReportSnapshot,
 } from "../proof";
 
@@ -13,12 +13,15 @@ describe("journey", () => {
   it("states only what data shows", () => {
     const j = journey({ ...j0, now: at(2.5) });
     expect(j.steps.map((s) => s.done)).toEqual([true, false, false, false]);
-    expect(j.day).toBe(3);
+    expect(j.day).toBeNull(); // the 7 days start at connect, not at payment
+    expect(j.clockNote).toBe(CLOCK_NOT_STARTED);
     expect(j.need).toMatch(/Connect your Meta/);
     expect(j.overdue).toBe(false);
   });
   it("overdue after 7 days, done when live", () => {
-    expect(journey({ ...j0, metaAt: at(1), budgetAt: at(2), now: at(8) }).overdue).toBe(true);
+    expect(journey({ ...j0, metaAt: at(1), budgetAt: at(2), now: at(8) }).overdue).toBe(false);
+    expect(journey({ ...j0, metaAt: at(1), budgetAt: at(2), now: at(8.5) }).overdue).toBe(true);
+    expect(journey({ ...j0, metaAt: at(1), now: at(3.5) }).day).toBe(3);
     const done = journey({ paidAt: T0, metaAt: at(1), budgetAt: at(2), liveAt: at(4), now: at(9) });
     expect(done.done).toBe(true);
     expect(done.overdue).toBe(false);
@@ -144,15 +147,60 @@ describe("cancel save", () => {
 
 describe("guarantee", () => {
   it("flags only paid >7 days with no live ads, with the cause", () => {
-    expect(guaranteeBreach({ ...j0, now: at(7) })).toBeNull();
-    expect(guaranteeBreach({ ...j0, now: at(9) })).toMatchObject({ cause: "meta_not_connected", daysLate: 2 });
-    expect(guaranteeBreach({ ...j0, metaAt: at(1), now: at(9) })?.cause).toBe("budget_not_set");
+    expect(guaranteeBreach({ ...j0, now: at(30) })).toBeNull(); // never connected: the clock hasn't started
+    expect(guaranteeBreach({ ...j0, metaAt: at(1), now: at(8) })).toBeNull();
+    expect(guaranteeBreach({ ...j0, metaAt: at(1), now: at(10) })).toMatchObject({ cause: "budget_not_set", daysLate: 2, daysSinceStart: 9 });
     expect(guaranteeBreach({ ...j0, metaAt: at(1), budgetAt: at(2), now: at(9) })?.cause).toBe("not_live");
     expect(guaranteeBreach({ ...j0, liveAt: at(3), now: at(30) })).toBeNull();
     expect(guaranteeBreach({ ...j0, paidAt: null, now: at(30) })).toBeNull();
   });
   it("alert says nothing is auto-refunded", () => {
-    const b = guaranteeBreach({ ...j0, now: at(9) })!;
+    const b = guaranteeBreach({ ...j0, metaAt: at(1), now: at(10) })!;
     expect(breachAlert({ workspaceId: "w1", businessName: "Ace", ownerEmail: "a@b.c", breach: b, adminUrl: "u" }).text).toContain("nothing is refunded automatically");
+  });
+});
+
+describe("partner access pending (RF-025/026)", () => {
+  const pend = { ...j0, partnerRequestedAt: at(1) };
+  it("team page: we're connecting, nothing needed from the owner, clock running from the request", () => {
+    const j = journey({ ...pend, now: at(2.5) });
+    expect(j.line).toBe(CONNECTING_LINE);
+    expect(j.need).toBeNull();
+    expect(j.day).toBe(2);
+    expect(j.clockNote).toBeNull();
+  });
+  it("no connect nudges once requested, nor while we pick the account", () => {
+    expect(nudgeDue(pend, [], at(1.5))).toBeNull();
+    expect(nudgeDue(pend, ["meta_24h"], at(4))).toBeNull();
+    expect(nudgeDue({ ...j0, metaAt: at(2), accountPicked: false }, [], at(4))).toBeNull();
+    expect(nudgeDue({ ...j0, metaAt: at(2), accountPicked: true }, [], at(4))).toBe("budget_72h");
+  });
+  it("breach while connecting is on our side; earliest of request and connect starts the clock", () => {
+    const b = guaranteeBreach({ ...pend, now: at(9) })!;
+    expect(b.cause).toBe("partner_pending");
+    expect(breachAlert({ workspaceId: "w", businessName: "Ace", ownerEmail: "a@b.c", breach: b, adminUrl: "u" }).text).toContain("our side");
+    expect(guaranteeBreach({ ...pend, metaAt: at(5), accountPicked: false, now: at(9) })?.cause).toBe("account_not_picked");
+    expect(guaranteeBreach({ ...pend, metaAt: at(5), budgetAt: at(6), now: at(9) })?.startedAt).toBe(at(1).toISOString());
+  });
+  it("alerts once per breach: a later breach on our side alerts again", () => {
+    const first = guaranteeBreach({ ...pend, metaAt: at(5), now: at(9) })!; // budget_not_set (customer)
+    const later = guaranteeBreach({ ...pend, metaAt: at(5), budgetAt: at(9.5), now: at(10) })!; // not_live (ours)
+    const sent = [{ cause: first.cause, key: first.key }];
+    expect(breachAlerted(first, sent)).toBe(true);
+    expect(breachAlerted(later, sent)).toBe(false);
+    expect(breachAlerted(later, [{ cause: "not_live" }])).toBe(true); // old rows without a key
+  });
+  it("connect nudge no longer promises two minutes", () => {
+    expect(nudgeNote("meta_24h", { firstName: null, teamUrl: "t", unsubscribeUrl: "u" }).text).not.toMatch(/two minutes/);
+  });
+});
+
+describe("partner request rows", () => {
+  it("only a request with our Business ID counts as 'access given'; earliest wins", async () => {
+    const { partnerRequestedAt, partnerAccountPicked } = await import("../proof");
+    expect(partnerRequestedAt([{ props: { businessId: null }, createdAt: at(1) }])).toBeNull();
+    expect(partnerRequestedAt([{ props: { businessId: "123" }, createdAt: at(3) }, { props: { businessId: "123" }, createdAt: at(2) }])).toEqual(at(2));
+    expect(partnerAccountPicked({ viaPartner: true, adAccountId: null, pageId: "p" })).toBe(false);
+    expect(partnerAccountPicked({ viaPartner: false, adAccountId: null, pageId: null })).toBe(true);
   });
 });

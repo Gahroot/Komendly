@@ -75,3 +75,23 @@ describe("checkpointRows", () => {
     expect(rows).toHaveLength(7);
   });
 });
+
+describe("gift channel and Kly attribution", () => {
+  const weeks = ["2026-11-16"];
+  it("a claimed non-Kly gift is its own channel; Kly lead and referral links win", () => {
+    expect(scoreChannel({ touch: null, gift: true })).toBe("gift");
+    expect(scoreChannel({ touch: { utm_source: "gift" } })).toBe("gift");
+    expect(scoreChannel({ touch: null, gift: true, klyLead: true })).toBe("kly");
+    expect(scoreChannel({ touch: null, gift: true, referral: true })).toBe("referral");
+  });
+  it("credits payments to the sign-up channel, else the payer's DB link, else direct", () => {
+    const signups: ScoreSignup[] = [{ workspaceId: "g", at: d("2026-11-17T10:00:00Z"), channel: "gift" }];
+    const pay = (workspaceId: string) => ({ workspaceId, at: d("2026-11-18T10:00:00Z"), amountCents: 100, what: "plan" });
+    const b = buildScoreboard(signups, [pay("g"), pay("k"), pay("x")], weeks, new Map([["k", "kly"], ["g", "meta"]]));
+    expect(b.totals.signups.gift).toBe(1);
+    expect(b.totals.payments.gift).toBe(1); // the sign-up channel wins over payerChannels
+    expect(b.totals.payments.kly).toBe(1);
+    expect(b.totals.payments.direct).toBe(1);
+    expect(b.totals.payments.meta).toBe(0);
+  });
+});

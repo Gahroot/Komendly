@@ -11,6 +11,8 @@ import { OzzyImg, ROLE_OZZY } from "./team-bits";
 export interface TeamOfferProps {
   /** Growth Autopilot founding price (locked while subscribed). */
   priceLabel: string;
+  /** What today's checkout charges ($97 while the launch offer is open, else the monthly price). */
+  todayLabel?: string;
   /** Standard price, shown as the regular price. */
   regularPriceLabel: string;
   /** No founding spots left: a waitlist line replaces the button. */
@@ -25,7 +27,9 @@ export interface TeamOfferProps {
 
 const WHAT_YOU_DO = ["Connect Meta with us when you join (Facebook and Instagram): we set it up together.", "Set a monthly ad budget limit.", "Read one email a week and call the leads we send you."];
 
-export function TeamOffer({ priceLabel, regularPriceLabel, spotsFull, checkout, switchInPortal, blockedReason, launch = false }: TeamOfferProps) {
+export function TeamOffer({ priceLabel, todayLabel, regularPriceLabel, spotsFull, checkout, switchInPortal, blockedReason, launch = false }: TeamOfferProps) {
+  // The $97 month is sold only when the server opened it AND the button sends the launch offer.
+  const firstMonth = launch && checkout?.kind === "offer" && Boolean(todayLabel);
   return (
     <div className="space-y-8">
       <section className="studio-rise flex flex-col items-start gap-5 sm:flex-row sm:items-center">
@@ -56,7 +60,7 @@ export function TeamOffer({ priceLabel, regularPriceLabel, spotsFull, checkout, 
           <CardTitle className="font-display text-2xl">
             Have us run your ads: {priceLabel}/month <span className="text-base font-normal text-muted-foreground">founding price (regular <s>{regularPriceLabel}</s>)</span>
           </CardTitle>
-          {launch ? <p className="text-sm font-medium">{AUTOPILOT_FIRST_MONTH_LINE}. {AUTOPILOT_LAUNCH_NOTE}</p> : null}
+          {firstMonth ? <p className="text-sm font-medium">{AUTOPILOT_FIRST_MONTH_LINE}. {AUTOPILOT_LAUNCH_NOTE}</p> : null}
           <p className="text-sm text-[var(--studio-gold)]">{AUTOPILOT_PRICE_LOCK} {AUTOPILOT_FOUNDING_LINE}</p>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
@@ -68,10 +72,10 @@ export function TeamOffer({ priceLabel, regularPriceLabel, spotsFull, checkout, 
           {blockedReason ? <p role="status" className="text-sm text-muted-foreground">{blockedReason}</p>
             : spotsFull ? <p role="status" className="text-sm font-medium">{AUTOPILOT_FULL_MESSAGE}</p>
             : switchInPortal ? <BillingActionButton endpoint="/api/ads-billing/portal" label={`Switch to ${AUTOPILOT_PLAN_NAME}`} />
-            : checkout ? <BillingActionButton endpoint="/api/ads-billing/checkout" body={checkout} label={`Have us run your ads for ${priceLabel}/month`} />
+            : checkout ? <BillingActionButton endpoint="/api/ads-billing/checkout" body={checkout} label={firstMonth ? `Start for ${todayLabel}` : `Have us run your ads for ${priceLabel}/month`} />
             : <p className="text-sm text-muted-foreground">Checkout isn&apos;t available right now. Please try again later.</p>}
           <p className="text-xs text-muted-foreground">
-            {priceLabel} every month until you cancel. Cancel any time under Billing, Manage subscription. Ad spend is paid to Meta separately.
+            {firstMonth ? `${todayLabel} today, then ${priceLabel} every month until you cancel.` : `${priceLabel} every month until you cancel.`} Cancel any time under Billing, Manage subscription. Ad spend is paid to Meta separately.
           </p>
           <p className="flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden />{AUTOPILOT_GUARANTEE_LINE}</p>
         </CardFooter>

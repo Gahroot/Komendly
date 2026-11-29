@@ -8,7 +8,8 @@
 //   proof_report_sent {day, ...snapshot} once per workspace and day (14 | 30); the snapshot is what /results shows
 //   proof_consent {answer, key, at}     key = proof_report_sent event id; latest answer per workspace wins
 //   billing_portal_opened / cancel_intent / cancel_save_email_sent
-//   guarantee_breach_alerted            once per workspace
+//   guarantee_breach_alerted {cause, key} once per breach (key = cause + clock start), so a later breach on our side alerts again
+//   partner_access_requested {businessId} the owner says partner access is given (read here, written by /api/ads/team/partner-request)
 import crypto from "node:crypto";
 
 const H = 3_600_000;
@@ -24,12 +25,44 @@ export const NOLAN_ALERT_EMAIL = "nolan@prestyj.com";
 // ---------- 1. Live in 7 days ----------
 
 export type StepKey = "joined" | "meta" | "budget" | "live";
-export interface JourneyInput { paidAt: Date | null; metaAt: Date | null; budgetAt: Date | null; liveAt: Date | null; blockedReason?: string | null; now: Date }
+/**
+ * Meta progress. `partnerRequestedAt` = the owner told us they gave Komendly partner access (founding setup while Meta
+ * reviews our app); from then on the wait is on our side. `accountPicked` = false while Komendly still has to pick the
+ * ad account + Page on a partner connection (also our side). Omitted = true.
+ */
+export interface MetaProgress { metaAt: Date | null; partnerRequestedAt?: Date | null; accountPicked?: boolean }
+export interface JourneyInput extends MetaProgress { paidAt: Date | null; budgetAt: Date | null; liveAt: Date | null; blockedReason?: string | null; now: Date }
+
+/**
+ * When the 7 days start: the owner connecting Meta. In the founding partner flow the owner's part of "connecting" ends
+ * when they give us partner access and tell us; what follows is our work, so the clock starts then (earliest of the two).
+ */
+export function guaranteeClockStart(o: MetaProgress): Date | null {
+  const t = [o.metaAt, o.partnerRequestedAt ?? null].filter((d): d is Date => !!d).map((d) => d.getTime());
+  return t.length ? new Date(Math.min(...t)) : null;
+}
+/** Waiting on us to finish connecting (partner access given but not connected, or connected but account not picked yet). */
+export function connectingOnOurSide(o: MetaProgress): boolean {
+  return o.metaAt ? o.accountPicked === false : !!o.partnerRequestedAt;
+}
+/** Earliest "I gave you partner access" (props.businessId set; a request without it only asked for our Business ID). */
+export function partnerRequestedAt(rows: ReadonlyArray<{ props: unknown; createdAt: Date }>): Date | null {
+  const t = rows.filter((r) => { const b = r.props && typeof r.props === "object" ? (r.props as Record<string, unknown>).businessId : null; return typeof b === "string" && b.length > 0; }).map((r) => r.createdAt.getTime());
+  return t.length ? new Date(Math.min(...t)) : null;
+}
+/** A partner connection is ours to finish until Komendly has picked the ad account and Page. */
+export function partnerAccountPicked(conn: { viaPartner: boolean; adAccountId: string | null; pageId: string | null } | null | undefined): boolean {
+  return !conn || !conn.viaPartner || (!!conn.adAccountId && !!conn.pageId);
+}
+export const CLOCK_NOT_STARTED = `Your ${GUARANTEE_DAYS} days start when your account is connected.`;
+export const CONNECTING_LINE = "We're connecting your account.";
 export interface JourneyStep { key: StepKey; label: string; done: boolean; at: string | null }
 export interface Journey {
   steps: JourneyStep[];
-  /** 1-based day since paying (null when unknown). */
+  /** 1-based day of the guarantee clock (null until it starts: see guaranteeClockStart). */
   day: number | null;
+  /** Shown instead of the day count before the clock starts. */
+  clockNote: string | null;
   deadline: string | null;
   overdue: boolean;
   done: boolean;
@@ -43,34 +76,37 @@ export function journey(i: JourneyInput): Journey {
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
   const steps: JourneyStep[] = [
     { key: "joined", label: "Joined", done: !!i.paidAt, at: iso(i.paidAt) },
-    { key: "meta", label: "Meta connected", done: !!i.metaAt, at: iso(i.metaAt) },
+    { key: "meta", label: connectingOnOurSide(i) ? "Connecting Meta" : "Meta connected", done: !!i.metaAt && i.accountPicked !== false, at: iso(i.metaAt) },
     { key: "budget", label: "Budget set", done: !!i.budgetAt, at: iso(i.budgetAt) },
     { key: "live", label: "Ads live", done: !!i.liveAt, at: iso(i.liveAt) },
   ];
-  const day = i.paidAt ? Math.max(1, Math.floor((i.now.getTime() - i.paidAt.getTime()) / DAY) + 1) : null;
-  const deadline = i.paidAt ? new Date(i.paidAt.getTime() + GUARANTEE_DAYS * DAY) : null;
+  const start = guaranteeClockStart(i);
+  const day = start ? Math.max(1, Math.floor((i.now.getTime() - start.getTime()) / DAY) + 1) : null;
+  const deadline = start ? new Date(start.getTime() + GUARANTEE_DAYS * DAY) : null;
   const done = !!i.liveAt;
   const overdue = !done && !!deadline && i.now.getTime() > deadline.getTime();
+  const ours = connectingOnOurSide(i);
   let need: string | null = null;
-  if (done) need = null;
+  if (done || ours) need = null;
   else if (!i.metaAt) need = "Connect your Meta account (step 1 below). We can't set anything up until this is done.";
   else if (!i.budgetAt) need = "Set your monthly budget and service area below, then confirm.";
   else if (i.blockedReason) need = i.blockedReason;
   const line = done
     ? "Your ads are live."
+    : ours ? CONNECTING_LINE
     : !i.metaAt ? "Waiting for you to connect Meta."
     : !i.budgetAt ? "Waiting for your budget."
     : i.blockedReason ? "Waiting on one thing from you."
     : "Budget set. The team is launching your campaign.";
-  return { steps, day, deadline: iso(deadline), overdue, done, need, line };
+  return { steps, day, clockNote: !done && !start ? CLOCK_NOT_STARTED : null, deadline: iso(deadline), overdue, done, need, line };
 }
 
 export type NudgeStep = "meta_24h" | "meta_72h" | "budget_72h";
 export const NUDGE_STEPS: readonly NudgeStep[] = ["meta_24h", "meta_72h", "budget_72h"];
 
-/** The nudge due now (one at a time, max 3 ever, one per step), or null. Only nudges what the OWNER must do. */
-export function nudgeDue(j: { paidAt: Date | null; metaAt: Date | null; budgetAt: Date | null; liveAt: Date | null }, sent: readonly string[], now: Date): NudgeStep | null {
-  if (!j.paidAt || j.liveAt || sent.length >= MAX_NUDGES) return null;
+/** The nudge due now (one at a time, max 3 ever, one per step), or null. Only nudges what the OWNER must do: none while we're connecting. */
+export function nudgeDue(j: MetaProgress & { paidAt: Date | null; budgetAt: Date | null; liveAt: Date | null }, sent: readonly string[], now: Date): NudgeStep | null {
+  if (!j.paidAt || j.liveAt || sent.length >= MAX_NUDGES || connectingOnOurSide(j)) return null;
   const age = (now.getTime() - j.paidAt.getTime()) / H;
   const want: NudgeStep | null = !j.metaAt ? (age >= 72 ? "meta_72h" : age >= 24 ? "meta_24h" : null) : !j.budgetAt && age >= 72 ? "budget_72h" : null;
   if (!want || sent.includes(want)) return null;
@@ -83,7 +119,7 @@ const foot = (unsubscribeUrl: string) => ["", "Nolan", "", "--", `Don't want the
 
 export function nudgeNote(step: NudgeStep, o: { firstName: string | null; teamUrl: string; unsubscribeUrl: string }): Note {
   const body: Record<NudgeStep, string[]> = {
-    meta_24h: ["Welcome aboard. The one thing we need before we can build your campaign is your Meta (Facebook) account connected.", "It takes about two minutes on your team page. If anything looks confusing, reply to this email and I'll walk you through it."],
+    meta_24h: ["Welcome aboard. The one thing we need before we can build your campaign is your Meta (Facebook) account connected.", "Your team page shows each step. If anything looks confusing, reply to this email and I'll walk you through it."],
     meta_72h: ["Your Meta account still isn't connected, so your campaign can't start yet.", "If something is in the way (no ad account, a login problem, not sure which Page), reply and tell me. I'll sort it out with you."],
     budget_72h: ["Meta is connected. The last step on your side is choosing your monthly budget and service area.", "You set the limit and we never spend past it. It's on your team page."],
   };
@@ -243,23 +279,35 @@ export function cancelSaveNote(o: { firstName: string | null; unsubscribeUrl: st
 
 // ---------- 6. Guarantee operations ----------
 
-export type BreachCause = "meta_not_connected" | "budget_not_set" | "not_live";
-export interface Breach { cause: BreachCause; daysSincePaid: number; daysLate: number }
-/** Paid more than 7 days ago and still no live ads. Surfaces only; never refunds. Refunded/inactive workspaces are excluded by the caller. */
-export function guaranteeBreach(o: { paidAt: Date | null; metaAt: Date | null; budgetAt: Date | null; liveAt: Date | null; now: Date }): Breach | null {
-  if (!o.paidAt || o.liveAt) return null;
-  const since = (o.now.getTime() - o.paidAt.getTime()) / DAY;
+// "meta_not_connected" is kept for old alert rows only: with the clock starting at connect, it is never a breach now.
+export type BreachCause = "meta_not_connected" | "partner_pending" | "account_not_picked" | "budget_not_set" | "not_live";
+export interface Breach { cause: BreachCause; daysSinceStart: number; daysLate: number; startedAt: string; key: string }
+/**
+ * More than 7 days since the clock started (guaranteeClockStart) and still no live ads. Surfaces only; never refunds.
+ * Refunded/inactive workspaces are excluded by the caller. `key` (cause + clock start) dedupes alerts: one per breach.
+ */
+export function guaranteeBreach(o: MetaProgress & { paidAt: Date | null; budgetAt: Date | null; liveAt: Date | null; now: Date }): Breach | null {
+  const start = guaranteeClockStart(o);
+  if (!o.paidAt || o.liveAt || !start) return null;
+  const since = (o.now.getTime() - start.getTime()) / DAY;
   if (since <= GUARANTEE_DAYS) return null;
-  return { cause: !o.metaAt ? "meta_not_connected" : !o.budgetAt ? "budget_not_set" : "not_live", daysSincePaid: Math.floor(since), daysLate: Math.floor(since - GUARANTEE_DAYS) };
+  const cause: BreachCause = !o.metaAt ? "partner_pending" : o.accountPicked === false ? "account_not_picked" : !o.budgetAt ? "budget_not_set" : "not_live";
+  return { cause, daysSinceStart: Math.floor(since), daysLate: Math.floor(since - GUARANTEE_DAYS), startedAt: start.toISOString(), key: `${cause}:${start.toISOString()}` };
 }
 export const BREACH_TEXT: Record<BreachCause, string> = {
   meta_not_connected: "Meta not connected (waiting on the customer)",
+  partner_pending: "Partner access given, we haven't connected it yet (our side)",
+  account_not_picked: "Partner access in, we haven't picked the ad account and Page yet (our side)",
   budget_not_set: "Meta connected, budget not set (waiting on the customer)",
   not_live: "Budget set, ads still not live (our side)",
 };
+/** Whether this breach was already alerted. Old rows without a key count for their cause only. */
+export function breachAlerted(b: Breach, sent: ReadonlyArray<{ cause?: unknown; key?: unknown }>): boolean {
+  return sent.some((p) => (typeof p.key === "string" ? p.key === b.key : p.cause === b.cause));
+}
 export function breachAlert(o: { workspaceId: string; businessName: string; ownerEmail: string; breach: Breach; adminUrl: string }): Note {
   return {
     subject: `Live-in-7-days breach: ${o.businessName}`,
-    text: [`${o.businessName} (${o.ownerEmail}) paid ${o.breach.daysSincePaid} days ago and has no live ads (${o.breach.daysLate} days past 7).`, `Where it stands: ${BREACH_TEXT[o.breach.cause]}.`, `Workspace: ${o.workspaceId}`, `Review and refund if due (nothing is refunded automatically): ${o.adminUrl}`].join("\n"),
+    text: [`${o.businessName} (${o.ownerEmail}) has no live ads ${o.breach.daysSinceStart} days after connecting Meta (${o.breach.daysLate} days past ${GUARANTEE_DAYS}).`, `Where it stands: ${BREACH_TEXT[o.breach.cause]}.`, `Workspace: ${o.workspaceId}`, `Review and refund if due (nothing is refunded automatically): ${o.adminUrl}`].join("\n"),
   };
 }

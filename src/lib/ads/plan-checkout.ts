@@ -1,5 +1,8 @@
-// Pricing-page "Choose <plan>" -> billing page that opens Stripe for that plan (no second plan pick). Pure.
-import { isPlanForSale } from "./billing-config";
+// Pricing-page "Choose <plan>" -> billing page that opens Stripe for that plan (no second plan pick), plus the pieces
+// every ads Checkout shares (return URLs, saved-card options, launch-offer terms, the billing launch-offer slot). Pure.
+import { AUTOPILOT_LAUNCH, getPlan, isPlanForSale, LAUNCH_QUARTER, offerFirstPaymentCents, UNLOCK_PACK, type AdsLaunchOffer } from "./billing-config";
+import { checkoutTerms } from "./public-offer";
+import { hiresTeam } from "./team/rules";
 
 export function planCheckoutPath(plan: string, yearly: boolean): string {
   return `/ads/billing?plan=${encodeURIComponent(plan)}${yearly ? "&billing=year" : ""}`;
@@ -16,4 +19,92 @@ export function signedOutBillingRedirect(plan: string | undefined, yearly: boole
   return plan && isPlanForSale(plan)
     ? `/ads/signup?next=${encodeURIComponent(planCheckoutPath(plan, yearly))}`
     : `/ads/login?next=${encodeURIComponent(yearly ? "/ads/billing?billing=year" : "/ads/billing")}`;
+}
+
+/**
+ * Stripe success/cancel URLs for every ads Checkout (main route and the recovery-email resume route).
+ * Success: hiring Ozzy's team (Growth Autopilot / Agency) lands on the team page, the $9 unlock on the pack it unlocked,
+ * everything else (Ad Department too) on billing. Cancel: billing with `declined=<key>` so it can show the open offer.
+ */
+export function checkoutReturnUrls(i: { base: string; kind: string; key: string; offerPlan?: string | null; unlockRunId?: string | null; freeMonth?: boolean }): { success_url: string; cancel_url: string } {
+  const unlock = i.kind === "topup" && i.key === UNLOCK_PACK.key;
+  const path = hiresTeam(i.kind, i.kind === "offer" ? i.offerPlan : i.key) ? "/ads/team" : unlock && i.unlockRunId ? `/ads/runs/${i.unlockRunId}` : "/ads/billing";
+  return {
+    success_url: `${i.base}${path}?checkout=success${unlock ? `&bought=${UNLOCK_PACK.key}` : ""}&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${i.base}/ads/billing?checkout=canceled${i.kind === "topup" || i.freeMonth ? "" : `&declined=${encodeURIComponent(i.key)}`}`,
+  };
+}
+
+/** Card on file: every Checkout shows the saved card, so the next purchase is a tap. */
+export function savedCardOptions() {
+  return { saved_payment_method_options: { allow_redisplay_filters: ["always" as const, "limited" as const, "unspecified" as const] } };
+}
+
+/** One-time payments save the card on the customer (subscriptions save it anyway). */
+export function oneTimePaymentIntentData<M extends Record<string, string>>(metadata: M) {
+  return { metadata, setup_future_usage: "off_session" as const };
+}
+
+/** "$97 today, then $197/month, renews monthly. ..." from config. `planPriceCents` = the price the coupon rides on. */
+export function launchOfferTerms(offer: AdsLaunchOffer, planPriceCents: number = getPlan(offer.plan)?.priceCents ?? offer.priceCents): string {
+  const off = offer.priceCents - offerFirstPaymentCents(offer);
+  return checkoutTerms({ priceCents: planPriceCents }, { firstPaymentCents: planPriceCents - off });
+}
+
+/** Resume after a launch offer closed: says the first-month price ended and (withPrice) what this checkout charges. */
+export function launchOfferEndedTerms(offer: AdsLaunchOffer, opts: { withPrice?: boolean } = {}): string {
+  const plan = getPlan(offer.plan);
+  const ended = `Your ${usd(offerFirstPaymentCents(offer))} first-month price has ended.`;
+  return opts.withPrice === false || !plan ? ended : `${ended} You pay the normal price: ${checkoutTerms(plan)}`;
+}
+
+const usd = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+
+export interface OfferWindow { open: boolean; expiresAt: Date | null }
+export interface BillingLaunchOffer { offer: AdsLaunchOffer; expiresAt: Date | null; declined: boolean }
+
+/**
+ * The launch offers billing shows first (and sells): open, buyable, not paid/suspended. The one just declined in
+ * Stripe comes first, then the one that ends soonest.
+ */
+export function billingLaunchOffers(i: {
+  department: OfferWindow;
+  autopilot: OfferWindow;
+  autopilotSpotsLeft: number;
+  paid: boolean;
+  suspended: boolean;
+  configured: boolean;
+  declined?: string | null;
+  buyable: (offer: AdsLaunchOffer) => boolean;
+}): BillingLaunchOffer[] {
+  if (i.paid || i.suspended || !i.configured) return [];
+  const list: BillingLaunchOffer[] = [];
+  const add = (offer: AdsLaunchOffer, w: OfferWindow) => {
+    if (w.open && i.buyable(offer)) list.push({ offer, expiresAt: w.expiresAt, declined: i.declined === offer.key || i.declined === offer.plan });
+  };
+  add(LAUNCH_QUARTER, i.department);
+  if (i.autopilotSpotsLeft > 0) add(AUTOPILOT_LAUNCH, i.autopilot);
+  const end = (o: BillingLaunchOffer) => o.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  return list.sort((a, b) => Number(b.declined) - Number(a.declined) || end(a) - end(b));
+}
+
+export type CheckoutReturnState = "paid" | "pending" | "failed";
+
+/** What the success-page sync really returned: only "fulfilled" means paid. */
+export function checkoutReturnState(sync: "fulfilled" | "unpaid" | "skipped" | "failed"): CheckoutReturnState {
+  return sync === "fulfilled" ? "paid" : sync === "failed" ? "failed" : "pending";
+}
+
+export const JOINED_LINE = "You're in. Ozzy is making this week's ads now.";
+
+/** Billing notice after Stripe returns with checkout=success. `weeklyDrop` = the buyer is now on a weekly-drop plan. */
+export function checkoutReturnMessage(state: CheckoutReturnState, weeklyDrop: boolean): string {
+  if (state === "paid") return weeklyDrop ? JOINED_LINE : "Payment received. Your credits are in your account.";
+  if (state === "pending") return "Stripe is still confirming your payment. Your plan and credits show here once it clears.";
+  return "We couldn't confirm your payment yet. If Stripe charged you, your plan shows here within a few minutes. Still missing? Email nolan@komendly.com.";
+}
+
+/** Where "See this week's ads" goes: the run made since `since` (the weekly drop), else the app home. */
+export function joinedRunHref(run: { id: string; createdAt: Date } | null, since: Date): string {
+  return run && run.createdAt >= since ? `/ads/runs/${run.id}` : "/ads/app";
 }

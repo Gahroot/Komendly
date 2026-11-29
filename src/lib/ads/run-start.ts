@@ -37,6 +37,8 @@ export type StartRunInput = z.infer<typeof StartRunSchema>;
 
 const RUNS_PER_HOUR = 10;
 
+export const IP_USED_VERIFY_MESSAGE = "Your network already got its free packs this month. Confirm your email and your free pack is yours.";
+
 function trialStaticCount(): number {
   const fromEnv = Number(process.env.ADS_TRIAL_STATIC_COUNT);
   return Number.isInteger(fromEnv) && fromEnv > 0 && fromEnv <= TRIAL_GRANT.static ? fromEnv : TRIAL_GRANT.static;
@@ -87,6 +89,8 @@ export async function startRun(input: StartRunInput, ctx: { user: User; workspac
     if (!eligibility.ok) {
       // Recorded so lifecycle emails don't tell a refused user "your free ads are waiting" (and to measure the rules).
       await trackAdsEvent("trial_blocked", { workspaceId: workspace.id, userId: user.id, props: { reason: eligibility.reason, domain } }).catch(() => undefined);
+      // Network-only block (shared /24): a confirmed email unlocks it (abuse.ts decideTrial), so say that instead of "pick a plan".
+      if (eligibility.reason === "ip_used" && !user.emailVerifiedAt) throw new AdsHttpError(402, "ip_used", IP_USED_VERIFY_MESSAGE, { unlock: "verify_email" });
       throw new AdsHttpError(402, eligibility.reason, TRIAL_REASON_MESSAGES[eligibility.reason] ?? "Free trial unavailable.");
     }
     const run = await prisma.adRun.create({

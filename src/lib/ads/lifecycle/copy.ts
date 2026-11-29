@@ -33,6 +33,12 @@ export interface CopyContext {
   freshAd?: boolean;
   /** Trade phrase from the sign-up ("roofing company"); null = unknown (say "business"). */
   tradeTerm?: string | null;
+  /** The free pack's files have expired: never say the ads are waiting, still here or ready to download. */
+  packExpired?: boolean;
+  /** Ready, files still there, never downloaded: how_to_run / day7 lead with "Your ads are ready to download". */
+  notDownloaded?: boolean;
+  /** pack_failed: a new free pack can be started (the failed one was given back). */
+  canRetry?: boolean;
 }
 
 export interface EmailCopy {
@@ -102,6 +108,7 @@ function hoursLeft(ctx: CopyContext, now: Date): number | null {
 
 const STAGE: Record<LifecycleKind, string> = {
   verify_nudge: "Signed up 1 hour ago but has not confirmed the email. Their free ads work without it; confirming keeps their account and emails safe. Goal: get them to type the code. Mention the code is in this email. No prices.",
+  pack_failed: "Never used: fixed copy (fallbackCopy).",
   verify_nudge_2: "Signed up a day ago and still has not confirmed the email (second and last reminder). Fixed copy.",
   start_nudge_1h: "Lead with the outcome (Facebook ads for their business, made from their website); one step only: paste the website. Confirmed their email about an hour ago but has not pasted their website yet, so their free ads have not started. Goal: get them to paste their website now. It takes a few minutes and Ozzy does the work. No prices.",
   start_nudge_1d: "Confirmed their email a day ago and still has not started their free ads. Goal: remove friction: they only need their website address (homepage is fine, no logo or photos needed); Ozzy reads the site and makes the ads in their brand. No prices.",
@@ -147,6 +154,14 @@ Hard rules:
 
 ${WRITING_RULES}`;
 
+const EXPIRED_FACT = "The files of their free ads have expired (free files are kept for a limited time). Never say their ads are waiting, still here or ready to download. A paid plan or the one-time unlock makes them again.";
+const READY_TO_DOWNLOAD_FACT = "They have never downloaded their ads. Open with: \"Your ads are ready to download.\" The button opens their pack, where they can download every free ad.";
+
+/** Kinds whose copy is fixed (never AI-written). */
+export function isFixedCopyKind(kind: string): boolean {
+  return kind === "pack_failed";
+}
+
 export function buildCopyPrompt(ctx: CopyContext, now: Date = new Date()): string {
   const left = hoursLeft(ctx, now);
   const facts = [
@@ -160,6 +175,8 @@ export function buildCopyPrompt(ctx: CopyContext, now: Date = new Date()): strin
     ...(ctx.kind === "day21_examples" ? [PRICE_FACTS.gallery] : []),
     ...(ctx.kind === "day30_checkin" ? [PRICE_FACTS.yearly, PRICE_FACTS.starter, ctx.agencyLike ? `Their site looks like an agency or freelancer. ${PRICE_FACTS.agency}` : `${PRICE_FACTS.partner} ${PRICE_FACTS.linksBelow}`] : []),
     ...(isStartKind(ctx.kind) ? [PRICE_FACTS.freeTrial] : []),
+    ...(ctx.packExpired ? [EXPIRED_FACT] : []),
+    ...(ctx.notDownloaded && !ctx.packExpired ? [READY_TO_DOWNLOAD_FACT] : []),
     ...(ctx.tradeTerm ? [`Their business is a ${ctx.tradeTerm}; speak to that trade, lead with the finished outcome (their ads, made from their website) and give ONE next step.`] : []),
     ...(isFreshKind(ctx.kind) ? [ctx.freshAd ? PRICE_FACTS.freshLocked : PRICE_FACTS.freshNone, PRICE_FACTS.starter, PRICE_FACTS.topup] : []),
     ...(left !== null && LQ_KINDS.has(ctx.kind) ? [`The launch offer closes in about ${left} hours.`] : []),
@@ -195,6 +212,8 @@ export function checkCopy(c: EmailCopy, ctx: CopyContext): string | null {
   for (const m of all.match(/\$\d[\d,]*(\.\d\d)?/g) ?? []) if (!ALLOWED_PRICES.has(m.replace(/,/g, ""))) return `unknown price ${m}`;
   if (!LQ_KINDS.has(ctx.kind) && ctx.kind !== "refreshed_pack" && ctx.kind !== "verify_nudge" && /launch quarter|launch offer/i.test(all)) return "mentions closed offer";
   if (isFreshKind(ctx.kind) && !ctx.freshAd && /\bnew ad\b|made you|made (a|one) (new )?ad/i.test(all)) return "claims a fresh ad that wasn't made";
+  if (ctx.packExpired && /\bwaiting\b|\bstill here\b|\bready to download\b|\bready for you\b/i.test(all)) return "says expired ads are waiting";
+  if (ctx.notDownloaded && !ctx.packExpired && (ctx.kind === "how_to_run" || ctx.kind === "day7_downsell") && !/ready to download/i.test(c.paragraphs.slice(0, 2).join(" "))) return "no ready-to-download lead";
   if (/\b\d{2,}\s*(\+\s*)?(businesses|customers|brands|users|companies)\b/i.test(all)) return "invented social proof";
   if (/\bguarantee[sd]?\b[^.]*\b(leads?|sales|customers|results|roi)\b|\b(get|bring|deliver)s? you \d+ (leads?|customers|sales)\b/i.test(all)) return "promises results";
   if (ctx.kind === "verify_nudge" && ctx.code && !all.includes(ctx.code)) {
@@ -246,6 +265,19 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
         paragraphs: [hi, `You still need to confirm your email. Type the code below on the "Confirm your email" screen, or tap the button.`, "This is the last reminder. No card needed."],
         ctaLabel: "Confirm my email",
       };
+    case "pack_failed":
+      return {
+        subject: "We couldn't read your website",
+        preheader: ctx.canRetry ? "Reply with your services page, or try again." : "Reply with your services page.",
+        paragraphs: [
+          hi,
+          "Sorry. Ozzy couldn't read your website, so we couldn't make your free ads.",
+          ctx.canRetry
+            ? "Reply with a link to your services page and I'll take a look. Or try again with another page of your site."
+            : "Reply with a link to your services page and I'll take a look.",
+        ],
+        ctaLabel: ctx.canRetry ? "Try again" : "Open Komendly",
+      };
     case "start_nudge_1h":
       return {
         subject: ctx.tradeTerm ? `Your ${ctx.tradeTerm} ads are ready to make`.slice(0, MAX_SUBJECT) : "Your ads are ready to make",
@@ -279,8 +311,8 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
     case "how_to_run":
       return {
         subject: sub((x) => `How to test your ${x} ads on Meta`, "How to test your new ads on Meta"),
-        preheader: "3 to 5 ads, small budget, keep the winner.",
-        paragraphs: [hi, `Start with this one. Put 3 to 5 of your ${brand} ads in one ad set with a small daily budget. After a few days, turn off the weakest.`, `The button opens a 5-step guide. The ${lq} is still open${left !== null ? ` for about ${left} more hours` : ""}.`],
+        preheader: ctx.notDownloaded && !ctx.packExpired ? "Your ads are ready to download." : "3 to 5 ads, small budget, keep the winner.",
+        paragraphs: [hi, `${ctx.notDownloaded && !ctx.packExpired ? "Your ads are ready to download. " : ""}Start with this one. Put 3 to 5 of your ${brand} ads in one ad set with a small daily budget. After a few days, turn off the weakest.`, `The button opens a 5-step guide. The ${lq} is still open${left !== null ? ` for about ${left} more hours` : ""}.`],
         ctaLabel: "Open the launch guide",
       };
     case "offer_24h":
@@ -300,6 +332,22 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
     case "day7_downsell": {
       const unlock = downsellOffer(ctx);
       const price = usd(unlock.priceCents);
+      if (ctx.notDownloaded && !ctx.packExpired) {
+        return {
+          subject: sub((x) => `Your ${x} ads are ready to download`, "Your ads are ready to download"),
+          preheader: "Open your pack and download your free ads.",
+          paragraphs: [hi, `Your ads are ready to download. Open your pack for ${brand} and press "Download all".`, unlock.key === UNLOCK_PACK.key ? `Want the locked ones too? Unlock this pack for ${price}, one time. No subscription.` : `Want more? ${unlock.name} for ${price}, one time. No subscription.`],
+          ctaLabel: "Download my ads",
+        };
+      }
+      if (ctx.packExpired && unlock.key === UNLOCK_PACK.key) {
+        return {
+          subject: sub((x) => `Get your ${x} ads back for ${price}`, `Get your ads back for ${price}`),
+          preheader: "One time. No subscription.",
+          paragraphs: [hi, `The files of your free ads for ${brand} have expired. Unlock this pack for ${price}, one time, and Ozzy makes every ad again.`, `It also adds ${unlock.credits} credits for new ones. No subscription.`],
+          ctaLabel: `Unlock this pack, ${price}`,
+        };
+      }
       return unlock.key === UNLOCK_PACK.key
         ? {
             subject: sub((x) => `Unlock your ${x} pack for ${price}`, `Unlock your ad pack for ${price}`),
@@ -332,7 +380,7 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
       return {
         subject: "See ads other small businesses made",
         preheader: "Real ads from the Komendly gallery, plus Ad of the week.",
-        paragraphs: [hi, "We keep a public gallery of real ads made with Komendly, and pick an Ad of the week. Have a look for ideas you can use for " + brand + ".", "Like one of yours? You can ask us to feature it from your results page."],
+        paragraphs: [hi, "We keep a public gallery of real ads made with Komendly, and pick an Ad of the week. Have a look for ideas you can use for " + brand + ".", ...(ctx.packExpired ? [] : ["Like one of yours? You can ask us to feature it from your results page."])],
         ctaLabel: "See ad examples",
       };
     case "day30_checkin":

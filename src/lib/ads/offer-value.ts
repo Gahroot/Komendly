@@ -1,6 +1,7 @@
 // Launch offer value stack: every line is computed from billing-config, nothing invented. Pure.
-import { AD_DEPARTMENT_STACK, type AdsLaunchOffer, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, offerSavingsCents, stackTotalUsd } from "./billing-config";
-import { bonusLabel, type BonusSummary } from "./bonus-access";
+import { AD_DEPARTMENT_STACK, type AdsLaunchOffer, AUTOPILOT_LAUNCH, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, offerSavingsCents, stackTotalUsd, UNLOCK_PACK } from "./billing-config";
+import { BFCM_PROMO, topupCreditsFor } from "./bfcm";
+import { bonusLabel, isReplacedAd, parseBonus, trialLockedAdIds, type BonusSummary, type LockCandidate } from "./bonus-access";
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
 
@@ -46,7 +47,7 @@ export function formatCountdown(ms: number): string {
   return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m ${String(s % 60).padStart(2, "0")}s`;
 }
 
-/** Download-moment modal: once per run, and at most `sessionCap` modals per browser session. */
+/** Download-moment modal: once per run per offer state, and at most `sessionCap` modals per state per browser session. */
 export function shouldShowOfferModal(args: { shownForRun: boolean; shownThisSession: number; sessionCap?: number; offerOpen: boolean }): boolean {
   return args.offerOpen && !args.shownForRun && args.shownThisSession < (args.sessionCap ?? 1);
 }
@@ -91,4 +92,69 @@ export function freelancerValueLine(ready: { static: number; motion: number }): 
   const step = raw >= 100 ? 50 : 10;
   const total = Math.floor(raw / step) * step;
   return `A freelancer would charge about $${total.toLocaleString("en-US")} for these ${n} ads.`;
+}
+
+/** What a plan card can sell right now: the checkout body and the price it really charges today. */
+export interface LiveOffer {
+  plan: "ad_department" | "autopilot";
+  name: string;
+  /** Exactly what the checkout route needs to charge `todayCents` (the coupon applies only for kind "offer"). */
+  body: { kind: "offer" | "plan"; key: string };
+  todayCents: number;
+  thenCents: number;
+  /** True while the first-month price is open (server state). */
+  firstMonth: boolean;
+}
+
+function liveOffer(offer: AdsLaunchOffer, open: boolean): LiveOffer {
+  const plan = getPlan(offer.plan);
+  const thenCents = plan?.priceCents ?? offer.priceCents;
+  const p = offer.plan === "autopilot" ? "autopilot" : "ad_department";
+  return open
+    ? { plan: p, name: plan?.name ?? offer.name, body: { kind: "offer", key: offer.key }, todayCents: offerFirstPaymentCents(offer), thenCents, firstMonth: true }
+    : { plan: p, name: plan?.name ?? offer.name, body: { kind: "plan", key: offer.plan }, todayCents: thenCents, thenCents, firstMonth: false };
+}
+
+/** Ozzy Ad Department: $97 first month while the 72h window is open (server state), else the plain monthly plan. */
+export function adDepartmentOffer(launchOpen: boolean): LiveOffer {
+  return liveOffer(LAUNCH_QUARTER, launchOpen);
+}
+
+/** Growth Autopilot: $97 first month while the server says autopilot_launch is open, else the plain monthly plan. */
+export function autopilotOffer(launchOpen: boolean): LiveOffer {
+  return liveOffer(AUTOPILOT_LAUNCH, launchOpen);
+}
+
+/** "$97 your first month, then $197/month" or "$197/month". */
+export function livePriceLine(o: LiveOffer): string {
+  return o.firstMonth ? `${usd(o.todayCents)} your first month, then ${usd(o.thenCents)}/month` : `${usd(o.thenCents)}/month`;
+}
+
+/** "Start for $97" or "Start for $197/month". */
+export function liveCtaLabel(o: LiveOffer): string {
+  return o.firstMonth ? `Start for ${usd(o.todayCents)}` : `Start for ${usd(o.todayCents)}/month`;
+}
+
+/** Credits the $9 unlock grants right now. Same rule as the checkout: every unlock during Cyber Week is a BFCM unlock. */
+export function unlockPackCredits(bfcmActive: boolean): number {
+  return topupCreditsFor(UNLOCK_PACK, bfcmActive ? { promo: BFCM_PROMO } : null);
+}
+
+/** A finished trial pack has something the $9 unlock opens: a ready main ad past the free limit, or a ready bonus ad. */
+export function packHasLockedAds(ads: readonly LockCandidate[], freeAds: number): boolean {
+  const ready = (a: LockCandidate) => a.status === "ready" && !isReplacedAd(a.qcReport);
+  if (ads.some((a) => ready(a) && parseBonus(a.visualBrief))) return true;
+  const past = trialLockedAdIds({ isTrial: true }, ads, false, freeAds);
+  return ads.some((a) => past.has(a.id) && ready(a));
+}
+
+/** Which version of the download modal a run is on. A purchase changes it, so the modal may show once more. */
+export type ModalOfferState = "autopilot" | "unlock" | "launch" | "autopilot_launch" | "none";
+
+export function modalOfferState(a: { autopilotLead: boolean; lockedAds: number; unlockAvailable: boolean; launchOpen: boolean; autopilotLaunch: boolean }): ModalOfferState {
+  if (a.autopilotLead) return "autopilot";
+  if (a.lockedAds > 0 && a.unlockAvailable) return "unlock";
+  if (a.launchOpen) return "launch";
+  if (a.autopilotLaunch) return "autopilot_launch";
+  return "none";
 }

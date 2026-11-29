@@ -3,13 +3,14 @@
 import type { FirstTouch } from "@/lib/analytics/first-touch";
 import { classifyTouch, weekStart } from "./funnel";
 
-export const SCORE_CHANNELS = ["meta", "kly", "community", "blog", "referral", "other", "direct"] as const;
+export const SCORE_CHANNELS = ["meta", "kly", "community", "blog", "gift", "referral", "other", "direct"] as const;
 export type ScoreChannel = (typeof SCORE_CHANNELS)[number];
 export const SCORE_CHANNEL_LABEL: Record<ScoreChannel, string> = {
   meta: "Meta ads",
   kly: "Kly cold email",
   community: "Community (Reddit/Quora)",
   blog: "Blog",
+  gift: "Gift ads",
   referral: "Referrals & partners",
   other: "Other",
   direct: "Direct / unknown",
@@ -28,19 +29,22 @@ export function isCommunityTouch(t: FirstTouch | null | undefined): boolean {
 }
 
 /**
- * Channel of one sign-up. DB links win over the cookie (a Kly lead or a claimed outbound gift is Kly even when the
- * first touch was lost; an AdsReferral row is a referral), then the first touch (funnel.ts classifyTouch).
+ * Channel of one sign-up. DB links win over the cookie (a Kly lead linked by OutboundLead.workspaceId or a claimed
+ * outbound gift is Kly even when the first touch was lost; an AdsReferral row is a referral; any other claimed gift is
+ * a gift), then the first touch (funnel.ts classifyTouch).
  */
-export function scoreChannel(x: { touch: FirstTouch | null; klyLead?: boolean; referral?: boolean }): ScoreChannel {
+export function scoreChannel(x: { touch: FirstTouch | null; klyLead?: boolean; referral?: boolean; gift?: boolean }): ScoreChannel {
   if (x.klyLead) return "kly";
   if (x.referral) return "referral";
+  if (x.gift) return "gift";
   const t = x.touch;
   const c = classifyTouch(t).channel;
   if (c === "meta_paid") return "meta";
   if (c === "kly_email") return "kly";
   if (isCommunityTouch(t)) return "community";
   if (c === "blog") return "blog";
-  if (c === "ref_link" || c === "partner" || c === "gift") return "referral";
+  if (c === "gift") return "gift";
+  if (c === "ref_link" || c === "partner") return "referral";
   if (c === "direct") return "direct";
   return "other"; // other UTM campaigns, autopilot systems, other referring sites
 }
@@ -74,6 +78,8 @@ export type ScoreWeek = { week: string; signups: Counts; payments: Counts; reven
 export type Scoreboard = {
   weeks: ScoreWeek[];
   totals: { signups: Counts; payments: Counts; payers: Counts; revenueCents: Counts };
+  /** "Stopped or dry" lines (Kly governor, paused domains, dry/off systems); set by the DB loader for the digest. */
+  stopped?: string[];
 };
 
 /** Mondays (UTC, YYYY-MM-DD) of the `n` weeks ending with the week of `now`, oldest first. */
@@ -83,11 +89,12 @@ export function lastWeeks(n: number, now: Date): string[] {
 }
 
 /**
- * Sign-ups and payments by channel for each week in `weeks` (payment channel = the paying workspace's sign-up channel,
- * "direct" when we never saw its sign-up). Totals cover every row passed in, not just the shown weeks.
+ * Sign-ups and payments by channel for each week in `weeks` (payment channel = the paying workspace's sign-up channel;
+ * without a sign-up, its DB link in `payerChannels` (Kly lead, gift, referral), else "direct"). Totals cover every row
+ * passed in, not just the shown weeks.
  */
-export function buildScoreboard(signups: readonly ScoreSignup[], payments: readonly Payment[], weeks: readonly string[]): Scoreboard {
-  const channelOf = new Map(signups.map((s) => [s.workspaceId, s.channel]));
+export function buildScoreboard(signups: readonly ScoreSignup[], payments: readonly Payment[], weeks: readonly string[], payerChannels: ReadonlyMap<string, ScoreChannel> = new Map()): Scoreboard {
+  const channelOf = new Map<string, ScoreChannel>([...payerChannels, ...signups.map((s) => [s.workspaceId, s.channel] as const)]);
   const rows = new Map<string, ScoreWeek>(weeks.map((w) => [w, { week: w, signups: zero(), payments: zero(), revenueCents: 0, signupTotal: 0, paymentTotal: 0 }]));
   const totals = { signups: zero(), payments: zero(), payers: zero(), revenueCents: zero() };
   for (const s of signups) {

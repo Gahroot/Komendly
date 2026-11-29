@@ -9,8 +9,12 @@ function brandingSettings() {
   return { display_name: "Komendly", logo, icon: logo, button_color: "#ffcf4a", background_color: "#ffffff", border_style: "rounded" as const };
 }
 
-export function komendlyCheckoutText(kind: "plan" | "pack" | "testimonials" | "founding" | "autopilot" = "plan") {
-  const line =
+/**
+ * `terms`: one plain price line for discounted first months (launch offers), shown first, e.g.
+ * "$97 today, then $197/month, renews monthly." Build it with launchOfferTerms (src/lib/ads/plan-checkout.ts).
+ */
+export function komendlyCheckoutText(kind: "plan" | "pack" | "testimonials" | "founding" | "autopilot" = "plan", opts: { terms?: string | null } = {}) {
+  const body =
     kind === "autopilot"
       ? `${AUTOPILOT_DISPLAY_NAME} (${AUTOPILOT_PLAN_NAME}). ${AUTOPILOT_PRICE_LOCK} ${AUTOPILOT_FOUNDING_LINE} Ad spend is paid by you directly to Meta and never goes over your monthly limit. ${ADS_GUARANTEE}`
       : kind === "founding"
@@ -20,5 +24,6 @@ export function komendlyCheckoutText(kind: "plan" | "pack" | "testimonials" | "f
       : kind === "testimonials"
         ? "Komendly: Ozzy turns your real reviews into video testimonials."
         : `Komendly: Ozzy makes your ads and videos. ${ADS_GUARANTEE} Cancel anytime in Billing.`;
+  const line = opts.terms ? `${opts.terms} ${body}` : body;
   return { custom_text: { submit: { message: line.slice(0, 1200) } }, branding_settings: brandingSettings() };
 }

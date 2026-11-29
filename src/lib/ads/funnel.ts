@@ -8,7 +8,8 @@ const DAY_MS = 24 * 3600 * 1000;
 const META_SOURCES = new Set(["facebook", "instagram", "meta", "fb", "ig", "messenger"]);
 
 /** `kly_email`: Kly cold email (utm_source=outbound). `sys_<key>`: an autopilot growth system (src/lib/growth/systems.ts). */
-export type Channel = "meta_paid" | "blog" | "ref_link" | "gift" | "partner" | "referral" | "campaign" | "direct" | "kly_email" | `sys_${SystemKey}`;
+/** `organic`: no UTM, first landed on an /ad-examples or /tools page (search, shares); campaign = that page. */
+export type Channel = "meta_paid" | "blog" | "organic" | "ref_link" | "gift" | "partner" | "referral" | "campaign" | "direct" | "kly_email" | `sys_${SystemKey}`;
 export const KLY_UTM_SOURCE = "outbound";
 /** Growth loops: /r/<code> redirects with utm_source=referral and utm_medium referral | gift | partner. */
 function loopChannel(t: FirstTouch): Channel | null {
@@ -22,10 +23,14 @@ function loopChannel(t: FirstTouch): Channel | null {
 export type SourceKey = { channel: Channel; source: string; campaign: string; content: string };
 export type GroupBy = "channel" | "source" | "campaign" | "content";
 
-/** Which bucket a touch belongs to: Meta paid (fbclid or utm_source facebook/instagram/meta), blog, other UTM, referral, direct. */
+/** Which bucket a touch belongs to: Meta paid (fbclid or utm_source facebook/instagram/meta), blog, other UTM, organic content, referral, direct. */
+const CONTENT_LANDING = /^\/(ad-examples|blog|tools)(\/|$)/;
+
 export function classifyTouch(t: FirstTouch | null | undefined): SourceKey {
   const source = t?.utm_source?.toLowerCase() ?? (t?.referrer ? t.referrer.toLowerCase() : "(direct)");
-  const campaign = t?.utm_campaign ?? "(none)";
+  // Organic content (no UTM, landed on a content page): the page is the campaign.
+  const contentPage = t && !t.utm_source && !t.utm_campaign && t.landing && CONTENT_LANDING.test(t.landing) ? t.landing : null;
+  const campaign = t?.utm_campaign ?? contentPage ?? "(none)";
   const content = t?.utm_content ?? "(none)";
   let channel: Channel = "direct";
   if (t?.fbclid || (t?.utm_source && META_SOURCES.has(t.utm_source.toLowerCase()))) channel = "meta_paid";
@@ -34,6 +39,7 @@ export function classifyTouch(t: FirstTouch | null | undefined): SourceKey {
   else if (t && loopChannel(t)) channel = loopChannel(t) ?? "campaign";
   else if (t?.utm_source === "blog" || t?.utm_medium === "blog" || t?.landing?.startsWith("/blog")) channel = "blog";
   else if (t?.utm_source || t?.utm_campaign) channel = "campaign";
+  else if (contentPage) channel = "organic";
   else if (t?.referrer) channel = "referral";
   return { channel, source, campaign, content };
 }

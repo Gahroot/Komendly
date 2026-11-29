@@ -98,3 +98,21 @@ describe("webhook fulfilment", () => {
     expect(h.events.map((e) => e.name)).toEqual(["checkout_unmatched"]);
   });
 });
+
+describe("portal upgrade onto a team plan (RF-027)", () => {
+  const sub = (plan: string, status = "active") => ({ id: "sub_1", object: "subscription", status, customer: "cus_1", metadata: { product: "ads", workspaceId: "w1", plan }, items: { data: [{ price: { id: "price_unknown" }, current_period_end: 1_900_000_000 }] }, cancellation_details: null, canceled_at: null });
+  it("records team_hired when a subscription update moves onto Growth Autopilot", async () => {
+    const { recordTeamHired } = await import("../team/stop");
+    vi.mocked(recordTeamHired).mockClear();
+    await handleAdsStripeEvent(event("customer.subscription.updated", sub("autopilot")));
+    expect(vi.mocked(recordTeamHired)).toHaveBeenCalledWith("w1", "u1", expect.objectContaining({ plan: "autopilot", subscriptionId: "sub_1" }));
+  });
+  it("does not hire the team for Ad Department, unpaid states or deletes", async () => {
+    const { recordTeamHired } = await import("../team/stop");
+    vi.mocked(recordTeamHired).mockClear();
+    await handleAdsStripeEvent(event("customer.subscription.updated", sub("ad_department")));
+    await handleAdsStripeEvent(event("customer.subscription.updated", sub("autopilot", "incomplete")));
+    await handleAdsStripeEvent(event("customer.subscription.deleted", sub("autopilot")));
+    expect(vi.mocked(recordTeamHired)).not.toHaveBeenCalled();
+  });
+});

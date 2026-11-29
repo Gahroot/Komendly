@@ -87,7 +87,7 @@ describe('helpers', () => {
     expect(tagSlug('Meta/Facebook ads')).toBe('meta-facebook-ads')
   })
   it('ctaHref follows the contract', () => {
-    expect(ctaHref('my-post', 'inline')).toBe('/?utm_source=blog&utm_medium=article&utm_campaign=my-post&utm_content=inline#studio-url')
+    expect(ctaHref('my-post', 'inline')).toBe('/free-ads?utm_source=blog&utm_medium=article&utm_campaign=my-post&utm_content=inline')
   })
   it('resolveAuthor maps aliases', () => {
     expect(resolveAuthor('Komendly Team').slug).toBe('nolan-grout')

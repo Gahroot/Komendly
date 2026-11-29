@@ -9,8 +9,8 @@ import { signEmailToken } from "../../../src/lib/ads/lifecycle/tokens";
 import { shareUrl } from "../../../src/lib/ads/referral-code";
 import { recordSystemRun, systemEnabled, type SystemKey } from "../../../src/lib/growth/systems";
 import {
-  breachAlert, cancelSaveDue, cancelSaveNote, firstWinDue, firstWinNote, guaranteeBreach, measureWindow, nudgeDue, nudgeNote, NOLAN_ALERT_EMAIL,
-  proofDayDue, proofWindow, resultsNote, signConsent, type Measured, type Note,
+  breachAlert, breachAlerted, cancelSaveDue, cancelSaveNote, firstWinDue, firstWinNote, guaranteeBreach, measureWindow, nudgeDue, nudgeNote, NOLAN_ALERT_EMAIL,
+  partnerAccountPicked, partnerRequestedAt, proofDayDue, proofWindow, resultsNote, signConsent, type Measured, type Note,
 } from "../../../src/lib/growth/proof";
 import type { Db } from "../db";
 import type { SendMail } from "../lifecycle/mail";
@@ -24,13 +24,14 @@ export interface ProofDeps { db: Db; send: SendMail; env?: NodeJS.ProcessEnv; no
 export interface ProofTickResult { sent: Record<string, number>; errors: string[] }
 
 const appUrl = (env: NodeJS.ProcessEnv) => (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
-const NAMES = ["team_hired", "live_nudge_sent", "first_win_email_sent", "proof_report_sent", "billing_portal_opened", "cancel_intent", "cancel_save_email_sent", "guarantee_breach_alerted", "email_unsubscribed", "payment_failed"];
+const NAMES = ["team_hired", "live_nudge_sent", "first_win_email_sent", "proof_report_sent", "billing_portal_opened", "cancel_intent", "cancel_save_email_sent", "guarantee_breach_alerted", "email_unsubscribed", "payment_failed", "partner_access_requested"];
 
 interface Ctx {
   ws: { id: string; name: string; ownerId: string; adsPlan: string; subscriptionStatus: string; suspendedAt: Date | null };
   user: { id: string; email: string; name: string | null };
   events: Array<{ id: string; name: string; props: unknown; createdAt: Date }>;
   paidAt: Date | null; metaAt: Date | null; budgetAt: Date | null; liveAt: Date | null;
+  partnerRequestedAt: Date | null; accountPicked: boolean;
   currency: string;
 }
 const prop = (p: unknown, k: string): unknown => (p && typeof p === "object" ? (p as Record<string, unknown>)[k] : undefined);
@@ -56,7 +57,7 @@ export async function proofTick(d: ProofDeps): Promise<ProofTickResult> {
     const [users, events, conns, mandates, brands] = await Promise.all([
       d.db.user.findMany({ where: { id: { in: wss.map((w) => w.ownerId) } }, select: { id: true, email: true, name: true } }),
       d.db.adsEvent.findMany({ where: { workspaceId: { in: ids }, name: { in: NAMES } }, select: { id: true, name: true, props: true, createdAt: true, workspaceId: true, userId: true } }),
-      d.db.metaConnection.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, createdAt: true } }),
+      d.db.metaConnection.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, createdAt: true, viaPartner: true, adAccountId: true, pageId: true } }),
       d.db.marketingMandate.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, authorizedAt: true, launchedAt: true, currency: true } }),
       d.db.brandProfile.findMany({ where: { workspaceId: { in: ids }, name: { not: null } }, orderBy: { updatedAt: "desc" }, select: { workspaceId: true, name: true } }),
     ]);
@@ -91,7 +92,7 @@ export async function proofTick(d: ProofDeps): Promise<ProofTickResult> {
       const c: Ctx = {
         ws, user, events: ev,
         paidAt: count("team_hired").map((e) => e.createdAt).sort((a, b) => a.getTime() - b.getTime())[0] ?? null,
-        metaAt: conn?.createdAt ?? null, budgetAt: m?.authorizedAt ?? null, liveAt: m?.launchedAt ?? null, currency: m?.currency ?? "USD",
+        metaAt: conn?.createdAt ?? null, partnerRequestedAt: partnerRequestedAt(count("partner_access_requested")), accountPicked: partnerAccountPicked(conn), budgetAt: m?.authorizedAt ?? null, liveAt: m?.launchedAt ?? null, currency: m?.currency ?? "USD",
       };
       const isTeam = (TEAM_PLANS as readonly string[]).includes(ws.adsPlan);
       const unsubscribed = ev.some((e) => e.name === "email_unsubscribed") || (await d.db.adsEvent.count({ where: { userId: user.id, name: "email_unsubscribed" } })) > 0;
@@ -104,11 +105,12 @@ export async function proofTick(d: ProofDeps): Promise<ProofTickResult> {
       const quiet = isTestEmail(user.email) || unsubscribed;
 
       if (isTeam && secret) {
-        // Guarantee breach (alert to Nolan once; surfaces only, never refunds). Not gated by the owner's opt-out.
-        if (on.get("guarantee_watch") && !isTestEmail(user.email) && !count("guarantee_breach_alerted").length) {
+        // Guarantee breach (alert to Nolan once per breach: cause + clock start, so a later breach on our side alerts again;
+        // surfaces only, never refunds). Not gated by the owner's opt-out.
+        const breach = on.get("guarantee_watch") && !isTestEmail(user.email) ? guaranteeBreach({ ...c, now }) : null;
+        if (breach && !breachAlerted(breach, count("guarantee_breach_alerted").map((e) => (e.props ?? {}) as Record<string, unknown>))) {
           const refunded = await d.db.adsRefund.count({ where: { workspaceId: ws.id } }).catch(() => 0);
-          const breach = refunded ? null : guaranteeBreach({ paidAt: c.paidAt, metaAt: c.metaAt, budgetAt: c.budgetAt, liveAt: c.liveAt, now });
-          if (breach) await mail("guarantee_watch", c, { name: "guarantee_breach_alerted", props: { cause: breach.cause, daysLate: breach.daysLate } }, breachAlert({ workspaceId: ws.id, businessName: business, ownerEmail: user.email, breach, adminUrl: `${base}/admin/ads/growth` }), NOLAN_ALERT_EMAIL);
+          if (!refunded) await mail("guarantee_watch", c, { name: "guarantee_breach_alerted", props: { cause: breach.cause, key: breach.key, startedAt: breach.startedAt, daysLate: breach.daysLate } }, breachAlert({ workspaceId: ws.id, businessName: business, ownerEmail: user.email, breach, adminUrl: `${base}/admin/ads/growth` }), NOLAN_ALERT_EMAIL);
         }
         if (quiet) continue;
         if (on.get("activation")) {

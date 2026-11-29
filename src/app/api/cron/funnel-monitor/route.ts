@@ -9,6 +9,7 @@ import { appBaseUrl, sendAdsMail } from "@/lib/ads/mailer";
 import { systemEnabled } from "@/lib/growth/systems";
 import { isInternalEmail } from "@/lib/internal-email";
 import { isBonusUnlockedById } from "@/lib/ads/bonus-unlock";
+import { remindStalePartnerApplications } from "@/lib/ads/partner-admin";
 import { AUTOPILOT_LAUNCH, UNLOCK_PACK, UNLOCK_PACK_COUPON_ENV } from "@/lib/ads/billing-config";
 import { alertMail, checkDb, checkOfferApi, checkPage, checkSitemap, checkStripeCoupon, checkStripePrice, EXPECTED_CENTS, newProblems, PAGE_SPECS, problemKey, type CheckResult, type DbFacts } from "@/lib/funnel-checks";
 
@@ -100,5 +101,7 @@ export async function GET(request: Request) {
   await prisma.adsEvent.create({
     data: { name: "funnel_check", props: { day, ok: failed.length === 0, checks: results.length, failures: failed.map((r) => ({ name: r.name, detail: r.detail })), alerted: mailed ? fresh.map(problemKey) : [] } },
   });
-  return NextResponse.json({ ok: failed.length === 0, checks: results.length, failures: failed, mailed });
+  // Partner applications waiting 48 h+: one reminder to the admins (never auto-approves).
+  const partners = await remindStalePartnerApplications(now).catch((e) => { console.error("[funnel-monitor] partner reminder failed", e); return { reminded: 0 }; });
+  return NextResponse.json({ ok: failed.length === 0, checks: results.length, failures: failed, mailed, partnerReminders: partners.reminded });
 }

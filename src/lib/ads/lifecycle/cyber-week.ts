@@ -24,10 +24,16 @@ export function cyberWeekWindowOpen(now: Date): boolean {
   return isBfcmActive(now) && t < BFCM_ENDS_AT.getTime() && t >= CYBER_WEEK_LAST_DAY.from.getTime() && t < CYBER_WEEK_LAST_DAY.until.getTime();
 }
 
-/** Which story the email tells: free ads waiting, or free ads not made yet. null = no honest story (blocked/failed trial). */
-export function cyberWeekVariant(c: Pick<LifecycleCandidate, "trialRunId" | "readyAdCount" | "startedRun" | "trialBlocked">): "ready" | "start" | null {
-  if (c.trialRunId && c.readyAdCount > 0) return "ready";
-  if (!c.trialRunId && !c.startedRun && !c.trialBlocked) return "start";
+export type CyberWeekVariant = "ready" | "expired" | "start";
+
+/**
+ * Which story the email tells: free ads waiting ("ready"), free ads made but their files expired ("expired": never
+ * "waiting for you"), or free ads not made yet ("start"; a failed or canceled pack counts as not made, as long as a free
+ * pack can still be started). null = no honest story (blocked trial, or a used trial with nothing to show).
+ */
+export function cyberWeekVariant(c: Pick<LifecycleCandidate, "trialRunId" | "readyAdCount" | "startedRun" | "trialBlocked" | "packHasFiles" | "trialUsed">): CyberWeekVariant | null {
+  if (c.trialRunId && c.readyAdCount > 0) return c.packHasFiles === false ? "expired" : "ready";
+  if (!c.trialRunId && !c.startedRun && !c.trialBlocked && !c.trialUsed) return "start";
   return null;
 }
 
@@ -39,9 +45,11 @@ export function cyberWeekAudience(c: LifecycleCandidate): boolean {
 export interface CyberWeekEmailInput {
   firstName: string | null;
   brandName: string | null;
-  variant: "ready" | "start";
-  /** Their run page (ready) or /ads/app (start). Plain link. */
+  variant: CyberWeekVariant;
+  /** Their run page (ready, expired + used trial) or /ads/app (start, expired + free pack available). */
   url: string;
+  /** expired only: a new free pack can be started (trialUsedAt is null). Else the $9 unlock re-makes the files. */
+  canStartFree?: boolean;
   unsubscribeUrl: string;
 }
 
@@ -50,6 +58,10 @@ export function cyberWeekEmail(i: CyberWeekEmailInput): { subject: string; text:
   const ads =
     i.variant === "ready"
       ? [`Your free ads${brand ? ` for ${brand}` : ""} are ready. They're waiting for you here:`, i.url, "", `Here is the Cyber Week bonus. ${BFCM_UNLOCK_LINE}`]
+      : i.variant === "expired"
+      ? i.canStartFree
+        ? [`The files from your free ads${brand ? ` for ${brand}` : ""} have expired. Make a fresh free pack here:`, i.url, "", `Here is the Cyber Week bonus for when your new ads are done. ${BFCM_UNLOCK_LINE}`]
+        : [`The files from your free ads${brand ? ` for ${brand}` : ""} have expired. Unlock your pack and Ozzy makes every ad again:`, i.url, "", `Here is the Cyber Week bonus. ${BFCM_UNLOCK_LINE}`]
       : ["There's still time to make your free ads. Paste your website and we make them for you. Start here:", i.url, "", `Here is the Cyber Week bonus for when your free ads are done. ${BFCM_UNLOCK_LINE}`];
   return {
     subject: "Cyber Week ends tonight",

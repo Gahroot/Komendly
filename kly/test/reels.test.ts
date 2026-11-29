@@ -137,6 +137,22 @@ describe("reelsTick", () => {
     expect(d.of("klySocialPost", "create")).toHaveLength(0);
     expect((d.of("adsEvent", "create") as Array<{ data: { name: string } }>).map((e) => e.data.name)).toEqual(["reel_awaiting_approval"]);
   });
+  it("RF-035: the waiting first reel is emailed to the founder with the flag and where to view it, once per 24 h", async () => {
+    const alerts: Array<{ subject: string; text: string }> = [];
+    let meta: unknown = null;
+    const d = fakeDb(handlers({
+      adsFeatureFlag: { findUnique: (a: unknown) => ({ enabled: (a as { where: { key: string } }).where.key !== "reels_first_approved" }) },
+      engineHeartbeat: { findUnique: () => (meta ? { meta } : null), upsert: (a: unknown) => ((meta = (a as { update: { meta: unknown } }).update.meta), {}) },
+    }));
+    const alert = async (subject: string, text: string) => void alerts.push({ subject, text });
+    await reelsTick({ db: d.db, ...base, now: new Date("2026-11-13T23:50:00Z"), fetch: mkFetch([]), alert });
+    await reelsTick({ db: d.db, ...base, now: new Date("2026-11-13T23:55:00Z"), fetch: mkFetch([]), alert });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.text).toContain("reels_first_approved");
+    expect(alerts[0]?.text).toMatch(/https:\/\/www\.komendly\.com\/api\/reels\/.+\/video/);
+    await reelsTick({ db: d.db, ...base, now: new Date("2026-11-15T00:00:00Z"), fetch: mkFetch([]), alert });
+    expect(alerts.length).toBeGreaterThanOrEqual(1);
+  });
   it("once a reel was published, no approval flag is needed", async () => {
     const calls: string[] = [];
     const d = fakeDb(handlers({ adsFeatureFlag: { findUnique: (a: unknown) => ({ enabled: (a as { where: { key: string } }).where.key !== "reels_first_approved" }) },

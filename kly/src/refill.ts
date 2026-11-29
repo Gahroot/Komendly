@@ -5,6 +5,8 @@ import type { Prisma } from "@prisma/client";
 import { parseBeat, recordSystemRun, systemEnabled, systemHeartbeatId } from "../../src/lib/growth/systems";
 import type { Db } from "./db";
 import { errMsg, log } from "./log";
+import { founderNotice, readNotices } from "./notices";
+import type { AlertFn } from "./replies";
 
 export const REFILL_SYSTEM = "kly_refill" as const;
 /** Kly niches of the top trades (same as the /free-ads trade pages). */
@@ -36,16 +38,51 @@ export async function stockFor(db: Db, niches: readonly string[] = TOP_NICHES): 
   return out;
 }
 
+/** Pure: the founder email for low trades: what is low and the exact refill step. */
+export function refillNotice(low: readonly NicheStock[], threshold = REFILL_THRESHOLD): { subject: string; text: string } {
+  return {
+    subject: `[Kly] Lead stock low for ${low.length} trade(s): refill the Ad Library list`,
+    text: [
+      `These trades have fewer than ${threshold} unused Ad Library places + unsent verified leads:`,
+      ...low.map((n) => `- ${n.niche}: ${n.unusedPlaces} unused places, ${n.verifiedLeads} verified leads`),
+      "",
+      "Fix (source: Meta Ad Library, KlyPlace source \"adlib\"):",
+      `1. Pull fresh Meta Ad Library advertisers for these trades into ~/.ezcoder/goals/paying-custys/adlib/*.jsonl (one advertiser per line).`,
+      "2. Preview, then import: cd kly && set -a; . ../.env.local; set +a; npx tsx scripts/import-adlib.ts --dry && npx tsx scripts/import-adlib.ts",
+      "Kly keeps finding leads from its other sources (KlySettings.sources) meanwhile; it never scrapes the Ad Library itself.",
+    ].join("\n"),
+  };
+}
+
+/** A refill email that failed is retried every tick until it goes out (for the latest flag in the last week). */
+export async function retryRefillNotice(db: Db, alert: AlertFn, now: Date): Promise<boolean> {
+  const ev = await db.adsEvent.findFirst({ where: { name: REFILL_EVENT, createdAt: { gte: new Date(now.getTime() - REFILL_EVERY_MS) } }, orderBy: { createdAt: "desc" }, select: { createdAt: true, props: true } });
+  if (!ev) return false;
+  const sentAt = (await readNotices(db)).sent?.[REFILL_EVENT];
+  if (sentAt && new Date(sentAt) >= ev.createdAt) return false;
+  const low = (ev.props as { niches?: NicheStock[] } | null)?.niches ?? [];
+  if (!low.length) return false;
+  const n = refillNotice(low);
+  return founderNotice(db, alert, REFILL_EVENT, n.subject, n.text, now, 0);
+}
+
 /** One weekly check. Returns the niches flagged (null when off / not due). Never sends or scrapes anything. */
-export async function refillCycle(db: Db, now: Date): Promise<NicheStock[] | null> {
+export async function refillCycle(db: Db, now: Date, alert?: AlertFn): Promise<NicheStock[] | null> {
   if (!(await systemEnabled(db, REFILL_SYSTEM))) return null;
   const beat = parseBeat((await db.engineHeartbeat.findUnique({ where: { id: systemHeartbeatId(REFILL_SYSTEM) } }).catch(() => null))?.meta);
-  if (!refillDue(beat.lastRunAt, now)) return null;
+  if (!refillDue(beat.lastRunAt, now)) {
+    if (alert) await retryRefillNotice(db, alert, now);
+    return null;
+  }
   try {
     const low = lowNiches(await stockFor(db));
     if (low.length) {
       await db.adsEvent.create({ data: { name: REFILL_EVENT, props: { threshold: REFILL_THRESHOLD, niches: low, action: "Run the Ad Library pull (scripts/import-adlib.ts) for these niches", system: REFILL_SYSTEM } as unknown as Prisma.InputJsonValue } });
       log("warn", "kly refill needed", { niches: low.map((n) => n.niche) });
+      if (alert) {
+        const n = refillNotice(low);
+        await founderNotice(db, alert, REFILL_EVENT, n.subject, n.text, now);
+      }
     }
     await recordSystemRun(db, REFILL_SYSTEM, { ok: true, outputs: low.length }, now);
     return low;

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { hostOf, SITE_COOKIE } from "@/lib/ads/lead-qualify";
 import { savePendingRun } from "@/lib/ads/run-client";
-import { checkTrialDomain } from "@/lib/ads/trial-check-client";
+import { checkTrialDomain, PRE_SIGNUP_NOTES } from "@/lib/ads/trial-check-client";
 import { TRADE_COOKIE, TRADE_COOKIE_MAX_AGE } from "@/lib/ads/trade";
 import { isValidSiteUrl, startHref } from "@/lib/ads/url-submit";
 import { track } from "@/lib/analytics/track";
@@ -28,6 +28,8 @@ export function FreeAdsUrlForm({ id, cta = "Get my free ads", trade, pickTrade =
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<"idle" | "valid" | "invalid" | "cast">("idle");
   const [usedDomain, setUsedDomain] = useState<string | null>(null);
+  // Device / network block found before sign-up: say so first, then let them continue.
+  const [note, setNote] = useState<string | null>(null);
   const focusedOnce = useRef(false);
   // Prefill from ?url= (URL boxes on /ad-examples/<industry> and /tools submit here).
   useEffect(() => {
@@ -55,6 +57,16 @@ export function FreeAdsUrlForm({ id, cta = "Get my free ads", trade, pickTrade =
       setUsedDomain(check.domain ?? trimmed);
       return;
     }
+    if (check.reason === "device_used" || check.reason === "ip_used") {
+      setState("valid");
+      setNote(PRE_SIGNUP_NOTES[check.reason]);
+      return;
+    }
+    proceed(trimmed, pickedTrade);
+  }
+
+  function proceed(trimmed: string, pickedTrade: string | null) {
+    setState("cast");
     savePendingRun({ url: trimmed, goal: "auto" });
     track("url_submit", { signed_in: false, goal: "auto", placement: id, ...((trade ?? pickedTrade) ? { trade: (trade ?? pickedTrade) as string } : {}) });
     router.push(startHref(trimmed, "auto", false));
@@ -80,6 +92,7 @@ export function FreeAdsUrlForm({ id, cta = "Get my free ads", trade, pickTrade =
           onChange={(e) => {
             setUrl(e.target.value);
             setError(null);
+            setNote(null);
             setState(isValidSiteUrl(e.target.value) ? "valid" : "idle");
           }}
           onFocus={() => {
@@ -102,6 +115,12 @@ export function FreeAdsUrlForm({ id, cta = "Get my free ads", trade, pickTrade =
           {state !== "cast" && <ArrowRight aria-hidden className="size-5" />}
         </button>
       </div>
+      {note && (
+        <p role="status" className="mt-2 text-left text-base text-foreground/90">
+          {note}{" "}
+          <button type="button" onClick={() => proceed(url.trim(), pickTrade ? normalizePicked(picked) : null)} className="font-semibold underline underline-offset-4">Continue</button>
+        </p>
+      )}
       <p id={`${inputId}-error`} role="alert" className="mt-1 empty:min-h-0 min-h-5 text-left text-base text-[oklch(0.8_0.12_30)]">{error}</p>
       {usedDomain !== null && <TrialUsedDialog domain={usedDomain} next={startHref(url, "auto", true)} onClose={() => setUsedDomain(null)} />}
     </form>

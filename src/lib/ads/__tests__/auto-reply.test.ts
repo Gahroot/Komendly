@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAutoReply, classifyByRules, guardrailBlock, loopSkipReason, needsHuman, parseCategory, threadKey } from "../auto-reply";
+import { buildAutoReply, classifyByRules, guardrailBlock, loopSkipReason, needsHuman, needsYouText, okUnanswered, parseCategory, replyKey, replySource, threadKey } from "../auto-reply";
 import { buildReplyForward } from "../inbound";
 
 const ctx = { category: "how_to" as const, firstName: "Sam", runUrl: "https://x.test/ads/runs/r1", pricingUrl: "https://x.test/pricing", billingUrl: "https://x.test/ads/billing", paying: false };
@@ -93,5 +93,29 @@ describe("forward", () => {
     const f = buildReplyForward(r, "nolan@prestyj.com", { category: "how_to", replied: "Hi Sam", flagged: false })!;
     expect(f.subject.startsWith("Auto-replied:")).toBe(true);
     expect(f.text).toContain("Hi Sam");
+  });
+});
+
+describe("inbox needs-you helpers", () => {
+  it("replyKey: emailId when present (Resend or kly:<Message-ID>), else event:<id>", () => {
+    expect(replyKey("ev1", { emailId: "re_123" })).toBe("re_123");
+    expect(replyKey("ev1", { emailId: "kly:<abc@mail.test>", source: "kly" })).toBe("kly:<abc@mail.test>");
+    expect(replyKey("ev1", { source: "kly" })).toBe("event:ev1");
+    expect(replyKey("ev1", { emailId: "" })).toBe("event:ev1");
+  });
+  it("replySource: only props.source kly is cold email", () => {
+    expect(replySource({ source: "kly" })).toBe("cold_email");
+    expect(replySource({})).toBe("web");
+  });
+  it("needsYouText adds the detail and stays short", () => {
+    expect(needsYouText("ai_failed", "timeout")).toBe("AI could not classify it, so no auto-reply was sent (timeout)");
+    expect(needsYouText("no_auto_reply")).toBe("no automatic answer for this kind of message");
+    expect(needsYouText("error", "x".repeat(500)).length).toBe(300);
+  });
+  it("only spam and out-of-office may go unanswered", () => {
+    expect(okUnanswered("spam")).toBe(true);
+    expect(okUnanswered("out_of_office")).toBe(true);
+    expect(okUnanswered("other")).toBe(false);
+    expect(okUnanswered("refund_request")).toBe(false);
   });
 });

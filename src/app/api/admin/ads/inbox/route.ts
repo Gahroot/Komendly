@@ -3,8 +3,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { checkAdmin } from "@/lib/ads/billing-auth";
 
-const Body = z.object({ emailId: z.string().min(1).max(200) });
+const Body = z.object({ emailId: z.string().min(1).max(1000) });
 
+// emailId: Resend id, "kly:<Message-ID>" (Kly cold-email replies; Message-IDs can be long) or "event:<id>" (replyKey).
 /** Mark a founder-inbox reply handled (AdsEvent email_reply_handled; idempotent). */
 export async function POST(request: NextRequest) {
   const admin = await checkAdmin();

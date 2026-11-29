@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Download, Film, Maximize2 } from "lucide-react";
+import { Check, Copy, Download, Film, Maximize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Ratio } from "@/lib/ads/contracts";
 import type { AdView } from "@/lib/ads/run-types";
+import { adCopyText } from "@/lib/ads/launch-guide";
 import { notifyAdDownloaded } from "@/lib/ads/offer-session";
 import { AdLightbox } from "./ad-lightbox";
 import { useDownloadGate } from "./download-gate";
@@ -16,6 +17,51 @@ import { StudioBridgeAction } from "./studio-bridge";
 /** Angle without a leading raw awareness enum (e.g. "problem_aware — ..."). */
 function cleanAngle(angle: string): string {
   return angle.replace(/^\s*[a-z]+_[a-z_]+\s*[—–:-]+\s*/, "");
+}
+
+/** Clipboard API first; older phone browsers (or no permission) fall back to a hidden textarea + execCommand. */
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall through */ }
+  try {
+    const el = document.createElement("textarea");
+    el.value = text;
+    el.setAttribute("readonly", "");
+    el.style.position = "fixed";
+    el.style.opacity = "0";
+    document.body.appendChild(el);
+    el.select();
+    el.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    el.remove();
+    return ok;
+  } catch { return false; }
+}
+
+/** "Copy text": primary text + headline, ready to paste into Meta from a phone. If copying fails, shows the text to select by hand. */
+function CopyTextButton({ ad }: { ad: Pick<AdView, "headline" | "body"> }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const text = adCopyText(ad);
+  const copy = async () => {
+    const ok = await copyToClipboard(text);
+    setState(ok ? "copied" : "failed");
+    if (ok) setTimeout(() => setState("idle"), 2000);
+  };
+  return (
+    <div className="space-y-1">
+      <button type="button" onClick={() => void copy()} className="-ml-0.5 inline-flex items-center gap-1 rounded px-0.5 text-xs font-medium text-primary hover:underline" aria-live="polite">
+        {state === "copied" ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+        {state === "copied" ? "Copied" : "Copy text"}
+      </button>
+      {state === "failed" && (
+        <>
+          <p className="text-xs text-muted-foreground">Couldn&apos;t copy. Press and hold the text to select it.</p>
+          <textarea readOnly value={text} rows={4} className="w-full rounded-md border bg-background p-2 text-xs" onFocus={(e) => e.currentTarget.select()} />
+        </>
+      )}
+    </div>
+  );
 }
 
 const ACTION = "size-8 rounded-full border bg-background/85 shadow-sm backdrop-blur hover:bg-background";
@@ -72,6 +118,7 @@ export function AdCard({ ad, ratio, runId }: { ad: AdView; ratio: Ratio; runId?:
       <figcaption className="space-y-0.5 px-1">
         <p className="line-clamp-2 text-sm font-medium leading-snug">{ad.headline}</p>
         <p className="line-clamp-1 text-xs text-muted-foreground">{view.angle}</p>
+        {!ad.locked && <CopyTextButton ad={ad} />}
         {!ad.locked && <StudioBridgeAction adId={ad.id} motion={isMotion} placement="ad_card" className="-ml-0.5" />}
       </figcaption>
       {!isMotion && open && <AdLightbox ad={view} initialRatio={ratio} open={open} onOpenChange={setOpen} />}

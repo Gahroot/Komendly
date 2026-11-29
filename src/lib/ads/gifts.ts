@@ -12,7 +12,7 @@ import { getPlan } from "./billing-config";
 import { trackAdsEvent } from "./events";
 import { enqueueJob } from "./jobs";
 import { normalizeUrl, PRIORITY } from "./run";
-import { isWebmailDomain } from "./referrals";
+import { ensureReferralCode, isWebmailDomain } from "./referrals";
 import { AdsHttpError } from "./workspace";
 import { ENCORE_STATIC, encoreState, ON_CLICK_STATIC } from "@/lib/kly/encore";
 
@@ -164,6 +164,9 @@ export async function createGift(input: CreateGiftInput, ctx: { user: User; work
       },
     });
   });
+  // The gift page promises the referred (bigger) pack, which only /r/<code> can deliver (kmd_ref + kmd_gift cookies).
+  // Idempotent; a failure only drops the gift CTA back to plain sign-up, so it never blocks the gift.
+  await ensureReferralCode(workspace, user).catch((error) => console.error("[gifts] referral code failed", error));
   if (gift.runId) await enqueueJob({ type: "extract", runId: gift.runId, workspaceId: workspace.id, priority: PRIORITY.trial, payload: { url } });
   await trackAdsEvent("gift_created", { workspaceId: workspace.id, userId: user.id, runId: gift.runId ?? undefined, props: { giftId: gift.id, source: quota.source, domain: registrableDomain(target.hostname) } });
   return { id: gift.id, token: gift.token };

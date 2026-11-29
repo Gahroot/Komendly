@@ -130,3 +130,92 @@ export function weeklyDropEmailCopy(o: { firstName: string | null; brandName: st
     ctaLabel: "See this week's ads",
   };
 }
+
+// ---------- Failed drops: one automatic retry + one owner "Try again" per week ----------
+// State lives on weekly_drop_started rows for the week (no new event names):
+//   {week, runId}                              the scheduled drop
+//   {week, runId, trigger: "auto_retry"}       the engine's one automatic retry
+//   {week, trigger: "owner", requested: true}  the owner pressed "Try again" (web writes it; it is the once-a-week limit)
+//   {week, runId, trigger: "owner"}            the engine made the owner's retry run
+//   {week, skipped}                            no drop this week (cost cap): never retried
+
+export type WeeklyTrigger = "schedule" | "auto_retry" | "owner";
+export interface WeeklyAttempt { trigger: WeeklyTrigger; runId: string | null; requested: boolean; skipped: boolean }
+export interface WeeklyRunState { status: string; ready: number }
+const FINAL = new Set(["completed", "partial", "failed", "canceled"]);
+
+/** This week's attempts from its weekly_drop_started props (other weeks ignored). */
+export function weeklyAttempts(rows: ReadonlyArray<{ props: unknown }>, week: string): WeeklyAttempt[] {
+  return rows.flatMap((r) => {
+    const p = (r.props && typeof r.props === "object" ? r.props : {}) as Record<string, unknown>;
+    if (p.week !== week) return [];
+    const trigger: WeeklyTrigger = p.trigger === "auto_retry" || p.trigger === "owner" ? p.trigger : "schedule";
+    return [{ trigger, runId: typeof p.runId === "string" ? p.runId : null, requested: p.requested === true, skipped: typeof p.skipped === "string" }];
+  });
+}
+
+export type WeeklyRetryCheck = { ok: true } | { ok: false; reason: "no_drop" | "skipped" | "in_progress" | "has_ads" | "already_retried" | "already_tried" };
+
+/**
+ * May this week get another try? Only when every run so far is finished with 0 ready ads. "auto_retry": once a week,
+ * and not after the owner asked (their try covers it). "owner": once a week (the request row itself is the limit).
+ */
+export function weeklyRetryCheck(attempts: readonly WeeklyAttempt[], runs: Readonly<Record<string, WeeklyRunState>>, trigger: "auto_retry" | "owner"): WeeklyRetryCheck {
+  if (attempts.some((a) => a.skipped)) return { ok: false, reason: "skipped" };
+  const made = attempts.filter((a) => a.runId);
+  if (!made.length) return { ok: false, reason: "no_drop" };
+  for (const a of made) {
+    const r = runs[a.runId as string];
+    if (!r || !FINAL.has(r.status)) return { ok: false, reason: "in_progress" };
+    if (r.ready > 0) return { ok: false, reason: "has_ads" };
+  }
+  const owner = attempts.some((a) => a.trigger === "owner");
+  if (trigger === "owner") return owner ? { ok: false, reason: "already_tried" } : { ok: true };
+  return owner || attempts.some((a) => a.trigger === "auto_retry") ? { ok: false, reason: "already_retried" } : { ok: true };
+}
+
+/** What the engine should start now for an already-done week: the owner's waiting request first, else the auto retry. */
+export function weeklyRetryDue(attempts: readonly WeeklyAttempt[], runs: Readonly<Record<string, WeeklyRunState>>): "owner" | "auto_retry" | null {
+  const ownerWaiting = attempts.some((a) => a.trigger === "owner" && a.requested) && !attempts.some((a) => a.trigger === "owner" && a.runId);
+  if (ownerWaiting) {
+    const rest = attempts.filter((a) => !(a.trigger === "owner" && a.requested));
+    return weeklyRetryCheck(rest, runs, "owner").ok ? "owner" : null;
+  }
+  return weeklyRetryCheck(attempts, runs, "auto_retry").ok ? "auto_retry" : null;
+}
+
+export type WeeklyFailState = "retrying" | "failed_can_try" | "failed_final";
+/**
+ * Card/email state when this week's drop has 0 ready ads after finishing (null = not failed). "retrying" = another run
+ * is on its way (auto retry not made yet, an owner request waiting, or a retry still running).
+ */
+export function weeklyFailState(attempts: readonly WeeklyAttempt[], runs: Readonly<Record<string, WeeklyRunState>>): WeeklyFailState | null {
+  const made = attempts.filter((a) => a.runId);
+  if (!made.length || attempts.some((a) => a.skipped)) return null;
+  if (made.some((a) => (runs[a.runId as string]?.ready ?? 0) > 0)) return null;
+  const finished = made.every((a) => FINAL.has(runs[a.runId as string]?.status ?? ""));
+  if (!finished) return made.length > 1 ? "retrying" : null;
+  if (weeklyRetryDue(attempts, runs)) return "retrying";
+  return attempts.some((a) => a.trigger === "owner") ? "failed_final" : "failed_can_try";
+}
+
+export const WEEKLY_FAIL_COPY: Record<WeeklyFailState, string> = {
+  retrying: "This week's ads didn't come out, so Ozzy is making them again. We'll email you when they're ready.",
+  failed_can_try: "This week's ads didn't come out. Ozzy tried twice and both runs failed. You can try once more.",
+  failed_final: "This week's ads didn't come out, even after trying again. Write to nolan@komendly.com and we'll look into it. Next week's drop still comes as usual.",
+};
+
+/** Fixed copy for the "this week's ads didn't come out" email (sent once a week, after the automatic retry also failed). */
+export function weeklyDropFailedEmailCopy(o: { firstName: string | null; canTry: boolean }): { subject: string; preheader: string; paragraphs: string[]; ctaLabel: string } {
+  const hi = o.firstName ? `Hi ${o.firstName},` : "Hi,";
+  return {
+    subject: "This week's ads didn't come out",
+    preheader: "Something went wrong making your Weekly Drop.",
+    paragraphs: [
+      `${hi} it's Ozzy. Something went wrong while I was making this week's ads, and my second try failed too. You have no new ads this week yet.`,
+      o.canTry ? "You can try once more from your dashboard. If that fails too, reply to this email and Nolan will look into it." : "Reply to this email and Nolan will look into it. Next week's drop still comes as usual.",
+      "Your earlier ads are still in your account, ready to use.",
+    ],
+    ctaLabel: o.canTry ? "Try again" : "Open your dashboard",
+  };
+}

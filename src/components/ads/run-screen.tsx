@@ -4,13 +4,14 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowLeft, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAdRun } from "@/hooks/useAdRun";
 import { useAdsWorkspace } from "@/hooks/useAdsWorkspace";
 import { useRunFunnelTracking } from "@/hooks/useRunFunnelTracking";
 import { useOzzyRunSync } from "@/hooks/useOzzyRunSync";
 import { RunCompanion } from "./run-companion";
+import { RunRetryForm } from "./run-retry-form";
 import type { RunView } from "@/lib/ads/run-types";
 import { AdGallery } from "./ad-gallery";
 import { LaunchGuideCard } from "./launch-guide-card";
@@ -20,22 +21,25 @@ import { RunProgress } from "./run-progress";
 import { useLaunchOffer } from "@/hooks/useLaunchOffer";
 import { OfferDownloadModal } from "./offer-download-modal";
 import { OfferNudge } from "./offer-nudge";
-import { TrialUpsell } from "./trial-upsell";
-import { UnlockPackCard } from "./unlock-pack-offer";
+import { OfferBuyBar, TrialUpsell } from "./trial-upsell";
+import { UnlockPackCard, UnlockPackNext } from "./unlock-pack-offer";
 import { UnlockUpsellModal } from "./unlock-upsell-modal";
 import { AutopilotOfferCard } from "./autopilot-offer-card";
 import { BfcmOffer } from "./bfcm-offer";
 import { rooferOfferStage, usesAutopilotOffer } from "@/lib/ads/roofer-offer";
 import { LAUNCH_OFFER_MIN_READY } from "@/lib/ads/billing-config";
 import { dismissedInSession, dismissInSession, noopSubscribe } from "@/lib/ads/offer-session";
-import { freelancerValueLine, offerStateSettled, trialOfferStage } from "@/lib/ads/offer-value";
+import { adDepartmentOffer, autopilotOffer, freelancerValueLine, offerStateSettled, trialOfferStage } from "@/lib/ads/offer-value";
 import { DownloadGateProvider } from "./download-gate";
 import { GiftPackCard } from "@/components/growth/gift-pack-card";
 import { bridgeVisible, pickBridgeAd } from "@/lib/studio/bridge";
 import { StudioBridgeCard, StudioBridgeProvider } from "./studio-bridge";
 
 /** Live run: extracting → review (30 s window) → generating → gallery. */
-export function RunScreen({ initial }: { initial: RunView }) {
+const readQuery = (): string => (typeof window === "undefined" ? "" : window.location.search);
+
+/** `unlockCredit` = the $9 unlock counts toward the first Starter month (server: coupon set, never subscribed). */
+export function RunScreen({ initial, unlockCredit = false }: { initial: RunView; unlockCredit?: boolean }) {
   const { data, mutate } = useAdRun(initial.id, initial);
   const { data: ws, mutate: mutateWs } = useAdsWorkspace();
   const recheckWs = useCallback(() => void mutateWs(), [mutateWs]);
@@ -61,6 +65,17 @@ export function RunScreen({ initial }: { initial: RunView }) {
     dismissInSession(lqKey);
     setLqDismissed(true);
   }, [lqKey]);
+  // The early nudge's X hides only the nudge: the plan cards and the $97 price stay.
+  const nudgeKey = `early_offer:${run.id}`;
+  const nudgeDismissedStored = useSyncExternalStore(noopSubscribe, () => dismissedInSession(nudgeKey), () => false);
+  const [nudgeDismissedLocal, setNudgeDismissed] = useState(false);
+  const dismissNudge = useCallback(() => {
+    dismissInSession(nudgeKey);
+    setNudgeDismissed(true);
+  }, [nudgeKey]);
+  // The $9 unlock lands back here with ?bought=unlock_pack.
+  const query = useSyncExternalStore(noopSubscribe, readQuery, () => "");
+  const justUnlocked = new URLSearchParams(query).get("bought") === "unlock_pack";
   // Roofer workspaces lead with Growth Autopilot; "No thanks" hands over to the usual order (src/lib/ads/roofer-offer.ts).
   const roofer = usesAutopilotOffer(offer.trade);
   const apKey = `autopilot:${run.id}`;
@@ -70,7 +85,7 @@ export function RunScreen({ initial }: { initial: RunView }) {
     dismissInSession(apKey);
     setApDeclined(true);
   }, [apKey]);
-  // One offer at a time: Launch Quarter while open (and not dismissed), then the $9 unlock while bonus ads are locked.
+  // Stage: Launch Quarter while open (and TrialUpsell not declined), then the $9 unlock while ads are locked. Plan cards stay either way.
   const stageArgs = { trialUnpaid, readyAds: readyMain, minReady: LAUNCH_OFFER_MIN_READY, launchOpen: offer.open, launchDismissed: lqDismissedStored || lqDismissedLocal, bonusLocked: Boolean(run.bonus?.locked) || (run.lockedAds ?? 0) > 0, unlockAvailable: offer.unlockPack };
   const stage = roofer ? rooferOfferStage({ ...stageArgs, autopilotAvailable: offer.autopilot, autopilotDeclined: apDeclinedStored || apDeclinedLocal }) : trialOfferStage(stageArgs);
   // Roofers see the $9 unlock only as the last step.
@@ -91,22 +106,37 @@ export function RunScreen({ initial }: { initial: RunView }) {
     body = <ExtractionReview key={`${run.retriesLeft}`} run={run} extraction={run.extraction} onChanged={refresh} />;
   } else if (run.status === "awaiting_confirm") body = <RunProgress phase="extracting" domain={domain} />;
   else if (run.status === "queued" && run.ads.length === 0) body = <RunProgress phase="planning" domain={domain} />;
-  else if ((run.status === "failed" || run.status === "canceled") && run.ads.length === 0) {
+  else if ((run.status === "failed" || run.status === "canceled") && !run.ads.some((a) => a.status === "ready")) {
+    // run.error is already plain copy (run-error.ts). Failures before confirm never use the free pack; after
+    // confirm with 0 ready ads the engine gives it back (finalize.ts restoreTrialAfterFailure).
+    const site = run.errorKind === "site";
+    const packBack = run.isTrial && ws?.trialAvailable === true;
     body = (
       <Card className="mx-auto max-w-md bg-card/70 backdrop-blur">
         <CardHeader>
-          <CardTitle>We couldn&apos;t finish this run</CardTitle>
+          <CardTitle>{site ? "We couldn't read this website" : "We couldn't finish this run"}</CardTitle>
           <CardDescription>{run.error ?? "Something went wrong on our side. We refunded any credits we held for it."}</CardDescription>
+          {packBack && <p className="text-sm font-medium text-primary">{run.confirmedAt ? "We gave your free pack back, so you can try again." : "Your free pack is still waiting."}</p>}
         </CardHeader>
-        <CardFooter><Button asChild><Link href="/ads/app">Back to home</Link></Button></CardFooter>
+        <CardContent><RunRetryForm url={run.url} runId={run.id} siteHint={site} /></CardContent>
+        <CardFooter><Button asChild variant="ghost"><Link href="/ads/app">Back to home</Link></Button></CardFooter>
       </Card>
     );
   } else body = <AdGallery run={run} offerOpen={offerOpen} remainingMs={offer.remainingMs} unlockPack={stage === "unlock_pack"} offerReady={offerReady} unlockAvailable={trialUnpaid && unlockNow} lockedUpsell={stage !== "autopilot"} />;
   // Black Friday to Cyber Monday (server state, real deadline): the $9 unlock + bonus is the first step once the pack is
-  // done, then annual prepay. While its $9 is on screen the older $9 card and the plan upsell card step aside.
+  // done, then annual prepay. While its $9 is on screen the older $9 card steps aside; the plan cards stay.
   const bfcm = offerReady && done && trialUnpaid && stage !== "autopilot" ? offer.bfcm : null;
   const bfcmUnlock = Boolean(bfcm?.unlockAvailable);
-  const showEarlyOffer = offerReady && offerOpen && !done && run.ads.length > 0 && ["queued", "generating"].includes(run.status);
+  const bfcmActive = Boolean(offer.bfcm);
+  const showEarlyOffer = offerReady && offerOpen && !done && run.ads.length > 0 && ["queued", "generating"].includes(run.status) && !(nudgeDismissedStored || nudgeDismissedLocal);
+  // Plan offers after the pack: always a price they can take (server state), next to the Cyber Week card too.
+  const plansOn = offerReady && done && trialUnpaid && stage !== "autopilot";
+  const apDeclined = apDeclinedStored || apDeclinedLocal;
+  // Growth Autopilot $97 first month: whenever the server says it is open (every trade, not just roofers).
+  const apLaunchOn = plansOn && offer.autopilotLaunch && !apDeclined;
+  const apLaunchCard = apLaunchOn && <AutopilotOfferCard runId={run.id} spotsLeft={offer.autopilotLaunchSpotsLeft} launch roofer={roofer} onDecline={declineAutopilot} />;
+  // Phones: one live offer pinned to the bottom once the ads are ready.
+  const barOffer = stage === "autopilot" ? autopilotOffer(offer.autopilotLaunch) : offer.open ? adDepartmentOffer(true) : apLaunchOn ? autopilotOffer(true) : adDepartmentOffer(false);
 
   return (
     <TooltipProvider>
@@ -130,10 +160,14 @@ export function RunScreen({ initial }: { initial: RunView }) {
         {done && readyMain > 0 && <LaunchGuideCard runId={run.id} ready={readyMain} defaultOpen={!trialUnpaid} />}
         {bfcm && <BfcmOffer state={bfcm} placement="bfcm_run" />}
         {offerReady && stage === "autopilot" && <AutopilotOfferCard runId={run.id} spotsLeft={offer.spotsLeft} launch={Boolean(offer.autopilotLaunch)} onDecline={declineAutopilot} />}
-        {showEarlyOffer && <OfferNudge runId={run.id} ready={readyMain} bonus={run.bonus ?? null} remainingMs={offer.remainingMs} onDismiss={dismissLaunch} valueLine={valueLine} />}
-        {offerReady && stage === "unlock_pack" && run.bonus && !bfcmUnlock && <UnlockPackCard runId={run.id} bonus={run.bonus} />}
-        {offerReady && done && trialUnpaid && stage !== "unlock_pack" && stage !== "autopilot" && !bfcmUnlock && <TrialUpsell runId={run.id} bonus={run.bonus ?? null} offerOpen={offerOpen} remainingMs={offer.remainingMs} onDecline={offerOpen ? dismissLaunch : undefined} valueLine={valueLine} />}
-        {offerReady && done && trialUnpaid && <OfferDownloadModal runId={run.id} bonus={run.bonus ?? null} offerOpen={offerOpen} remainingMs={offer.remainingMs} lockedAds={run.lockedAds ?? 0} unlockAvailable={unlockNow} freeAds={run.freeAds} autopilot={stage === "autopilot" ? { spotsLeft: offer.spotsLeft, launch: Boolean(offer.autopilotLaunch), onDecline: declineAutopilot } : null} />}
+        {showEarlyOffer && <OfferNudge runId={run.id} ready={readyMain} bonus={run.bonus ?? null} remainingMs={offer.remainingMs} onDismiss={dismissNudge} valueLine={valueLine} />}
+        {offerReady && done && trialUnpaid && justUnlocked && <UnlockPackNext couponReady={unlockCredit} adsLink={false} />}
+        {offerReady && stage === "unlock_pack" && run.bonus && !bfcmUnlock && <UnlockPackCard runId={run.id} bonus={run.bonus} bfcmActive={bfcmActive} />}
+        {!offer.open && apLaunchCard}
+        {plansOn && <TrialUpsell runId={run.id} bonus={run.bonus ?? null} offerOpen={offer.open} remainingMs={offer.remainingMs} onDecline={dismissLaunch} valueLine={valueLine} />}
+        {offer.open && apLaunchCard}
+        {offerReady && done && trialUnpaid && readyMain > 0 && <OfferBuyBar runId={run.id} offer={barOffer} />}
+        {offerReady && done && trialUnpaid && <OfferDownloadModal runId={run.id} bonus={run.bonus ?? null} offerOpen={offerOpen} remainingMs={offer.remainingMs} lockedAds={run.lockedAds ?? 0} unlockAvailable={unlockNow} freeAds={run.freeAds} bfcmActive={bfcmActive} autopilot={stage === "autopilot" ? { spotsLeft: offer.spotsLeft, launch: Boolean(offer.autopilotLaunch), onDecline: declineAutopilot } : null} autopilotLaunch={apLaunchOn ? { spotsLeft: offer.autopilotLaunchSpotsLeft } : null} />}
         {offerReady && done && trialUnpaid && offer.autopilotLaunch && <UnlockUpsellModal runId={run.id} spotsLeft={offer.autopilotLaunchSpotsLeft} stepDownOpen={offer.open} />}
         {done && ws?.isPaid && <GenerateMoreForm url={run.url} brandProfileId={run.brandProfileId} />}
         {bridgeOn && <StudioBridgeCard placement="run_card" data={{ runId: run.id, domain, bestAdId: bridgeAd?.id ?? null, hasLogo: Boolean(run.logoUrl), freeVideosLeft: run.studio?.freeVideosLeft ?? 0 }} />}

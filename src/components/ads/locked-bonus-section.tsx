@@ -1,7 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- presigned bucket URLs via redirect */
 
-import { useEffect } from "react";
 import Link from "next/link";
 import { Film, Lock, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +8,7 @@ import { BillingActionButton } from "@/app/ads/billing/_components/billing-actio
 import { LAUNCH_QUARTER, UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { bonusLabel, type BonusSummary } from "@/lib/ads/bonus-access";
 import { postOfferEvent } from "@/lib/ads/offer-client";
-import { firstInSession } from "@/lib/ads/offer-session";
+import { firstInSession, useShownWhenVisible } from "@/lib/ads/offer-session";
 import type { Ratio } from "@/lib/ads/contracts";
 import type { AdView } from "@/lib/ads/run-types";
 import { AdCard } from "./ad-card";
@@ -17,15 +16,17 @@ import { AdSkeletonCard } from "./ad-skeleton-card";
 import { OfferCountdown, trackOfferView } from "./launch-quarter-card";
 
 /** One locked bonus tile: only the blurred preview poster, with a lock overlay. */
-function LockedBonusCard({ ad }: { ad: AdView }) {
+function LockedBonusCard({ ad, offerOpen, unlockPack }: { ad: AdView; offerOpen: boolean; unlockPack: boolean }) {
   const isStory = ad.bonusKind === "story";
+  // Name only what can be bought now: the Founding first month while its window is open, else the $9 unlock or any plan.
+  const label = ad.bonusKind === "fresh" ? "Unlock with any plan" : offerOpen ? `Unlock with ${LAUNCH_QUARTER.name}` : unlockPack ? `Unlock for $${UNLOCK_PACK.priceCents / 100}` : "Unlock with any plan";
   return (
     <figure className="space-y-2.5">
       <div className={`relative overflow-hidden rounded-2xl border bg-muted shadow-sm ${isStory ? "aspect-[9/16]" : "aspect-[4/5]"}`}>
         {ad.lockedPreviewUrl && <img src={ad.lockedPreviewUrl} alt="" aria-hidden loading="lazy" className="size-full scale-110 object-cover blur-md" />}
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/40 p-4 text-center backdrop-blur-[2px]">
           <span className="flex size-10 items-center justify-center rounded-full border bg-background/90 shadow-sm"><Lock className="size-4" /></span>
-          <span className="text-sm font-medium">{ad.bonusKind === "fresh" ? "Unlock with any plan" : `Unlock with ${LAUNCH_QUARTER.name}`}</span>
+          <span className="text-sm font-medium">{label}</span>
         </div>
         <span className="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-1 rounded-full border bg-background/85 px-2 py-0.5 text-xs font-medium backdrop-blur">
           {isStory ? <><Smartphone className="size-3" /> Stories 9:16</> : <><Film className="size-3" /> Animated</>}
@@ -50,17 +51,17 @@ export function BonusSection({ runId, ads, bonus, ratio, offerOpen, remainingMs,
   offerReady?: boolean;
 }) {
   const locked = Boolean(bonus?.locked);
-  useEffect(() => {
-    if (!offerReady || !bonus?.locked || !firstInSession(`locked_shown:${runId}`)) return;
+  const shownRef = useShownWhenVisible<HTMLElement>(offerReady && Boolean(bonus?.locked) && ads.length > 0, () => {
+    if (!bonus?.locked || !firstInSession(`locked_shown:${runId}`)) return;
     trackOfferView("locked_bonus", { stories: bonus.stories, videos: bonus.videos });
     postOfferEvent("locked_bonus_shown", { placement: "locked_bonus", runId, stories: bonus.stories, videos: bonus.videos, offerOpen });
-  }, [bonus, runId, offerOpen, offerReady]);
+  });
   if (ads.length === 0) return null;
   const readyAds = ads.filter((a) => a.status === "ready");
   const pending = ads.filter((a) => a.status !== "ready" && a.status !== "failed" && a.status !== "failed_qc");
 
   return (
-    <section className="space-y-4" aria-labelledby="bonus-title">
+    <section ref={shownRef} className="space-y-4" aria-labelledby="bonus-title">
       <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <h3 id="bonus-title" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
@@ -85,7 +86,7 @@ export function BonusSection({ runId, ads, bonus, ratio, offerOpen, remainingMs,
         )}
       </div>
       <div className="grid items-start gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
-        {readyAds.map((ad) => (ad.locked ? <LockedBonusCard key={ad.id} ad={ad} /> : <AdCard key={ad.id} ad={ad} ratio={ratio} runId={runId} />))}
+        {readyAds.map((ad) => (ad.locked ? <LockedBonusCard key={ad.id} ad={ad} offerOpen={offerOpen && offerReady} unlockPack={unlockPack && offerReady} /> : <AdCard key={ad.id} ad={ad} ratio={ratio} runId={runId} />))}
         {pending.map((ad) => <AdSkeletonCard key={ad.id} ratio={ad.bonusKind === "story" ? "9:16" : "4:5"} label="Bonus rendering…" />)}
       </div>
     </section>

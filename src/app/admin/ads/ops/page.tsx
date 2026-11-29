@@ -18,7 +18,7 @@ const ago = (d: Date) => { const h = Math.round((Date.now() - d.getTime()) / 3_6
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000);
 type P = Record<string, unknown>;
 const scalars = (p: P, n = 6) => Object.entries(p).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)).slice(0, n).map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`).join(" · ");
-const TONE: Record<string, "default" | "secondary" | "destructive" | "outline"> = { operational: "default", idle_by_design: "secondary", off: "outline", failing: "destructive", silent: "destructive", unproven: "secondary" };
+const TONE: Record<string, "default" | "secondary" | "destructive" | "outline"> = { operational: "default", idle_by_design: "secondary", off: "outline", failing: "destructive", silent: "destructive", unproven: "secondary", dry: "outline" };
 
 export default function OpsPage() {
   return (
@@ -65,7 +65,7 @@ async function Ops() {
       </Card>
       <div className="grid gap-4 md:grid-cols-2">
         <Q n={1} title="Is the business functioning?">
-          <p>{l.counts.operational} operational · {l.counts.idle_by_design} idle by design · {l.counts.off} off · <b>{l.counts.failing} failing</b> · <b>{l.counts.silent} silent</b> · {l.counts.unproven} unproven</p>
+          <p>{l.counts.operational} operational · {l.counts.idle_by_design} idle by design · {l.counts.off} off · <b>{l.counts.failing} failing</b> · <b>{l.counts.silent} silent</b> · {l.counts.unproven} unproven · {l.counts.dry} dry (not live)</p>
           <p>Funnel check: {funnel ? `${(funnel.props as P).ok ? "passing" : "FAILING"} (${ago(funnel.at)})` : NA}</p>
         </Q>
         <Q n={2} title="Are customers getting outcomes?">

@@ -12,17 +12,20 @@ import { prisma } from "@/lib/prisma";
 import { CheckoutReturnTracker } from "@/components/analytics/checkout-return-tracker";
 import { loadCheckoutPixel } from "@/lib/ads/checkout-pixel";
 import { syncAdsCheckout } from "@/lib/ads/billing-sync";
+import { withQuery } from "@/lib/hub/safe-next";
+import { unlockPackCouponId } from "@/lib/ads/billing-config";
 
 export const metadata = { title: "Your ads", robots: { index: false, follow: false } };
 
-export default async function AdRunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ checkout?: string; session_id?: string }> }) {
+export default async function AdRunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ checkout?: string; session_id?: string } & Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
-  const { checkout, session_id } = await searchParams;
+  const sp = await searchParams;
+  const { checkout, session_id } = sp;
   let member;
   try {
     member = await requireWorkspaceMember({ runId: id });
   } catch (error) {
-    if (error instanceof AdsHttpError && error.status === 401) redirect(`/ads/login?next=${encodeURIComponent(`/ads/runs/${id}`)}`);
+    if (error instanceof AdsHttpError && error.status === 401) redirect(`/ads/login?next=${encodeURIComponent(withQuery(`/ads/runs/${id}`, sp))}`); // keeps ?offer=… and UTM through login
     // Signed in, but the pack belongs to another account (e.g. made via ChatGPT/Shopify with a different login): offer a switch.
     const user = await getCurrentUser();
     const exists = user ? await prisma.adRun.findUnique({ where: { id }, select: { id: true } }) : null;
@@ -57,7 +60,7 @@ export default async function AdRunPage({ params, searchParams }: { params: Prom
         {next && <NextStepBanner action={next} />}
         {/* The $9 unlock returns here: browser Purchase with the same event_id as the webhook's CAPI event (dedup). */}
         {checkout === "success" && <CheckoutReturnTracker outcome="success" pixel={await loadCheckoutPixel(session_id, member.workspace.id)} />}
-        <RunScreen initial={run} />
+        <RunScreen initial={run} unlockCredit={Boolean(unlockPackCouponId()) && !member.workspace.stripeSubscriptionId} />
         <RunShareCard runId={id} />
       </main>
     </div>

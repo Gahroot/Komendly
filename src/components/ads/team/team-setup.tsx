@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,10 @@ export function TeamSetup({ status, refresh, loading }: { status: TeamStatus; re
         <div className="space-y-1">
           <p className="font-mono text-xs uppercase tracking-widest text-[var(--studio-gold)]">Your marketing team</p>
           <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">G&apos;day! Three quick steps and the team gets to work.</h1>
+          <p className="text-sm text-muted-foreground">
+            Your weekly ads are ready to post yourself meanwhile:{" "}
+            <Link href="/ads/app#weekly-drop" className="font-medium text-primary underline-offset-4 hover:underline">Your ads for this week</Link>
+          </p>
         </div>
       </section>
 
@@ -94,7 +99,17 @@ function ConnectStep({ status, refresh, loading, ready, onNext }: { status: Team
         <CardDescription>Use the Facebook login that manages your business&apos;s ads account and Facebook Page.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
-        {meta.access === "disabled" && meta.partner.offered && !meta.connected ? (
+        {meta.partner.requested && !!meta.partner.businessId && !meta.connected ? (
+          <div className="space-y-3">
+            <p role="status" className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2">
+              <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden /> We&apos;re connecting your account. Nothing more to do on your side; we&apos;ll email you when step 2 is ready.
+            </p>
+            <details className="text-muted-foreground">
+              <summary className="cursor-pointer">Check the partner steps again</summary>
+              <div className="mt-2"><FoundingSetup status={status} refresh={refresh} /></div>
+            </details>
+          </div>
+        ) : meta.access === "disabled" && meta.partner.offered && !meta.connected ? (
           <FoundingSetup status={status} refresh={refresh} />
         ) : meta.access === "disabled" ? (
           <p role="status" className="rounded-lg border border-border bg-muted/50 px-3 py-2">
@@ -181,7 +196,7 @@ function FoundingSetup({ status, refresh }: { status: TeamStatus; refresh: () =>
         <li>Click <b>Assign assets</b>.</li>
       </ol>
       {sent
-        ? <p role="status" className="flex items-center gap-2"><CheckCircle2 className="size-4 text-primary" /> {businessId ? "Got it. We'll connect your account and email you when step 2 is ready." : "Got it. Watch your inbox for our Business ID."}</p>
+        ? <p role="status" className="flex items-center gap-2"><CheckCircle2 className="size-4 text-primary" /> {businessId ? "Got it. We're connecting your account and will email you when step 2 is ready." : "Got it. Watch your inbox for our Business ID."}</p>
         : <Button variant="outline" disabled={sending} onClick={() => void tell()}>{sending && <Loader2 className="animate-spin" />} {businessId ? "Tell us when done" : "Send me Komendly's Business ID"}</Button>}
     </div>
   );

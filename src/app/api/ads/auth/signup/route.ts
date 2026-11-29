@@ -5,7 +5,7 @@ import { createSession, createUser, getUserByEmail, setSessionCookie } from "@/l
 import { rateLimit } from "@/lib/ads/abuse";
 import { fingerprintFrom } from "@/lib/ads/run";
 import { sendVerificationEmail } from "@/lib/ads/verify";
-import { FIRST_TOUCH_COOKIE, parseFirstTouch } from "@/lib/analytics/first-touch";
+import { FIRST_TOUCH_COOKIE, LAST_TOUCH_COOKIE, parseFirstTouch, withLastTouchUtm } from "@/lib/analytics/first-touch";
 import { trackAdsEvent } from "@/lib/ads/events";
 import { GIFT_COOKIE, REFERRAL_COOKIE, recordReferralAtSignup } from "@/lib/ads/referrals";
 import { adsErrorResponse, AdsHttpError, getOrCreateWorkspace } from "@/lib/ads/workspace";
@@ -45,7 +45,10 @@ export async function POST(request: NextRequest) {
     const user = await createUser({ name: parsed.data.name, email: parsed.data.email, password: parsed.data.password });
     const workspace = await getOrCreateWorkspace(user);
     // Attribution: which blog post / campaign first brought this user (set by middleware from UTM params).
-    const firstTouch = parseFirstTouch(request.cookies.get(FIRST_TOUCH_COOKIE)?.value);
+    // lastTouch (kmd_lt) is the latest attributed visit, e.g. a blog CTA click after an organic first visit; its UTM fills
+    // a first touch that has none, so the CTA campaign survives (readers and purchases only look at firstTouch).
+    const lastTouch = parseFirstTouch(request.cookies.get(LAST_TOUCH_COOKIE)?.value);
+    const firstTouch = withLastTouchUtm(parseFirstTouch(request.cookies.get(FIRST_TOUCH_COOKIE)?.value), lastTouch);
     // Kly (cold outbound): link the lead whose claim link set kmd_kly. Never throws.
     const klyLead = await linkKlyLeadAtSignup(request.cookies.get(KLY_COOKIE)?.value, { userId: user.id, workspaceId: workspace.id });
     // Their gifted ad is waiting in the new account (claims the outbound gift, copies the ad). Never throws.
@@ -61,7 +64,7 @@ export async function POST(request: NextRequest) {
     const tradePicked = Boolean(trade) || rawTrade === OTHER_TRADE;
     const signals = businessSignals({ email: user.email, website: safeDecode(request.cookies.get(SITE_COOKIE)?.value), tradePicked });
     void recordOfferConversions("signed_up", request.cookies.get(VISITOR_COOKIE)?.value, { workspaceId: workspace.id });
-    await trackAdsEvent("signed_up", { workspaceId: workspace.id, userId: user.id, props: { firstTouch, ...(trade ? { trade } : {}), ...(rawTrade === OTHER_TRADE ? { trade_other: true } : {}), ...signals, ...(klyLead ? { klyLead } : {}), anonId: request.cookies.get(ANON_ID_COOKIE)?.value, exp: parseAssignments(request.cookies.get(EXP_COOKIE)?.value) } });
+    await trackAdsEvent("signed_up", { workspaceId: workspace.id, userId: user.id, props: { firstTouch, lastTouch, ...(trade ? { trade } : {}), ...(rawTrade === OTHER_TRADE ? { trade_other: true } : {}), ...signals, ...(klyLead ? { klyLead } : {}), anonId: request.cookies.get(ANON_ID_COOKIE)?.value, exp: parseAssignments(request.cookies.get(EXP_COOKIE)?.value) } });
     await recordReferralAtSignup({
       code: request.cookies.get(REFERRAL_COOKIE)?.value ?? parsed.data.ref,
       giftId: request.cookies.get(GIFT_COOKIE)?.value ?? null,

@@ -2,7 +2,7 @@
 import type Stripe from "stripe";
 import { recordOfferConversions } from "@/lib/offer-intel/server";
 import { prisma } from "@/lib/prisma";
-import { annualCredits, intervalFromPriceId, getOffer, getPlan, getTopup, offerCreditsFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, UNLIMITED_WEEK, offerFromPriceId, planFromPriceId, type AdsLaunchOffer } from "./billing-config";
+import { annualCredits, intervalFromPriceId, getOffer, getPlan, getTopup, offerCreditsFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, UNLIMITED_WEEK, offerFromPriceId, planFromPriceId, TEAM_PLAN_KEYS, type AdsLaunchOffer } from "./billing-config";
 import { applyCreditMutation, endUnlimitedWeek, grantSubscriptionCredits, grantTopup, grantUnlimitedWeek, refundCredits, upgradeTopUpCredits } from "./credits";
 import { trackAdsEvent } from "./events";
 import { adsPaymentAlert } from "./payment-alert";
@@ -95,7 +95,8 @@ export async function fulfilCheckoutSession(s: Stripe.Checkout.Session) {
     });
     await recordFreeMonthClaim(ws.id, ws.ownerId, s.metadata, s.id);
     if (s.metadata?.legacySwitch && s.payment_status === "paid") await endLegacyTestimonialPlan(s.metadata.legacySwitch, ws.ownerId);
-    // Ozzy's team: hired once per workspace (Ad Department / Agency, incl. the founding first-month offer).
+    // Ozzy's team: hired once per workspace (team plans only: Growth Autopilot / Agency, incl. the founding first-month offer).
+    // Ad Department is DIY and never hires the team. Portal upgrades are recorded in onSubscriptionChanged.
     if (s.payment_status === "paid" && hiresTeam(s.metadata?.kind ?? "", s.metadata?.plan)) await recordTeamHired(ws.id, ws.ownerId, { plan: s.metadata?.plan, checkoutSessionId: s.id });
   }
 }
@@ -231,6 +232,12 @@ async function onSubscriptionChanged(sub: Stripe.Subscription, deleted: boolean)
       ...(becameCanceled ? { canceledAt: sub.canceled_at ? new Date(sub.canceled_at * 1000) : new Date() } : {}),
     },
   });
+  // Portal upgrade onto a team plan (e.g. Ad Department -> Growth Autopilot): no checkout runs, so record the hire here.
+  // "active" only, like the checkout path's paid check (a free-month trial isn't a hire yet).
+  // recordTeamHired is once per workspace, so webhook retries and the checkout path never write a second row.
+  if (!deleted && plan && (TEAM_PLAN_KEYS as readonly string[]).includes(plan.key) && status === "active") {
+    await recordTeamHired(ws.id, ws.ownerId, { plan: plan.key, subscriptionId: sub.id, via: "subscription_update" });
+  }
   // Ozzy's team: subscription over (canceled at period end, or now) -> stop and pause the campaign. Idempotent on retries.
   if (status === "canceled") await stopTeamFor(ws.id, { status: "stopped", reason: "subscription_ended", summary: "Your team subscription ended, so the team paused your ads." });
   if (becameCanceled) {

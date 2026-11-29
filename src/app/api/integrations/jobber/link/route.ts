@@ -5,7 +5,7 @@ import { fingerprintFrom } from "@/lib/ads/run";
 import { startRun } from "@/lib/ads/run-start";
 import { AdsHttpError, getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { recordSystemRun } from "@/lib/growth/systems";
-import { connectPath, JOBBER_SYSTEM, jobberEnv, verifyConnectToken } from "@/lib/integrations/jobber/core";
+import { connectPath, JOBBER_SYSTEM, jobberEnv, signupPath, verifyConnectToken } from "@/lib/integrations/jobber/core";
 import { linkConnection, steerWeeklyDrop } from "@/lib/integrations/jobber/server";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   const id = env ? verifyConnectToken(c, env.clientSecret) : null;
   if (!env || !id) return to("/integrations/jobber?error=expired");
   const user = await getCookieUser();
-  if (!user) return to(`/ads/signup?next=${encodeURIComponent(connectPath(c))}`);
+  if (!user) return to(signupPath(c));
   try {
     const workspace = await getOrCreateWorkspace(user);
     const linked = await linkConnection(prisma, id, { workspaceId: workspace.id, userId: user.id, website: url || null });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  assertPublicHost, decideTrial, ipPrefix, isDisposableEmail, isPrivateAddress, normalizeEmail,
+  assertPublicHost, decideTrial, preSignupBlock, ipPrefix, isDisposableEmail, isPrivateAddress, normalizeEmail,
   parseTargetUrl, registrableDomain, UnsafeUrlError,
 } from "../abuse";
 
@@ -37,6 +37,24 @@ describe("trial decision", () => {
     expect(decideTrial({ ...none, device: true })).toEqual({ ok: false, reason: "device_used" });
     expect(decideTrial({ ...none, ip: true })).toEqual({ ok: false, reason: "ip_used" });
     expect(decideTrial({ ...none, email: true })).toEqual({ ok: false, reason: "trial_used" });
+  });
+  it("a verified email on a known, new device passes a network-only block", () => {
+    const soft = { emailVerified: true, deviceKnown: true };
+    expect(decideTrial({ ...none, ip: true, ...soft })).toEqual({ ok: true });
+    expect(decideTrial({ ...none, ip: true, emailVerified: true, deviceKnown: false })).toEqual({ ok: false, reason: "ip_used" });
+    expect(decideTrial({ ...none, ip: true, emailVerified: false, deviceKnown: true })).toEqual({ ok: false, reason: "ip_used" });
+  });
+  it("domain, email and device limits still hold for a verified email", () => {
+    const soft = { emailVerified: true, deviceKnown: true };
+    expect(decideTrial({ ...none, ip: true, domain: true, ...soft })).toEqual({ ok: false, reason: "domain_used" });
+    expect(decideTrial({ ...none, ip: true, device: true, ...soft })).toEqual({ ok: false, reason: "device_used" });
+    expect(decideTrial({ ...none, ip: true, email: true, ...soft })).toEqual({ ok: false, reason: "trial_used" });
+  });
+  it("pre-sign-up check reports the block a new account would hit", () => {
+    expect(preSignupBlock({ domain: true, device: true, ip: true })).toBe("domain_used");
+    expect(preSignupBlock({ domain: false, device: true, ip: true })).toBe("device_used");
+    expect(preSignupBlock({ domain: false, device: false, ip: true })).toBe("ip_used");
+    expect(preSignupBlock({ domain: false, device: false, ip: false })).toBeNull();
   });
 });
 

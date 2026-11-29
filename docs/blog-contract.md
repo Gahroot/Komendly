@@ -51,7 +51,7 @@ claims:                                    # engine/gate bookkeeping, not render
 - No customer counts, testimonials, ratings or performance stats for Komendly may be invented.
 
 ## CTA links (conversion tracking)
-`/?utm_source=blog&utm_medium=article&utm_campaign=<slug>&utm_content=<position>#studio-url`
+`/free-ads?utm_source=blog&utm_medium=article&utm_campaign=<slug>&utm_content=<position>`
 
 ## IndexNow
 Key `78c8478292a52ad65d0087edc113df99`, key file served at `https://www.komendly.com/78c8478292a52ad65d0087edc113df99.txt`

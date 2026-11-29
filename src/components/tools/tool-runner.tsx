@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, Loader2, X } from "lucide-react";
+import { goFromUrlBox } from "@/components/ad-examples/url-box";
+import { isValidSiteUrl } from "@/lib/ads/url-submit";
 import { AI_TOOL_FIELDS, AI_TOOL_SECTIONS, CTA_GOALS, CTA_PLATFORMS, LINKEDIN_LIMITS, PLATFORM_LIMITS, RSA_LIMITS, budgetMath, buildHashtags, charCount, checkAdSize, checkLength, gradeAdCopy, isAiTool, keywordHits, pickCta, type AiToolSlug, type CtaGoal, type FreeToolSlug, type Grade, type LinkedInVariant, type ReviewOutput, type RsaOutput, type VideoScriptOutput } from "@/lib/growth/free-tools";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { MockupTool } from "./ad-mockup";
@@ -385,10 +387,10 @@ function MakerTool() {
       const raw = url.trim();
       let host = "";
       try { host = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).hostname; } catch { /* invalid */ }
-      if (!host.includes(".")) return setErr("Enter your website, like yourbusiness.com");
+      if (!host.includes(".") || !isValidSiteUrl(raw)) return setErr("Enter your website, like yourbusiness.com");
       beacon("ad-maker");
-      const q = new URLSearchParams({ url: raw, utm_source: "free_tool", utm_medium: "acquire", utm_campaign: "ad-maker", utm_content: "runner" });
-      window.location.href = `/free-ads?${q.toString()}`;
+      // One press: straight to sign-up with the pending run (same next step as the /free-ads form).
+      void goFromUrlBox(raw, new URLSearchParams({ utm_source: "free_tool", utm_medium: "acquire", utm_campaign: "ad-maker", utm_content: "runner" }));
     }}>
       <label className="block text-sm font-medium" htmlFor="site">Your website</label>
       <div className="flex flex-col gap-3 sm:flex-row">

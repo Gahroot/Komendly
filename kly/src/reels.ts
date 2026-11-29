@@ -6,6 +6,8 @@
 import { openSecret } from "./mailboxes";
 import type { Db } from "./db";
 import { errMsg, log } from "./log";
+import { founderNotice } from "./notices";
+import type { AlertFn } from "./replies";
 import {
   SOCIAL_SITE, etDay, etHour, etMinutes, fbReelInsights, igReelInsights, publishFacebookReel, publishInstagramReel, socialGate, type FetchFn, type SocialPlatform,
 } from "../../src/lib/kly/social-core";
@@ -25,6 +27,23 @@ export interface ReelsDeps {
   now: Date;
   fetch?: FetchFn;
   sleep?: (ms: number) => Promise<void>;
+  /** Founder alert (ADS_ALERT_EMAIL): the first-reel approval request is emailed once per 24 h while it waits. */
+  alert?: AlertFn;
+}
+
+/** Pure: the founder email asking to approve the first reel (where to view it, which flag to set and how). */
+export function firstReelNotice(reelId: string): { subject: string; text: string } {
+  const id = encodeURIComponent(reelId);
+  return {
+    subject: "[Kly] First reel is waiting for your OK",
+    text: [
+      `Kly made its first reel (${reelId}) and will not post anything until you approve it.`,
+      "",
+      `1. Watch it: ${SOCIAL_SITE}/api/reels/${id}/video (storage file reels/${reelId}/silent.mp4).`,
+      `2. If it looks right, turn ON "First reel approved" (${FIRST_APPROVED_FLAG}) at ${SOCIAL_SITE}/admin/ads/flags.`,
+      "3. Kly posts it at the next daily reel slot. Leave the flag off to keep holding it.",
+    ].join("\n"),
+  };
 }
 
 export async function reelsOn(db: Db): Promise<boolean> {
@@ -106,6 +125,10 @@ export async function reelsTick(d: ReelsDeps): Promise<ReelsResult> {
       log("warn", `kly reels: FIRST reel ${reel.reelId} is waiting for approval: turn ON AdsFeatureFlag '${FIRST_APPROVED_FLAG}' after reviewing reels/${reel.reelId}/silent.mp4`, { reelId: reel.reelId });
       const seen = await db.adsEvent.findMany({ where: { name: FIRST_AWAITING_EVENT }, take: 1, select: { createdAt: true } }).catch(() => [] as Array<{ createdAt: Date }>);
       if (seen.length === 0) await db.adsEvent.create({ data: { name: FIRST_AWAITING_EVENT, props: { reelId: reel.reelId, flag: FIRST_APPROVED_FLAG } } }).catch(() => undefined);
+      if (d.alert) {
+        const n = firstReelNotice(reel.reelId);
+        await founderNotice(db, d.alert, `reel_awaiting:${reel.reelId}`, n.subject, n.text, now);
+      }
       return { skipped: `first reel awaiting approval (flag ${FIRST_APPROVED_FLAG})` };
     }
     const caption = reel.captions?.[platform] ?? "";

@@ -10,10 +10,12 @@ import { AdsApiError, clearPendingRun, postJson, readPendingRun, type PendingRun
 import { track } from "@/lib/analytics/track";
 import { OzzyLazy } from "@/components/ozzy/OzzyLazy";
 import { ozzy } from "@/components/ozzy/store";
+import { selfServeBlock } from "@/lib/ads/start-blocks";
 import { StartRunUpsell } from "./start-run-upsell";
 import { VerifyEmailNotice } from "./verify-email-notice";
 
 const BILLING_CODES = new Set(["insufficient_credits", "domain_used", "device_used", "ip_used", "trial_used"]);
+
 
 /** Starts the run saved before sign-up and forwards to the live run page. */
 export function StartRunRunner() {
@@ -40,7 +42,8 @@ export function StartRunRunner() {
       }
       const apiErr = err instanceof AdsApiError ? err : new AdsApiError(0, "network", "Network error. Check your connection and try again.");
       track("run_start_failed", { code: apiErr.code, status: apiErr.status });
-      if (BILLING_CODES.has(apiErr.code) || apiErr.status === 402) ozzy.emit({ type: "upsell:shown" });
+      if (selfServeBlock(apiErr)) ozzy.emit({ type: "error", kind: "auth" });
+      else if (BILLING_CODES.has(apiErr.code) || apiErr.status === 402) ozzy.emit({ type: "upsell:shown" });
       else ozzy.emit({ type: "error", kind: apiErr.code === "network" ? "network" : apiErr.code === "email_unverified" ? "auth" : "unknown" });
       setError(apiErr);
     }
@@ -66,6 +69,15 @@ export function StartRunRunner() {
     </div>
   );
   if (error?.code === "email_unverified") return perched(<VerifyEmailNotice onContinue={retry} />);
+  const selfServe = selfServeBlock(error);
+  if (selfServe === "change_email") {
+    return perched(<VerifyEmailNotice key="change" changeFirst onContinue={retry} title="Use a permanent email" description="Free packs need an email you keep. Change it below and we'll send a code there. Your website is saved." />);
+  }
+  if (selfServe === "verify_email") {
+    // The network cap also needs a known device: make sure the device cookie exists before retrying.
+    const unlock = () => void fetch("/api/ads/device", { method: "POST" }).catch(() => undefined).finally(retry);
+    return perched(<VerifyEmailNotice key="verify" onContinue={unlock} title="Confirm your email to get your free ads" purpose="to unlock your free pack. Your network already got its free packs this month" />);
+  }
   if (error && (BILLING_CODES.has(error.code) || error.status === 402)) {
     return perched(<StartRunUpsell code={error.code} message={error.message} />);
   }

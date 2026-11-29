@@ -265,7 +265,7 @@ async function flag(kind: string, severity: "low" | "medium" | "high", details: 
 /** Check whether this user/workspace may start a free trial for this URL. */
 export async function checkTrialEligibility(userId: string, workspaceId: string, url: string, fp: RequestFingerprint): Promise<TrialEligibility> {
   const [user, ws] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { email: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } }),
     prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { suspendedAt: true, trialUsedAt: true } }),
   ]);
   if (!user || !ws || ws.suspendedAt) return { ok: false, reason: "suspended" };
@@ -294,16 +294,45 @@ export async function checkTrialEligibility(userId: string, workspaceId: string,
     await flag("trial_farming", ipRecent + 1 >= VELOCITY_THRESHOLD * 2 ? "high" : "medium", { ipHash: h.ipHash, trials24h: ipRecent + 1 }, workspaceId, userId);
   }
   if (ip > 0 && ip < IP_TRIAL_CAP) await flag("shared_network_trial", "low", { ipHash: h.ipHash, priorTrials30d: ip }, workspaceId, userId);
-  return decideTrial({ domain: !!domain, email: !!email, device: !!device, ip: ip >= IP_TRIAL_CAP });
+  const decision = decideTrial({ domain: !!domain, email: !!email, device: !!device, ip: ip >= IP_TRIAL_CAP, emailVerified: Boolean(user.emailVerifiedAt), deviceKnown: Boolean(h.deviceHash) });
+  if (decision.ok && ip >= IP_TRIAL_CAP) await flag("shared_network_trial", "low", { ipHash: h.ipHash, priorTrials30d: ip, unlockedBy: "verified_email" }, workspaceId, userId);
+  return decision;
 }
 
-/** Pure decision order once lookups are done. */
-export function decideTrial(hits: { domain: boolean; email: boolean; device: boolean; ip: boolean }): TrialEligibility {
+/**
+ * Pure decision order once lookups are done. Domain, email and device limits always hold. The network cap (/24,
+ * shared by carrier and office networks) is soft: it lets a verified email through when the domain is new and the
+ * device is known and new (no device cookie = no pass).
+ */
+export function decideTrial(hits: { domain: boolean; email: boolean; device: boolean; ip: boolean; emailVerified?: boolean; deviceKnown?: boolean }): TrialEligibility {
   if (hits.domain) return { ok: false, reason: "domain_used" };
   if (hits.email) return { ok: false, reason: "trial_used" };
   if (hits.device) return { ok: false, reason: "device_used" };
-  if (hits.ip) return { ok: false, reason: "ip_used" };
+  if (hits.ip && !(hits.emailVerified && hits.deviceKnown)) return { ok: false, reason: "ip_used" };
   return { ok: true };
+}
+
+/** Pre-sign-up view of the same rules (no account yet, so no email): which block a new account would hit, if any. */
+export type PreSignupBlock = "domain_used" | "device_used" | "ip_used" | null;
+export function preSignupBlock(hits: { domain: boolean; device: boolean; ip: boolean }): PreSignupBlock {
+  if (hits.domain) return "domain_used";
+  if (hits.device) return "device_used";
+  return hits.ip ? "ip_used" : null;
+}
+
+/** Pre-sign-up lookups (trial-check route): domain, device and network claims for this visitor. Throws on DB errors. */
+export async function checkPreSignup(url: string, fp: RequestFingerprint): Promise<PreSignupBlock> {
+  const target = parseTargetUrl(url);
+  const prefix = fp.ip ? ipPrefix(fp.ip) : null;
+  const domainHash = hashIdentity("domain", registrableDomain(target.hostname));
+  const deviceHash = fp.deviceId ? hashIdentity("device", fp.deviceId) : null;
+  const ipHash = prefix ? hashIdentity("ip", prefix) : null;
+  const [domain, device, ip] = await Promise.all([
+    prisma.adsTrialClaim.findFirst({ where: { domainHash }, select: { id: true } }),
+    deviceHash ? prisma.adsTrialClaim.findFirst({ where: { deviceHash }, select: { id: true } }) : null,
+    ipHash ? prisma.adsTrialClaim.count({ where: { ipHash, createdAt: { gte: new Date(Date.now() - IP_WINDOW_MS) } } }) : 0,
+  ]);
+  return preSignupBlock({ domain: !!domain, device: !!device, ip: ip >= IP_TRIAL_CAP });
 }
 
 /** Record the trial claim once the trial run is confirmed. */

@@ -1,14 +1,14 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- blurred thumbnails come from our own preview route */
 
-import { useEffect } from "react";
-import Link from "next/link";
 import { Lock } from "lucide-react";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
-import { LAUNCH_QUARTER, offerFirstPaymentCents, UNLOCK_PACK } from "@/lib/ads/billing-config";
+import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { postOfferEvent } from "@/lib/ads/offer-client";
-import { firstInSession } from "@/lib/ads/offer-session";
+import { firstInSession, useShownWhenVisible } from "@/lib/ads/offer-session";
+import { adDepartmentOffer, liveCtaLabel, livePriceLine } from "@/lib/ads/offer-value";
+import { useLaunchOffer } from "@/hooks/useLaunchOffer";
 import type { AdView } from "@/lib/ads/run-types";
 import { trackOfferView } from "./launch-quarter-card";
 
@@ -35,16 +35,18 @@ function LockedAdCard({ ad }: { ad: AdView }) {
  */
 export function LockedPackSection({ runId, ads, unlockAvailable, freeAds, upsellLine = true }: { runId: string; ads: AdView[]; unlockAvailable: boolean; freeAds?: number | null; upsellLine?: boolean }) {
   const ready = ads.filter((a) => a.status === "ready");
-  useEffect(() => {
-    if (ready.length === 0 || !firstInSession(`locked_pack_shown:${runId}`)) return;
-    trackOfferView("unlock_pack");
-    postOfferEvent("locked_bonus_shown", { placement: "locked_pack", runId, locked: ready.length, unlockPack: unlockAvailable });
-  }, [ready.length, runId, unlockAvailable]);
-  if (ready.length === 0) return null;
   const n = ready.length;
+  const shownRef = useShownWhenVisible<HTMLElement>(n > 0, () => {
+    if (!firstInSession(`locked_pack_shown:${runId}`)) return;
+    trackOfferView("unlock_pack");
+    postOfferEvent("locked_bonus_shown", { placement: "locked_pack", runId, locked: n, unlockPack: unlockAvailable });
+  });
+  // Live price from the server's offer state (SWR shares the run screen's request): $97 only while the window is open.
+  const plan = adDepartmentOffer(useLaunchOffer(upsellLine && n > 0).open);
+  if (n === 0) return null;
 
   return (
-    <section className="space-y-4" aria-labelledby="locked-pack-title">
+    <section ref={shownRef} className="space-y-4" aria-labelledby="locked-pack-title">
       <div className="flex flex-col gap-4 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <h3 id="locked-pack-title" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
@@ -53,10 +55,14 @@ export function LockedPackSection({ runId, ads, unlockAvailable, freeAds, upsell
           <p className="text-sm text-muted-foreground">
             Your free pack includes {freeAds ?? FREE_TRIAL_ADS} ads. {unlockAvailable ? `Unlock the other ${n} for ${usd(UNLOCK_PACK.priceCents)}, once. No subscription.` : "Any plan unlocks the rest."}
           </p>
-          {upsellLine && <p className="text-sm text-muted-foreground">
-            Or keep them coming: fresh ads from your website every week, and a coach that tells you what&apos;s working. {usd(offerFirstPaymentCents(LAUNCH_QUARTER))} the first month.{" "}
-            <Link href="/ads/billing" className="font-medium text-foreground underline-offset-4 hover:underline" onClick={() => postOfferEvent("offer_clicked", { placement: "locked_pack", runId, offer: "plans" })}>See Ozzy Ad Department</Link>
-          </p>}
+          {upsellLine && <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              Or keep them coming with {plan.name}: fresh ads from your website every week, and a coach that tells you what&apos;s working. {livePriceLine(plan)}.
+            </p>
+            <div className="sm:max-w-xs" onClickCapture={() => postOfferEvent("offer_clicked", { placement: "locked_pack", runId, offer: plan.body.key })}>
+              <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ ...plan.body, placement: "locked_bonus" }} label={liveCtaLabel(plan)} variant="outline" />
+            </div>
+          </div>}
         </div>
         {unlockAvailable && (
           <div className="w-full shrink-0 sm:w-60" onClickCapture={() => postOfferEvent("offer_clicked", { placement: "locked_pack", runId, offer: UNLOCK_PACK.key })}>

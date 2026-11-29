@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useRef } from "react";
 // Browser-side offer bookkeeping: download signal + per-session/per-run show caps (storage failures = treat as fresh).
 
 export const AD_DOWNLOADED_EVENT = "kmd:ad-downloaded";
@@ -35,17 +36,19 @@ export function firstInSession(key: string): boolean {
   return true;
 }
 
-export function modalShownForRun(runId: string): boolean {
-  return Boolean(read("local", `kmd_offer_modal:${runId}`));
+// The download modal shows once per run per offer state (offer-value modalOfferState). A purchase changes the state
+// (e.g. the $9 unlock: "unlock" -> "launch"), so downloading the newly unlocked ads may show the next offer once.
+export function modalShownForRun(runId: string, state = "default"): boolean {
+  return Boolean(read("local", `kmd_offer_modal:${runId}:${state}`));
 }
 
-export function modalShowsThisSession(): number {
-  return Number(read("session", "kmd_offer_modal_count") ?? 0) || 0;
+export function modalShowsThisSession(state = "default"): number {
+  return Number(read("session", `kmd_offer_modal_count:${state}`) ?? 0) || 0;
 }
 
-export function recordModalShown(runId: string): void {
-  write("local", `kmd_offer_modal:${runId}`, "1");
-  write("session", "kmd_offer_modal_count", String(modalShowsThisSession() + 1));
+export function recordModalShown(runId: string, state = "default"): void {
+  write("local", `kmd_offer_modal:${runId}:${state}`, "1");
+  write("session", `kmd_offer_modal_count:${state}`, String(modalShowsThisSession(state) + 1));
 }
 
 export function dismissedInSession(key: string): boolean {
@@ -58,3 +61,38 @@ export function dismissInSession(key: string): void {
 
 const noopSubscribe = () => () => undefined;
 export { noopSubscribe };
+
+/**
+ * Calls `onVisible` once, the first time `el` is at least `threshold` on screen. No IntersectionObserver (old browsers,
+ * tests) = call it now. Returns a cleanup.
+ */
+export function observeFirstVisible(el: Element | null, onVisible: () => void, threshold = 0.4): () => void {
+  if (!el) return () => undefined;
+  if (typeof IntersectionObserver === "undefined") {
+    onVisible();
+    return () => undefined;
+  }
+  let fired = false;
+  const io = new IntersectionObserver((entries) => {
+    if (fired || !entries.some((e) => e.isIntersecting)) return;
+    fired = true;
+    io.disconnect();
+    onVisible();
+  }, { threshold });
+  io.observe(el);
+  return () => io.disconnect();
+}
+
+/** Ref for an offer card: `onShown` runs when the card is really on screen (not on mount). */
+export function useShownWhenVisible<T extends Element>(enabled: boolean, onShown: () => void) {
+  const ref = useRef<T>(null);
+  const cb = useRef(onShown);
+  useEffect(() => {
+    cb.current = onShown;
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    return observeFirstVisible(ref.current, () => cb.current());
+  }, [enabled]);
+  return ref;
+}

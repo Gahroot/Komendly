@@ -24,7 +24,11 @@ import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { checkoutTerms } from "@/lib/ads/public-offer";
 import { expiringCredits } from "@/lib/ads/referrals";
 import { AutoCheckout, BillingActionButton } from "./_components/billing-action-button";
-import { autoCheckoutPlan, signedOutBillingRedirect } from "@/lib/ads/plan-checkout";
+import { autoCheckoutPlan, billingLaunchOffers, checkoutReturnMessage, checkoutReturnState, joinedRunHref, launchOfferTerms, signedOutBillingRedirect } from "@/lib/ads/plan-checkout";
+import { getLaunchOfferState } from "@/lib/ads/launch-offer";
+import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
+import { LaunchOfferSlot } from "./_components/launch-offer-slot";
+import { Button } from "@/components/ui/button";
 import { CheckoutDownsell } from "@/components/ads/checkout-downsell";
 import { PricingBeacon } from "@/components/analytics/pricing-beacon";
 import { CheckoutReturnTracker } from "@/components/analytics/checkout-return-tracker";
@@ -63,7 +67,10 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const yearly = billing === "year";
   let ws = await getOrCreateWorkspace(user);
   // Fulfil the session here too (idempotent with the webhook): credits and plan show on first paint even if Stripe is late.
-  if (checkout === "success" && (await syncAdsCheckout(session_id, ws.id)) === "fulfilled") ws = await getOrCreateWorkspace(user);
+  // "Payment received" only when the sync really saw a paid session; else a plain pending/failed line.
+  const sync = checkout === "success" ? await syncAdsCheckout(session_id, ws.id) : null;
+  if (sync === "fulfilled") ws = await getOrCreateWorkspace(user);
+  const returnState = sync ? checkoutReturnState(sync) : null;
   const ledger = await prisma.creditLedger.findMany({ where: { workspaceId: ws.id }, orderBy: { createdAt: "desc" }, take: 50 });
   const expiring = await expiringCredits(ws.id, ws.creditBalance);
   const configured = isBillingConfigured();
@@ -78,8 +85,19 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   // plan still sees their own plan card.
   // Monthly-only plans (Growth Autopilot) are left out of the yearly view.
   const shownPlans = ADS_PLANS.filter((p) => (!p.hiddenForNewBuyers || (paid && ws.adsPlan === p.key)) && !(yearly && !p.annualPriceEnv));
-  const autopilotFull = (await foundingSpotsLeft(prisma)) <= 0;
+  const autopilotSpots = await foundingSpotsLeft(prisma);
+  const autopilotFull = autopilotSpots <= 0;
   const onDepartment = paid && Boolean(plan?.weeklyDrop);
+  // Open launch offers ($97 first months) come first on billing, and first of all after a canceled Checkout.
+  const launchOffers = !paid && !ws.suspendedAt && configured
+    ? billingLaunchOffers({ department: await getLaunchOfferState(ws.id, now), autopilot: await getAutopilotLaunchState(ws.id, now), autopilotSpotsLeft: autopilotSpots, paid, suspended: false, configured, declined: checkout === "canceled" ? declined : null, buyable: (o) => Boolean(priceIdFor(o) && offerCouponId(o)) })
+    : [];
+  const cardOffer = (key: string) => (yearly ? undefined : launchOffers.find((o) => o.offer.plan === key)?.offer);
+  // Weekly-drop plan buyers: the engine starts this week's drop right after subscribing (weekly-drop.ts first_drop).
+  const joined = returnState === "paid" && onDepartment;
+  const joinedHref = joined
+    ? joinedRunHref(await prisma.adRun.findFirst({ where: { workspaceId: ws.id, isTrial: false }, orderBy: { createdAt: "desc" }, select: { id: true, createdAt: true } }), new Date(now.getTime() - 3_600_000))
+    : null;
   const passOn = unlimitedPassActive(ws, now);
   const passBuyable = canBuyUnlimitedWeek(ws) && Boolean(priceIdFor(UNLIMITED_WEEK));
   const refund = paid ? await getSelfRefundEligibility(ws, user, now) : null;
@@ -104,10 +122,24 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
 
         {autoReady && <AutoCheckout planKey={autoReady.key} planName={autoReady.name} interval={yearly ? "year" : "month"} />}
         {(checkout === "success" || checkout === "canceled") && <CheckoutReturnTracker outcome={checkout} pixel={checkout === "success" ? await loadCheckoutPixel(session_id, ws.id) : null} />}
-        {checkout === "success" && <Notice tone="ok">Payment received. Your credits appear here within a few seconds.</Notice>}
+        {returnState && joined && joinedHref && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary bg-primary/10 p-4">
+            <p className="font-medium">{checkoutReturnMessage(returnState, true)}</p>
+            <Button asChild size="sm"><Link href={joinedHref}>{joinedHref === "/ads/app" ? "Go to your ads" : "See this week's ads"}</Link></Button>
+          </div>
+        )}
+        {returnState && !joined && <Notice tone={returnState === "paid" ? "ok" : returnState === "failed" ? "warn" : "muted"}>{checkoutReturnMessage(returnState, false)}</Notice>}
+        {joined && <LaunchGuideCard defaultOpen />}
+        {ws.subscriptionStatus === "past_due" && ws.stripeCustomerId && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 p-4 text-sm">
+            <p><span className="font-medium">Your last payment didn&apos;t go through.</span> Update your card to keep your plan.</p>
+            <div className="w-full sm:w-auto"><BillingActionButton endpoint="/api/ads-billing/portal" label="Update your card" disabled={!configured} /></div>
+          </div>
+        )}
         {unlockNext && <UnlockPackNext couponReady={Boolean(unlockPackCouponId()) && !ws.stripeSubscriptionId} />}
-        {checkout === "success" && !unlockNext && <FreeAdsCard block={freeAdsBlock({ referralCode: await ensureReferralCode(ws, user).catch(() => null), paid: true })} />}
+        {returnState === "paid" && !unlockNext && <FreeAdsCard block={freeAdsBlock({ referralCode: await ensureReferralCode(ws, user).catch(() => null), paid: true })} />}
         {checkout === "canceled" && <Notice tone="muted">Checkout canceled. Nothing was charged.</Notice>}
+        {launchOffers.map((o) => <LaunchOfferSlot key={o.offer.key} item={o} now={now} />)}
         {checkout === "canceled" && declined && !paid && !ws.suspendedAt && configured && <CheckoutDownsell declined={declined.slice(0, 40)} unlockPack={downsellUnlock} />}
         {!configured && <Notice tone="warn">Billing isn&apos;t configured yet, so plans can&apos;t be bought right now. Your free trial still works.</Notice>}
         {ws.suspendedAt && <Notice tone="warn">This workspace is suspended. Contact support.</Notice>}
@@ -135,7 +167,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
               <CardDescription>Current plan</CardDescription>
               <CardTitle className="flex items-center gap-2 text-2xl">
                 {plan?.name ?? "Free trial"}
-                <Badge variant={paid ? "default" : "secondary"}>{paid ? ws.subscriptionStatus : ws.trialUsedAt ? "trial used" : "trial"}</Badge>
+                <Badge variant={paid ? "default" : "secondary"}>{paid ? (ws.subscriptionStatus === "past_due" ? "payment due" : ws.subscriptionStatus) : ws.trialUsedAt ? "trial used" : "trial"}</Badge>
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
@@ -180,7 +212,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
             </CardContent>
           </Card>
         )}
-        {onDepartment && <LaunchGuideCard defaultOpen={false} />}
+        {onDepartment && !joined && <LaunchGuideCard defaultOpen={false} />}
 
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -191,6 +223,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {shownPlans.map((p) => {
               const current = paid && ws.adsPlan === p.key;
+              const launch = paid ? undefined : cardOffer(p.key);
               return (
                 <Card key={p.key} className={current || (!paid && p.recommended) ? "glow-primary border-2 border-primary md:-my-2" : undefined}>
                   <CardHeader>
@@ -211,12 +244,14 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
                   <CardFooter className="flex-col items-stretch gap-2">
                     {p.key === "autopilot" && autopilotFull && !current ? (
                       <p role="status" className="text-sm font-medium">{AUTOPILOT_FULL_MESSAGE}</p>
+                    ) : launch ? (
+                      <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "offer", key: launch.key, placement: "billing_offer" }} label={`Start for ${formatCents(offerFirstPaymentCents(launch))}`} />
                     ) : paid ? (
                       <BillingActionButton endpoint="/api/ads-billing/portal" label={current ? "Manage" : "Switch plan"} variant="outline" disabled={!configured} />
                     ) : (
                       <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: p.key, interval: yearly ? "year" : "month" }} label={yearly ? `Choose ${p.name} yearly` : `Choose ${p.name}`} disabled={!configured || !(yearly ? annualPriceIdFor(p) : priceIdFor(p)) || Boolean(ws.suspendedAt)} />
                     )}
-                    {!paid && <p className="text-center text-xs text-muted-foreground">{checkoutTerms(p, { yearly })}</p>}
+                    {!paid && <p className="text-center text-xs text-muted-foreground">{launch ? launchOfferTerms(launch) : checkoutTerms(p, { yearly })}</p>}
                   </CardFooter>
                 </Card>
               );

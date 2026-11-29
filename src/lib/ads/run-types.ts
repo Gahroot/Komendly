@@ -60,6 +60,8 @@ export interface RunView {
   completedAt: string | null;
   createdAt: string;
   error: string | null;
+  /** What kind of failure `error` describes (site = we couldn't read the website); optional for older clients. */
+  errorKind?: "site" | "no_ads" | "stopped" | "other" | null;
   retriesLeft: number;
   creditsReserved: number;
   ads: AdView[];

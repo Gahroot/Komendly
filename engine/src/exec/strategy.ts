@@ -84,7 +84,8 @@ export function startExecStrategyLoop(opts: { db: Db; send?: SendMail; env?: Nod
       provider ??= createProvider("codex", { ...env, TEXT_BRAIN: "codex" }, { db: opts.db, by: "engine" });
       const r = await execCycle({ db: opts.db, provider, env, now, forced: Boolean(req) });
       if (r.status === "skipped") return;
-      if (r.status === "ok" || r.status === "paused_by_owner") await recordSystemRun(opts.db, "exec_strategy", { ok: true, outputs: r.objectives });
+      // EXEC_DRY_RUN: nothing written; record a dry run with the would-propose count (never "silent" / SYSTEM DOWN).
+      if (r.status === "ok" || r.status === "paused_by_owner") await recordSystemRun(opts.db, "exec_strategy", env.EXEC_DRY_RUN === "1" ? { ok: true, dry: true, wouldAct: r.objectives } : { ok: true, outputs: r.objectives });
       else {
         await recordSystemRun(opts.db, "exec_strategy", { ok: false, error: Object.values(r.stepErrors)[0] ?? r.notes[0] ?? r.status });
         if (await autoPauseIfFailing(opts.db, opts.send, env, now)) log("warn", "exec strategy auto-paused after repeated failures");

@@ -1,6 +1,6 @@
 // Loads lifecycle candidates with raw SQL so the same code runs on the web app's and the engine's
 // Prisma clients (structural `RawQueryDb`; no package imports, the engine imports this file).
-import { launchOfferReadyAt } from "../billing-config";
+import { AUTOPILOT_LAUNCH, launchOfferReadyAt } from "../billing-config";
 import { FREE_ADS_WAYS, freeAdsWaysStart, LONG_TAIL, type LifecycleCandidate } from "./select";
 
 /** Other customer-email systems (revenue lifecycle, win-back, recovery, nudges): their sends must count toward this lifecycle's 24h gap, as the revenue lifecycle already counts ours. */
@@ -19,7 +19,14 @@ const rows = (v: unknown): Row[] => (Array.isArray(v) ? (v as Row[]) : []);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const date = (v: unknown): Date | null => (v instanceof Date ? v : typeof v === "string" ? new Date(v) : null);
 
-const propKey = (e: Row): string | null => str((e.props && typeof e.props === "object" ? (e.props as Record<string, unknown>) : {}).key);
+const propsOf = (e: Row): Record<string, unknown> => (e.props && typeof e.props === "object" ? (e.props as Record<string, unknown>) : {});
+const propKey = (e: Row): string | null => str(propsOf(e).key);
+/** Latest founder extension (offer_extended props.until), same rule as getOfferExtensionUntil in ../launch-offer.ts. */
+function extensionUntil(mine: Row[]): Date | null {
+  const latest = mine.filter((e) => e.name === "offer_extended").sort((a, b) => (date(b.createdAt)?.getTime() ?? 0) - (date(a.createdAt)?.getTime() ?? 0))[0];
+  const d = latest ? date(str(propsOf(latest).until)) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+}
 /** Earliest paid $9 unlock (purchased event, key unlock_pack) among the events. */
 function unlockAt(mine: Row[]): Date | null {
   const times = mine.filter((e) => e.name === "purchased" && propKey(e) === "unlock_pack").map((e) => date(e.createdAt)).filter((d): d is Date => d !== null);
@@ -34,7 +41,7 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
   const users = rows(
     await db.$queryRawUnsafe(
       `SELECT DISTINCT ON (u.id) u.id, u.email, u.name, u."createdAt", u."emailVerifiedAt",
-              w.id AS "workspaceId", w."adsPlan", w."subscriptionStatus", w."suspendedAt"
+              w.id AS "workspaceId", w."adsPlan", w."subscriptionStatus", w."suspendedAt", w."trialUsedAt"
          FROM "User" u JOIN "AdsWorkspace" w ON w."ownerId" = u.id
         WHERE ($2::text[] IS NOT NULL AND u.id = ANY($2::text[]))
            OR ($2::text[] IS NULL AND (u."createdAt" >= $1
@@ -50,25 +57,32 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
   if (!users.length) return [];
   const uids = users.map((u) => String(u.id));
   const wids = users.map((u) => String(u.workspaceId));
-  const [runs, events, started, readyTimes] = await Promise.all([
+  const [runs, events, started, readyTimes, failed] = await Promise.all([
     db.$queryRawUnsafe(
       `SELECT DISTINCT ON (r."workspaceId") r.id, r."workspaceId", r."completedAt",
               (SELECT count(*) FROM "Ad" a WHERE a."runId" = r.id AND a.status::text = 'ready'
-                 AND COALESCE(a."visualBrief"->>'locked', 'false') <> 'true')::int AS ready
+                 AND COALESCE(a."visualBrief"->>'locked', 'false') <> 'true')::int AS ready,
+              -- Free ready ads whose files still exist (unpaid trial files expire: engine ASSET_TTL_DAYS + cleanup.ts).
+              (SELECT count(*) FROM "Ad" a WHERE a."runId" = r.id AND a.status::text = 'ready'
+                 AND COALESCE(a."visualBrief"->>'locked', 'false') <> 'true'
+                 AND EXISTS (SELECT 1 FROM "AdAsset" x WHERE x."adId" = a.id AND x.ratio <> 'preview'
+                               AND (x."expiresAt" IS NULL OR x."expiresAt" > $2)))::int AS "withFiles"
          FROM "AdRun" r
         WHERE r."workspaceId" = ANY($1::text[]) AND r."isTrial" AND r."completedAt" IS NOT NULL
           AND r.status::text IN ('completed', 'partial')
         ORDER BY r."workspaceId", r."completedAt" ASC`,
       wids,
+      now,
     ),
     db.$queryRawUnsafe(
       `SELECT name, "userId", "workspaceId", "runId", props, "createdAt" FROM "AdsEvent"
         WHERE ("userId" = ANY($1::text[]) OR "workspaceId" = ANY($2::text[]))
-          AND name IN ('email_sent', 'email_unsubscribed', 'purchased', 'paid_converted', 'signed_up', 'trial_blocked', 'email_replied', ${EXTERNAL_SEND_EVENTS.map((n) => `'${n}'`).join(', ')})`,
+          AND name IN ('email_sent', 'email_unsubscribed', 'purchased', 'paid_converted', 'signed_up', 'trial_blocked', 'email_replied', 'export_downloaded', 'offer_extended', ${EXTERNAL_SEND_EVENTS.map((n) => `'${n}'`).join(', ')})`,
       uids,
       wids,
     ),
-    db.$queryRawUnsafe(`SELECT DISTINCT "workspaceId" FROM "AdRun" WHERE "workspaceId" = ANY($1::text[]) AND kind <> 'gift'`, wids),
+    // A failed or canceled run is not "started": those users get pack_failed, then the start nudges again (select.ts).
+    db.$queryRawUnsafe(`SELECT DISTINCT "workspaceId" FROM "AdRun" WHERE "workspaceId" = ANY($1::text[]) AND kind <> 'gift' AND status::text NOT IN ('failed', 'canceled')`, wids),
     // Launch Quarter window (mirror of getLaunchOfferReadyAt in ../launch-offer.ts, which needs the web Prisma client):
     // per trial run, when each ready main (non-bonus) ad got its first non-preview asset, plus the run's completion.
     db.$queryRawUnsafe(
@@ -79,7 +93,18 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
         WHERE r."workspaceId" = ANY($1::text[]) AND r."isTrial"`,
       wids,
     ),
+    // Latest free pack that failed with 0 ready free ads (pack_failed email).
+    db.$queryRawUnsafe(
+      `SELECT DISTINCT ON (r."workspaceId") r.id, r."workspaceId", COALESCE(r."completedAt", r."updatedAt") AS "failedAt"
+         FROM "AdRun" r
+        WHERE r."workspaceId" = ANY($1::text[]) AND r."isTrial" AND r.kind NOT IN ('gift', 'nurture') AND r.status::text = 'failed'
+          AND NOT EXISTS (SELECT 1 FROM "Ad" a WHERE a."runId" = r.id AND a.status::text = 'ready'
+                            AND COALESCE(a."visualBrief"->>'locked', 'false') <> 'true')
+        ORDER BY r."workspaceId", r."updatedAt" DESC`,
+      wids,
+    ),
   ]);
+  const failedBy = new Map(rows(failed).map((r) => [String(r.workspaceId), r]));
   const startedWs = new Set(rows(started).map((r) => String(r.workspaceId)));
   const runBy = new Map(rows(runs).map((r) => [String(r.workspaceId), r]));
   const ev = rows(events);
@@ -102,6 +127,7 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
     const wid = String(u.workspaceId);
     const mine = ev.filter((e) => e.userId === id || e.workspaceId === wid);
     const run = runBy.get(wid);
+    const fail = failedBy.get(wid);
     const paidWs = str(u.adsPlan) !== "trial" && PAID_STATUSES.includes(str(u.subscriptionStatus) ?? "") && !u.suspendedAt;
     return {
       userId: id,
@@ -115,13 +141,21 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
       subscribed: paidWs || mine.some((e) => e.name === "paid_converted" || (e.name === "purchased" && propKey(e) !== "unlock_pack")),
       paid: paidWs || mine.some((e) => e.name === "purchased" || e.name === "paid_converted"),
       unsubscribed: mine.some((e) => e.name === "email_unsubscribed" && e.userId === id),
-      replied: mine.some((e) => e.name === "email_replied" && e.userId === id),
+      // Auto-replies / out-of-office (props.auto, inbound route) are not a person talking to us: drips keep going.
+      replied: mine.some((e) => e.name === "email_replied" && e.userId === id && propsOf(e).auto !== true),
       trialRunId: run ? String(run.id) : null,
       startedRun: startedWs.has(wid),
       trialBlocked: mine.some((e) => e.name === "trial_blocked"),
       trialCompletedAt: run ? date(run.completedAt) : null,
       offerReadyAt: offerReadyBy.get(wid) ?? null,
       readyAdCount: run ? Number(run.ready ?? 0) : 0,
+      packHasFiles: run ? Number(run.withFiles ?? 0) > 0 : false,
+      downloaded: mine.some((e) => e.name === "export_downloaded"),
+      trialUsed: Boolean(u.trialUsedAt),
+      failedTrialRunId: fail ? String(fail.id) : null,
+      failedTrialAt: fail ? date(fail.failedAt) : null,
+      offerExtendedUntil: extensionUntil(mine),
+      autopilotLaunchUsed: mine.some((e) => e.name === "purchased" && propKey(e) === AUTOPILOT_LAUNCH.key),
       sent: mine
         .filter((e) => (e.name === "email_sent" || EXTERNAL_SEND_EVENTS.includes(String(e.name))) && e.userId === id)
         .map((e) => {

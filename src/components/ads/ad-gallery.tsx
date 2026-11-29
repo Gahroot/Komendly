@@ -22,6 +22,7 @@ import { FirstAdTimer } from "./first-ad-timer";
 import { MetaPublishDialog } from "./meta-publish-dialog";
 import { GooglePublishDialog } from "./google-publish-dialog";
 import { GoogleRunPanel } from "./google-publish-status";
+import { leftOutLine, packShortfall } from "@/lib/ads/pack-shortfall";
 
 export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPack = false, offerReady = true, unlockAvailable = false, lockedUpsell = true }: { run: RunView; offerOpen?: boolean; remainingMs?: number | null; unlockPack?: boolean; offerReady?: boolean; unlockAvailable?: boolean; lockedUpsell?: boolean }) {
   const ratios = RATIOS.filter((r) => run.ratios.includes(r));
@@ -47,6 +48,8 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
   const live = mainAds.filter((a) => !isFailed(a) && !a.locked).sort((a, b) => rank(a) - rank(b) || a.index - b.index);
   const groups = AWARENESS_LEVELS.map((l) => [l, live.filter((a) => a.awareness === l)] as const).filter(([, ads]) => ads.length > 0);
   const failed = mainAds.filter(isFailed).sort((a, b) => a.index - b.index);
+  // Once the run ends, promised ads that never made it (failed QC, or never planned) get one plain line.
+  const leftOut = done ? packShortfall({ total, ready, inProgress: mainAds.filter((a) => a.status !== "ready" && !isFailed(a)).length }) : 0;
 
   return (
     <FeatureProvider runId={run.id}>
@@ -114,6 +117,7 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
           </div>
         </div>
       )}
+      {leftOut > 0 && (run.isTrial || failed.length === 0) && <p className="text-sm text-muted-foreground">{leftOutLine(leftOut)}</p>}
       {failed.length > 0 && !run.isTrial && (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">{failed.length} {failed.length === 1 ? "ad" : "ads"} held back</p>

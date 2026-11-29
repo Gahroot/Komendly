@@ -54,7 +54,8 @@ export async function gatherSignals(db: OpsDb, now: Date, mode: "full" | "watchd
 
   evaluated.add("support");
   const tickets = buildTickets({
-    replies: replies.map((e) => { const p = obj(e.props); return { emailId: String(p.emailId ?? e.id), at: e.createdAt, from: String(p.from ?? ""), subject: String(p.subject ?? ""), text: String(p.text ?? ""), userId: e.userId ?? null, workspaceId: e.workspaceId ?? null }; }),
+    // Kly cold-email replies (props.source "kly") are handled by Kly, not the web auto-responder: keep them out of its SLA.
+    replies: replies.filter((e) => obj(e.props).source !== "kly").map((e) => { const p = obj(e.props); return { emailId: String(p.emailId ?? e.id), at: e.createdAt, from: String(p.from ?? ""), subject: String(p.subject ?? ""), text: String(p.text ?? ""), userId: e.userId ?? null, workspaceId: e.workspaceId ?? null }; }),
     needsHuman: needs.map((e) => { const p = obj(e.props); return { emailId: String(p.emailId), at: e.createdAt, category: String(p.category ?? ""), paying: p.paying === true, refundEligible: typeof p.refundEligible === "boolean" ? p.refundEligible : null }; }),
     autoReplied: autos.map((e) => { const p = obj(e.props); return { emailId: String(p.emailId), at: e.createdAt, category: String(p.category ?? "") }; }),
     handled: handled.map((e) => ({ emailId: String(obj(e.props).emailId), at: e.createdAt })), failedJobs: [],

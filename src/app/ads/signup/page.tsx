@@ -9,6 +9,7 @@ import { KLY_COOKIE, isKlyClaimToken } from "@/lib/kly/claim";
 import { cleanBusinessName } from "@/lib/ads/outbound/copy";
 import { prisma } from "@/lib/prisma";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
+import { ADS_SIGNUP_LANDING } from "@/lib/hub/safe-next";
 
 export const metadata = { title: "Sign up", robots: { index: false, follow: true } };
 
@@ -30,7 +31,7 @@ export default async function AdsSignupPage({ searchParams }: { searchParams: Pr
     <div className="min-h-screen text-foreground">
       <SiteHeader cta={false} />
       <Suspense fallback={<div className="min-h-[60vh]" />}>
-        <OzzyAuth mode="signup" referrerName={referrer?.name} freeStatic={referrer ? REFERRED_TRIAL_STATIC : FREE_TRIAL_ADS} defaultEmail={kly?.email} giftFor={kly?.business} />
+        <OzzyAuth mode="signup" referrerName={referrer?.name} freeStatic={referrer ? REFERRED_TRIAL_STATIC : FREE_TRIAL_ADS} defaultEmail={kly?.email} giftFor={kly?.business} fallback={ADS_SIGNUP_LANDING} />
       </Suspense>
     </div>
   );

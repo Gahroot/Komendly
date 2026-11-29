@@ -120,18 +120,27 @@ export interface SystemBeat {
   /** Set by the monitor when it alerted; cleared when healthy again. */
   alertedAt?: string | null;
   alertReason?: string | null;
+  /** Last run was a dry run (env *_DRY_RUN): the would-be output was only logged. */
+  dry?: boolean;
+  /** Dry runs: what the last dry cycle would have sent/done (emails, actions, objectives...). */
+  wouldAct?: number;
+  lastDryAt?: string | null;
+  /** First live run after a dry spell: the "silent" clock restarts here (dry cycles produce no output by design). */
+  liveSinceAt?: string | null;
 }
 
-export type SystemHealth = "off" | "healthy" | "never_ran" | "failing" | "stalled" | "silent";
+/** "dry" = enabled but running in dry mode (logs, sends nothing). Never an outage: the monitor never alerts on it. */
+export type SystemHealth = "off" | "healthy" | "never_ran" | "failing" | "stalled" | "silent" | "dry";
 
 /** Pure: health of one system from its flag + heartbeat. */
 export function systemHealth(sys: GrowthSystem, enabled: boolean, beat: SystemBeat | null, now: Date): SystemHealth {
   if (!enabled) return "off";
   if (!beat?.lastRunAt) return "never_ran";
-  const t = (s: string | null) => (s ? new Date(s).getTime() : 0);
+  const t = (s: string | null | undefined) => (s ? new Date(s).getTime() : 0);
   if (beat.lastError && t(beat.lastRunAt) > t(beat.lastOkAt)) return "failing";
   if (now.getTime() - t(beat.lastRunAt) > 3 * sys.cycleMinutes * 60_000) return "stalled";
-  const from = t(beat.lastOutputAt) || t(beat.firstRunAt);
+  if (beat.dry) return "dry";
+  const from = Math.max(t(beat.lastOutputAt), t(beat.liveSinceAt)) || t(beat.firstRunAt);
   if (from && now.getTime() - from > sys.silentAlertHours * 3_600_000) return "silent";
   return "healthy";
 }
@@ -156,15 +165,30 @@ export async function systemEnabled(db: SystemDb, key: SystemKey): Promise<boole
 
 export function parseBeat(meta: unknown): SystemBeat {
   const m = (meta && typeof meta === "object" ? meta : {}) as Partial<SystemBeat>;
-  return { firstRunAt: m.firstRunAt ?? null, lastRunAt: m.lastRunAt ?? null, lastOkAt: m.lastOkAt ?? null, lastOutputAt: m.lastOutputAt ?? null, runs: m.runs ?? 0, outputs: m.outputs ?? 0, lastError: m.lastError ?? null, alertedAt: m.alertedAt ?? null, alertReason: m.alertReason ?? null };
+  return { firstRunAt: m.firstRunAt ?? null, lastRunAt: m.lastRunAt ?? null, lastOkAt: m.lastOkAt ?? null, lastOutputAt: m.lastOutputAt ?? null, runs: m.runs ?? 0, outputs: m.outputs ?? 0, lastError: m.lastError ?? null, alertedAt: m.alertedAt ?? null, alertReason: m.alertReason ?? null, dry: m.dry === true, wouldAct: typeof m.wouldAct === "number" ? m.wouldAct : 0, lastDryAt: m.lastDryAt ?? null, liveSinceAt: m.liveSinceAt ?? null };
 }
 
-/** Pure: next heartbeat after one cycle. outputs = results produced this cycle (emails sent, leads, recoveries...). */
-export function nextBeat(prev: SystemBeat, r: { ok: boolean; outputs?: number; error?: string | null }, now: Date): SystemBeat {
+export interface SystemRun {
+  ok: boolean;
+  /** Results produced this cycle (emails sent, leads, recoveries...). */
+  outputs?: number;
+  error?: string | null;
+  /** Dry-run cycle: nothing was sent/done; `wouldAct` = what a live cycle would have sent/done. */
+  dry?: boolean;
+  wouldAct?: number;
+}
+
+/** Pure: next heartbeat after one cycle. */
+export function nextBeat(prev: SystemBeat, r: SystemRun, now: Date): SystemBeat {
   const at = now.toISOString();
-  const outputs = Math.max(0, r.outputs ?? 0);
+  const dry = r.dry === true;
+  const outputs = dry ? 0 : Math.max(0, r.outputs ?? 0);
   return {
     ...prev,
+    dry,
+    wouldAct: dry ? Math.max(0, r.wouldAct ?? 0) : 0,
+    lastDryAt: dry ? at : (prev.lastDryAt ?? null),
+    liveSinceAt: !dry && prev.dry ? at : (prev.liveSinceAt ?? null),
     firstRunAt: prev.firstRunAt ?? at,
     lastRunAt: at,
     lastOkAt: r.ok ? at : prev.lastOkAt,
@@ -176,7 +200,7 @@ export function nextBeat(prev: SystemBeat, r: { ok: boolean; outputs?: number; e
 }
 
 /** Record one cycle of a system (call at the end of every tick, also when it found nothing to do). Never throws. */
-export async function recordSystemRun(db: SystemDb, key: SystemKey, r: { ok: boolean; outputs?: number; error?: string | null }, now = new Date()): Promise<void> {
+export async function recordSystemRun(db: SystemDb, key: SystemKey, r: SystemRun, now = new Date()): Promise<void> {
   try {
     const id = systemHeartbeatId(key);
     const prev = parseBeat((await db.engineHeartbeat.findUnique({ where: { id } }))?.meta);

@@ -158,10 +158,23 @@ export interface HotRuntime {
   logged: Set<string>;
   /** leadId -> retry not before (ms). */
   backoff: Map<string, number>;
+  /** Dry run: when each new would-email was logged (ms, last 24 h), for the heartbeat's "would have sent N in 24h". */
+  wouldAt?: number[];
+}
+
+export const HOT_WOULD_WINDOW_MS = 24 * 3_600_000;
+
+/** Pure: the heartbeat line for hot follow-up (null when off). */
+export function hotFollowupLine(rt: HotRuntime | undefined, env: NodeJS.ProcessEnv, nowMs: number): string | null {
+  const cfg = hotFollowupEnv(env);
+  if (!cfg.enabled) return null;
+  if (!cfg.dry) return "hot follow-up: LIVE";
+  const n = (rt?.wouldAt ?? []).filter((t) => nowMs - t < HOT_WOULD_WINDOW_MS).length;
+  return `hot follow-up: DRY, would have sent ${n} in 24h`;
 }
 
 export function createHotRuntime(): HotRuntime {
-  return { logged: new Set(), backoff: new Map() };
+  return { logged: new Set(), backoff: new Map(), wouldAt: [] };
 }
 
 export interface HotDeps {
@@ -324,6 +337,7 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
       if (!rt.logged.has(lead.id)) {
         rt.logged.add(lead.id);
         res.would.push({ leadId: lead.id, business: lead.businessName, to: lead.email, mailbox: m.address, viewedAt: at.toISOString() });
+        rt.wouldAt = [...(rt.wouldAt ?? []).filter((t) => now.getTime() - t < HOT_WOULD_WINDOW_MS), now.getTime()];
       }
       usedThisTick.add(m.id);
       sentBy.set(m.id, (sentBy.get(m.id) ?? 0) + 1);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { remixHref, remixStudioPath, safeAppNext } from "../safe-next";
+import { ADS_SIGNUP_LANDING, remixHref, remixStudioPath, safeAppNext } from "../safe-next";
 
 describe("safeAppNext", () => {
   it("keeps same-origin paths and rejects the rest", () => {
@@ -33,5 +33,26 @@ describe("remix sign-up round trip", () => {
     expect(safeAppNext("/\t/evil.com")).toBe("/dashboard");
     expect(safeAppNext("/\n/evil.com")).toBe("/dashboard");
     expect(safeAppNext(`//evil.com/studio?remix=x`)).toBe("/dashboard");
+  });
+});
+
+describe("ads sign-up landing", () => {
+  it("lands on /ads/app without ?next and keeps a real next", () => {
+    expect(safeAppNext(null, safeAppNext(ADS_SIGNUP_LANDING))).toBe("/ads/app");
+    expect(safeAppNext("/ads/start?url=x", ADS_SIGNUP_LANDING)).toBe("/ads/start?url=x");
+    expect(safeAppNext("//evil.com", ADS_SIGNUP_LANDING)).toBe("/ads/app");
+  });
+});
+
+describe("withQuery (login redirect keeps the query)", () => {
+  it("appends every search param, arrays too, and survives safeAppNext", async () => {
+    const { withQuery } = await import("../safe-next");
+    expect(withQuery("/ads/app", {})).toBe("/ads/app");
+    expect(withQuery("/ads/app", undefined)).toBe("/ads/app");
+    const p = withQuery("/ads/runs/r1", { offer: "autopilot", utm_source: "email", tag: ["a", "b"], skip: undefined });
+    expect(p).toBe("/ads/runs/r1?offer=autopilot&utm_source=email&tag=a&tag=b");
+    const login = `/ads/login?next=${encodeURIComponent(p)}`;
+    expect(safeAppNext(new URL(login, "https://www.komendly.com").searchParams.get("next"))).toBe(p);
+    expect(withQuery("/x?a=1", { b: "2&c=3" })).toBe("/x?a=1&b=2%26c%3D3");
   });
 });

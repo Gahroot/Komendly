@@ -4,7 +4,7 @@ import { CATEGORIES, MIN_INDEXABLE_TAG_POSTS, getAllTags, getBlogPosts, getBlogP
 import { loadIndexableIndustryLinks } from '@/lib/growth/industry-examples-server'
 import { loadAllGalleryPageStates } from '@/lib/growth/ad-pages-server'
 import { FREE_TOOLS } from '@/lib/growth/free-tools'
-import { CHROME_EXTENSION_PATH } from '@/lib/growth/chrome-extension'
+import { CHROME_EXTENSION_PATH, CHROME_EXTENSION_URL } from '@/lib/growth/chrome-extension'
 import { SITE_URL } from '@/lib/site'
 import { AUDIENCES, audiencePath } from '@/lib/growth/audiences'
 import { INTEGRATION_PATHS } from '@/lib/integrations'
@@ -50,7 +50,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/seasonal`, changeFrequency: 'monthly', priority: 0.6 },
     ...SEASONS.map((s) => ({ url: `${SITE_URL}/seasonal/${s.key}`, changeFrequency: 'monthly' as const, priority: 0.5 })),
     ...FREE_TOOLS.map((t) => ({ url: `${SITE_URL}/tools/${t.slug}`, changeFrequency: 'monthly' as const, priority: 0.7 })),
-    { url: `${SITE_URL}${CHROME_EXTENSION_PATH}`, changeFrequency: 'monthly', priority: 0.6 },
+    // Only once the Chrome Web Store listing is live (the page is noindex until then).
+    ...(CHROME_EXTENSION_URL ? [{ url: `${SITE_URL}${CHROME_EXTENSION_PATH}`, changeFrequency: 'monthly' as const, priority: 0.6 }] : []),
     { url: `${SITE_URL}/ad-of-the-week`, changeFrequency: 'weekly', priority: 0.6 },
     { url: `${SITE_URL}/testimonials`, changeFrequency: 'monthly', priority: 0.7 },
     { url: `${SITE_URL}/pricing`, changeFrequency: 'monthly', priority: 0.6 },

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { seasonalHookOf, signalOpener, signalsOf } from "./signals";
 import { buildOutboundEmail, buildOutboundHtml, checkOutboundEmail, claimLink, DEFAULT_POSTAL_ADDRESS, emailImageUrl, unsubscribeHeaders, unsubscribeLink, type CopyVariant, type EmailFormat, type OutboundCopyContext } from "../../src/lib/ads/outbound/copy";
 import { autoPauseReason, autoResumeDue, canSendNow, sendDayStart, DEFAULT_DOMAIN_DAILY_CAP, HEALTH_WINDOW, inBusinessHours, mailboxDayLimit, nextStep, parseMailboxes, sendGapMs, WARMUP_PAUSE_PREFIX, type MailboxEnv } from "../../src/lib/ads/outbound/policy";
-import { loadMailboxes, mapPool, planRotation, syncEnvMailboxes, type RotationCandidate, type StoredMailbox } from "./mailboxes";
+import { autoPauseMailbox, loadMailboxes, MAILBOX_FAIL_LIMIT, mapPool, planRotation, syncEnvMailboxes, type RotationCandidate, type StoredMailbox } from "./mailboxes";
 import { ask, type AIProvider } from "./ai";
 import { chooseArm, type Dimension, type Rng } from "./arms";
 import { audienceOf } from "./targets";
@@ -225,6 +225,15 @@ export interface SenderDeps {
   mailboxes?: StoredMailbox[];
   /** Kly warm-up knobs: rented mailboxes in warm-up send cold only once warmupReadiness passes (policy.ts). */
   warmup?: WarmupSettings | KlySettingsRow;
+  /** Mailbox id -> consecutive SMTP login failures (MailRuntime.smtpAuthFails); at MAILBOX_FAIL_LIMIT the box is auto-paused. */
+  authFails?: Map<string, number>;
+}
+
+/** An SMTP error that means the mailbox's login is bad (not the recipient's fault). */
+export function isSmtpAuthError(e: unknown): boolean {
+  const x = e as { code?: unknown; responseCode?: unknown } | null;
+  if (x && (x.code === "EAUTH" || x.responseCode === 535 || x.responseCode === 534)) return true;
+  return /\b(535|534)\b|authentication (failed|unsuccessful|credentials invalid)|invalid login|username and password not accepted|auth(entication)? required/i.test(errMsg(e));
 }
 
 /** Sends started per tick (all mailboxes together) and how many SMTP sends run at once. */
@@ -396,9 +405,21 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
   try {
     await (deps.transport ?? smtpTransport)(m)({ from: `"${m.name}" <${m.address}>`, to: lead.email, subject: c.subject, text: c.text, html: c.html, messageId, headers });
   } catch (e) {
-    await db.outboundLead.update({ where: { id: lead.id }, data: { error: `smtp: ${errMsg(e).slice(0, 300)}` } });
-    return `smtp error: ${errMsg(e)}`;
+    const err = errMsg(e).slice(0, 300);
+    await db.outboundLead.update({ where: { id: lead.id }, data: { error: `smtp: ${err}` } });
+    if (!isSmtpAuthError(e)) return `smtp error: ${err}`;
+    // The mailbox's login is bad, not the lead: give a first email back to the pool so another mailbox sends it.
+    if (step === 1) await db.outboundLead.updateMany({ where: { id: lead.id, mailboxId, step: 0 }, data: { mailboxId: null } });
+    const fails = (deps.authFails?.get(mailboxId) ?? 0) + 1;
+    deps.authFails?.set(mailboxId, fails);
+    if (fails >= MAILBOX_FAIL_LIMIT && !m.row.paused) {
+      const released = await autoPauseMailbox(db, m, `smtp login failed ${fails} times in a row (${err.slice(0, 200)})`);
+      deps.authFails?.delete(mailboxId);
+      return `auth-paused after ${fails} smtp login failures (${released} leads released): ${err}`;
+    }
+    return `smtp error (login failure ${fails}/${MAILBOX_FAIL_LIMIT}): ${err}`;
   }
+  deps.authFails?.delete(mailboxId);
   // Growth-system emails use fixed copy: they don't count toward the copy experiments.
   const sendArms = lead.system ? [] : step === 1 ? [arms.used.subject, arms.used.body, arms.used.format] : [arms.used.followup, arms.used.format];
   await db.$transaction([

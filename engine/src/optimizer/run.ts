@@ -202,7 +202,8 @@ export function startOptimizerLoop(opts: { db: Db; send?: SendMail; env?: NodeJS
       provider ??= createProvider("codex", { ...env, TEXT_BRAIN: "codex" }, { db: opts.db, by: "engine" });
       const r = await optimizerCycle({ db: opts.db, provider, send: opts.send, env, now, forced: Boolean(req) });
       if (r.status === "skipped") return;
-      if (r.status === "ok") await recordSystemRun(opts.db, "optimizer", { ok: true, outputs: r.executed });
+      // OPTIMIZER_DRY_RUN: nothing executed; record a dry run with the would-act count (never "silent" / SYSTEM DOWN).
+      if (r.status === "ok") await recordSystemRun(opts.db, "optimizer", r.dryRun ? { ok: true, dry: true, wouldAct: r.executed } : { ok: true, outputs: r.executed });
       else {
         await recordSystemRun(opts.db, "optimizer", { ok: false, error: r.error });
         if (await autoPauseIfFailing(opts.db, opts.send, env, now)) log("warn", "optimizer auto-paused after repeated failures");

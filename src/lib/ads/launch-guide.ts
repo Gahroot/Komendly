@@ -12,7 +12,7 @@ export interface GuideStep {
 export const LAUNCH_GUIDE_TITLE = "Post your ads on Meta in 5 minutes";
 
 export const LAUNCH_GUIDE_STEPS: readonly GuideStep[] = [
-  { title: "Download your ads", text: "Use Download all. The ZIP has every ad image plus ad-text.txt with the headline and text to paste for each ad." },
+  { title: "Download your ads", text: "Use Download all. The ZIP has every ad image plus ad-text.txt with the headline and text to paste for each ad. On a phone, tap Copy text under each ad instead." },
   { title: "Open Meta Ads Manager", fileNote: "Ads Manager: https://adsmanager.facebook.com", text: "Use the Open Meta Ads Manager button below and click Create. Pick Sales if people buy on your website. Pick Leads if they call, book or fill in a form." },
   { title: "Set budget and audience", text: "Budget: $10 to $20 a day on the ad set. Location: where your customers are. Leave Advantage+ audience and Advantage+ placements on. Meta finds the right people for you." },
   { title: "Add 3 to 5 ads", text: "One ad per image you like, all in the same ad set. Paste the headline and text from ad-text.txt, add your website link, pick a button like Shop now or Book now, then Publish." },
@@ -20,15 +20,15 @@ export const LAUNCH_GUIDE_STEPS: readonly GuideStep[] = [
 ];
 
 /**
- * The weekly half of the offer ("losers replaced every week"), done by hand until Meta approves one-click publishing.
+ * The weekly half of the offer ("losers replaced every week"), done by hand until Meta approves direct publishing.
  * Shown on the Weekly Drop card and in the Monday email. Same rules as step 5 above.
  */
 export const WEEKLY_SWAP_TITLE = "Your 5-minute Monday swap";
 
 export const WEEKLY_SWAP_STEPS: readonly GuideStep[] = [
-  { title: "Ask Ozzy which ads lost", text: "In Ads Manager, export last week's results (Reports, Export table data). Upload the file to Ozzy Ad Coach: he says which ads to keep and which to turn off." },
+  { title: "Ask Ozzy which ads lost", text: "In Ads Manager, export last week's results (Reports, Export table data), or take a screenshot of your ads table. Upload it to Ozzy Ad Coach: he says which ads to keep and which to turn off." },
   { title: "Turn the losers off", text: "Switch off the ads he flags, usually the ones that cost the most per result. Leave the winners alone." },
-  { title: "Add this week's ads", text: "Add 2 or 3 of this week's new ads to the same ad set, with the text from ad-text.txt, then Publish. Keep 3 to 5 ads running at a time." },
+  { title: "Add this week's ads", text: "Add 2 or 3 of this week's new ads to the same ad set. Paste each ad's text (Copy text under the ad, or ad-text.txt), then Publish. Keep 3 to 5 ads running at a time." },
 ];
 
 /** Which size goes where (Meta picks the placement; uploading both sizes lets each spot use the right one). */
@@ -51,6 +51,11 @@ export interface AdText {
   headline: string;
   body: string | null;
   cta: string | null;
+}
+
+/** What "Copy text" on an ad card puts on the clipboard: primary text, then headline (the two Meta fields), labelled. */
+export function adCopyText(ad: { headline: string; body: string | null }): string {
+  return [...(ad.body?.trim() ? ["Primary text:", ad.body.trim(), ""] : []), "Headline:", ad.headline.trim()].join("\n");
 }
 
 /** ad-text.txt for the ZIP: the guide, then each ad's copy next to its file names. */

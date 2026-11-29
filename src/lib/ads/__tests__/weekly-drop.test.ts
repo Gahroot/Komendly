@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { isAdDepartment, isoWeekKey, weeklyAvoidList, weeklyAwarenessMix, weeklyDropDecision, weeklyDropEmailCopy, weeklyDropTitle } from "../weekly-drop";
+import {
+  isAdDepartment, isoWeekKey, weeklyAttempts, weeklyAvoidList, weeklyAwarenessMix, weeklyDropDecision, weeklyDropEmailCopy, weeklyDropFailedEmailCopy, weeklyDropTitle,
+  weeklyFailState, weeklyRetryCheck, weeklyRetryDue, WEEKLY_FAIL_COPY,
+} from "../weekly-drop";
 
 // 2026-11-16 is a Monday. 13:00Z = 08:00 New York (EST), 15:00Z = 10:00.
 const MON_8 = new Date("2026-11-16T13:00:00Z");
@@ -57,5 +60,43 @@ describe("autopilot schedule", () => {
     expect(weeklyDropDecision({ ...wed, now: new Date("2026-11-18T18:00:00Z") })).toMatchObject({ due: false, reason: "before_drop_time" }); // Wed 13:00 NY
     expect(weeklyDropDecision({ ...wed, now: new Date("2026-11-18T19:00:00Z") })).toMatchObject({ due: true }); // Wed 14:00 NY
     expect(weeklyDropDecision({ ...wed, now: new Date("2026-11-20T19:00:00Z") })).toMatchObject({ due: true }); // Friday catch-up
+  });
+});
+
+describe("failed drop retry (RF-028)", () => {
+  const W = "2026-W47";
+  const ev = (p: Record<string, unknown>) => ({ props: { week: W, ...p } });
+  const failed = { status: "failed", ready: 0 };
+  it("first failure: one automatic retry, shown as retrying", () => {
+    const a = weeklyAttempts([ev({ runId: "r1" }), { props: { week: "2026-W46", runId: "old" } }], W);
+    expect(a).toHaveLength(1);
+    expect(weeklyRetryDue(a, { r1: failed })).toBe("auto_retry");
+    expect(weeklyFailState(a, { r1: failed })).toBe("retrying");
+  });
+  it("no retry while running, when ads are ready, or for a cost-cap skip", () => {
+    const a = weeklyAttempts([ev({ runId: "r1" })], W);
+    expect(weeklyRetryDue(a, { r1: { status: "generating", ready: 0 } })).toBeNull();
+    expect(weeklyRetryDue(a, { r1: { status: "partial", ready: 2 } })).toBeNull();
+    expect(weeklyFailState(a, { r1: { status: "partial", ready: 2 } })).toBeNull();
+    expect(weeklyRetryDue(weeklyAttempts([ev({ skipped: "over cost cap" })], W), {})).toBeNull();
+  });
+  it("after the auto retry fails: owner may try once, then it's final", () => {
+    const two = weeklyAttempts([ev({ runId: "r1" }), ev({ runId: "r2", trigger: "auto_retry" })], W);
+    const runs = { r1: failed, r2: failed };
+    expect(weeklyRetryDue(two, runs)).toBeNull();
+    expect(weeklyFailState(two, runs)).toBe("failed_can_try");
+    expect(weeklyRetryCheck(two, runs, "owner")).toEqual({ ok: true });
+    const asked = weeklyAttempts([ev({ runId: "r1" }), ev({ runId: "r2", trigger: "auto_retry" }), ev({ trigger: "owner", requested: true })], W);
+    expect(weeklyRetryDue(asked, runs)).toBe("owner");
+    expect(weeklyFailState(asked, runs)).toBe("retrying");
+    expect(weeklyRetryCheck(asked, runs, "owner")).toEqual({ ok: false, reason: "already_tried" });
+    const made = weeklyAttempts([ev({ runId: "r1" }), ev({ runId: "r2", trigger: "auto_retry" }), ev({ trigger: "owner", requested: true }), ev({ runId: "r3", trigger: "owner" })], W);
+    expect(weeklyRetryDue(made, { ...runs, r3: failed })).toBeNull();
+    expect(weeklyFailState(made, { ...runs, r3: failed })).toBe("failed_final");
+  });
+  it("plain copy, no 'one-click', no promises", () => {
+    const all = [...Object.values(WEEKLY_FAIL_COPY), ...weeklyDropFailedEmailCopy({ firstName: "Sam", canTry: true }).paragraphs].join(" ");
+    expect(all).toMatch(/didn't come out/);
+    expect(all).not.toMatch(/one-click|guarantee|leads|sales/i);
   });
 });

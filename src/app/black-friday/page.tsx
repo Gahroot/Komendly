@@ -15,6 +15,7 @@ import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { AD_SPEND_LINE, AUTOPILOT_GUARANTEE_LINE, NO_GUARANTEE_LINE } from "@/lib/ads/public-offer";
 import { prisma } from "@/lib/prisma";
+import { blackFridayMetadata } from "./metadata";
 
 // Paid-traffic landing page for Black Friday to Cyber Monday 2026 (Meta ads, optimised for Purchase). One CTA: paste
 // your website, get the free pack; the offer comes after, inside the product. Public, no session read. Re-rendered every
@@ -22,12 +23,9 @@ import { prisma } from "@/lib/prisma";
 // itself; the client strip also hides at 0 and the checkout refuses promo=bfcm. Not in the sitemap, noindex (time-limited).
 export const revalidate = 60;
 
-export const metadata: Metadata = {
-  title: `Cyber Week: ${FREE_TRIAL_ADS} free ads from your website`,
-  description: `Paste your website. Get ${FREE_TRIAL_ADS} ready-to-post ads free, no card. Cyber Week prices on what comes next, until Friday.`,
-  alternates: { canonical: "/black-friday" },
-  robots: { index: false, follow: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return blackFridayMetadata();
+}
 
 export default async function BlackFridayPage() {
   const now = new Date();

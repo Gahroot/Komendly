@@ -8,6 +8,7 @@ export const MONITOR_CYCLE_MINUTES = 10;
 /** The engine writes provider:codex every few seconds; older than this = engine/provider not reporting. */
 export const PROVIDER_STALE_MINUTES = 15;
 
+/** Never "dry" (or "off"): a dry system produces no output by design, so it must not read as SYSTEM DOWN. */
 export const ALERT_HEALTH: readonly SystemHealth[] = ["failing", "stalled", "silent"];
 
 export type AlertDecision =
@@ -35,7 +36,8 @@ export function decideSystemAlert(sys: GrowthSystem, enabled: boolean, beat: Sys
     return { health, decision: { action: "none" } };
   }
   if (alerted && health === "healthy") return { health, decision: { action: "recover", reason: beat?.alertReason ?? "" } };
-  if (alerted && health === "off") return { health, decision: { action: "clear" } };
+  // Off, or switched to dry mode while alerted: not an outage, clear the incident without a "recovered" email.
+  if (alerted && (health === "off" || health === "dry")) return { health, decision: { action: "clear" } };
   return { health, decision: { action: "none" } };
 }
 

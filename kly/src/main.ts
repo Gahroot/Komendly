@@ -9,6 +9,7 @@ import { errMsg, log } from "./log";
 import { newLoopState, startLoop, type LoopState } from "./loop";
 import type { AlertFn } from "./imap";
 import { outboundEnv } from "./sender";
+import { hotFollowupLine } from "./hot-followup";
 
 export const HEARTBEAT_ID = "kly";
 export const HEARTBEAT_MS = 30_000;
@@ -17,7 +18,8 @@ export const HEARTBEAT_MS = 30_000;
 export function createAlert(env: NodeJS.ProcessEnv = process.env): AlertFn {
   const to = env.ADS_ALERT_EMAIL;
   if (!to || !env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) {
-    return async (subject, text) => log("info", "kly alert (no SMTP configured)", { subject, text: text.slice(0, 2000) });
+    // Replies are also in /admin/ads/inbox (AdsEvent email_replied); pause/stop alerts only reach the logs: warn level.
+    return async (subject, text) => log("warn", "kly alert NOT emailed (set ADS_ALERT_EMAIL + SMTP_HOST/SMTP_USER/SMTP_PASS on kly)", { subject, text: text.slice(0, 2000) });
   }
   const port = Number(env.SMTP_PORT || 587);
   const t = nodemailer.createTransport({ host: env.SMTP_HOST, port, secure: port === 465, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } });
@@ -26,24 +28,34 @@ export function createAlert(env: NodeJS.ProcessEnv = process.env): AlertFn {
   };
 }
 
-export function statusOf(state: LoopState, env: NodeJS.ProcessEnv, aiConfigured: boolean) {
+export function statusOf(state: LoopState, env: NodeJS.ProcessEnv, aiConfigured: boolean, now: Date = new Date()) {
   const cfg = outboundEnv(env);
-  const outboundEnabled = cfg.enabled && !cfg.dryRun && cfg.mailboxes.length > 0 && !state.killSwitch;
+  // Every mailbox source the loop loaded (env Gmail boxes + DB-stored Maildoso boxes); env count only before the first tick.
+  const mailboxes = state.mailboxCount ?? cfg.mailboxes.length;
+  const outboundEnabled = cfg.enabled && !cfg.dryRun && mailboxes > 0 && !state.killSwitch;
+  const governor = state.governor ? (state.governorStatus ?? `stopped: ${state.governor}`) : null;
   const phase = state.killSwitch
     ? `paused: ${state.killSwitch}`
-    : cfg.mailboxes.length === 0
+    : mailboxes === 0
       ? "waiting for mailboxes"
       : cfg.dryRun
         ? "dry run"
         : !cfg.enabled
           ? "sending off (OUTBOUND_ENABLED != 1)"
-          : state.lastStop
-            ? `sending; new gifts paused: ${state.lastStop}`
-            : "running";
+          : governor
+            ? governor
+            : state.lastStop
+              ? `sending; new gifts paused: ${state.lastStop}`
+              : "running";
+  const hotFollowup = hotFollowupLine(state.hot, env, now.getTime());
   return {
-    state: phase,
+    state: [phase, hotFollowup].filter(Boolean).join("; "),
     outboundEnabled,
-    mailboxes: cfg.mailboxes.length,
+    /** False while the governor has stopped all cold sending. */
+    sending: outboundEnabled && !state.governor,
+    governor,
+    hotFollowup,
+    mailboxes,
     mailboxError: cfg.mailboxError,
     dryRun: cfg.dryRun,
     aiConfigured,
@@ -57,8 +69,8 @@ export function statusOf(state: LoopState, env: NodeJS.ProcessEnv, aiConfigured:
 }
 
 async function heartbeat(db: Db, status: ReturnType<typeof statusOf>, stopping: boolean): Promise<void> {
-  const ok = !stopping && status.errors.length === 0;
-  const message = stopping ? "stopping" : status.errors.length ? `${status.errors.length} step error(s): ${status.errors.map((e) => e.step).join(", ")}` : status.state;
+  const ok = !stopping && status.errors.length === 0 && !status.governor;
+  const message = stopping ? "stopping" : status.errors.length ? `${status.state}; ${status.errors.length} step error(s): ${status.errors.map((e) => e.step).join(", ")}` : status.state;
   const meta = { ...status, stopping } as Prisma.InputJsonValue;
   await db.engineHeartbeat.upsert({ where: { id: HEARTBEAT_ID }, create: { id: HEARTBEAT_ID, kind: "worker", ok, message, meta }, update: { ok, message, meta } });
 }

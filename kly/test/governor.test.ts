@@ -1,11 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { governorCheck, governorVerdict, NO_POSITIVE_LIMIT } from "../src/governor";
+import { governorCheck, governorTick, governorVerdict, NO_POSITIVE_LIMIT } from "../src/governor";
 import { autoPauseReason, MAX_BOUNCE_RATE } from "../../src/lib/ads/outbound/policy";
 import { nextVolume } from "../src/autoscale";
 import { fakeDb } from "./fakes";
 
 const clean = { complaints: 0, sends7d: 500, bounces7d: 5, sendsSinceCopy: 500, positiveSinceCopy: 0 };
 const now = new Date("2026-12-01T15:00:00Z");
+
+/** A db stuck at 2,400 sends with no positive reply; KlyDecision rows kept in memory. */
+function govDb() {
+  const rows: Array<{ id: string; data: Record<string, unknown> }> = [];
+  return Object.assign(fakeDb({
+    klyArm: { findMany: () => [{ createdAt: new Date("2026-11-21T00:00:00Z"), content: { template: "x" } }] },
+    outboundSend: { count: (a) => ((a as { where: { complained?: boolean; bounced?: boolean } }).where.complained || (a as { where: { bounced?: boolean } }).where.bounced ? 0 : 2400) },
+    outboundLead: { count: () => 0 },
+    klyDecision: {
+      findFirst: () => rows[rows.length - 1] ?? null,
+      create: (a) => (rows.push({ id: `D${rows.length}`, data: (a as { data: { data: Record<string, unknown> } }).data.data }), {}),
+      update: (a) => {
+        const x = a as { where: { id: string }; data: { data: Record<string, unknown> } };
+        const r = rows.find((r) => r.id === x.where.id);
+        if (r) r.data = x.data.data;
+        return r;
+      },
+    },
+  }), { rows });
+}
 
 describe("hard-rule governors", () => {
   it("bounce limit is 2%", () => {
@@ -31,13 +51,7 @@ describe("hard-rule governors", () => {
   it("logs to KlyDecision and alerts once, saying the message needs rewriting", async () => {
     const alerts: Array<{ subject: string; text: string }> = [];
     const alert = async (subject: string, text: string) => void alerts.push({ subject, text });
-    let decisions = 0;
-    const f = fakeDb({
-      klyArm: { findMany: () => [{ createdAt: new Date("2026-11-21T00:00:00Z"), content: { template: "x" } }] },
-      outboundSend: { count: (a) => ((a as { where: { complained?: boolean; bounced?: boolean } }).where.complained || (a as { where: { bounced?: boolean } }).where.bounced ? 0 : 2400) },
-      outboundLead: { count: () => 0 },
-      klyDecision: { count: () => decisions, create: () => (decisions++, {}) },
-    });
+    const f = govDb();
     const r = await governorCheck(f.db, alert, now, {});
     expect(r).toMatch(/needs rewriting/);
     expect(alerts).toHaveLength(1);
@@ -48,6 +62,29 @@ describe("hard-rule governors", () => {
     // Still stopped next tick, but no second alert.
     expect(await governorCheck(f.db, alert, now, {})).toMatch(/needs rewriting/);
     expect(alerts).toHaveLength(1);
+  });
+  it("RF-034: a failed governor alert is retried next tick, then marked done", async () => {
+    const f = govDb();
+    let fail = true;
+    const sent: string[] = [];
+    const alert = async (subject: string) => {
+      if (fail) throw new Error("smtp down");
+      sent.push(subject);
+    };
+    expect(await governorCheck(f.db, alert, now, {})).toMatch(/needs rewriting/);
+    expect(f.rows).toHaveLength(1);
+    expect(f.rows[0]?.data.alerted).toBe(false);
+    fail = false;
+    await governorCheck(f.db, alert, now, {});
+    expect(sent).toHaveLength(1);
+    expect(f.rows[0]?.data.alerted).toBe(true);
+    await governorCheck(f.db, alert, now, {});
+    expect(sent).toHaveLength(1);
+    expect(f.rows).toHaveLength(1);
+  });
+  it("RF-031: the stop carries a heartbeat line with the count, the start and the exact resume step", async () => {
+    const g = await governorTick(govDb().db, async () => undefined, now, {});
+    expect(g?.status).toMatch(/^stopped: no positive reply in 2400 sends since 2026-11-21; to resume: rewrite the cold email .*KLY_GOVERNOR_RESUME_AFTER/);
   });
   it("KLY_GOVERNOR_RESUME_AFTER restarts the count", async () => {
     const f = fakeDb({ klyArm: { findMany: () => [] }, outboundSend: { count: (a) => ((a as { where: { sentAt: { gte: Date } } }).where.sentAt.gte >= new Date("2026-12-01T00:00:00Z") ? 0 : 9999) } });

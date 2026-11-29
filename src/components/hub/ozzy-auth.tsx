@@ -16,12 +16,12 @@ import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 /**
  * The one Ozzy front door for every app (/login, /register, /ads/login, /ads/signup).
  * Uses the ads auth API: signup records first-touch attribution, referrals, the Studio invite cookie and sends
- * the verification email. Lands on ?next (same-origin only) or /dashboard.
+ * the verification email. Lands on ?next (same-origin only) or `fallback` (/dashboard; /ads/signup passes /ads/app).
  */
-export function OzzyAuth({ mode, referrerName, freeStatic = FREE_TRIAL_ADS, defaultEmail, giftFor }: { mode: "login" | "signup"; referrerName?: string; freeStatic?: number; /** Kly prospects: the address we emailed. */ defaultEmail?: string; /** Kly prospects: their business name. */ giftFor?: string }) {
+export function OzzyAuth({ mode, referrerName, freeStatic = FREE_TRIAL_ADS, defaultEmail, giftFor, fallback }: { mode: "login" | "signup"; referrerName?: string; freeStatic?: number; /** Kly prospects: the address we emailed. */ defaultEmail?: string; /** Kly prospects: their business name. */ giftFor?: string; /** Where to land without ?next. */ fallback?: string }) {
   const router = useRouter();
   const params = useSearchParams();
-  const next = safeAppNext(params.get("next") ?? params.get("redirect"));
+  const next = safeAppNext(params.get("next") ?? params.get("redirect"), safeAppNext(fallback));
   const [form, setForm] = useState({ name: "", email: defaultEmail ?? "", password: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,9 @@ export function OzzyAuth({ mode, referrerName, freeStatic = FREE_TRIAL_ADS, defa
       track(isSignup ? "sign_up" : "login", { method: "email", has_pending_run: next.startsWith("/ads/start") });
       // A testimonial review drafted on /testimonials before signing in resumes in the create flow.
       const hasNext = Boolean(params.get("next") ?? params.get("redirect"));
-      router.push(!hasNext && !isSignup && loadDraft() ? "/dashboard/create-fal?from=draft" : next);
+      // The browser keeps a link's #fragment (e.g. #launch-guide) through the login redirect: carry it on to ?next.
+      const hash = !next.includes("#") && typeof window !== "undefined" ? window.location.hash : "";
+      router.push(!hasNext && !isSignup && loadDraft() ? "/dashboard/create-fal?from=draft" : `${next}${hash}`);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -47,7 +49,7 @@ export function OzzyAuth({ mode, referrerName, freeStatic = FREE_TRIAL_ADS, defa
     }
   }
 
-  const q = params.get("next") ? `?next=${encodeURIComponent(next)}` : "";
+  const q = params.get("next") || fallback ? `?next=${encodeURIComponent(next)}` : "";
   const other = isSignup ? `/login${q}` : `/register${q}`;
   const title = isSignup ? (site ? "Where should we send your free ads?" : giftFor ? `Your free ads for ${giftFor}` : referrerName ? `${referrerName} sent you free ads` : "Meet Ozzy") : "Welcome back";
   const description = isSignup

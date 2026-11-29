@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatCents } from "@/lib/ads/billing-format";
@@ -29,6 +30,14 @@ async function Scoreboard() {
         <StatCard label="Sign-ups, all time" value={String(s.totalSignups)} />
         <StatCard label="New-payment revenue" value={formatCents(revenue)} hint="first checkouts and conversions; renewals excluded" />
       </div>
+
+      <Card className={s.stopped.length ? "border-amber-400/60" : undefined}>
+        <CardHeader><CardTitle>Stopped or dry</CardTitle></CardHeader>
+        <CardContent className="space-y-1 text-sm">
+          {s.stopped.length ? s.stopped.map((l) => <p key={l}>• {l}</p>) : <p className="text-muted-foreground">Nothing: every system that is switched on is live.</p>}
+          <p className="text-xs text-muted-foreground">Same data as the Monday digest. Per-system detail: <Link className="underline" href="/admin/ads/executive">Executive</Link>.</p>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle>Checkpoints (plan section 7)</CardTitle></CardHeader>

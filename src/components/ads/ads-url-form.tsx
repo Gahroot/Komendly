@@ -12,6 +12,7 @@ import { track } from "@/lib/analytics/track";
 import { ozzy } from "@/components/ozzy/store";
 import { GoalChips } from "./goal-chips";
 import { TrialUsedDialog, checkTrialDomain } from "./trial-used-dialog";
+import { PRE_SIGNUP_NOTES } from "@/lib/ads/trial-check-client";
 
 /** Website URL + optional goal. Saves the request so it survives sign-up, then continues at /ads/start. */
 export function AdsUrlForm({ signedIn, cta = "Make my ads" }: { signedIn: boolean; cta?: string }) {
@@ -22,6 +23,8 @@ export function AdsUrlForm({ signedIn, cta = "Make my ads" }: { signedIn: boolea
   const [focused, setFocused] = useState(false);
   const [usedDomain, setUsedDomain] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  // Device / network block found before sign-up: say so first, then let them continue.
+  const [note, setNote] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,7 +43,15 @@ export function AdsUrlForm({ signedIn, cta = "Make my ads" }: { signedIn: boolea
         setUsedDomain(check.domain ?? trimmed);
         return;
       }
+      if (check.reason === "device_used" || check.reason === "ip_used") {
+        setNote(PRE_SIGNUP_NOTES[check.reason]);
+        return;
+      }
     }
+    proceed(trimmed);
+  }
+
+  function proceed(trimmed: string) {
     savePendingRun({ url: trimmed, goal });
     track("url_submit", { signed_in: signedIn, goal });
     ozzy.emit({ type: "url:submit" });
@@ -57,6 +68,7 @@ export function AdsUrlForm({ signedIn, cta = "Make my ads" }: { signedIn: boolea
             onChange={(e) => {
               setUrl(e.target.value);
               setError(null);
+              setNote(null);
               const valid = isValidSiteUrl(e.target.value);
               if (valid && !isValidSiteUrl(url)) ozzy.emit({ type: "url:valid" });
               else if (!valid) ozzy.emit({ type: "url:typing", length: e.target.value.length });
@@ -79,6 +91,12 @@ export function AdsUrlForm({ signedIn, cta = "Make my ads" }: { signedIn: boolea
         </Button>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
+      {note && (
+        <p role="status" className="text-sm">
+          {note}{" "}
+          <button type="button" onClick={() => proceed(url.trim())} className="font-medium underline underline-offset-4">Continue</button>
+        </p>
+      )}
       <TrialUsedDialog domain={usedDomain} next={startHref(url, goal, true)} onClose={() => setUsedDomain(null)} />
       <div className="space-y-2">
         <p className="text-xs text-muted-foreground">Goal (optional)</p>

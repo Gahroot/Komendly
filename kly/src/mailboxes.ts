@@ -268,8 +268,34 @@ export interface MailRuntime {
   lastMaildosoAt: number;
   /** Peer warm-up health timing (warmup.ts). */
   warmup: { lastHealthAt: number };
+  /** Mailbox id -> consecutive SMTP login failures (reset on a successful send). */
+  smtpAuthFails: Map<string, number>;
+  /** Mailbox id -> consecutive IMAP poll failures (reset on a successful poll). */
+  imapFails: Map<string, number>;
 }
 
 export function createMailRuntime(): MailRuntime {
-  return { pool: createTransportPool(), lastMaildosoAt: 0, warmup: { lastHealthAt: 0 } };
+  return { pool: createTransportPool(), lastMaildosoAt: 0, warmup: { lastHealthAt: 0 }, smtpAuthFails: new Map(), imapFails: new Map() };
+}
+
+// ---------------------------------------------------------------------------
+// Login/poll failure auto-pause (SMTP auth in sender.ts, IMAP in imap.ts)
+
+/** Consecutive SMTP login or IMAP poll failures before a mailbox is auto-paused (and the founder alerted). */
+export const MAILBOX_FAIL_LIMIT = 3;
+
+/**
+ * Auto-pause one mailbox through the normal pause path (OutboundMailbox.paused + a KlyDecision "pause" row, which
+ * healthAlerts emails with its next step) and hand its unsent first-email leads back to the pool so other mailboxes
+ * send them. Follow-ups stay with their own mailbox (same sender thread). Returns how many leads were released.
+ */
+export async function autoPauseMailbox(db: Db, b: { id: string; address: string; row: { paused?: boolean; pausedReason?: string | null } }, reason: string): Promise<number> {
+  const pausedReason = `auto: ${reason}`.slice(0, 300);
+  await db.outboundMailbox.update({ where: { id: b.id }, data: { paused: true, pausedReason } });
+  await db.klyDecision.create({ data: { kind: "pause", summary: `Paused mailbox ${b.address}: ${reason}.`.slice(0, 1000), data: { mailbox: b.address } } });
+  const released = await db.outboundLead.updateMany({ where: { mailboxId: b.id, step: 0 }, data: { mailboxId: null } });
+  b.row.paused = true;
+  b.row.pausedReason = pausedReason;
+  log("warn", "kly mailbox auto-paused", { mailbox: b.address, reason, released: released?.count ?? 0 });
+  return released?.count ?? 0;
 }

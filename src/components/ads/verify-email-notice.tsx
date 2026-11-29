@@ -16,12 +16,12 @@ async function post(url: string, body?: unknown): Promise<{ ok: boolean; data: {
  * Shown when the trial needs a verified email. The 6-digit code works in this same browser
  * (Facebook/Instagram in-app browsers open email links elsewhere). `onContinue` retries the run.
  */
-export function VerifyEmailNotice({ email: initialEmail, onContinue, title = "Check your inbox", purpose = "to unlock your free ads. Your website is saved" }: { email?: string; onContinue: () => void; title?: string; purpose?: string }) {
+export function VerifyEmailNotice({ email: initialEmail, onContinue, title = "Check your inbox", purpose = "to unlock your free ads. Your website is saved", description, changeFirst = false }: { email?: string; onContinue: () => void; title?: string; purpose?: string; /** Replaces the "Ozzy sent a code" line. */ description?: string; /** Open the change-email form first (e.g. a disposable address). */ changeFirst?: boolean }) {
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<null | "code" | "resend" | "change">(null);
   const [codeError, setCodeError] = useState<string | null>(null);
-  const [changing, setChanging] = useState(false);
+  const [changing, setChanging] = useState(changeFirst);
   const [newEmail, setNewEmail] = useState("");
 
   useEffect(() => {
@@ -75,7 +75,7 @@ export function VerifyEmailNotice({ email: initialEmail, onContinue, title = "Ch
       <CardHeader className="space-y-2">
         <CardTitle className="text-2xl">{title}</CardTitle>
         <CardDescription className="text-base">
-          Ozzy sent a 6-digit code to {email ?? "your email"}. Type it here {purpose}.
+          {description ?? <>Ozzy sent a 6-digit code to {email ?? "your email"}. Type it here {purpose}.</>}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

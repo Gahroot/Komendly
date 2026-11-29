@@ -8,6 +8,7 @@ import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import { CHROME_EXTENSION_NAME, CHROME_EXTENSION_PATH, CHROME_EXTENSION_URL } from "@/lib/growth/chrome-extension";
 import { absoluteUrl } from "@/lib/site";
+import { AUTOPILOT_FIRST_MONTH_LINE, DIY_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { breadcrumbJsonLd, faqJsonLd, freeToolJsonLd, graph } from "@/lib/seo/jsonld";
 import "@/components/studio/studio.css";
 
@@ -15,7 +16,8 @@ import "@/components/studio/studio.css";
 const TITLE = "Free Chrome extension: remake any Meta Ad Library ad for your business";
 const DESCRIPTION = "Komendly: Remake this ad adds a \"Remake for my business\" button to every ad in the Meta Ad Library. Click it to open Komendly with that ad and your website filled in. Free.";
 
-export const metadata: Metadata = { title: TITLE, description: DESCRIPTION, alternates: { canonical: CHROME_EXTENSION_PATH }, openGraph: { title: TITLE, description: DESCRIPTION, url: CHROME_EXTENSION_PATH } };
+// Noindex (and out of the sitemap) until the Chrome Web Store listing is live: the page only says "coming soon".
+export const metadata: Metadata = { title: TITLE, description: DESCRIPTION, alternates: { canonical: CHROME_EXTENSION_PATH }, openGraph: { title: TITLE, description: DESCRIPTION, url: CHROME_EXTENSION_PATH }, ...(CHROME_EXTENSION_URL ? {} : { robots: { index: false, follow: true } }) };
 
 const STEPS = [
   { title: "Add it to Chrome", body: "Open the extension and type your business website. Chrome saves it, so you do this once." },
@@ -24,7 +26,7 @@ const STEPS = [
 ] as const;
 
 const FAQ = [
-  { q: "Is it free?", a: "Yes. The extension is free. Making ads on Komendly starts with a free pack of 10 ads, no card. Want fresh ads every week? The Ozzy Ad Department is $97 the first month, then $197/month. Cancel anytime. Want Komendly to run your ads? That's Growth Autopilot ($297/month founding price, 10 founding spots)." },
+  { q: "Is it free?", a: `Yes. The extension is free. Making ads on Komendly starts with a free pack of ${PUBLIC_OFFER.freeAds} ads, no card. Want fresh ads every week? ${DIY_PRICE_LINE}. Cancel anytime. Want Komendly to run your ads? That's ${PUBLIC_OFFER.heroPlanName}: ${AUTOPILOT_FIRST_MONTH_LINE} founding price, ${PUBLIC_OFFER.foundingSpots} founding spots.` },
   { q: "Which sites does it run on?", a: "Only the Meta Ad Library (facebook.com/ads/library). It stays off every other page, including the rest of Facebook." },
   { q: "Will it copy someone else's ad?", a: "No. Your version keeps the structure and style only. Wording, logos, people and photos come from your own business." },
   { q: "Is it made by Meta?", a: "No. Komendly is not affiliated with, endorsed by or sponsored by Meta." },

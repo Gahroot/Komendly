@@ -4,7 +4,7 @@ import { getCookieUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AdsNav } from "@/components/ads/ads-nav";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
-import { connectPath, jobberEnv, verifyConnectToken } from "@/lib/integrations/jobber/core";
+import { jobberEnv, signupPath, verifyConnectToken } from "@/lib/integrations/jobber/core";
 import { getConnection } from "@/lib/integrations/jobber/server";
 
 export const metadata = { title: "Connect Jobber", robots: { index: false, follow: false } };
@@ -16,7 +16,7 @@ export default async function JobberConnectPage({ searchParams }: { searchParams
   const env = jobberEnv();
   const id = env ? verifyConnectToken(c, env.clientSecret) : null;
   const user = id ? await getCookieUser() : null;
-  if (id && !user) redirect(`/ads/signup?next=${encodeURIComponent(connectPath(c))}`);
+  if (id && !user) redirect(signupPath(c));
   const conn = id ? await getConnection(prisma, id) : null;
   const workspace = user ? await getOrCreateWorkspace(user) : null;
   const linkedHere = Boolean(conn && workspace && conn.workspaceId === workspace.id);

@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 const usd = (c: number | null) => (c === null ? "—" : `$${(c / 100).toLocaleString("en-US", { maximumFractionDigits: c % 100 ? 2 : 0 })}`);
 const when = (s: string | null) => (s ? new Date(s).toISOString().slice(0, 16).replace("T", " ") : "—");
 const PERIOD_LABEL: Record<Period, string> = { today: "Today", week: "This week", all: "All time" };
-const HEALTH_VARIANT = { healthy: "default", off: "secondary", never_ran: "outline", failing: "destructive", stalled: "destructive", silent: "destructive" } as const;
+const HEALTH_VARIANT = { healthy: "default", off: "secondary", never_ran: "outline", failing: "destructive", stalled: "destructive", silent: "destructive", dry: "outline" } as const;
 
 export default async function AdminMoneyPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
   if (!(await getAdminUser())) return <AdminEmpty>Admins only.</AdminEmpty>;

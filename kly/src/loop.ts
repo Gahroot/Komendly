@@ -8,7 +8,8 @@ import type { Db } from "./db";
 import { errMsg, log } from "./log";
 import type { KlyAI } from "./ai";
 import { codexWeeklyPct } from "./ai";
-import { governorCheck } from "./governor";
+import { governorTick } from "./governor";
+import { pauseNextStep, readNotices, writeNotices } from "./notices";
 import { chooseArm, ensureSeeds, promoteAndRetire, refreshArmStats, seededRng, type Rng } from "./arms";
 import { autoscaleTick, currentVolume, warmupCapacity } from "./autoscale";
 import { syncConversions } from "./conversions";
@@ -123,6 +124,10 @@ export interface LoopState {
   verify: VerifyRuntime;
   /** Hard-rule governor stop reason this tick (null = sending allowed). */
   governor?: string | null;
+  /** Heartbeat line while the governor stops sending: "stopped: <why>; to resume: <exact step>". */
+  governorStatus?: string | null;
+  /** Mailboxes loaded last tick from every source (env Gmail boxes + DB-stored Maildoso boxes); undefined before the first tick. */
+  mailboxCount?: number;
   /** Growth systems run by Kly (review_gifts, new_business): last cycle time + CT cursor. */
   growth: { lastAt: Partial<Record<KlySystem, number>>; newBiz: NewBizRuntime };
   /** Intent-signal scans (signal-tick.ts): last run times; both default OFF (env). */
@@ -137,17 +142,33 @@ export function newLoopState(): LoopState {
 
 /** Kinds of KlyDecision that mean something stopped (a domain/mailbox paused, warm-up off, spend stop). */
 export const ALERT_KINDS = ["pause", "budget"];
-/** Email the founder (ADS_ALERT_EMAIL) every new pause decision, batched, so problems surface while nobody watches. */
+/** On boot, pause decisions older than this are not emailed again even if the saved cursor is older. */
+export const ALERT_LOOKBACK_MS = 48 * 3_600_000;
+/**
+ * Email the founder (ADS_ALERT_EMAIL) every new pause decision, batched, each with its plain next step. The cursor
+ * (alertedUntil) moves, and is saved in the DB, only after the email went out: a failed send throws and is retried next tick.
+ */
 export async function healthAlerts(db: Db, alert: AlertFn, state: Pick<LoopState, "alertedUntil">, now: Date): Promise<number> {
   if (!state.alertedUntil) {
+    const saved = (await readNotices(db)).alertedUntil;
+    const t = saved ? new Date(saved).getTime() : NaN;
+    if (!Number.isFinite(t)) {
+      state.alertedUntil = now;
+      await writeNotices(db, { alertedUntil: now.toISOString() });
+      return 0;
+    }
+    state.alertedUntil = new Date(Math.max(t, now.getTime() - ALERT_LOOKBACK_MS));
+  }
+  const rows = await db.klyDecision.findMany({ where: { kind: { in: ALERT_KINDS }, createdAt: { gt: state.alertedUntil, lte: now } }, orderBy: { createdAt: "asc" }, take: 50 });
+  if (!rows.length) {
     state.alertedUntil = now;
     return 0;
   }
-  const rows = await db.klyDecision.findMany({ where: { kind: { in: ALERT_KINDS }, createdAt: { gt: state.alertedUntil, lte: now } }, orderBy: { createdAt: "asc" }, take: 50 });
-  state.alertedUntil = now;
-  if (!rows.length) return 0;
-  const text = `${rows.map((r) => `- ${r.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC: ${r.summary}`).join("\n")}\n\nKly handles these itself (auto-pauses lift when the cause clears). Details: https://www.komendly.com/admin/ads/outbound`;
+  const until = rows.length === 50 ? (rows[rows.length - 1] as (typeof rows)[number]).createdAt : now;
+  const text = `${rows.map((r) => `- ${r.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC: ${r.summary}\n  Next step: ${pauseNextStep(r.summary)}`).join("\n")}\n\nDetails: https://www.komendly.com/admin/ads/outbound`;
   await alert(`Kly paused something (${rows.length})`, text);
+  state.alertedUntil = until;
+  await writeNotices(db, { alertedUntil: until.toISOString() });
   return rows.length;
 }
 
@@ -273,6 +294,7 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   state.killSwitch = kill;
   // Env Gmail boxes + DB-stored rented mailboxes (decrypted with ADS_TOKEN_KEY).
   const boxes: StoredMailbox[] = await loadMailboxes(db, env).catch((e: unknown) => (log("warn", "kly mailboxes unreadable", { error: errMsg(e) }), []));
+  state.mailboxCount = boxes.length;
   const sendingLive = !kill && cfg.enabled && !cfg.dryRun && boxes.length > 0;
 
   await step(state, "seeds", () => ensureSeeds(db));
@@ -339,14 +361,18 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
       if (r) log("info", `kly ${key}`, { ...r, sent });
     });
   }
-  await step(state, "refill", () => refillCycle(db, now));
+  await step(state, "refill", () => refillCycle(db, now, d.alert));
   // Hard-rule governors (complaint, 2% bounces, 2,000 sends with no positive reply): any stop pauses all cold sending.
   // Fails closed: if the check itself errors, nothing is sent this tick.
   let governed: string | null = sendingLive ? "governor check failed" : null;
+  let governorLine: string | null = sendingLive ? "stopped: the governor check failed, so nothing is sent (fails closed); to resume: read the 'kly step failed: governor' error in the kly Railway logs and fix it (usually the database)" : null;
   if (sendingLive) await step(state, "governor", async () => {
-    governed = await governorCheck(db, d.alert, now, env);
+    const g = await governorTick(db, d.alert, now, env);
+    governed = g?.reason ?? null;
+    governorLine = g?.status ?? null;
   });
   state.governor = governed;
+  state.governorStatus = governorLine;
   // Hot follow-up (default OFF: KLY_HOT_FOLLOWUP=1 / KLY_HOT_FOLLOWUP_DRY=1): ONE note to a lead who really looked at their gift ad.
   // Runs only while cold sending is live and refuses while the governor is tripped; before the sender so its sends count toward the same daily caps.
   if (sendingLive) {
@@ -357,8 +383,9 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   }
   if (sendingLive && !governed) {
     await step(state, "sender", async () => {
-      const sent = await senderTick({ db, provider, env, rng, dailyVolume: volume, followUpDays: s.followUpDays, maxSteps: s.maxSteps, explorationPct: s.explorationPct, now: clock, mailboxes: boxes, transport: state.mail.pool.transport, warmup: s, probeSecret: warmupSecretOf(env) || undefined });
-      if (sent.some((x) => x.result.startsWith("sent") || x.result.startsWith("auto-paused"))) log("info", "kly sender", { sent });
+      const sent = await senderTick({ db, provider, env, rng, dailyVolume: volume, followUpDays: s.followUpDays, maxSteps: s.maxSteps, explorationPct: s.explorationPct, now: clock, mailboxes: boxes, transport: state.mail.pool.transport, warmup: s, probeSecret: warmupSecretOf(env) || undefined, authFails: state.mail.smtpAuthFails });
+      if (sent.some((x) => x.result.startsWith("smtp error") || x.result.startsWith("auth-paused"))) log("warn", "kly sender", { sent });
+      else if (sent.some((x) => x.result.startsWith("sent") || x.result.startsWith("auto-paused"))) log("info", "kly sender", { sent });
     });
   }
   await step(state, "voice", async () => {
@@ -373,9 +400,9 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   // Each mailbox is polled every ~10-15 min on its own staggered slot, a few at a time (imap.ts pollDue).
   if (boxes.length && !cfg.dryRun) {
     await step(state, "imap", async () => {
-      const r = await pollDue({ db, provider, alert: d.alert, autoReply: s.autoReply && sendingLive, cfg, transport: sendingLive ? state.mail.pool.transport : null, now: clock }, boxes, now);
+      const r = await pollDue({ db, provider, alert: d.alert, autoReply: s.autoReply && sendingLive, cfg, transport: sendingLive ? state.mail.pool.transport : null, now: clock }, boxes, now, state.mail.imapFails);
       const busy = r.filter((x) => x.seen || x.error);
-      if (busy.length) log("info", "kly imap", { polled: r.length, busy });
+      if (busy.length) log(r.some((x) => x.error) ? "warn" : "info", "kly imap", { polled: r.length, busy });
     });
   }
   // Our own email checker: every address is checked at its mail server before its first email (kly/src/verify.ts).
@@ -414,7 +441,7 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   if (s.socialEnabled) {
     // Reels first (own flag sys_reels, default off): they take the day's slot; the static post is the fallback.
     await step(state, "reels", async () => {
-      const r = await reelsTick({ db, settings: s, env, now });
+      const r = await reelsTick({ db, settings: s, env, now, alert: d.alert });
       if ("posted" in r && r.posted.length) log("info", "kly reels", r);
       const i = await reelInsightsTick({ db, settings: s, env, now });
       if ("measured" in i) log("info", "kly reels insights", i);

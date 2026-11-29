@@ -45,7 +45,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EngineConfig {
     aiProvider: provider,
     sharedSecret: env.ENGINE_SHARED_SECRET || undefined,
     scratchDir: env.ENGINE_SCRATCH_DIR ?? os.tmpdir(),
-    assetTtlDays: int("ASSET_TTL_DAYS", 7),
+    // Unpaid trial files: 35 days, so the day 7-30 lifecycle emails still link to a pack with images (paying workspaces are never swept).
+    assetTtlDays: int("ASSET_TTL_DAYS", 35),
     cleanupEveryMs: int("CLEANUP_EVERY_MS", 10 * 60_000),
   };
 }

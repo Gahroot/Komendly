@@ -11,3 +11,15 @@ describe("checkout branding", () => {
     expect(komendlyCheckoutText("pack").custom_text.submit.message).toMatch(/never expire/);
   });
 });
+
+describe("launch offer terms in Stripe", () => {
+  it("puts the plain price line first, guarantee kept", async () => {
+    const { launchOfferTerms } = await import("../ads/plan-checkout");
+    const { LAUNCH_QUARTER, ADS_GUARANTEE } = await import("../ads/billing-config");
+    const m = komendlyCheckoutText("founding", { terms: launchOfferTerms(LAUNCH_QUARTER) }).custom_text.submit.message;
+    expect(m).toMatch(/^\$97 today, then \$197\/month/);
+    expect(m).toContain(ADS_GUARANTEE);
+    expect(m.length).toBeLessThanOrEqual(1200);
+    expect(komendlyCheckoutText("founding").custom_text.submit.message).not.toMatch(/today, then/);
+  });
+});

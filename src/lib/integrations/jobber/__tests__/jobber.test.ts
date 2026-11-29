@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { accountKey, authorizeUrl, connectPath, parseWebhook, pkceChallenge, pkcePair, signConnectToken, signState, tokenExpiry, verifyConnectToken, verifyState, verifyWebhookHmac, type JobberEnv } from "../core";
+import { accountKey, authorizeUrl, connectPath, parseWebhook, signupPath, pkceChallenge, pkcePair, signConnectToken, signState, tokenExpiry, verifyConnectToken, verifyState, verifyWebhookHmac, type JobberEnv } from "../core";
 import { ideasToFocus, jobIdea, mayWriteFocus, mergeIdeas, type AdIdea } from "../mapping";
 import { processWebhook, saveConnection, steerWeeklyDrop, type JobberDb } from "../server";
 import { getSystem, systemForTouch } from "@/lib/growth/systems";
@@ -159,5 +159,15 @@ describe("processWebhook", () => {
     expect(await steerWeeklyDrop(db, { id: events[0]!.id, workspaceId: "ws1", userId: null, props: events[0]!.props as never }, now)).toBeNull();
     expect(autopilot.get("ws1")?.focus).toBe("push gutter cleaning");
     expect(await processWebhook(db, env, { ...hook, topic: "APP_DISCONNECT" }, { now: () => now })).toBe("disconnected");
+  });
+});
+
+describe("signupPath", () => {
+  it("tags the signed-out sign-up with Jobber UTM and returns to the connect page", () => {
+    const u = new URL(signupPath("tok"), "https://www.komendly.com");
+    expect(u.pathname).toBe("/ads/signup");
+    expect(u.searchParams.get("utm_source")).toBe("jobber");
+    expect(u.searchParams.get("utm_medium")).toBe("integration");
+    expect(u.searchParams.get("next")).toBe(connectPath("tok"));
   });
 });

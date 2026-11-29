@@ -1,7 +1,8 @@
 // Lifecycle email loop (engine side): select due users (shared pure logic), write personalised copy
 // with Codex (validated, fallback template), render the branded email, send via SMTP, record
 // AdsEvent email_sent {kind, subject} for idempotency. Kill switch: AdsFeatureFlag lifecycle_email.
-import { AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_LAUNCH, LAUNCH_QUARTER, launchOfferExpiresAt } from "../../../src/lib/ads/billing-config";
+import { AUTOPILOT_FOUNDING_SPOTS, LAUNCH_QUARTER, launchOfferExpiresAt } from "../../../src/lib/ads/billing-config";
+import { autopilotOfferFor, diyOfferFor } from "../../../src/lib/ads/lifecycle/offers";
 import type { CopyContext } from "../../../src/lib/ads/lifecycle/copy";
 import { tradeTermFor } from "../../../src/lib/ads/lifecycle/trade-term";
 import { looksLikeAgency } from "../../../src/lib/ads/lifecycle/facts";
@@ -10,7 +11,7 @@ import { founderFrom, founderNote } from "../../../src/lib/ads/lifecycle/founder
 import { isUnlockKind, UNLOCK_REPLY_TO, unlockEmail, type UnlockKind } from "../../../src/lib/ads/lifecycle/unlock-emails";
 import { CYBER_WEEK_KIND, cyberWeekEmail, cyberWeekVariant, cyberWeekWindowOpen } from "../../../src/lib/ads/lifecycle/cyber-week";
 import { loadLifecycleCandidates } from "../../../src/lib/ads/lifecycle/load";
-import { BEST_AD_KINDS, dueEmail, isFreshKind, offerWindowStart, rankAdsForEmail, isStartKind, isVerifyKind, refreshedPackAllowed, type LifecycleCandidate, type LifecycleKind } from "../../../src/lib/ads/lifecycle/select";
+import { BEST_AD_KINDS, dueEmail, isFreshKind, offerWindowStart, packFilesGone, rankAdsForEmail, isStartKind, isVerifyKind, refreshedPackAllowed, type LifecycleCandidate, type LifecycleKind } from "../../../src/lib/ads/lifecycle/select";
 import { renderLifecycleHtml, renderLifecycleText, unsubscribeHeaders, type LifecycleEmailInput } from "../../../src/lib/ads/lifecycle/template";
 import { bonusLabel, freeTrialAdsFor, isReplacedAd, parseBonus } from "../../../src/lib/ads/bonus-access";
 import { makeReferralCode } from "../../../src/lib/ads/referral-code";
@@ -169,6 +170,9 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
   if (kind === "founder_note") return sendFounderNote(deps, c, { runId, brandName: brand.brandName, dryRun: opts.dryRun });
   const verification = verify && !opts.dryRun ? await issueVerification(deps.db, c.userId, now) : null;
   const fresh = isFreshKind(kind) && opts.nurture?.state === "ready" ? opts.nurture : null;
+  // The trial pack's files expired (unpaid trial TTL): no "your ads are waiting", no links that only show an empty pack.
+  const packExpired = runId === c.trialRunId && packFilesGone(c);
+  const notDownloaded = runId === c.trialRunId && c.downloaded === false && c.readyAdCount > 0 && !packExpired;
   const referralCode = FREE_ADS_BLOCK_KINDS.has(kind)
     ? opts.dryRun
       ? ((await deps.db.adsReferralCode.findUnique({ where: { workspaceId: c.workspaceId }, select: { code: true } }))?.code ?? "your-code")
@@ -192,11 +196,16 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
     agencyLike: brand.agencyLike,
     freshAd: Boolean(fresh),
     tradeTerm: await tradeTermOf(deps.db, c.workspaceId),
+    packExpired,
+    notDownloaded,
+    canRetry: !c.trialUsed,
   };
   const { copy, source, reason } = await writeCopy(verify ? null : deps.provider, ctx, now);
   const path =
     verify ? `/verify-email?token=${verification?.token ?? "DRY_RUN"}`
-    : isStartKind(kind) ? "/ads/app"
+    : isStartKind(kind) || kind === "pack_failed" ? "/ads/app"
+    // Ready but never downloaded: the day-7 slot leads with "Your ads are ready to download" and opens the pack.
+    : kind === "day7_downsell" && runId && notDownloaded ? `/ads/runs/${runId}`
     // $9 Unlock this pack: the run page shows the unlock card. Without locked ads: the 10-credit pack on pricing.
     : kind === "day7_downsell" && runId && brand.lockedLabel && !c.paid ? `/ads/runs/${runId}`
     : kind === "day7_downsell" || kind === "day14_tip" || kind === "day30_checkin" ? "/ads/pricing"
@@ -211,7 +220,7 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
   if (kind === "day21_examples") {
     blocks.push({ title: "More to look at", items: [
       { text: "Every week we pick one ad made with Komendly to feature.", linkLabel: "Ad of the week", href: link("/ad-of-the-week") },
-      ...(runId ? [{ text: "Like one of your ads? Ask us to feature it from your results page.", linkLabel: "Feature my ad", href: link(`/ads/runs/${runId}`) }] : []),
+      ...(runId && !packExpired ? [{ text: "Like one of your ads? Ask us to feature it from your results page.", linkLabel: "Feature my ad", href: link(`/ads/runs/${runId}`) }] : []),
     ] });
   }
   if (kind === "day30_checkin" && !brand.agencyLike) blocks.push({ title: "Know businesses that need ads?", items: [{ text: "Partners earn 30% of what the businesses they refer pay, for 12 months.", linkLabel: "Partner program", href: link("/partners") }] });
@@ -305,28 +314,33 @@ async function sendUnlockEmail(deps: LifecycleDeps, c: LifecycleCandidate, kind:
   const now = deps.now?.() ?? new Date();
   const base = appUrl(env);
   const unsubscribeUrl = `${base}/api/ads/email-unsubscribe?t=${signEmailToken({ p: "unsub", u: c.userId }, env.LIFECYCLE_EMAIL_SECRET ?? "")}`;
-  const finishedAt = c.trialCompletedAt;
+  // The server's windows (offers.ts mirrors getAutopilotLaunchState / getLaunchOfferState, offer_extended included).
   const taken = await deps.db.adsWorkspace.count({ where: { adsPlan: "autopilot", subscriptionStatus: { in: ["active", "trialing", "past_due"] } } });
-  const autopilotOpen = env.LIFECYCLE_AUTOPILOT_FIRST_MONTH === "1" && taken < AUTOPILOT_FOUNDING_SPOTS && Boolean(finishedAt) && now.getTime() < (finishedAt?.getTime() ?? 0) + AUTOPILOT_LAUNCH.windowHours * 3_600_000;
-  const diyExpires = launchOfferExpiresAt(offerWindowStart(c), LAUNCH_QUARTER);
-  const packUrl = o.runId ? `${base}/ads/runs/${o.runId}` : `${base}/ads/app`;
+  const ap = autopilotOfferFor(c, now);
+  const autopilotOpen = env.LIFECYCLE_AUTOPILOT_FIRST_MONTH === "1" && taken < AUTOPILOT_FOUNDING_SPOTS && ap.open;
+  const diy = diyOfferFor(c, now);
+  // Click-tracked (email_clicked {kind}); plain URLs when LIFECYCLE_CLICK_TRACKING is off.
+  const link = (p: string) => trackedLink(base, env.LIFECYCLE_EMAIL_SECRET ?? "", c.userId, kind, p, env);
+  const packPath = o.runId ? `/ads/runs/${o.runId}` : "/ads/app";
   const mail = unlockEmail({
     kind,
     firstName: c.name?.trim().split(/\s+/)[0] ?? null,
     brandName: o.brandName,
-    packUrl,
-    offerUrl: `${packUrl}?offer=autopilot`,
-    pricingUrl: `${base}/ads/pricing`,
+    packUrl: link(packPath),
+    offerUrl: link(`${packPath}?offer=autopilot`),
+    pricingUrl: link("/ads/pricing"),
     unsubscribeUrl,
     autopilotOpen,
-    diyFirstMonthOpen: Boolean(diyExpires && now < diyExpires),
+    diyFirstMonthOpen: diy.open,
+    autopilotExpiresAt: autopilotOpen ? ap.expiresAt : null,
+    diyExpiresAt: diy.open ? diy.expiresAt : null,
   });
   const result: SendResult = { userId: c.userId, email: c.email, kind, subject: mail.subject, source: "fallback", status: "dry_run", detail: "fixed founder copy" };
   if (o.dryRun) {
     log("info", "lifecycle email (dry run)", { ...result, text: mail.text });
     return result;
   }
-  const claim = await deps.db.adsEvent.create({ data: { name: "email_sent", userId: c.userId, workspaceId: c.workspaceId, runId: o.runId, props: { kind, subject: mail.subject, source: "fixed", autopilotOffered: autopilotOpen } } });
+  const claim = await deps.db.adsEvent.create({ data: { name: "email_sent", userId: c.userId, workspaceId: c.workspaceId, runId: o.runId, props: { kind, subject: mail.subject, source: "fixed", autopilotOffered: autopilotOpen, diyOffered: diy.open } } });
   try {
     await deps.send({ to: c.email, from: founderFrom(env.LIFECYCLE_FOUNDER_FROM), replyTo: UNLOCK_REPLY_TO, subject: mail.subject, text: mail.text, html: "", headers: unsubscribeHeaders(unsubscribeUrl) });
     log("info", "lifecycle email sent", { userId: c.userId, kind });
@@ -353,7 +367,9 @@ async function sendCyberWeekEmail(deps: LifecycleDeps, c: LifecycleCandidate, o:
     firstName: c.name?.trim().split(/\s+/)[0] ?? null,
     brandName: o.brandName,
     variant: variant ?? "start",
-    url: variant === "ready" && o.runId ? `${base}/ads/runs/${o.runId}` : `${base}/ads/app`,
+    // expired: a fresh free pack (start link) only if one can be started; else the pack, where the $9 unlock re-makes the files.
+    url: (variant === "ready" || (variant === "expired" && c.trialUsed !== false)) && o.runId ? `${base}/ads/runs/${o.runId}` : `${base}/ads/app`,
+    canStartFree: c.trialUsed === false,
     unsubscribeUrl,
   });
   const result: SendResult = { userId: c.userId, email: c.email, kind, subject: mail.subject, source: "fallback", status: "dry_run", detail: "fixed founder copy" };

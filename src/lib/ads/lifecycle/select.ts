@@ -10,7 +10,10 @@ export const LIFECYCLE_KINDS = [
   // Personal plain-text note from Nolan, FOUNDER_NOTE.delayMs after ads_ready actually went out (once per user).
   "founder_note",
   // Signed up but stuck before the free ads: second code reminder; verified but never pasted a website.
-  "verify_nudge_2", "start_nudge_1h", "start_nudge_1d", "start_nudge_3d", "how_to_run", "offer_24h", "last_chance", "day7_downsell",
+  "verify_nudge_2",
+  // Free pack failed with 0 ready ads: "we couldn't read your site" ~1h later (then the start nudges again).
+  "pack_failed",
+  "start_nudge_1h", "start_nudge_1d", "start_nudge_3d", "how_to_run", "offer_24h", "last_chance", "day7_downsell",
   // Long tail for unpaid trial users.
   "day10_free_ads", "day14_tip", "day21_examples", "day30_checkin", ...FRESH_KINDS,
   // One-off announcement to users who signed up before FREE_ADS_WAYS_START (paid users included).
@@ -54,6 +57,19 @@ export interface LifecycleCandidate {
   offerReadyAt?: Date | null;
   /** Ready FREE ads of the trial run (locked bonus ads excluded). */
   readyAdCount: number;
+  /** At least one ready free ad of the trial run still has its files (unpaid trial files expire). Missing = assume yes. */
+  packHasFiles?: boolean;
+  /** Downloaded any ad or the ZIP (export_downloaded event). Missing = assume yes. */
+  downloaded?: boolean;
+  /** AdsWorkspace.trialUsedAt is set: a new free pack can't be started (only a failed pack with 0 ads gives it back). */
+  trialUsed?: boolean;
+  /** Latest free pack that failed with 0 ready free ads. */
+  failedTrialRunId?: string | null;
+  failedTrialAt?: Date | null;
+  /** Founder extension of the first-month offers (latest AdsEvent offer_extended props.until). */
+  offerExtendedUntil?: Date | null;
+  /** The workspace already bought the Growth Autopilot first month. */
+  autopilotLaunchUsed?: boolean;
   sent: Array<{ kind: string; runId: string | null; at: Date }>;
 }
 
@@ -147,6 +163,16 @@ export function suppressedReason(c: LifecycleCandidate): "test_user" | "paid" | 
 /** Kinds a paid user may still get (everything else stops once they pay). */
 const PAID_OK: ReadonlySet<string> = new Set(["free_ads_ways"]);
 
+/** No free pack made or running, and a new free pack can be started (a failed/canceled run doesn't count as started). */
+export function notStarted(c: Pick<LifecycleCandidate, "startedRun" | "trialBlocked" | "trialRunId" | "trialUsed">): boolean {
+  return !c.startedRun && !c.trialBlocked && !c.trialRunId && !c.trialUsed;
+}
+
+/** The trial pack's files are gone (expired unpaid trial assets): emails must not say the ads are waiting. */
+export function packFilesGone(c: Pick<LifecycleCandidate, "trialRunId" | "readyAdCount" | "packHasFiles">): boolean {
+  return Boolean(c.trialRunId) && c.readyAdCount > 0 && c.packHasFiles === false;
+}
+
 /** An ads user (not only a testimonials account that happens to own a workspace). */
 function isAdsUser(c: LifecycleCandidate): boolean {
   return c.adsSignup || Boolean(c.trialRunId) || c.paid;
@@ -161,9 +187,14 @@ export function scheduleFor(c: LifecycleCandidate, start: Date = freeAdsWaysStar
   }
   // Real deadline, one 6h window: ahead of the regular drips so they don't take its slot under the 24h cap.
   if (cyberWeekAudience(c)) out.push({ kind: "cyber_week_last_day", from: CYBER_WEEK_LAST_DAY.from, until: CYBER_WEEK_LAST_DAY.until });
-  // Verified but never started their free ads (and the trial wasn't refused): nudge from the verification time.
-  const v = c.emailVerifiedAt;
-  if (v && c.adsSignup && !c.paid && !c.startedRun && !c.trialBlocked && !c.trialRunId) {
+  // Free pack failed with 0 ready ads and nothing else is running: plain "we couldn't read your site" ~1h later
+  // (the "try again" line only when the free pack was given back, i.e. trialUsed is false).
+  const f = c.failedTrialAt;
+  if (f && !c.paid && !c.startedRun && !c.trialBlocked && !c.trialRunId) out.push({ kind: "pack_failed", from: at(f, 1), until: at(f, 24) });
+  // Verified but never started their free ads (and the trial wasn't refused): nudge from the verification time,
+  // or from the failure when their only free pack failed (pack_failed takes the 1h slot).
+  const v = c.emailVerifiedAt && f && f > c.emailVerifiedAt ? f : c.emailVerifiedAt;
+  if (v && c.adsSignup && !c.paid && notStarted(c)) {
     out.push({ kind: "start_nudge_1h", from: at(v, 1), until: at(v, 24) });
     out.push({ kind: "start_nudge_1d", from: at(v, 24), until: at(v, 48) });
     out.push({ kind: "start_nudge_3d", from: at(v, 72), until: at(v, 96) });
@@ -200,7 +231,7 @@ export function scheduleFor(c: LifecycleCandidate, start: Date = freeAdsWaysStar
 }
 
 /** day10_free_ads and free_ads_ways carry the same news: whichever goes first replaces the other. */
-const SAME_NEWS: Record<string, string> = { day10_free_ads: "free_ads_ways", free_ads_ways: "day10_free_ads" };
+const SAME_NEWS: Record<string, string> = { day10_free_ads: "free_ads_ways", free_ads_ways: "day10_free_ads", start_nudge_1h: "pack_failed" };
 
 function alreadySent(c: LifecycleCandidate, kind: string): boolean {
   const twin = SAME_NEWS[kind];
@@ -231,11 +262,41 @@ export function suppressedFor(c: LifecycleCandidate, kind: string): "test_user" 
   return base ?? (c.replied && !TRANSACTIONAL_KINDS.has(kind) ? "replied" : null);
 }
 
+/**
+ * Grace for emails whose whole window was lost to the shared 24h gap (other emails took every slot): they may still go
+ * at the next free slot up to GRACE_MS after the window closed. Only kinds whose copy stays true when late (no
+ * countdowns, no "an hour ago"); a window missed for any other reason (downtime, suppression) stays missed.
+ */
+export const GRACE_MS = 48 * H;
+export const GRACE_KINDS: ReadonlySet<string> = new Set(["day7_downsell", "day10_free_ads", "day14_tip", "day21_examples", "day30_checkin", "unlock_day3", "unlock_day7"]);
+
+/** Every moment of [from, until) was within MIN_GAP_MS after some capped send. */
+export function windowLostToGap(sent: ReadonlyArray<{ kind: string; at: Date }>, from: Date, until: Date): boolean {
+  const times = sent.filter((s) => !TRANSACTIONAL_KINDS.has(s.kind)).map((s) => s.at.getTime()).sort((a, b) => a - b);
+  let covered = from.getTime();
+  for (const t of times) {
+    if (t > covered) break;
+    covered = Math.max(covered, t + MIN_GAP_MS);
+    if (covered >= until.getTime()) return true;
+  }
+  return false;
+}
+
+/** Kinds that never wait for the 24h gap (they still count toward it). */
+const GAP_EXEMPT: ReadonlySet<string> = new Set(["last_chance", "ads_ready", "pack_failed"]);
+
 /** The one email to send now, or null. */
 export function dueEmail(c: LifecycleCandidate, now: Date, start: Date = freeAdsWaysStart()): ScheduledEmail | null {
+  const schedule = scheduleFor(c, start);
+  return pickDue(c, now, schedule, false) ?? pickDue(c, now, schedule, true);
+}
+
+/** `late` = second pass: only GRACE_KINDS whose window closed less than GRACE_MS ago and was lost to the gap. */
+function pickDue(c: LifecycleCandidate, now: Date, schedule: ScheduledEmail[], late: boolean): ScheduledEmail | null {
   const lastSent = lastCappedSendAt(c.sent);
-  for (const s of scheduleFor(c, start)) {
-    if (suppressedFor(c, s.kind) || alreadySent(c, s.kind) || now < s.from || now >= s.until) continue;
+  for (const s of schedule) {
+    if (suppressedFor(c, s.kind) || alreadySent(c, s.kind) || now < s.from) continue;
+    if (late ? !GRACE_KINDS.has(s.kind) || now < s.until || now.getTime() >= s.until.getTime() + GRACE_MS || !windowLostToGap(c.sent, s.from, s.until) : now >= s.until) continue;
     if (s.kind === "free_ads_ways" && inOfferSequence(c, now)) continue;
     if (s.kind === "cyber_week_last_day" && !cyberWeekWindowOpen(now)) continue;
     if (s.kind === "founder_note") {
@@ -244,7 +305,7 @@ export function dueEmail(c: LifecycleCandidate, now: Date, start: Date = freeAds
       if (now.getTime() - other < FOUNDER_NOTE.quietMs) continue;
       return s;
     }
-    if (s.kind !== "last_chance" && s.kind !== "ads_ready" && now.getTime() - lastSent < MIN_GAP_MS) continue;
+    if (!GAP_EXEMPT.has(s.kind) && now.getTime() - lastSent < MIN_GAP_MS) continue;
     return s;
   }
   return null;

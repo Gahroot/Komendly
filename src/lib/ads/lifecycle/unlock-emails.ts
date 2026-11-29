@@ -1,8 +1,10 @@
 // Emails to people who bought the $9 "Unlock this pack": unlock_thanks (~10 min after paying), then unlock_day3 and
 // unlock_day7 if they did not take the Growth Autopilot first month. Plain text from Nolan, fixed copy (never the
-// AI copywriter), no tracked links. Pure + no package imports (the engine imports it). Rules: no promised leads, sales
+// AI copywriter); the engine passes click-tracked links. A first-month price is shown only with its real deadline
+// (offers.ts, the server's window incl. offer_extended); otherwise the real monthly price. Pure + no package imports (the engine imports it). Rules: no promised leads, sales
 // or results; no fake proof; the guarantee is about OUR work (AUTOPILOT_GUARANTEE_LINE).
-import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, DIY_STEP_DOWN, HERO_INCLUDES } from "../public-offer";
+import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, DIY_STEP_DOWN, HERO_INCLUDES, PUBLIC_OFFER } from "../public-offer";
+import { deadlineWords } from "./offers";
 
 export const UNLOCK_KINDS = ["unlock_thanks", "unlock_day3", "unlock_day7"] as const;
 export type UnlockKind = (typeof UNLOCK_KINDS)[number];
@@ -28,7 +30,13 @@ export interface UnlockEmailInput {
   autopilotOpen: boolean;
   /** The Ad Department first-month price ($97) is still open; false = state only the monthly price. */
   diyFirstMonthOpen: boolean;
+  /** Real close time of the open Growth Autopilot first month (shown on day 3 / day 7). */
+  autopilotExpiresAt?: Date | null;
+  /** Real close time of the open Ad Department first month (shown on day 7). */
+  diyExpiresAt?: Date | null;
 }
+
+const until = (d: Date | null | undefined) => (d ? ` until ${deadlineWords(d)}` : "");
 
 export interface UnlockEmail {
   subject: string;
@@ -55,7 +63,7 @@ export function unlockEmail(i: UnlockEmailInput): UnlockEmail {
     ? [
         "Rather not do it yourself? We can put them live in your own Facebook and Instagram account for you.",
         "",
-        `Growth Autopilot is ${AUTOPILOT_FIRST_MONTH_LINE}.`,
+        `Growth Autopilot is ${AUTOPILOT_FIRST_MONTH_LINE}.${i.kind !== "unlock_thanks" && i.autopilotExpiresAt ? ` The first-month price is open${until(i.autopilotExpiresAt)}.` : ""}`,
         ...doneForYou(HERO_INCLUDES),
         "",
         "You pay your ad spend straight to Meta.",
@@ -65,7 +73,7 @@ export function unlockEmail(i: UnlockEmailInput): UnlockEmail {
         `Details, no pressure: ${i.offerUrl}`,
       ]
     : [
-        "Rather not do it yourself? Growth Autopilot puts your ads live in your own Facebook and Instagram account for you. Reply and I'll tell you how it works. No pressure.",
+        `Rather not do it yourself? Growth Autopilot puts your ads live in your own Facebook and Instagram account for you${i.kind === "unlock_thanks" ? "" : `, ${PUBLIC_OFFER.heroPrice}/month`}. Reply and I'll tell you how it works. No pressure.`,
       ];
   if (i.kind === "unlock_thanks") {
     return {
@@ -107,8 +115,9 @@ export function unlockEmail(i: UnlockEmailInput): UnlockEmail {
       "",
       "Prefer to post the ads yourself? There's a lighter plan where you stay in control.",
       "",
-      `${i.diyFirstMonthOpen ? DIY_STEP_DOWN.priceLine : `${DIY_STEP_DOWN.name}: ${DIY_STEP_DOWN.monthly}/month`}. Cancel anytime online.`,
+      `${i.diyFirstMonthOpen ? `${DIY_STEP_DOWN.priceLine}. The first-month price is open${until(i.diyExpiresAt)}` : `${DIY_STEP_DOWN.name}: ${DIY_STEP_DOWN.monthly}/month`}. Cancel anytime online.`,
       "",
+      ...(i.autopilotOpen ? [`Rather we run them for you? Growth Autopilot is ${AUTOPILOT_FIRST_MONTH_LINE}${i.autopilotExpiresAt ? `, first-month price open${until(i.autopilotExpiresAt)}` : ""}: ${i.offerUrl}`, ""] : []),
       `What you get: ${sentences(DIY_STEP_DOWN.terms)}`,
       "",
       `See it here: ${i.pricingUrl}`,

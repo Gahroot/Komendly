@@ -49,6 +49,16 @@ export function conversionUpdate(l: LeadConv, ev: ReturnType<typeof revenueFromE
   return Object.keys(u).length ? u : null;
 }
 
+/** Pure: the update for a contacted lead whose domain now has a Komendly workspace (null = nothing to change). */
+export function domainMatchUpdate(l: { status: string; signedUpAt: Date | null; paidAt: Date | null; workspaceId?: string | null }, status: string, paid: boolean, workspaceId: string, now: Date): { workspaceId?: string; status?: string; signedUpAt?: Date; paidAt?: Date } | null {
+  const u: { workspaceId?: string; status?: string; signedUpAt?: Date; paidAt?: Date } = {};
+  if (l.workspaceId !== workspaceId) u.workspaceId = workspaceId;
+  if (status !== l.status && !(l.status === "paid" && status === "signed_up")) u.status = status;
+  if (!l.signedUpAt) u.signedUpAt = now;
+  if (paid && !l.paidAt) u.paidAt = now;
+  return u.workspaceId || u.status ? u : null;
+}
+
 export async function syncConversions(db: Db, now: Date = new Date()): Promise<number> {
   let n = 0;
   const linked = await db.outboundLead.findMany({ where: { workspaceId: { not: null } }, select: { id: true, workspaceId: true, status: true, signedUpAt: true, paidAt: true, revenueCents: true } });
@@ -69,13 +79,16 @@ export async function syncConversions(db: Db, now: Date = new Date()): Promise<n
   for (const l of leads) {
     const brand = await db.brandProfile.findFirst({
       where: { domain: { in: [l.domain, `www.${l.domain}`] }, runs: { some: { kind: { notIn: ["gift", "nurture"] } } } },
-      select: { workspace: { select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true } } },
+      select: { workspaceId: true, workspace: { select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true } } },
     });
     if (!brand) continue;
     const paid = isPaidWorkspace(brand.workspace);
     const status = paid ? "paid" : "signed_up";
-    if (status === l.status) continue;
-    await db.outboundLead.update({ where: { id: l.id }, data: { status, ...(l.signedUpAt ? {} : { signedUpAt: now }), ...(paid && !l.paidAt ? { paidAt: now } : {}) } });
+    // Link the workspace too (the scoreboard attributes Kly signups by lead.workspaceId); once linked, the lead leaves
+    // this fallback and the linked loop above keeps it in sync, so this runs once per lead.
+    const data = domainMatchUpdate(l, status, paid, brand.workspaceId, now);
+    if (!data) continue;
+    await db.outboundLead.update({ where: { id: l.id }, data });
     n++;
   }
   return n;

@@ -22,7 +22,8 @@ import { successTick } from "./success";
 const MAX_PER_TICK = 20;
 const DAY = 86_400_000;
 export interface CsDeps { db: Db; provider: AIProvider | null; send: SendMail; env?: NodeJS.ProcessEnv; now?: () => Date }
-export interface CsTickResult { sent: Partial<Record<SystemKey, number>>; stuck: number; alerts: number; errors: string[] }
+/** wouldSend: CS_DRY_RUN=1 only, what each system would have sent/done this tick (recorded as a dry heartbeat, never as output). */
+export interface CsTickResult { sent: Partial<Record<SystemKey, number>>; stuck: number; alerts: number; errors: string[]; dry: boolean; wouldSend: Partial<Record<SystemKey, number>> }
 
 const appUrl = (env: NodeJS.ProcessEnv) => (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
 const firstName = (p: Person) => p.user.name?.trim().split(/\s+/)[0] || null;
@@ -45,7 +46,7 @@ function tradeOf(p: Person): string | null {
 export async function csTick(d: CsDeps): Promise<CsTickResult> {
   const env = d.env ?? process.env;
   const now = (d.now ?? (() => new Date()))();
-  const out: CsTickResult = { sent: {}, stuck: 0, alerts: 0, errors: [] };
+  const out: CsTickResult = { sent: {}, stuck: 0, alerts: 0, errors: [], dry: false, wouldSend: {} };
   const keys: SystemKey[] = ["nurture", "activation_rescue", "reactivation", "expansion", "success_agent"];
   const on = new Map<SystemKey, boolean>();
   for (const k of keys) on.set(k, await systemEnabled(d.db, k));
@@ -53,6 +54,8 @@ export async function csTick(d: CsDeps): Promise<CsTickResult> {
   const secret = env.LIFECYCLE_EMAIL_SECRET ?? "";
   const base = appUrl(env);
   const dry = env.CS_DRY_RUN === "1";
+  out.dry = dry;
+  const would = (k: SystemKey) => { out.wouldSend[k] = (out.wouldSend[k] ?? 0) + 1; };
   let budget = MAX_PER_TICK;
   const errs: Partial<Record<SystemKey, string[]>> = {};
   const fail = (k: SystemKey, m: string) => (errs[k] ??= []).push(m);
@@ -60,7 +63,7 @@ export async function csTick(d: CsDeps): Promise<CsTickResult> {
   async function mail(key: SystemKey, p: Person, kind: string, note: Note, extra: Record<string, unknown> = {}): Promise<boolean> {
     const bad = checkNote(note);
     if (bad) { fail(key, `${kind}: ${bad}`); return false; }
-    if (dry) { log("info", "revenue lifecycle email (dry run)", { key, kind, text: note.text }); return false; }
+    if (dry) { log("info", "revenue lifecycle email (dry run)", { key, kind, text: note.text }); would(key); budget--; return false; }
     if (!(await systemEnabled(d.db, key))) return false;
     const dup = await d.db.adsEvent.findFirst({ where: { name: RL_SENT_EVENT, userId: p.user.id, AND: [{ props: { path: ["system"], equals: key } }, { props: { path: ["kind"], equals: kind } }, ...(extra.dupKey ? [{ props: { path: ["dupKey"], equals: String(extra.dupKey) } }] : [])] }, select: { id: true } });
     if (dup && !extra.repeatable) return false;
@@ -124,11 +127,13 @@ export async function csTick(d: CsDeps): Promise<CsTickResult> {
         });
         const seen = new Set(p.events.filter((e) => e.name === "activation_stuck").map((e) => String(prop(e, "cause"))));
         for (const s of stuck) {
+          if (!seen.has(s.cause) && dry) would("activation_rescue");
           if (!seen.has(s.cause) && !dry) {
             await d.db.adsEvent.create({ data: { name: "activation_stuck", userId: p.user.id, workspaceId: p.ws.id, runId: run?.id ?? null, props: { cause: s.cause, ourBug: s.ourBug, hoursStuck: Math.round((now.getTime() - s.since.getTime()) / 3_600_000), runStatus: run?.status ?? null, error: run?.error?.slice(0, 200) ?? null, system: RESCUE_SYSTEM } } });
             out.stuck++;
           }
           const alerted = p.events.some((e) => e.name === "rl_alert_sent" && prop(e, "cause") === s.cause);
+          if (s.ourBug && !alerted && dry) would("activation_rescue");
           if (s.ourBug && !alerted && !dry && (await systemEnabled(d.db, "activation_rescue"))) {
             // Alert Nolan (deduped). No auto-credit/refund: adminAdjustCredits is web-only (Prisma + ledger); decide in admin.
             const claim = await d.db.adsEvent.create({ data: { name: "rl_alert_sent", userId: p.user.id, workspaceId: p.ws.id, props: { cause: s.cause } } });
@@ -193,9 +198,9 @@ export async function csTick(d: CsDeps): Promise<CsTickResult> {
     if (!on.get(k)) continue;
     const e = errs[k] ?? [];
     if (e.length) out.errors.push(...e.map((m) => `${k}: ${m}`));
-    await recordSystemRun(d.db, k, { ok: e.length === 0, outputs: (out.sent[k] ?? 0) + (k === "activation_rescue" ? out.stuck + out.alerts : 0), error: e.join("; ") || null }, now);
+    await recordSystemRun(d.db, k, { ok: e.length === 0, outputs: (out.sent[k] ?? 0) + (k === "activation_rescue" ? out.stuck + out.alerts : 0), error: e.join("; ") || null, ...(dry ? { dry: true, wouldAct: out.wouldSend[k] ?? 0 } : {}) }, now);
   }
-  if (Object.keys(out.sent).length || out.stuck || out.errors.length) log(out.errors.length ? "warn" : "info", "customer success tick", { ...out });
+  if (Object.keys(out.sent).length || Object.keys(out.wouldSend).length || out.stuck || out.errors.length) log(out.errors.length ? "warn" : "info", "customer success tick", { ...out });
   return out;
 }
 

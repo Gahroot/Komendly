@@ -1,7 +1,8 @@
 // Pure status rule for the system accountability ledger. No Next/Prisma/Node imports (engine imports this).
 import type { SystemBeat } from "../../growth/systems";
 
-export type CapabilityStatus = "operational" | "idle_by_design" | "off" | "failing" | "silent" | "unproven";
+/** "dry" = enabled, running on schedule in dry mode (would-be output only logged): not an outage, not live. */
+export type CapabilityStatus = "operational" | "idle_by_design" | "off" | "failing" | "silent" | "unproven" | "dry";
 
 export interface StatusInput {
   /** AdsFeatureFlag state; null = the capability has no flag (always on). */
@@ -38,6 +39,7 @@ export function capabilityStatus(i: StatusInput): StatusResult {
   }
   const staleMs = 3 * i.cycleHours * 3_600_000;
   if (i.now.getTime() - lastRun > staleMs) return r("failing", `stale: last evidence ${Math.round((i.now.getTime() - lastRun) / 3_600_000)}h ago, expected every ${i.cycleHours}h`);
+  if (i.beat?.dry) return r("dry", `dry run: last cycle would have acted on ${i.beat.wouldAct ?? 0}; nothing sent or changed`);
   const producedRecently = (i.outputs30d ?? 0) > 0 || (i.beat?.outputs ?? 0) > 0 && t(i.beat?.lastOutputAt) > i.now.getTime() - 30 * 86_400_000;
   if (producedRecently) return r("operational", "ran on schedule and produced outputs in the last 30 days");
   if (i.idleOk) return r("idle_by_design", "ran on schedule; output only happens when a trigger occurs, none yet");

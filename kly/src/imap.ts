@@ -2,11 +2,12 @@
 // mark complained; human replies -> replies.ts (intent, auto-answer or founder alert, suppression). Only messages after the stored UID are read; nothing is deleted or moved.
 import { createHash } from "node:crypto";
 import { ImapFlow } from "imapflow";
-import { mapPool } from "./mailboxes";
+import { autoPauseMailbox, MAILBOX_FAIL_LIMIT, mapPool } from "./mailboxes";
+import { errMsg, log } from "./log";
 import { guardImap } from "./imap-guard";
 import { classifyInbound, type InboundClass } from "../../src/lib/ads/outbound/inbound";
 import type { MailboxEnv } from "../../src/lib/ads/outbound/policy";
-import { handleReply, suppress, type ReplyDeps } from "./replies";
+import { handleReply, recordInboundReply, suppress, type ReplyDeps } from "./replies";
 import { bumpDaily } from "./settings";
 import type { Db } from "./db";
 import { isWarmupMessageId, warmupSecretOf } from "./warmup";
@@ -28,10 +29,19 @@ export function messageIdOf(raw: string): string | null {
 export async function applyInbound(d: InboundDeps, mailbox: MailboxEnv | null, mailboxId: string, c: InboundClass, inboundMessageId: string | null = null): Promise<string> {
   const { db } = d;
   const now = d.now?.() ?? new Date();
-  if (c.kind === "other" || c.kind === "auto_reply") return c.kind;
+  if (c.kind === "auto_reply") return c.kind;
+  const record = (leadId: string | null, workspaceId: string | null) => recordInboundReply(db, c, { mailbox: mailbox?.address ?? null, leadId, workspaceId, inboundMessageId, now });
+  if (c.kind === "other") {
+    // Not threaded and no "Re:": kept in the web inbox only when it comes from a known lead (the rest is mostly spam).
+    const known = c.fromAddress ? await db.outboundLead.findFirst({ where: { email: c.fromAddress } }) : null;
+    if (known) await record(known.id, known.workspaceId ?? null);
+    return c.kind;
+  }
   const send = c.refs.length ? await db.outboundSend.findFirst({ where: { messageId: { in: c.refs } }, include: { lead: true } }) : null;
   const leadEmail = c.kind === "bounce" ? c.failedRecipient : c.fromAddress;
   const lead = send?.lead ?? (leadEmail ? await db.outboundLead.findFirst({ where: { email: leadEmail } }) : null);
+  // Every human reply goes to the web inbox (AdsEvent email_replied) before anything else, matched or not.
+  if (c.kind === "reply" || c.kind === "unsubscribe") await record(lead?.id ?? null, lead?.workspaceId ?? null);
   if (!lead) return `${c.kind}: no matching lead`;
   const sendId = send?.id ?? (await db.outboundSend.findFirst({ where: { leadId: lead.id, kind: "sequence" }, orderBy: { sentAt: "desc" }, select: { id: true } }))?.id;
   if (c.kind === "bounce") {
@@ -116,8 +126,15 @@ export function duePolls<T extends { address: string; lastPolledAt: Date | null 
     .map((x) => x.b);
 }
 
-/** Poll the due mailboxes with a concurrency pool; a failing mailbox is stamped too so it waits its interval before a retry. */
-export async function pollDue(d: InboundDeps, boxes: ReadonlyArray<MailboxEnv & { id: string; row: { lastPolledAt: Date | null } }>, now: Date): Promise<Array<{ mailbox: string; seen: number; error?: string }>> {
+type PollBox = MailboxEnv & { id: string; row: { lastPolledAt: Date | null; paused?: boolean; pausedReason?: string | null } };
+const IMAP_PAUSE = "imap poll failed";
+
+/**
+ * Poll the due mailboxes with a concurrency pool; a failing mailbox is stamped too so it waits its interval before a
+ * retry. `fails` counts consecutive failures per mailbox: at MAILBOX_FAIL_LIMIT the box is auto-paused (pause decision
+ * with the error text -> founder alert), and a box paused for this resumes on its next good poll.
+ */
+export async function pollDue(d: InboundDeps, boxes: ReadonlyArray<PollBox>, now: Date, fails: Map<string, number> = new Map()): Promise<Array<{ mailbox: string; seen: number; error?: string }>> {
   const due = duePolls(boxes.map((b) => ({ ...b, lastPolledAt: b.row.lastPolledAt })), now);
   const res = await mapPool(due, IMAP_CONCURRENCY, (m) => pollMailbox(d, m));
   const out: Array<{ mailbox: string; seen: number; error?: string }> = [];
@@ -126,8 +143,23 @@ export async function pollDue(d: InboundDeps, boxes: ReadonlyArray<MailboxEnv & 
     const r = res[i];
     if (r instanceof Error) {
       await d.db.outboundMailbox.update({ where: { id: m.id }, data: { lastPolledAt: now } }).catch(() => undefined);
-      out.push({ mailbox: m.address, seen: 0, error: r.message.slice(0, 200) });
-    } else if (r) out.push({ mailbox: m.address, seen: r.seen });
+      const error = r.message.slice(0, 200);
+      const n = (fails.get(m.id) ?? 0) + 1;
+      fails.set(m.id, n);
+      out.push({ mailbox: m.address, seen: 0, error: `${error} (${n} in a row)` });
+      if (n >= MAILBOX_FAIL_LIMIT && !m.row.paused) {
+        await autoPauseMailbox(d.db, m, `${IMAP_PAUSE} ${n} times in a row, so its replies, bounces and complaints are not read (${error})`).catch((e: unknown) => log("warn", "kly imap auto-pause failed", { mailbox: m.address, error: errMsg(e) }));
+      }
+      continue;
+    }
+    fails.delete(m.id);
+    if (m.row.paused && m.row.pausedReason?.startsWith(`auto: ${IMAP_PAUSE}`)) {
+      await d.db.outboundMailbox.update({ where: { id: m.id }, data: { paused: false, pausedReason: null } });
+      await d.db.klyDecision.create({ data: { kind: "resume", summary: `Resumed ${m.address}: its IMAP poll works again.`, data: { mailbox: m.address } } });
+      m.row.paused = false;
+      m.row.pausedReason = null;
+    }
+    if (r) out.push({ mailbox: m.address, seen: r.seen });
   }
   return out;
 }

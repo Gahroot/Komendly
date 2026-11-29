@@ -57,6 +57,18 @@ export function firstTouchFromUrl(url: URL, now: Date, referrer?: string | null)
   return out;
 }
 
+/**
+ * The touch to store as a sign-up's firstTouch: the first touch, with the last touch's UTM params filled in when the
+ * first one has none (a Google visitor who later clicked a blog CTA keeps referrer + landing and gains the CTA campaign).
+ */
+export function withLastTouchUtm(first: FirstTouch | null, last: FirstTouch | null): FirstTouch | null {
+  if (!first) return last;
+  if (!last || first.utm_source || first.utm_campaign || (!last.utm_source && !last.utm_campaign)) return first;
+  const out: FirstTouch = { ...first };
+  for (const k of KEYS) if (last[k]) out[k] = last[k];
+  return out;
+}
+
 export function serializeFirstTouch(ft: FirstTouch): string {
   return encodeURIComponent(JSON.stringify(ft));
 }

@@ -3,7 +3,7 @@ import type { Db } from "../db";
 import { enqueueOnce } from "../queue/queue";
 import { errMsg, log } from "../log";
 import { finishGift } from "./gift";
-import { giftPolicy, isGiftRun, isNurtureRun } from "./gift-policy";
+import { GIFT_KIND, giftPolicy, isGiftRun, isNurtureRun, NURTURE_KIND } from "./gift-policy";
 import { lockNurtureAds } from "./nurture";
 import { rewardReferralForRun } from "./referral";
 import { BONUS_PRIORITY, bonusEnabled, earlyDoneEnabled, earlyPackStatus, isLocked, motionInBackground, settledShortfall, settleExtra, settleFillEnabled, withinFillWindow } from "./trial-fill";
@@ -89,6 +89,7 @@ export async function maybeFinalizeRun(db: Db, runId: string, now: Date = new Da
         },
       },
     });
+    if (status === "failed") await restoreTrialAfterFailure(db, run, now).catch((e: unknown) => log("warn", "trial restore failed", { runId, error: errMsg(e) }));
     if (isNurtureRun(run) && ready > 0) await lockNurtureAds(db, runId).catch((e: unknown) => log("warn", "nurture lock failed", { runId, error: errMsg(e) }));
     if (isGiftRun(run)) await finishGift(db, runId, ready).catch((e: unknown) => log("warn", "gift finish failed", { runId, error: errMsg(e) }));
     // Give 10, get 10: a referred workspace's trial that delivered ads rewards the referrer.
@@ -119,12 +120,47 @@ export async function hasInFlightAdWork(db: Db, runId: string): Promise<boolean>
 
 /** Run-level failure (extract/plan died): release whatever is still reserved. */
 export async function failRun(db: Db, runId: string, error: string): Promise<void> {
-  const run = await db.adRun.findUnique({ where: { id: runId }, select: { workspaceId: true, creditsReserved: true, status: true, kind: true } });
+  const run = await db.adRun.findUnique({ where: { id: runId }, select: { id: true, workspaceId: true, userId: true, creditsReserved: true, status: true, kind: true, isTrial: true, confirmedAt: true } });
   if (!run || ["completed", "partial", "failed", "canceled"].includes(run.status)) return;
-  await db.adRun.update({ where: { id: runId }, data: { status: "failed", error: error.slice(0, 2000), completedAt: new Date() } });
+  const now = new Date();
+  await db.adRun.update({ where: { id: runId }, data: { status: "failed", error: error.slice(0, 2000), completedAt: now } });
+  await restoreTrialAfterFailure(db, run, now).catch((e: unknown) => log("warn", "trial restore failed", { runId, error: errMsg(e) }));
   if (isGiftRun(run)) await finishGift(db, runId, 0).catch((e: unknown) => log("warn", "gift finish failed", { runId, error: errMsg(e) }));
   const { releaseAdCredits } = await import("./credits");
   await releaseAdCredits(db, runId, "run", run.creditsReserved);
+}
+
+/** Confirmed free packs that may fail with 0 ready ads and still get the pack back (bounds repeat engine cost). */
+export const TRIAL_RESTORE_MAX = 2;
+
+/**
+ * A confirmed free pack that ended failed with 0 ready ads delivered nothing: give the free pack back (clear
+ * trialUsedAt and the workspace's AdsTrialClaim) so the user can try again. Skipped when any trial run of the
+ * workspace delivered ads, or after TRIAL_RESTORE_MAX such failures. Idempotent: a second call changes nothing.
+ * Before confirm nothing was claimed, so there is nothing to give back.
+ */
+export async function restoreTrialAfterFailure(
+  db: Db,
+  run: { id: string; workspaceId: string; userId: string; isTrial: boolean; kind: string | null; confirmedAt: Date | null },
+  now: Date = new Date(),
+): Promise<boolean> {
+  if (!run.isTrial || isGiftRun(run) || isNurtureRun(run) || !run.confirmedAt) return false;
+  const ready = (await db.ad.findMany({ where: { runId: run.id, status: "ready" }, select: { visualBrief: true } })).filter((a) => !isLocked(a.visualBrief)).length;
+  if (ready > 0) return false;
+  const trialRuns = await db.adRun.findMany({
+    where: { workspaceId: run.workspaceId, isTrial: true, confirmedAt: { not: null }, kind: { notIn: [GIFT_KIND, NURTURE_KIND] } },
+    select: { status: true },
+  });
+  if (trialRuns.some((r) => r.status !== "failed" && r.status !== "canceled")) return false;
+  if (trialRuns.filter((r) => r.status === "failed").length > TRIAL_RESTORE_MAX) return false;
+  const claims = await db.adsTrialClaim.deleteMany({ where: { workspaceId: run.workspaceId } });
+  const ws = await db.adsWorkspace.updateMany({ where: { id: run.workspaceId, trialUsedAt: { not: null } }, data: { trialUsedAt: null } });
+  if (claims.count === 0 && ws.count === 0) return false;
+  log("info", "trial restored after failed pack", { runId: run.id, workspaceId: run.workspaceId });
+  await db.adsEvent
+    .create({ data: { name: "trial_restored", workspaceId: run.workspaceId, userId: run.userId, runId: run.id, props: { reason: "failed_no_ads", at: now.toISOString() } } })
+    .catch(() => undefined);
+  return true;
 }
 
 /** Re-sum AdRun.costMicros from all its jobs (extract, plan, render, qc). Called after each job records its cost. */

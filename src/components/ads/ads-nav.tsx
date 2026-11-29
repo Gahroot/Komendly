@@ -11,7 +11,7 @@ const SIGNED_IN: AdsNavLink[] = [
   { href: "/ads/brands", label: "Brands" },
   { href: "/ads/gifts", label: "Gifts" },
   { href: "/ads/refer", label: "Give 10, get 10" },
-  { href: "/ads/billing", label: "Billing" },
+  { href: "/ads/billing", label: "Plans & billing" },
 ];
 const SIGNED_OUT: AdsNavLink[] = [
   { href: "/ads/pricing", label: "Pricing" },

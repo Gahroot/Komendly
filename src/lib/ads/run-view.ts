@@ -8,6 +8,7 @@ import { freeTrialAdsFor, isReplacedAd, parseBonus, PREVIEW_RATIO, shouldAwaitBo
 import { isBonusUnlockedById, isReferredWorkspace, trialBonusEnabled } from "./bonus-unlock";
 import { studioBridgeEnabled } from "@/lib/studio/bridge-server";
 import { queueRestore, restoringAdIds } from "./delivery-server";
+import { describeRunError } from "./run-error";
 
 function assetUrls(id: string) {
   return { previewUrl: `/api/ads/assets/${id}/preview`, downloadUrl: `/api/ads/assets/${id}/download` };
@@ -107,7 +108,9 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
     firstAdAt: firstAdAt?.toISOString() ?? null,
     completedAt: run.completedAt?.toISOString() ?? null,
     createdAt: run.createdAt.toISOString(),
-    error: run.error,
+    // Customer copy only: the raw engine text (job prefix, HTTP codes, "reaped") stays in the DB.
+    error: run.error || run.status === "failed" || run.status === "canceled" ? describeRunError(run.error).message : null,
+    errorKind: run.error || run.status === "failed" ? describeRunError(run.error).kind : null,
     retriesLeft: Math.max(0, MAX_EXTRACT_RETRIES - (await extractRetriesUsed(run.id))),
     creditsReserved: run.creditsReserved,
     ads,

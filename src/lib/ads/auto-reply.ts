@@ -139,3 +139,32 @@ export function buildAutoReply(c: ReplyContext): string | null {
       return null;
   }
 }
+
+/** Why a reply was left for Nolan (props.needsYou on `email_needs_human`). Nothing may go silently unanswered. */
+export type NeedsYouCause = "needs_human" | "ai_failed" | "review_gate_blocked" | "no_auto_reply" | "rate_limited" | "nothing_to_send" | "send_failed" | "error";
+const NEEDS_YOU_TEXT: Record<NeedsYouCause, string> = {
+  needs_human: "needs a person (refund, billing or legal)",
+  ai_failed: "AI could not classify it, so no auto-reply was sent",
+  review_gate_blocked: "the review gate blocked the drafted reply",
+  no_auto_reply: "no automatic answer for this kind of message",
+  rate_limited: "not auto-answered: the sender already got an auto-reply recently",
+  nothing_to_send: "no reply text fits this case",
+  send_failed: "the auto-reply was not sent",
+  error: "the auto-responder failed",
+};
+export function needsYouText(cause: NeedsYouCause, detail?: string | null): string {
+  return `${NEEDS_YOU_TEXT[cause]}${detail ? ` (${detail})` : ""}`.slice(0, 300);
+}
+/** Categories that are fine to leave without an answer (no person needs to look). */
+export function okUnanswered(category: ReplyCategory): boolean {
+  return category === "spam" || category === "out_of_office";
+}
+
+/** Inbox: Kly cold-email replies are AdsEvent email_replied with props.source "kly" (kly/src writes them). */
+export function replySource(props: Record<string, unknown>): "cold_email" | "web" {
+  return props.source === "kly" ? "cold_email" : "web";
+}
+/** Handled-marker key: the Resend emailId for web replies; Kly rows have none, so their event id. */
+export function replyKey(eventId: string, props: Record<string, unknown>): string {
+  return typeof props.emailId === "string" && props.emailId ? props.emailId : `event:${eventId}`;
+}

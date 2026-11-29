@@ -88,6 +88,12 @@ export function verifyConnectToken(t: string | null | undefined, secret: string,
 }
 
 /** Where the callback sends the browser. UTM params make middleware record the first touch (utm_source=jobber). */
+/** Signed-out step: sign-up, then back to the connect page. UTM on the sign-up URL so middleware attributes it to Jobber. */
+export function signupPath(token: string): string {
+  const q = new URLSearchParams({ next: connectPath(token), utm_source: "jobber", utm_medium: "integration" });
+  return `/ads/signup?${q.toString()}`;
+}
+
 export function connectPath(token: string, opts: { error?: string } = {}): string {
   const q = new URLSearchParams({ c: token, utm_source: "jobber", utm_medium: "app_marketplace", utm_campaign: "connect" });
   if (opts.error) q.set("error", opts.error.slice(0, 200));

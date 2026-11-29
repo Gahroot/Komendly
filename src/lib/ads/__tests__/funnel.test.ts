@@ -25,6 +25,19 @@ describe("classifyTouch", () => {
   });
 });
 
+describe("organic content landings", () => {
+  it("counts a no-UTM first touch on /ad-examples, /tools or /blog as content, with the page as campaign", () => {
+    expect(classifyTouch({ referrer: "google.com", landing: "/ad-examples/roofers" })).toEqual({ channel: "organic", source: "google.com", campaign: "/ad-examples/roofers", content: "(none)" });
+    expect(classifyTouch({ referrer: "bing.com", landing: "/tools/ad-maker" })).toMatchObject({ channel: "organic", campaign: "/tools/ad-maker" });
+    expect(classifyTouch({ referrer: "google.com", landing: "/blog/facebook-ads-for-roofers" })).toMatchObject({ channel: "blog", campaign: "/blog/facebook-ads-for-roofers" });
+    expect(classifyTouch({ referrer: "google.com", landing: "/pricing" })).toMatchObject({ channel: "referral", campaign: "(none)" });
+    expect(classifyTouch({ referrer: "google.com", landing: "/ad-examples-old" }).channel).toBe("referral");
+  });
+  it("UTM wins over the landing page", () => {
+    expect(classifyTouch({ utm_source: "blog", utm_campaign: "post", landing: "/ad-examples/roofers" })).toMatchObject({ channel: "blog", campaign: "post" });
+  });
+});
+
 describe("funnelBySource", () => {
   it("counts steps, rates, 30-day retention and gross profit", () => {
     const rows = funnelBySource(

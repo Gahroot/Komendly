@@ -11,6 +11,11 @@ import { findOfferUser, startFirstVideoCheckout } from "@/lib/first-video-server
 import { withSystemUtm } from "@/lib/growth/systems";
 import { discountActive, recoveryCouponParams, RECOVERY_SYSTEM, verifyResumeToken, type ResumePayload } from "@/lib/growth/checkout-recovery";
 import { ensureRecoveryCoupon } from "@/lib/growth/checkout-recovery-server";
+import { checkoutReturnUrls, launchOfferEndedTerms, launchOfferTerms, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
+import { AUTOPILOT_LAUNCH, LAUNCH_QUARTER, UNLOCK_PACK, type AdsLaunchOffer } from "@/lib/ads/billing-config";
+import { getLaunchOfferState } from "@/lib/ads/launch-offer";
+import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
+import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 
 export const dynamic = "force-dynamic";
 
@@ -43,13 +48,28 @@ async function resumeAds(p: ResumePayload, discount: boolean) {
   const ws = await prisma.adsWorkspace.findFirst({ where: { id: p.w, ownerId: p.u } });
   const user = await prisma.user.findUnique({ where: { id: p.u }, select: { email: true } });
   if (!ws || !user || ws.suspendedAt) return go("/ads/billing", p.st);
-  const { kind, key } = p.i;
+  let kind: string = p.i.kind;
+  let key = p.i.key;
+  // $97 first months: the coupon applies only while that offer is open for this workspace (both checks honour
+  // offer_extended and the one-use rule). Closed = resume the same plan at its normal price, and the checkout says so.
+  const asked = kind === "offer" ? getOffer(key) : undefined;
+  let offerEnded: AdsLaunchOffer | null = null;
+  if (asked?.couponEnv) {
+    const open = asked.key === AUTOPILOT_LAUNCH.key ? (await getAutopilotLaunchState(ws.id)).open : asked.key === LAUNCH_QUARTER.key ? (await getLaunchOfferState(ws.id)).open : false;
+    if (!open) {
+      offerEnded = asked;
+      kind = "plan";
+      key = asked.plan;
+    }
+  }
   const plan = kind === "plan" ? getPlan(key) : undefined;
   const offer = kind === "offer" ? getOffer(key) : undefined;
   const topup = kind === "topup" ? getTopup(key) : undefined;
   if (kind === "plan" && !isPlanForSale(key)) return go("/ads/pricing", p.st);
-  // The $97 Growth Autopilot first month is gated on a finished free pack + a 7-day window + one use: only the live checkout route sells it.
-  if (offer?.key === "autopilot_launch") return go("/ads/billing", p.st);
+  // Growth Autopilot founding spots are a real limit (same rule as the main checkout route).
+  if ((offer?.plan ?? plan?.key) === "autopilot" && (await foundingSpotsLeft(prisma)) <= 0) {
+    return go("/ads/billing", p.st);
+  }
   const annual = Boolean(plan) && p.i.interval === "year";
   const priceId = plan ? (annual ? annualPriceIdFor(plan) : priceIdFor(plan)) : offer ? priceIdFor(offer) : topup ? priceIdFor(topup) : null;
   if (!priceId) return go("/ads/pricing", p.st);
@@ -74,16 +94,21 @@ async function resumeAds(p: ResumePayload, discount: boolean) {
     recoveryStep: p.st,
   };
   const founding = (plan?.usageMultiple || (offer && getPlan(offer.plan)?.usageMultiple)) ? true : false;
+  // Same return pages as the main checkout route: the $9 unlock goes back to its pack.
+  const unlockRunId = topup?.key === UNLOCK_PACK.key
+    ? (await prisma.adRun.findFirst({ where: { workspaceId: ws.id, isTrial: true }, orderBy: { createdAt: "desc" }, select: { id: true } }))?.id ?? null
+    : null;
+  const launchTerms = offerEnded ? launchOfferEndedTerms(offerEnded, { withPrice: !coupon }) : !coupon && launchCoupon && offer ? launchOfferTerms(offer) : null;
   const session = await stripe.checkout.sessions.create({
     mode: recurring ? "subscription" : "payment",
     customer: customerId,
     line_items: [{ price: priceId, quantity: 1 }],
     metadata,
-    ...komendlyCheckoutText(founding ? "founding" : recurring ? "plan" : "pack"),
-    ...(recurring ? { subscription_data: { metadata } } : { payment_intent_data: { metadata } }),
+    ...komendlyCheckoutText(founding ? "founding" : recurring ? "plan" : "pack", { terms: launchTerms }),
+    ...(recurring ? { subscription_data: { metadata } } : { payment_intent_data: oneTimePaymentIntentData(metadata) }),
+    ...savedCardOptions(),
     ...(coupon ? { discounts: [{ coupon }] } : launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : {}),
-    success_url: `${appUrl()}/ads/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${appUrl()}/ads/billing?checkout=canceled`,
+    ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId }),
   });
   return session.url ? NextResponse.redirect(session.url, 303) : go("/ads/billing", p.st);
 }
