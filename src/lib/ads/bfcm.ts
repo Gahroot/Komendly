@@ -14,7 +14,7 @@ export const BFCM_STARTS_AT = new Date("2026-11-27T08:00:00.000Z");
 export const BFCM_ENDS_AT = new Date("2026-12-05T07:59:59.000Z");
 /** The deadline in words, everywhere the offer is shown. */
 export const BFCM_DEADLINE_LINE = "Ends Friday night (Dec 4, 11:59 pm PT)";
-export const BFCM_ENDED_LINE = "The Cyber Week offer ended on Friday night (Dec 4, 11:59 pm PT).";
+export const BFCM_ENDED_LINE = "The Cyber Week offer ended Friday night (Dec 4, 11:59 pm PT).";
 
 /** Extra credits on the BFCM $9 unlock: 3 + 7 = 10 credits (10 brand-new single-size ads). */
 export const BFCM_UNLOCK_BONUS_CREDITS = 7;
@@ -97,6 +97,6 @@ export function bfcmPricingLine(): string {
 }
 
 /** The BFCM $9 unlock, in words. */
-export const BFCM_UNLOCK_LINE = `Unlock the rest of your pack for ${usd(UNLOCK_PACK.priceCents)}, once, and get ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits for ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} brand-new ads (normally ${UNLOCK_PACK.credits}). No subscription.`;
+export const BFCM_UNLOCK_LINE = `Unlock the rest of your pack for ${usd(UNLOCK_PACK.priceCents)}, once. You also get ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits for ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} brand-new ads (normally ${UNLOCK_PACK.credits}). No subscription.`;
 /** True: Checkout saves the card on the Stripe customer and shows it next time; nothing is charged without the buyer. */
-export const CARD_SAVED_LINE = "Stripe keeps your card on file, so buying more later takes one tap. Nothing is charged unless you press buy.";
+export const CARD_SAVED_LINE = "Stripe keeps your card on file. Next time, you buy in one tap. We charge your card only when you press buy.";

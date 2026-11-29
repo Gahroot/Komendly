@@ -7,7 +7,7 @@ import { faqJsonLd, graph, jsonLdString } from "@/lib/seo/jsonld";
 import { SITE_URL } from "@/lib/site";
 
 const TITLE = "Integrations: ChatGPT, Claude, Shopify and AI agents";
-const DESCRIPTION = "Use Komendly where you already work: make Facebook and Instagram ads and videos from ChatGPT, Claude, Cursor, the CLI or your Shopify store, on one account.";
+const DESCRIPTION = "Use Komendly where you already work. Make Facebook and Instagram ads and videos from ChatGPT, Claude, Cursor, the CLI or your Shopify store, on one account.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -17,9 +17,9 @@ export const metadata: Metadata = {
 };
 
 const FAQ = [
-  { q: "Do I need a separate account for each integration?", a: "No. ChatGPT, Claude, Cursor, the CLI and the web app all sign in to the same Komendly account, so your plan, credits, ad packs and videos are shared everywhere." },
+  { q: "Do I need a separate account for each integration?", a: "No. ChatGPT, Claude, Cursor, the CLI and the web app all sign in to the same Komendly account. Your plan, credits, ad packs and videos work in all of them." },
   { q: "Which ad platforms does Komendly publish to?", a: "Meta only: Facebook and Instagram. From ChatGPT or Claude you can also hand the finished creatives to your own Meta Ads tool." },
-  { q: "Are the ChatGPT and Claude apps in their directories yet?", a: "They have been submitted and are waiting for review. Until they appear, you add Komendly yourself as a custom connector with one URL and a sign-in; it works the same way." },
+  { q: "Are the ChatGPT and Claude apps in their directories yet?", a: "We sent them in and they are waiting for review. Until they appear, add Komendly yourself as a custom connector with one URL and a sign-in. It works the same way." },
 ];
 
 const jsonLd = jsonLdString(graph(faqJsonLd(FAQ, `${SITE_URL}/integrations`)));
@@ -31,7 +31,7 @@ export default function IntegrationsHub() {
         kicker="Integrations"
         title="Komendly where you already work"
         also="Also called apps, connectors or plugins."
-        intro={<p>One account, every place you make ads: chat apps, coding agents, scripts and your store. Komendly makes the Facebook and Instagram ads and the videos; you pick where you ask for them.</p>}
+        intro={<p>One account for every place you make ads. Use chat apps, coding agents, scripts or your store. Komendly makes the Facebook and Instagram ads and videos. You pick where you ask for them.</p>}
         cta={<CtaButton href="/free-ads">Make my free ad pack</CtaButton>}
       />
       <Section id="list-title" title="Pick your app">
@@ -55,7 +55,7 @@ export default function IntegrationsHub() {
           <Link href="/tools" className="studio-frame block rounded-xl p-6 transition hover:brightness-110">
             <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">No sign-up</p>
             <h3 className="mt-2 font-medium text-foreground">Free ad tools</h3>
-            <p className="mt-2 text-sm text-muted-foreground">Small free tools for writing and checking ads, right in the browser.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Free tools to write and check ads in your browser.</p>
           </Link>
         </div>
         <p className="mt-6 text-sm text-muted-foreground">Prefer the browser? <Link href="/free-ads" className={LINK}>Paste your website for a free ad pack</Link>.</p>

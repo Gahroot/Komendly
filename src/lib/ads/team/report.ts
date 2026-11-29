@@ -91,7 +91,7 @@ export interface TeamReport {
 }
 
 export const LEAD_MISMATCH_REASON =
-  "The two counts can differ because Meta counts a lead when the form is sent, while we count it when Meta delivers it to us, so late deliveries, leads Meta later removes as spam, and the week's start and end can move a few.";
+  "The two counts can differ. Meta counts a lead when someone sends the form. We count it when Meta delivers it to us. So late deliveries, leads Meta later removes as spam and the week's start and end can shift the counts a little.";
 
 const inRange = (d: string, a: string, b: string) => d >= a && d <= b;
 const sum = (rows: readonly PerfDay[], k: "spendMinor" | "leads") => rows.reduce((s, r) => s + (r[k] || 0), 0);
@@ -127,21 +127,21 @@ function nextSteps(state: string, today: string, reason: string | null | undefin
       return { next: ["The team keeps checking results every day, pauses ads that waste money and brings in fresh ads each week."], needsOwner: [] };
     case "capped":
       return {
-        next: [`This month's ad budget is used up, so your ads are paused. They resume automatically on ${monthName(today, 1)} 1. If you want ads to run before then, you can raise your limit on your team page.`],
+        next: [`This month's ad budget is used up, so your ads are on pause. They resume on their own on ${monthName(today, 1)} 1. Want ads to run before then? Raise your limit on your team page.`],
         needsOwner: [],
       };
     case "paused":
-      return { next: ["Your ads are paused. Press Resume on your team page when you want the team to start again."], needsOwner: [] };
+      return { next: ["Your ads are on pause. Press Resume on your team page when you want the team to start again."], needsOwner: [] };
     case "stopped":
-      return { next: ["The team has stopped and your ads stay paused."], needsOwner: [] };
+      return { next: ["The team stopped. Your ads stay paused."], needsOwner: [] };
     case "needs_reconnect":
       return {
-        next: ["Nothing changes in your ad account until Meta is reconnected. Your monthly limit still holds."],
-        needsOwner: [reason?.trim() || "Meta is disconnected. Reconnect it on your team page so the team can keep working."],
+        next: ["Your ad account stays as it is until you reconnect Meta. Your monthly limit still holds."],
+        needsOwner: [reason?.trim() || "Your Meta connection is off. Reconnect it on your team page so the team can keep working."],
       };
     case "blocked":
       return {
-        next: ["The team launches as soon as the issue below is fixed. It checks again every 15 minutes."],
+        next: ["The team launches as soon as you fix the issue below. It checks again every 15 minutes."],
         needsOwner: [reason?.trim() || "Something in your Meta account needs attention. Open your team page to see what."],
       };
     default:
@@ -215,7 +215,7 @@ export function teamReportParagraphs(r: TeamReport): string[] {
   out.push(r.claim);
 
   if (r.did.length) out.push(`What the team did this week: ${r.did.map((g) => `${g.label}: ${g.lines.join(" ")}`).join(" ")}`);
-  else out.push("What the team did this week: no team actions were recorded.");
+  else out.push("What the team did this week: no team actions logged.");
   out.push(`What's next: ${r.next.join(" ")}`);
   if (r.needsOwner.length) out.push(`Needs you: ${r.needsOwner.join(" ")}`);
   return out;

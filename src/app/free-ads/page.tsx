@@ -21,7 +21,7 @@ import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 // Buyers are mostly owners aged 35-64 on phones in the Facebook app: big type, real proof up top, one field.
 export const metadata: Metadata = {
   title: `Free Ad Pack: ${FREE_TRIAL_ADS} ready-to-run ads from your website`,
-  description: `Paste your website. Get ${FREE_TRIAL_ADS} ready-to-run ads free, in minutes. No card, no designer, no prompts.`,
+  description: `Paste your website. Get ${FREE_TRIAL_ADS} ready-to-run ads free, in minutes. No card. No designer. No prompts.`,
   alternates: { canonical: "/free-ads" },
   openGraph: { title: "Free Ad Pack: ads from your website", description: `A pack of ready-to-run ads from your website. ${FREE_TRIAL_ADS} are free, no card.`, url: "/free-ads" },
 };
@@ -37,9 +37,9 @@ const MAX = {
 
 const STACK = [
   { what: `${FREE_TRIAL_ADS} ready-to-post ads for your social feeds, free`, worth: "Freelancers charge $15-60 per ad" },
-  { what: "The rest of the pack, including an animated video ad", worth: `Unlock it once for $${UNLOCK_PACK.priceCents / 100}, or with any plan` },
-  { what: "The words for every ad, written for your customers", worth: "Headlines and text pulled from your own website" },
-  { what: "Your logo and colours, taken from your site", worth: "Every ad looks like your business, not a template" },
+  { what: "The rest of the pack, with an animated video ad", worth: `Unlock it once for $${UNLOCK_PACK.priceCents / 100}, or with any plan` },
+  { what: "The words for every ad, written for your customers", worth: "Headlines and text from your own website" },
+  { what: "Your logo and colors, from your site", worth: "Every ad looks like your business, not a template" },
 ];
 
 // Local and service businesses only: that's who clicks our ads. Only ads showing Max's real lighting jobs (ad-4's stock house photo was dropped).
@@ -49,16 +49,16 @@ const SAMPLES = [
 ];
 
 const STEPS = [
-  { n: "1", t: "Paste your website", d: "Just the address. Nothing to fill in, no design files." },
-  { n: "2", t: "Check what we found", d: "Your customers, your offer and what they care about, taken from your site. Fix anything in seconds." },
-  { n: "3", t: "Download your ads", d: "Your first ad shows up in about 2 minutes. We also email you when they're all ready." },
+  { n: "1", t: "Paste your website", d: "Only the address. No forms, no design files." },
+  { n: "2", t: "Check what we found", d: "We pull your customers, your offer and what they care about from your site. Fix anything in seconds." },
+  { n: "3", t: "Download your ads", d: "Your first ad shows up in about 2 minutes. We email you when they're all ready." },
 ];
 
 const FAQ = [
-  { q: "Is it really free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You only pay if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
+  { q: "Is it free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You pay only if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
   { q: "Do I need to be good with computers?", a: "No. If you can type your website address, you can do this. We do the design and the writing." },
-  { q: "Why only one per business?", a: "Each pack runs real image and video generation, so it's one free pack per business, per device and per email." },
-  { q: "Where can I run the ads?", a: "Anywhere you advertise. They're made in the 4:5 feed size, and they're yours to use." },
+  { q: "Why only one per business?", a: "Each pack makes real images and video. So you get one free pack per business, device and email." },
+  { q: "Where can I run the ads?", a: "Anywhere you advertise. They come in the 4:5 feed size. They're yours to use." },
   { q: "What if I upgrade and don't like it?", a: "Paid plans come with a 30-day money-back guarantee on your first payment. Ask and we refund it." },
 ];
 
@@ -114,9 +114,9 @@ export default function FreeAdsPage() {
           <FreeAdsHeroText
             h1Id="offer-title"
             h1ClassName="font-display mt-3 text-balance text-[2.4rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-6xl"
-            headline={`Customers asking for quotes, without you running Facebook ads. Start by seeing ${FREE_TRIAL_ADS} ads, free.`}
+            headline={`Customers asking for quotes, without you running Facebook ads. First, see ${FREE_TRIAL_ADS} free ads.`}
             subClassName="mt-3 max-w-xl text-pretty text-lg text-foreground/90 sm:text-xl"
-            sub="For local businesses. Paste your website: your ads are ready in minutes, made from your own logo and colors. Like them? We run them on Facebook and Instagram and email you the leads."
+            sub="For local businesses. Paste your website. Your ads are ready in minutes, with your own logo and colors. Like them? We run them on Facebook and Instagram and email you the leads."
           />
           <div id="start" className="mt-5 flex w-full justify-center"><Cta id="hero" /></div>
           <div className="mt-4 flex w-full justify-center sm:mt-8"><MaxQuote /></div>
@@ -125,7 +125,7 @@ export default function FreeAdsPage() {
 
         <section className="mx-auto max-w-3xl px-4 pb-16 sm:px-6" aria-labelledby="examples-title">
           <h2 id="examples-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Max&apos;s ads, made from his website</h2>
-          <p className="mt-2 text-lg text-foreground/90">{MAX.business} installs outdoor lighting. These came straight out of Komendly, untouched.</p>
+          <p className="mt-2 text-lg text-foreground/90">{MAX.business} installs outdoor lighting. These are straight from Komendly. No edits.</p>
           <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
             {SAMPLES.map((s) => (
               <div key={s.src} className="studio-frame rounded-xl p-1.5 sm:p-2">

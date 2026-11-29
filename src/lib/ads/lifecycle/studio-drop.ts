@@ -324,7 +324,7 @@ export function studioFallbackCopy(ctx: StudioCopyContext, now: Date): EmailCopy
       return {
         subject,
         preheader: "No deadline on it. Here's an easy first idea anyway.",
-        paragraphs: [hi, "Honest truth: your free Ozzy Studio video never expires. No countdown, no catch.", "But the easiest first one takes a minute: ask me for a 15-second promo from your website, and see what comes back.", `Know someone who'd like one too? Give a friend ${STUDIO_INVITE.friendFreeVideos} free videos from Studio, and you get ${STUDIO_INVITE.senderRewardVideos} more when they join.`],
+        paragraphs: [hi, "Good news: your free Ozzy Studio video never expires. No countdown, no catch.", "But the easiest first one takes a minute: ask me for a 15-second promo from your website, and see what comes back.", `Know someone who'd like one too? Give a friend ${STUDIO_INVITE.friendFreeVideos} free videos from Studio, and you get ${STUDIO_INVITE.senderRewardVideos} more when they join.`],
         ctaLabel: "Use my free video",
       };
     case "studio_ready":
@@ -375,7 +375,7 @@ export function studioFallbackCopy(ctx: StudioCopyContext, now: Date): EmailCopy
       return {
         subject,
         preheader: "Your friend joined Ozzy Studio. Your extra video is in.",
-        paragraphs: [hi, `A friend you invited just joined Ozzy Studio, so I added ${STUDIO_INVITE.senderRewardVideos} free video to your account. You have ${ctx.freeVideosLeft} free video${ctx.freeVideosLeft === 1 ? "" : "s"} now.`, `Keep sharing your invite: each friend gets ${STUDIO_INVITE.friendFreeVideos} free videos, and you get one more when they join (up to ${STUDIO_INVITE.maxRewardsPerMonth} a month).`],
+        paragraphs: [hi, `A friend you invited joined Ozzy Studio, so I added ${STUDIO_INVITE.senderRewardVideos} free video to your account. You have ${ctx.freeVideosLeft} free video${ctx.freeVideosLeft === 1 ? "" : "s"} now.`, `Keep sharing your invite: each friend gets ${STUDIO_INVITE.friendFreeVideos} free videos, and you get one more when they join (up to ${STUDIO_INVITE.maxRewardsPerMonth} a month).`],
         ctaLabel: "Make a video",
       };
   }

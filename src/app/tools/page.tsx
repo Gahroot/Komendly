@@ -36,7 +36,7 @@ export default async function ToolsHub() {
         <header className="mx-auto max-w-3xl pt-8 text-center sm:pt-14">
           <div className="flex justify-center"><Breadcrumbs items={[{ name: "Home", href: "/" }, { name: "Free tools" }]} /></div>
           <h1 className="font-display mt-5 text-balance text-[2.3rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-6xl">Free ad tools for small businesses</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-muted-foreground sm:text-lg">No sign-up, no card. Real results right on the page.</p>
+          <p className="mx-auto mt-5 max-w-2xl text-muted-foreground sm:text-lg">No sign-up, no card. See real results on the page.</p>
         </header>
         {on ? (
           <div className="mx-auto mt-12 max-w-4xl space-y-12">
@@ -58,7 +58,7 @@ export default async function ToolsHub() {
           ))}
           </div>
         ) : (
-          <p className="mx-auto mt-12 max-w-xl text-center text-muted-foreground">Our free tools are taking a short break. Back soon! Meanwhile, Ozzy can still make you free ads from your website.</p>
+          <p className="mx-auto mt-12 max-w-xl text-center text-muted-foreground">Our free tools are on a short break. Back soon! Ozzy can still make you free ads from your website.</p>
         )}
         <div className="mx-auto max-w-4xl"><section className="mt-14" aria-labelledby="more-title">
             <h2 id="more-title" className="font-display text-2xl font-medium">Planning and resources</h2>
@@ -72,7 +72,7 @@ export default async function ToolsHub() {
             </ul>
           </section></div>
         <section className="mx-auto mt-16 max-w-3xl text-center" aria-labelledby="full-title">
-          <h2 id="full-title" className="font-display text-2xl font-medium sm:text-3xl">Want finished ads, not just words?</h2>
+          <h2 id="full-title" className="font-display text-2xl font-medium sm:text-3xl">Want finished ads, not only words?</h2>
           <p className="mt-3 text-muted-foreground">Paste your website and Ozzy makes 10 ready-to-run Facebook &amp; Instagram ads plus an animated one, free.</p>
           <div className="mt-6"><MakeYoursUrlBox href={toolCtaHref("hub", "url_box")} /></div>
           

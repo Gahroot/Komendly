@@ -46,7 +46,7 @@ function CheckoutSuccessContent() {
     ran.current = true;
     if (!sessionId) {
       setStatus("error");
-      setError("No checkout session found.");
+      setError("We can't find your checkout session.");
       return;
     }
 
@@ -92,7 +92,7 @@ function CheckoutSuccessContent() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ userId: user.id }),
           });
-          if (!login.ok) throw new Error("Payment confirmed, but we couldn't sign you in. Please sign in with your email and password.");
+          if (!login.ok) throw new Error("We got your payment, but we couldn't sign you in. Please sign in with your email and password.");
         }
 
         const hasDraft = loadDraft() !== null;
@@ -136,7 +136,7 @@ function CheckoutSuccessContent() {
             <>
               <h1 className="font-display text-2xl font-medium">We hit a snag</h1>
               <p className="mt-2 text-sm text-muted-foreground">{error}</p>
-              <p className="mt-2 text-xs text-muted-foreground">If you were charged, your videos are safe: they&apos;re added as soon as Stripe confirms.</p>
+              <p className="mt-2 text-xs text-muted-foreground">If Stripe charged you, your videos are safe. We add them as soon as Stripe confirms.</p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 <Link href="/login" className="spellbar__cta inline-flex h-11 items-center rounded-2xl px-5 font-semibold">Sign in</Link>
                 <Link href="/pricing" className="inline-flex h-11 items-center rounded-2xl border border-border px-5 font-medium hover:bg-accent">Back to pricing</Link>

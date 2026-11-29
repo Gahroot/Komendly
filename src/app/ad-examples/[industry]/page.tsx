@@ -60,8 +60,8 @@ function indexable(ads: number, samples: number, trade: TradePage | null): boole
 
 function description(i: Industry, count: number): string {
   return count > 0
-    ? `${count} real Facebook and Instagram ${count === 1 ? "ad" : "ads"} made by ${i.plural}, with what each one does well, hooks and offers that fit, and a free way to make your own.`
-    : `Real Facebook and Instagram ads made by ${i.plural}, with what to show, hooks and offers that fit, and a free way to make your own.`;
+    ? `${count} real Facebook and Instagram ${count === 1 ? "ad" : "ads"} made by ${i.plural}. See what each one does well, the hooks and offers that fit, and make your own free.`
+    : `Real Facebook and Instagram ads made by ${i.plural}. See what to show, the hooks and offers that fit, and make your own free.`;
 }
 
 function relatedPosts(i: Industry): BlogPostMeta[] {
@@ -149,7 +149,7 @@ export default async function IndustryPage({ params }: PageProps) {
           ) : trade ? (
             <div>
               <h2 className="font-display text-2xl font-medium tracking-[-0.02em] sm:text-3xl">3 example {trade.playbook.term} ads to adapt</h2>
-              <p className="mt-3 max-w-3xl text-sm text-muted-foreground">Example ads written by Ozzy, Komendly&apos;s AI ad maker, as templates. They aren&apos;t real companies or customer ads and claim no results: fill in the brackets with your business, town, offer and a real review.</p>
+              <p className="mt-3 max-w-3xl text-sm text-muted-foreground">Ozzy, Komendly&apos;s AI ad maker, wrote these example ads as templates. They aren&apos;t real companies or customer ads, and they claim no results. Fill in the brackets with your business, town, offer and a real review.</p>
               <ul className="mt-6 grid gap-5 md:grid-cols-3">{trade.examples.map((a) => <TemplateAdCard key={a.business} ad={a} />)}</ul>
             </div>
           ) : (
@@ -172,7 +172,7 @@ export default async function IndustryPage({ params }: PageProps) {
               <div>
                 <h2 className="font-display text-2xl font-medium tracking-[-0.02em] sm:text-3xl">Offers that work</h2>
                 <Bullets items={pb.offers} />
-                <p className="mt-3 text-sm text-muted-foreground">Only advertise offers you really run, say what&apos;s included and give them an end date.</p>
+                <p className="mt-3 text-sm text-muted-foreground">Advertise only real offers you run. Say what&apos;s included and give each one an end date.</p>
               </div>
               <div>
                 <h2 className="font-display text-2xl font-medium tracking-[-0.02em] sm:text-3xl">What to show</h2>
@@ -215,7 +215,7 @@ export default async function IndustryPage({ params }: PageProps) {
               ))}
             </ul>
             <h2 className="font-display mt-16 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">More {i.singular} ad templates</h2>
-            <p className="mt-3 text-sm text-muted-foreground">Example ads written by Ozzy as templates: not real companies or customer ads, and no results claimed. Swap in your business, town, offer and photos.</p>
+            <p className="mt-3 text-sm text-muted-foreground">Ozzy wrote these example ads as templates. They aren&apos;t real companies or customer ads, and they claim no results. Swap in your business, town, offer and photos.</p>
             <ul className="mt-6 grid gap-5 sm:grid-cols-2">
               {content.samples.map((a, n) => <TemplateAdCard key={n} ad={templatizeSample(a)} />)}
             </ul>

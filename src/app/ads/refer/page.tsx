@@ -35,7 +35,7 @@ export default async function ReferPage() {
     `You get ${REFERRER_REWARD_CREDITS} ad credits when their free ads finish.`,
     `Credits expire ${REWARD_EXPIRY_DAYS} days after you earn them.`,
     `Rewards count for up to ${MONTHLY_REWARD_CAP} friends a month.`,
-    `${FREE_MONTH_AFTER} rewarded friends earn a free month of Starter. It needs a card and continues at ${starterPrice}/month unless you cancel.`,
+    `${FREE_MONTH_AFTER} rewarded friends earn a free month of Starter. It needs a card. It renews at ${starterPrice}/month until you cancel.`,
   ];
 
   return (
@@ -128,7 +128,7 @@ export default async function ReferPage() {
           <ul className="mt-3 grid gap-2.5 text-sm text-muted-foreground sm:grid-cols-2">
             {rules.map((r) => <li key={r} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" aria-hidden />{r}</li>)}
           </ul>
-          <p className="mt-4 text-xs text-muted-foreground">Signing up yourself, from the same company email domain, device or network doesn&apos;t count.</p>
+          <p className="mt-4 text-xs text-muted-foreground">Your own sign-ups don&apos;t count. That includes your company email domain, device or network.</p>
         </section>
       </main>
     </div>

@@ -16,7 +16,7 @@ export const CYBER_WEEK_LAST_DAY = {
 };
 
 /** The deadline in words; must match BFCM_ENDS_AT in Los Angeles time (tested). */
-export const CYBER_WEEK_DEADLINE_WORDS = "Friday, Dec 4, at 11:59 pm PT";
+export const CYBER_WEEK_DEADLINE_WORDS = "11:59 pm PT (Friday, Dec 4)";
 
 /** Inside the send window and the offer is still live (hard guard: never after BFCM_ENDS_AT). */
 export function cyberWeekWindowOpen(now: Date): boolean {
@@ -49,8 +49,8 @@ export function cyberWeekEmail(i: CyberWeekEmailInput): { subject: string; text:
   const brand = i.brandName?.trim() || null;
   const ads =
     i.variant === "ready"
-      ? [`Your free ads${brand ? ` for ${brand}` : ""} are ready. They are waiting for you here:`, i.url, "", `Here is the Cyber Week bonus. ${BFCM_UNLOCK_LINE}`]
-      : ["You have not made your free ads yet. There is still time. Paste your website, and we make the ads for you. Start here:", i.url, "", `Here is the Cyber Week bonus. When your free ads are done: ${BFCM_UNLOCK_LINE}`];
+      ? [`Your free ads${brand ? ` for ${brand}` : ""} are ready. They're waiting for you here:`, i.url, "", `Here is the Cyber Week bonus. ${BFCM_UNLOCK_LINE}`]
+      : ["There's still time to make your free ads. Paste your website and we make them for you. Start here:", i.url, "", `Here is the Cyber Week bonus for when your free ads are done. ${BFCM_UNLOCK_LINE}`];
   return {
     subject: "Cyber Week ends tonight",
     text: [
@@ -60,7 +60,7 @@ export function cyberWeekEmail(i: CyberWeekEmailInput): { subject: string; text:
       "",
       ...ads,
       "",
-      `It ends tonight, ${CYBER_WEEK_DEADLINE_WORDS}. After that, the bonus is gone.`,
+      `It ends tonight at ${CYBER_WEEK_DEADLINE_WORDS}. After that, the bonus is gone.`,
       "",
       "Got a question? Hit reply. I read and answer each one myself.",
       "",

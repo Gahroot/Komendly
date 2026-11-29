@@ -26,7 +26,7 @@ export default async function AgencyPage() {
           <p className="max-w-2xl text-sm text-muted-foreground">Every client brand in one place: latest pack, approval, credits used and the one thing to do next. Add a client by making a pack for their website on <Link className="underline" href="/ads/start">the start page</Link>.</p>
         </div>
         {view.rows.length === 0 ? (
-          <Card><CardContent className="py-8 text-sm text-muted-foreground">No clients yet. Make a pack for a client&apos;s website and they&apos;ll appear here.</CardContent></Card>
+          <Card><CardContent className="py-8 text-sm text-muted-foreground">No clients yet. Make a pack for a client&apos;s website to add them here.</CardContent></Card>
         ) : (
           <AgencyBoard rows={view.rows} due={view.due} credits={view.credits} dropCost={view.dropCost} unlimited={view.unlimited} pooled30d={view.pooled30d} />
         )}

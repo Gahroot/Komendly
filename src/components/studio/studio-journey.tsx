@@ -6,8 +6,8 @@ import type { OzzyExpression, OzzyForm, OzzyMotion } from "@/components/ozzy/typ
 import { cn } from "@/lib/utils";
 
 const STEPS: { n: string; title: string; text: string; form: OzzyForm; expression: OzzyExpression; motion: OzzyMotion }[] = [
-  { n: "01", title: "Paste your website", text: "Ozzy reads it like a strategist: who you sell to, your offer, the pains your customers describe and your brand kit", form: "explorer", expression: "focused", motion: "scan" },
-  { n: "02", title: "Check his notes", text: "You get 30 seconds to see exactly what he found. Fix anything that's off, or send him back for another look", form: "classic", expression: "focused", motion: "nod" },
+  { n: "01", title: "Paste your website", text: "Ozzy reads it like a strategist. He finds who you sell to, your offer, your customers' pains and your brand kit", form: "explorer", expression: "focused", motion: "scan" },
+  { n: "02", title: "Check his notes", text: "You get 30 seconds to check what he found. Fix anything that's off, or send him back for another look", form: "classic", expression: "focused", motion: "nod" },
   { n: "03", title: "Get export-ready ads", text: "10 on-brand static ads and an animated ad, each on a different angle. Your first ad lands in under 3 minutes", form: "creator", expression: "focused", motion: "type" },
 ];
 const DWELL_MS = 3800;
@@ -38,7 +38,7 @@ export function StudioJourney() {
     <section ref={ref} className="relative mx-auto max-w-6xl px-4 py-24 sm:px-6 md:py-32" aria-labelledby="journey-title" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
       <div className="max-w-2xl space-y-3">
         <p className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--studio-gold)]">How it works</p>
-        <h2 id="journey-title" className="font-display text-4xl font-medium tracking-[-0.02em] sm:text-6xl">From a link to a launch in three moves</h2>
+        <h2 id="journey-title" className="font-display text-4xl font-medium tracking-[-0.02em] sm:text-6xl">From your website to ready ads in three steps</h2>
       </div>
 
       <div className="relative mt-14 md:mt-20">

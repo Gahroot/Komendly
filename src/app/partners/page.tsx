@@ -22,22 +22,22 @@ const T = PARTNER_TERMS;
 const MIN = formatCents(T.minPayoutCents);
 
 const WHO = [
-  { icon: Palette, t: "Web designers", d: "You just launched their site. Now they ask how to get people to it. Hand them ads that match the site you built." },
-  { icon: PenTool, t: "Freelancers", d: "Marketers, copywriters, social media managers. Give clients fresh creative every month without designing it yourself." },
-  { icon: Briefcase, t: "Small agencies", d: "Serve small-business clients whose budgets don't stretch to a designer for every ad. Add a recurring line without adding headcount." },
+  { icon: Palette, t: "Web designers", d: "You launched their site. Now they ask how to get people to it. Hand them ads that match the site you built." },
+  { icon: PenTool, t: "Freelancers", d: "Marketers, copywriters, social media managers. Give clients fresh ads every month. You design none of them." },
+  { icon: Briefcase, t: "Small agencies", d: "Serve small-business clients on small budgets. Add monthly income with no new hires." },
 ];
 
 const DEAL = [
   `${T.commissionPct}% of everything your referrals pay, for ${T.commissionMonths} months`,
-  `${T.demoGiftsPerMonth} free demo packs every month: 3 ads made from a client's own website, before they spend a cent`,
-  "Your own free ad pack, so you know the product inside out",
+  `${T.demoGiftsPerMonth} free demo packs every month: 3 ads from a client's own website, before they pay a cent`,
+  "Your own free ad pack, so you learn the product first",
   "Your clients get a bigger free trial through your link",
   "A dashboard with clicks, sign-ups, paying clients and payouts",
 ];
 
 const STEPS = [
   { t: "Apply in 2 minutes", d: "Tell us about your clients. We review every application, usually within 2 business days." },
-  { t: "Show a client their own ads", d: "Paste their website into a demo pack. Ozzy makes 3 ads from it and you send them the link. It does the selling for you." },
+  { t: "Show a client their own ads", d: "Paste their website into a demo pack. Ozzy makes 3 ads from it. You send them the link. The ads do the selling." },
   { t: "Earn every month they pay", d: `They sign up through your link. You get ${T.commissionPct}% of each payment for ${T.commissionMonths} months, paid monthly.` },
 ];
 
@@ -48,12 +48,12 @@ const SAMPLES = [
 ];
 
 const FAQ = [
-  { q: "How and when do I get paid?", a: `Monthly, via PayPal or Wise. A commission becomes payable once the payment is past our ${T.refundWindowDays}-day refund window, and we pay out once your balance reaches ${MIN}. Anything under ${MIN} rolls over to the next month.` },
-  { q: "What counts as a referral?", a: `Anyone who signs up within ${T.attributionDays} days of clicking your link. If someone clicked another partner's link first, the first referral wins.` },
-  { q: "What do I earn on?", a: `Every subscription payment (including founding first months) and every credit pack your referral buys, for ${T.commissionMonths} months from their sign-up. Refunded payments don't earn commission.` },
-  { q: "Can I refer myself or my own business?", a: "No. Self-referrals and referrals of your own company aren't eligible. Your partner account comes with its own free pack instead." },
-  { q: "What are demo packs?", a: `Each month you can make ${T.demoGiftsPerMonth} free packs of 3 ads from any client's website and send them a private link. They see their own brand in real ads before they sign up.` },
-  { q: "Do I need to manage my clients' accounts?", a: "No. Clients run their own studio. You can help them if you like, but you're paid either way." },
+  { q: "How and when do I get paid?", a: `Monthly, by PayPal or Wise. A commission is yours once the payment clears our ${T.refundWindowDays}-day refund window. We pay out when your balance reaches ${MIN}. Anything under ${MIN} rolls over to next month.` },
+  { q: "What counts as a referral?", a: `Anyone who signs up within ${T.attributionDays} days of clicking your link. If they clicked another partner's link first, that partner wins.` },
+  { q: "What do I earn on?", a: `Every subscription payment (including founding first months) and every credit pack your referral buys, for ${T.commissionMonths} months from their sign-up. Refunded payments earn no commission.` },
+  { q: "Can I refer myself or my own business?", a: "No. You can't refer yourself or your own company. Your partner account gets its own free pack instead." },
+  { q: "What are demo packs?", a: `Each month you make ${T.demoGiftsPerMonth} free packs of 3 ads from any client's website. You send each client a private link. They see their own brand in real ads before they sign up.` },
+  { q: "Do I need to manage my clients' accounts?", a: "No. Clients run their own studio. Help them if you like. You get paid either way." },
 ];
 
 function ApplyCta({ className = "" }: { className?: string }) {
@@ -80,7 +80,7 @@ export default function PartnersPage() {
               Your clients need ads. Earn {T.commissionPct}% when they get them from Komendly.
             </h1>
             <p className="mt-5 max-w-xl text-pretty text-base text-muted-foreground sm:text-lg md:mx-0 mx-auto">
-              For web designers, freelancers and small agencies. Show a client ads made from their own website in minutes, and earn {T.commissionPct}% of what they pay for {T.commissionMonths} months.
+              For web designers, freelancers and small agencies. Show a client ads made from their own website in minutes. Earn {T.commissionPct}% of what they pay for {T.commissionMonths} months.
             </p>
             <ApplyCta className="mt-8 md:items-start" />
           </div>
@@ -106,7 +106,7 @@ export default function PartnersPage() {
         </section>
 
         <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6" aria-labelledby="who-title">
-          <h2 id="who-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Made for people with small-business clients</h2>
+          <h2 id="who-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">For people with small-business clients</h2>
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             {WHO.map((w) => (
               <div key={w.t} className="rounded-xl border border-border p-5">
@@ -128,14 +128,14 @@ export default function PartnersPage() {
             </ul>
           </div>
           <div>
-            <h2 className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">The pitch writes itself</h2>
+            <h2 className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Clients see their own ads first</h2>
             <p className="mt-2 text-sm text-muted-foreground">Demo packs show clients ads built from their own site. Real examples:</p>
             <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
               {SAMPLES.map((s) => (
                 <div key={s.src} className="studio-frame rounded-lg p-1"><Image src={s.src} alt={s.alt} width={s.w} height={s.h} sizes="(min-width: 768px) 16vw, 30vw" className="h-auto w-full rounded" /></div>
               ))}
             </div>
-            <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"><Gift className="size-4 shrink-0 text-[var(--studio-gold)]" aria-hidden />{T.demoGiftsPerMonth} demo packs a month, free, on us.</p>
+            <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"><Gift className="size-4 shrink-0 text-[var(--studio-gold)]" aria-hidden />{T.demoGiftsPerMonth} free demo packs a month.</p>
           </div>
         </section>
 
@@ -153,8 +153,8 @@ export default function PartnersPage() {
         </section>
 
         <section id="earnings" className="mx-auto max-w-3xl px-4 pb-16 sm:px-6" aria-labelledby="earn-title">
-          <h2 id="earn-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">What it can add up to</h2>
-          <p className="mt-2 text-sm text-muted-foreground">Examples at our current list prices, not a promise of earnings.</p>
+          <h2 id="earn-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">What you can earn</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Examples use our current list prices. They are not a promise of earnings.</p>
           <ul className="mt-6 divide-y divide-border rounded-xl border border-border">
             {examples.map((e) => (
               <li key={`${e.clients}-${e.plan}`} className="flex flex-wrap items-baseline justify-between gap-2 p-4">

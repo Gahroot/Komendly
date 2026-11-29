@@ -29,7 +29,7 @@ export default async function LongestRunningHub() {
         <article className="mx-auto max-w-3xl pt-8 sm:pt-14">
           <Breadcrumbs items={[{ name: "Home", href: "/" }, { name: "Ad examples", href: "/ad-examples" }, { name: "Longest-running ads" }]} />
           <h1 className="font-display mt-5 text-balance text-[2.2rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-5xl">Longest-running local service ads by trade</h1>
-          <p className="mt-5 text-muted-foreground sm:text-lg">Still-active ads with the earliest start dates in the public Meta Ad Library, per trade. Data collected {r.collectedOn} by Komendly; updated monthly. Numbers behind them: <Link href={ADLIB_REPORT_PATH} className="text-[var(--studio-gold)] hover:underline">State of Local Service Meta Ads</Link>.</p>
+          <p className="mt-5 text-muted-foreground sm:text-lg">Still-active ads with the earliest start dates in the public Meta Ad Library, per trade. Komendly collected this data {r.collectedOn} and updates it monthly. The numbers behind them: <Link href={ADLIB_REPORT_PATH} className="text-[var(--studio-gold)] hover:underline">State of Local Service Meta Ads</Link>.</p>
           <ul className="mt-10 grid gap-3 sm:grid-cols-2">
             {r.leaderboards.map((l) => (
               <li key={l.slug}><Link href={leaderboardPath(l.slug)} className="block rounded-xl border border-border p-4 hover:border-[var(--studio-gold)]"><span className="font-semibold">{l.label}</span><span className="mt-1 block text-sm text-muted-foreground">n = {l.advertisers} · median ad age {l.medianDays} days</span></Link></li>

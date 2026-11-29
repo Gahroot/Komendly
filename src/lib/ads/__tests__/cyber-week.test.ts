@@ -69,13 +69,13 @@ describe("cyber_week_last_day copy", () => {
   it("deadline words match BFCM_ENDS_AT in Los Angeles", () => {
     const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(BFCM_ENDS_AT);
     expect(f).toBe("Friday, Dec 4, 11:59 PM");
-    expect(CYBER_WEEK_DEADLINE_WORDS).toBe("Friday, Dec 4, at 11:59 pm PT");
+    expect(CYBER_WEEK_DEADLINE_WORDS).toBe("11:59 pm PT (Friday, Dec 4)");
   });
   for (const variant of ["ready", "start"] as const) {
     it(`${variant}: subject, deadline, numbers, link, reply line, sign-off, unsubscribe`, () => {
       const e = cyberWeekEmail({ ...base, variant });
       expect(e.subject).toBe("Cyber Week ends tonight");
-      expect(e.text).toContain("It ends tonight, Friday, Dec 4, at 11:59 pm PT.");
+      expect(e.text).toContain("It ends tonight at 11:59 pm PT (Friday, Dec 4).");
       expect(e.text).toContain(`$${UNLOCK_PACK.priceCents / 100}`);
       expect(e.text).toContain(`get ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits`);
       expect(e.text).toContain(`(normally ${UNLOCK_PACK.credits})`);
@@ -89,6 +89,6 @@ describe("cyber_week_last_day copy", () => {
   }
   it("ready names the brand; start says how to make the free ads", () => {
     expect(cyberWeekEmail({ ...base, variant: "ready" }).text).toContain("Your free ads for Acme are ready.");
-    expect(cyberWeekEmail({ ...base, variant: "start", brandName: null }).text).toContain("You have not made your free ads yet.");
+    expect(cyberWeekEmail({ ...base, variant: "start", brandName: null }).text).toContain("There's still time to make your free ads.");
   });
 });

@@ -67,12 +67,12 @@ export function OfferDownloadModal({ runId, bonus, offerOpen, remainingMs, locke
             </div>
             {offerOpen ? (
               <>
-                <p className="text-sm text-muted-foreground">Or keep them coming: fresh ads from your website every week, and a coach that tells you what&apos;s working.</p>
+                <p className="text-sm text-muted-foreground">Or keep them coming. Get fresh ads from your website every week. A coach tells you what&apos;s working.</p>
                 <LaunchQuarterCard placement="post_download" bonus={bonus} remainingMs={remainingMs} runId={runId} />
               </>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Or keep them coming: fresh ads from your website every week, and a coach that tells you what&apos;s working.{" "}
+                Or keep them coming. Get fresh ads from your website every week. A coach tells you what&apos;s working.{" "}
                 <Link href="/ads/billing" className="font-medium text-foreground underline-offset-4 hover:underline">See Ozzy Ad Department</Link>
               </p>
             )}
@@ -81,7 +81,7 @@ export function OfferDownloadModal({ runId, bonus, offerOpen, remainingMs, locke
           <>
             <DialogTitle>Downloaded. Want fresh ads every week?</DialogTitle>
             <DialogDescription>
-              Ozzy Ad Department is the do-it-yourself option: fresh ads from your own website every week and a coach for what&apos;s working; you post them yourself{bonus?.locked ? ". It also unlocks your bonus ads now" : ""}.
+              Ozzy Ad Department is the do-it-yourself option. You get fresh ads from your own website every week and a coach for what&apos;s working. You post them yourself.{bonus?.locked ? " It also unlocks your bonus ads now." : ""}
             </DialogDescription>
             <LaunchQuarterCard placement="post_download" bonus={bonus} remainingMs={remainingMs} runId={runId} />
           </>

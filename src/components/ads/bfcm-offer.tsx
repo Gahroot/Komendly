@@ -83,7 +83,7 @@ export function BfcmOffer({ state, placement, showAnnual = false }: { state: Bfc
               <div key={v.plan} className="flex flex-col gap-2 rounded-xl border bg-background p-4">
                 <p className="font-semibold">{v.name}, yearly</p>
                 <p className="text-2xl font-semibold">{v.price}<span className="text-sm font-normal text-muted-foreground"> for 12 months</span></p>
-                <p className="text-sm text-muted-foreground">12 monthly payments would be {v.twelveMonthly}. You keep {v.saving}.</p>
+                <p className="text-sm text-muted-foreground">12 monthly payments cost {v.twelveMonthly}. You keep {v.saving}.</p>
                 <ul className="space-y-1 text-sm">
                   {v.bonuses.map((b) => <li key={b} className="flex gap-1.5"><Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />{b}</li>)}
                 </ul>

@@ -11,7 +11,7 @@ export function StudioGallery() {
       <div className="max-w-xl space-y-3">
         <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Real output</p>
         <h2 id="gallery-title" className="font-display text-4xl font-medium tracking-[-0.02em] sm:text-5xl">Ads that sound like your customers</h2>
-        <p className="text-muted-foreground">Ozzy listens for the words your customers already use, then builds the ad around them. Here&apos;s one run, start to finish</p>
+        <p className="text-muted-foreground">Ozzy finds the words your customers already use. Then he builds the ad around them. Here&apos;s one run, start to finish</p>
       </div>
       <div className="mt-12"><StudioWorkshop /></div>
       <h3 className="font-display mt-20 text-2xl font-medium tracking-[-0.01em] sm:text-3xl">More real output</h3>

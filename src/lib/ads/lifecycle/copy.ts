@@ -236,14 +236,14 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
       return {
         subject: `Your Komendly code: ${ctx.code ?? ""}`.trim(),
         preheader: "One quick step to keep your account safe.",
-        paragraphs: [hi, `Please confirm your email. Type the code below on the "Confirm your email" screen, or tap the button.`, `Your free ads work either way. Haven't pasted your website yet? ${dreamLine(ctx.tradeTerm)}: just paste your site. No card needed.`],
+        paragraphs: [hi, `Please confirm your email. Type the code below on the "Confirm your email" screen, or tap the button.`, `Your free ads work either way. Still need to paste your website? ${dreamLine(ctx.tradeTerm)}: paste your site. No card needed.`],
         ctaLabel: "Confirm my email",
       };
     case "verify_nudge_2":
       return {
         subject: `Your Komendly code: ${ctx.code ?? ""}`.trim().slice(0, MAX_SUBJECT),
         preheader: "Last reminder: confirm your email.",
-        paragraphs: [hi, `Your email still isn't confirmed. Type the code below on the "Confirm your email" screen, or tap the button.`, "This is the last reminder. No card needed."],
+        paragraphs: [hi, `You still need to confirm your email. Type the code below on the "Confirm your email" screen, or tap the button.`, "This is the last reminder. No card needed."],
         ctaLabel: "Confirm my email",
       };
     case "start_nudge_1h":
@@ -257,7 +257,7 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
       return {
         subject: "All Ozzy needs is your website",
         preheader: "No logo, photos or copy needed.",
-        paragraphs: [hi, `Your free ads are still waiting: ${dreamLine(ctx.tradeTerm).toLowerCase()}. You don't need a logo, photos or copy. Just your website address.`, "Free, no card."],
+        paragraphs: [hi, `Your free ads are still waiting: ${dreamLine(ctx.tradeTerm).toLowerCase()}. Your website address is all you need. No logo, photos or copy.`, "Free, no card."],
         ctaLabel: "Paste my website",
       };
     case "start_nudge_3d":
@@ -318,7 +318,7 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
       return {
         subject: "Earn more free ads",
         preheader: `Invite a friend: they get ${REFERRAL_FACTS.referredTrial} free ads, you get ${REFERRAL_FACTS.reward}.`,
-        paragraphs: [hi, `Want more ads for ${brand} without paying? Share your invite link: friends who sign up with it get ${REFERRAL_FACTS.referredTrial} free ads, double the usual ${FREE_TRIAL_ADS}, and you get ${REFERRAL_FACTS.reward} credits when their ads are ready.`, "You can also gift a pack: paste another business's website and Ozzy makes them 3 free ads from you. Your links are below."],
+        paragraphs: [hi, `Want more ads for ${brand} without paying? Share your invite link. Friends who sign up with it get ${REFERRAL_FACTS.referredTrial} free ads, double the usual ${FREE_TRIAL_ADS}. You get ${REFERRAL_FACTS.reward} credits when their ads are ready.`, "You can also gift a pack: paste another business's website and Ozzy makes them 3 free ads from you. Your links are below."],
         ctaLabel: "Get my invite link",
       };
     case "day14_tip":
@@ -356,7 +356,7 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
         paragraphs: [
           hi,
           ctx.paid ? "Thanks for being a Komendly customer. There are now a few ways to get more ads without spending more:" : "There are now a few ways to get more free ads from Komendly:",
-          `Invite a friend: they get ${REFERRAL_FACTS.referredTrial} free ads, double the usual ${FREE_TRIAL_ADS}, and you get ${REFERRAL_FACTS.reward} credits when their ads are ready. Or gift a pack: Ozzy makes 3 free ads for another business, from you. Your links are below.`,
+          `Invite a friend: they get ${REFERRAL_FACTS.referredTrial} free ads, double the usual ${FREE_TRIAL_ADS}. You get ${REFERRAL_FACTS.reward} credits when their ads are ready. Or gift a pack: Ozzy makes 3 free ads for another business, from you. Your links are below.`,
         ],
         ctaLabel: "Get my invite link",
       };

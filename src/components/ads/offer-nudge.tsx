@@ -45,11 +45,11 @@ export function OfferNudge({ runId, ready, bonus, remainingMs, onDismiss, valueL
         <div className="space-y-1">
           <p className="flex items-center gap-2 text-lg font-semibold tracking-tight"><Sparkles className="size-5 text-primary" aria-hidden /> Want a fresh set of ads every week, without the work?</p>
           <p className="text-sm text-muted-foreground">
-            You just got {ready} {ready === 1 ? "ad" : "ads"} made from your own website, and Ozzy is still making the rest. {hero.name} is the do-it-yourself option: 6 new ads every Monday so your ads never go stale, and a coach that tells you what&apos;s working. First month {today}, then {usd(hero.priceCents)}/month.
+            You got {ready} {ready === 1 ? "ad" : "ads"} from your own website. Ozzy is still making the rest. {hero.name} is the do-it-yourself option. You get 6 new ads every Monday, so your ads stay fresh. A coach tells you what&apos;s working. First month {today}, then {usd(hero.priceCents)}/month.
           </p>
         </div>
         <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">
-          You post them yourself. Prefer to do nothing? We can run them for you instead.
+          You post them yourself. Rather do nothing? We can run them for you.
         </p>
         <ul className="grid gap-2 text-sm sm:grid-cols-3">
           <li className="flex items-start gap-2"><CalendarClock className="mt-0.5 size-4 shrink-0 text-primary" />6 fresh ads every Monday</li>

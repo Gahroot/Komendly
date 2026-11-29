@@ -38,7 +38,7 @@ describe("unlock email copy", () => {
     expect(e.text).toContain("Download all");
     expect(e.text).toContain("$97 your first month, then $297/month");
     expect(e.text).toContain("within 7 days of you connecting Meta");
-    expect(e.text).toContain("What are you hoping these ads do for Acme?");
+    expect(e.text).toContain("What do you hope these ads do for Acme?");
     expect(e.text).toContain("Unsubscribe: https://x/u");
   });
   it("never mentions the $97 price once the offer is closed", () => {

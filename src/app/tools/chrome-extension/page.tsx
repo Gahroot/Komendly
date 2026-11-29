@@ -13,29 +13,29 @@ import "@/components/studio/studio.css";
 
 // Static route: takes precedence over /tools/[slug] (which only serves FREE_TOOLS slugs).
 const TITLE = "Free Chrome extension: remake any Meta Ad Library ad for your business";
-const DESCRIPTION = "Komendly: Remake this ad adds a \"Remake for my business\" button to every ad in the Meta Ad Library. One click opens Komendly with that ad and your website filled in. Free.";
+const DESCRIPTION = "Komendly: Remake this ad adds a \"Remake for my business\" button to every ad in the Meta Ad Library. Click it to open Komendly with that ad and your website filled in. Free.";
 
 export const metadata: Metadata = { title: TITLE, description: DESCRIPTION, alternates: { canonical: CHROME_EXTENSION_PATH }, openGraph: { title: TITLE, description: DESCRIPTION, url: CHROME_EXTENSION_PATH } };
 
 const STEPS = [
-  { title: "Add it to Chrome", body: "Open the extension once and type your business website. It's saved in your Chrome settings so you only do it once." },
+  { title: "Add it to Chrome", body: "Open the extension and type your business website. Chrome saves it, so you do this once." },
   { title: "Browse the Ad Library", body: "Look up any business in Meta's public Ad Library. Each ad card gets a \"Remake for my business\" button." },
-  { title: "Get your version", body: "Click it and Komendly opens with that ad and your website filled in. Ozzy borrows the idea and style, never the words, logos or photos." },
+  { title: "Get your version", body: "Click it. Komendly opens with that ad and your website filled in. Ozzy borrows the idea and style only. Your words, logos and photos replace theirs." },
 ] as const;
 
 const FAQ = [
-  { q: "Is it free?", a: "Yes. The extension is free. Making ads on Komendly starts with a free pack of 10 ads, no card. If you want fresh ads every week, the Ozzy Ad Department is $97 the first month, then $197/month, cancel anytime. If you want Komendly to run your ads, that's Growth Autopilot ($297/month founding price, 10 founding spots)." },
-  { q: "Which sites does it run on?", a: "Only the Meta Ad Library (facebook.com/ads/library). It does nothing on any other page, including the rest of Facebook." },
+  { q: "Is it free?", a: "Yes. The extension is free. Making ads on Komendly starts with a free pack of 10 ads, no card. Want fresh ads every week? The Ozzy Ad Department is $97 the first month, then $197/month. Cancel anytime. Want Komendly to run your ads? That's Growth Autopilot ($297/month founding price, 10 founding spots)." },
+  { q: "Which sites does it run on?", a: "Only the Meta Ad Library (facebook.com/ads/library). It stays off every other page, including the rest of Facebook." },
   { q: "Will it copy someone else's ad?", a: "No. Your version keeps the structure and style only. Wording, logos, people and photos come from your own business." },
   { q: "Is it made by Meta?", a: "No. Komendly is not affiliated with, endorsed by or sponsored by Meta." },
 ] as const;
 
 const PRIVACY = [
   "We collect nothing in the background. The extension has no analytics, no tracking and no account.",
-  "When you click \"Remake for my business\", it opens komendly.com with only that ad's public details (its Ad Library link, headline, text, image link and Page name) and the website you saved. The popup's \"Check ads\" shortcut likewise sends only the Facebook Page you pick to our free ad check.",
-  "Your website is stored in chrome.storage.sync, Chrome's own settings storage, so it follows your Chrome profile. It is never sent anywhere until you click the button. Clear it any time from the extension popup or by removing the extension.",
+  "Click \"Remake for my business\" and it opens komendly.com. It sends only that ad's public details and the website you saved. Those details are its Ad Library link, headline, text, image link and Page name. The popup's \"Check ads\" shortcut sends only the Facebook Page you pick to our free ad check.",
+  "Chrome keeps your website in chrome.storage.sync, its own settings storage. It follows your Chrome profile. The extension sends it nowhere until you click the button. Clear it any time in the extension popup, or remove the extension.",
   "It reads only the Meta Ad Library pages you open, and only to place the button. It does not read your Facebook account, messages, feed or any other site.",
-  "We never sell or share extension data. What happens on komendly.com is covered by our privacy policy.",
+  "We never sell or share extension data. Our privacy policy covers what happens on komendly.com.",
 ] as const;
 
 export default function ChromeExtensionPage() {
@@ -47,8 +47,8 @@ export default function ChromeExtensionPage() {
       <main className="px-4 sm:px-6">
         <header className="mx-auto max-w-3xl pt-8 text-center sm:pt-14">
           <div className="flex justify-center"><Breadcrumbs items={[{ name: "Home", href: "/" }, { name: "Free tools", href: "/tools" }, { name: "Chrome extension" }]} /></div>
-          <h1 className="font-display mt-5 text-balance text-[2.1rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-5xl">Saw a great ad? Remake it for your business in one click</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-muted-foreground sm:text-lg">{CHROME_EXTENSION_NAME} is a free Chrome extension. It adds a &quot;Remake for my business&quot; button to every ad in the Meta Ad Library, so you can turn any ad you like into your own.</p>
+          <h1 className="font-display mt-5 text-balance text-[2.1rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-5xl">Saw a great ad? Click once to remake it for your business</h1>
+          <p className="mx-auto mt-5 max-w-2xl text-muted-foreground sm:text-lg">{CHROME_EXTENSION_NAME} is a free Chrome extension. It adds a &quot;Remake for my business&quot; button to every ad in the Meta Ad Library. Turn any ad you like into your own.</p>
           <div className="mt-8 flex flex-col items-center gap-2">
             {live ? (
               <a href={CHROME_EXTENSION_URL} rel="noopener" className="inline-flex h-12 items-center justify-center rounded-xl bg-[var(--studio-gold)] px-6 font-semibold text-[#2a0f10] transition hover:brightness-105">Add to Chrome, it&apos;s free</a>
@@ -85,7 +85,7 @@ export default function ChromeExtensionPage() {
           </div>
         </section>
         <section className="mx-auto max-w-3xl py-16 text-center text-sm text-muted-foreground">
-          <p>No extension needed to start: paste your website and get a free pack of 10 ads.</p>
+          <p>Start without the extension. Paste your website and get a free pack of 10 ads.</p>
           <Link href="/free-ads?utm_source=chrome_ext&utm_medium=acquire&utm_content=tool_page" className="mt-2 inline-block font-medium text-[var(--studio-gold)] hover:underline">Make my free ads</Link>
         </section>
       </main>

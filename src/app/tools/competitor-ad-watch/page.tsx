@@ -24,14 +24,14 @@ export const metadata: Metadata = { title: TITLE, description: DESCRIPTION, alte
 const STEPS = [
   { title: "Add your rivals", body: "Your trade, your city and up to 5 competitors' Facebook Pages. Confirm by email." },
   { title: "Monday email", body: "Komendly checks Meta's public Ad Library and emails you up to 3 ads they started running that week." },
-  { title: "Make your version", body: "Tap \"Make my version\" and Ozzy rebuilds the idea for your brand. Nothing is copied word for word." },
+  { title: "Make your version", body: "Tap \"Make my version\" and Ozzy rebuilds the idea for your brand. He keeps the idea and writes new words." },
 ] as const;
 
 const FAQ = [
-  { q: "Where do the ads come from?", a: "From Meta's public Ad Library, which shows every active ad a Facebook Page runs. We only look at the Pages you add." },
-  { q: "What if my competitors launch nothing new?", a: "Then there's no email that week. You only hear from us when there's something new." },
-  { q: "Does it cost anything?", a: "No. The weekly email is free. If you want fresh ads every week, that's the Ozzy Ad Department; if you want Komendly to run your ads too, that's Growth Autopilot. Both are optional." },
-  { q: "How do I stop it?", a: "Every email has a one-click unsubscribe link at the bottom." },
+  { q: "Where do the ads come from?", a: "From Meta's public Ad Library. It shows every active ad a Facebook Page runs. We look only at the Pages you add." },
+  { q: "What if my competitors launch nothing new?", a: "Then we skip that week. You hear from us only when there's something new." },
+  { q: "Does it cost anything?", a: "No. The weekly email is free. Want fresh ads every week? That's the Ozzy Ad Department. Want Komendly to run your ads too? That's Growth Autopilot. Both are optional." },
+  { q: "How do I stop it?", a: "Every email has an unsubscribe link at the bottom. Click it once and you're done." },
 ] as const;
 
 export default async function CompetitorAdWatchPage() {
@@ -44,10 +44,10 @@ export default async function CompetitorAdWatchPage() {
         <header className="mx-auto max-w-3xl pt-8 text-center sm:pt-14">
           <div className="flex justify-center"><Breadcrumbs items={[{ name: "Home", href: "/" }, { name: "Free tools", href: "/tools" }, { name: "Competitor ad watch" }]} /></div>
           <h1 className="font-display mt-5 text-balance text-[2.1rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-5xl">See your competitors&apos; new ads every Monday</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-muted-foreground sm:text-lg">A free weekly email from Komendly with the new Facebook and Instagram ads your local rivals started running, and a one-tap way to make your own version.</p>
+          <p className="mx-auto mt-5 max-w-2xl text-muted-foreground sm:text-lg">A free weekly email from Komendly. It shows the new Facebook and Instagram ads your local rivals started running. Make your own version in one tap.</p>
         </header>
         <section className="mx-auto mt-10 max-w-2xl" aria-label="Sign up for Competitor ad watch">
-          {on ? <AdWatchOptin source="standalone" title="Start your free Competitor ad watch" /> : <p className="rounded-xl border border-border p-6 text-center text-muted-foreground">Competitor ad watch is taking a short break. Back soon!</p>}
+          {on ? <AdWatchOptin source="standalone" title="Start your free Competitor ad watch" /> : <p className="rounded-xl border border-border p-6 text-center text-muted-foreground">Competitor ad watch is on a short break. Back soon!</p>}
         </section>
         <section className="mx-auto mt-14 max-w-5xl" aria-labelledby="how-title">
           <h2 id="how-title" className="font-display text-2xl font-medium sm:text-3xl">How it works</h2>

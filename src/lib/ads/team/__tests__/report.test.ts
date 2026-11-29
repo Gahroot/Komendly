@@ -75,11 +75,11 @@ describe("team report", () => {
     const text = teamReportParagraphs(r).join("\n");
     expect(text).not.toContain("Failed thing");
     expect(text).not.toContain("Old lead");
-    expect(teamReportParagraphs(buildTeamReport({ window: w, mandate, days: [], leadDays: [], actions: [] })).join("\n")).toContain("no team actions were recorded");
+    expect(teamReportParagraphs(buildTeamReport({ window: w, mandate, days: [], leadDays: [], actions: [] })).join("\n")).toContain("no team actions logged");
   });
   it("what's next and owner needs follow the mandate state", () => {
     const capped = teamReportParagraphs(buildTeamReport({ window: w, mandate: { ...mandate, state: "capped" }, days: [], leadDays: [], actions: [] })).join("\n");
-    expect(capped).toContain("resume automatically on December 1");
+    expect(capped).toContain("resume on their own on December 1");
     expect(capped).not.toContain("Needs you");
     const rec = teamReportParagraphs(buildTeamReport({ window: w, mandate: { ...mandate, state: "needs_reconnect", stateReason: "Reconnect Meta please." }, days: [], leadDays: [], actions: [] })).join("\n");
     expect(rec).toContain("Needs you: Reconnect Meta please.");

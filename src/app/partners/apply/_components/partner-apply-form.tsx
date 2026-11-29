@@ -49,8 +49,8 @@ export function PartnerApplyForm({ defaultEmail }: { defaultEmail: string }) {
       <div className="space-y-4 text-center" role="status">
         <CheckCircle2 className="mx-auto size-10 text-[var(--studio-gold)]" />
         <h2 className="font-display text-2xl font-medium">Application received</h2>
-        <p className="text-sm text-muted-foreground">We review every application by hand, usually within 2 business days. You&apos;ll get an email with your partner link as soon as you&apos;re approved.</p>
-        <Button asChild size="lg"><Link href="/ads/app">Meanwhile, make your own free ads</Link></Button>
+        <p className="text-sm text-muted-foreground">We review every application by hand, usually within 2 business days. Once we approve you, we email you your partner link.</p>
+        <Button asChild size="lg"><Link href="/ads/app">Make your own free ads while you wait</Link></Button>
       </div>
     );
   }
@@ -71,7 +71,7 @@ export function PartnerApplyForm({ defaultEmail }: { defaultEmail: string }) {
         <legend className="px-1 text-sm font-medium">Payouts</legend>
         <div className="space-y-2"><Label htmlFor="payoutMethod">Method</Label><select id="payoutMethod" className={SELECT} value={f.payoutMethod} onChange={set("payoutMethod")}>{METHODS.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}</select></div>
         <div className="space-y-2"><Label htmlFor="payoutEmail">Payout email</Label><Input id="payoutEmail" type="email" required value={f.payoutEmail} onChange={set("payoutEmail")} /></div>
-        <p className="text-xs text-muted-foreground sm:col-span-2">Paid monthly once you&apos;re owed $50 or more, after each payment&apos;s 30-day refund window.</p>
+        <p className="text-xs text-muted-foreground sm:col-span-2">We pay monthly once you&apos;re owed $50 or more. Each payment first clears a 30-day refund window.</p>
       </fieldset>
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       <Button type="submit" size="lg" className="w-full" disabled={busy}>{busy && <Loader2 className="animate-spin" />}Send my application</Button>

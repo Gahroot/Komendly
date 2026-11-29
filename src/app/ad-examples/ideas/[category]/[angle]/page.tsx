@@ -52,7 +52,7 @@ export default async function AnglePageRoute({ params }: Props) {
             </div>
           ))}
         </div>
-        <p className="mt-4 text-sm text-muted-foreground">Placeholders in [brackets] are yours to fill in. Only advertise offers you really run.</p>
+        <p className="mt-4 text-sm text-muted-foreground">Fill in the [brackets] with your own details. Advertise only real offers you run.</p>
       </section>
       <Faq items={a.faq} />
       <section className="mx-auto mt-16 max-w-5xl px-4 sm:px-6">

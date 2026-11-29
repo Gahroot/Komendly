@@ -16,9 +16,9 @@ export const HERO_PLAN: AdsPlanTier = PLANS_FOR_SALE.find((p) => p.recommended) 
 export const DIY_PLAN: AdsPlanTier = getPlan(LAUNCH_QUARTER.plan)!;
 
 /** The headline promise (prd.md §1). */
-export const HERO_HEADLINE = "A steady flow of customers asking for quotes, without you running Facebook ads";
+export const HERO_HEADLINE = "Local businesses: get a steady flow of customers asking for quotes while we run your Facebook ads";
 /** The outcome the hero plan is sold on (lead with this, not with the feature list). Full sentences. */
-export const HERO_OUTCOME = "We run your Facebook and Instagram ads for you and email every lead to you within minutes. Ads that waste money get paused, fresh ones are added every week, and you do nothing but set one budget and read one email a week.";
+export const HERO_OUTCOME = "We run your Facebook and Instagram ads and email you every lead within minutes. We pause ads that waste money and add fresh ones every week. You set one budget and read one email a week.";
 
 export const PUBLIC_OFFER = {
   freeAds: FREE_TRIAL_ADS,
@@ -48,16 +48,16 @@ export const HERO_PRICE_LINE = `${PUBLIC_OFFER.heroName} (${PUBLIC_OFFER.heroPla
 /** "Founding spots: 10 businesses. We set up your Meta connection with you when you join." */
 export const FOUNDING_SPOTS_LINE = AUTOPILOT_FOUNDING_LINE;
 /** What the hero plan includes, in plain words (lower-case phrase, used mid-sentence). */
-export const HERO_INCLUDES = "fresh ads every week, launched and run for you as Facebook and Instagram lead ads in your own Meta account, daily checks that pause ads wasting money, every lead emailed to you within minutes, and a weekly plain-English report";
+export const HERO_INCLUDES = "fresh ads every week that we launch and run for you as Facebook and Instagram lead ads in your own Meta account. Daily checks pause ads that waste money. You get every lead by email within minutes and a plain-English report each week";
 /** "Ozzy Ad Department: $97 the first month, then $197/month" (the first month only within the launch window). */
 export const DIY_PRICE_LINE = `${PUBLIC_OFFER.diyName}: ${PUBLIC_OFFER.diyFirstMonth} the first month, then ${PUBLIC_OFFER.diyPrice}/month`;
 /** What the DIY plan includes (lower-case phrase). No claim that we launch or run ads. */
-export const DIY_INCLUDES = "fresh ads made from your website every week, and a coach that tells you what's working; you post them yourself, and Ozzy can set up Google search ads in your own Google Ads account, paused until you press start";
+export const DIY_INCLUDES = "fresh ads from your website every week and a coach that tells you what works. You post them yourself. Ozzy can also set up Google search ads in your own Google Ads account, paused until you press start";
 
 /** Ad spend, always stated next to the offer. */
-export const AD_SPEND_LINE = "Ad spend is paid by you directly to Meta, never through Komendly, and never goes over the monthly limit you set.";
+export const AD_SPEND_LINE = "You pay your ad spend directly to Meta, not through Komendly. It stays inside the monthly limit you set.";
 /** No-guarantee line, always stated next to the offer. */
-export const NO_GUARANTEE_LINE = "We can't promise a number of leads or sales: that depends on your offer, your area and your market.";
+export const NO_GUARANTEE_LINE = "We can't promise a number of leads or sales. That depends on your offer, area and market.";
 /** How the Ad Department first-month price really works (the launch coupon, only inside the window after the free ads). */
 export const LAUNCH_PRICE_NOTE = `${PUBLIC_OFFER.diyFirstMonth} first month: start within ${PUBLIC_OFFER.launchWindowHours} hours of getting your free ads.`;
 
@@ -73,10 +73,10 @@ export function checkoutTerms(plan: Pick<AdsPlanTier, "priceCents">, opts: { yea
 
 /** The team: role labels for real jobs the system does (prd.md §4). Ozzy is the only character. */
 export const HERO_TEAM: readonly { role: string; does: string }[] = [
-  { role: "Ozzy, your point of contact", does: "Sends you a plain-English report every week and tells you when he needs you, like when Meta needs reconnecting." },
+  { role: "Ozzy, your point of contact", does: "Sends you a plain-English report every week. Tells you when he needs you, like when Meta needs reconnecting." },
   { role: "Learns your business", does: "Reads your website to learn what you sell, who you serve and the questions to ask new customers." },
   { role: "Makes your ads", does: "Writes and designs fresh ads every week from your own website, logo and colors." },
-  { role: "Puts them live, inside your limit", does: "Sets up and turns on your Facebook and Instagram lead ads with you, and keeps spend inside your monthly limit." },
+  { role: "Puts them live, inside your limit", does: "Sets up and turns on your Facebook and Instagram lead ads with you. Keeps spend inside your monthly limit." },
   { role: "Google search ads too", does: "Writes your Google search ads from your website and sets them up in your own Google Ads account, paused until you press start. Google bills your card directly." },
   { role: "Pauses what wastes money", does: "Checks results every day, pauses ads that waste money and keeps the ones that work." },
   { role: "Sends you the leads", does: "Emails you each new inquiry within minutes, so you can call them back fast." },

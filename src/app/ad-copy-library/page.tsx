@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Ad Headline and Copy Library for Loc
 
 export default function Page() {
   return (
-    <PageShell crumbs={[{ name: "Home", href: "/" }, { name: "Ad copy library" }]} h1="Ad headline and copy library" intro="Curated headlines and ad text by trade, grouped by the angle they use. Every line is written by hand with blanks for your details." campaign="ad-copy-library"
+    <PageShell crumbs={[{ name: "Home", href: "/" }, { name: "Ad copy library" }]} h1="Ad headline and copy library" intro="Headlines and ad text by trade, grouped by angle. We write every line by hand, with blanks for your details." campaign="ad-copy-library"
       jsonLd={graph(breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Ad copy library", path: COPY_LIBRARY_BASE }]))}>
       <ul className="grid gap-4 sm:grid-cols-2">
         {COPY_LIBRARY.map((c) => { const p = PLAYBOOKS.find((x) => x.slug === c.slug)!; return (

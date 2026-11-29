@@ -40,11 +40,11 @@ export function LegacySwitchOffer({ legacyPlan, videosPerMonth }: { legacyPlan: 
       <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">New: Ozzy plans</p>
       <h2 id="legacy-switch-h" className="font-display mt-2 text-2xl font-medium">Your {name} plan stays as it is. Want all three apps?</h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        You&apos;re grandfathered: {videosPerMonth} testimonial video{videosPerMonth === 1 ? "" : "s"} a month at your current price, for as long as you keep it.
+        You keep {videosPerMonth} testimonial video{videosPerMonth === 1 ? "" : "s"} a month at your current price, for as long as you stay on this plan.
         {" "}Ozzy {target.name} is {formatCents(target.priceCents)}/month and includes:
       </p>
       <ul className="mt-3 space-y-1 text-sm">{planAppsSummary(target.key).map((l) => <li key={l}>· {l}</li>)}</ul>
-      <p className="mt-3 text-xs text-muted-foreground">If you switch, your current plan ends at the end of the month you&apos;ve paid for, so you&apos;re never charged twice. Unused testimonial videos from your old plan stay usable until then.</p>
+      <p className="mt-3 text-xs text-muted-foreground">If you switch, your current plan ends when your paid month ends. We never charge you twice. You can use your unused testimonial videos until then.</p>
       <button type="button" onClick={() => void go()} disabled={busy} className="spellbar__cta mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-xl px-6 font-semibold disabled:opacity-70">
         {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <ArrowRight aria-hidden className="size-4" />}Switch to Ozzy {target.name}
       </button>

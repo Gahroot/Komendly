@@ -69,7 +69,7 @@ export function leadAlertEmail(lead: MetaLead, o: { businessName: string | null;
     subject: `New lead from your Meta ad: ${who}`.slice(0, 120),
     preheader: `${who} filled in your lead form${brand ? ` for ${brand}` : ""}.`,
     paragraphs: [
-      `New lead${brand ? ` for ${brand}` : ""}: ${who} just filled in the lead form on your Facebook/Instagram ad. Their answers:`,
+      `New lead${brand ? ` for ${brand}` : ""}: ${who} filled in the lead form on your Facebook/Instagram ad. Their answers:`,
       ...(answers.length ? answers.map((a) => `${a.label}: ${o.mask ? MASK : a.text}`) : ["(The form came in without answers. You can see it in Meta's Leads Center.)"]),
       [lead.adName ? `Ad: ${o.mask ? MASK : lead.adName}` : null, received ? `Received: ${received}` : null].filter(Boolean).join(" · ") || "This lead came from your ad's instant form.",
       "The lead is also saved in Meta's Leads Center.",

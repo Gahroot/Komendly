@@ -36,8 +36,8 @@ const KIT_SAMPLES = [
 function blurbs(link: string) {
   return [
     { t: "Short (social / DM)", b: `Need ads for your business? Komendly turns your website into 10 ready-to-run Facebook & Instagram ads in minutes, free to try: ${link}` },
-    { t: "Client email", b: `Hi! Quick idea for your ads: Komendly reads your website and makes on-brand Facebook & Instagram ads from it, in a few minutes. You can try it free (no card) here: ${link}\n\nHappy to help you pick the best ones.` },
-    { t: "Newsletter", b: `Tool I recommend: Komendly. Paste your website, get a pack of ready-to-run ads written from your customers' own words, plus an animated one. Free to try: ${link}` },
+    { t: "Client email", b: `Hi! A quick idea for your ads. Komendly reads your website and makes on-brand Facebook & Instagram ads from it in a few minutes. Try it free (no card) here: ${link}\n\nI can help you pick the best ones.` },
+    { t: "Newsletter", b: `A tool I recommend: Komendly. Paste your website. Get a pack of ready-to-run ads in your customers' own words, plus an animated one. Free to try: ${link}` },
   ];
 }
 
@@ -71,7 +71,7 @@ export default async function PartnerDashboardPage() {
                 <p className="mt-2 text-sm text-muted-foreground">Clients who sign up through it within {PARTNER_TERMS.attributionDays} days count as yours.</p>
               </div>
             </div>
-            {link ? <ShareButtons link={link} subject="Ads made from your website" text={blurbs(link)[0]?.b ?? link} /> : <p className="text-sm text-muted-foreground">Your link is being set up. Refresh in a minute.</p>}
+            {link ? <ShareButtons link={link} subject="Ads made from your website" text={blurbs(link)[0]?.b ?? link} /> : <p className="text-sm text-muted-foreground">We&apos;re setting up your link. Refresh in a minute.</p>}
           </div>
         </section>
 
@@ -113,7 +113,7 @@ export default async function PartnerDashboardPage() {
               ))}
             </ul>
           ) : (
-            <p className="mt-5 rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No commissions yet. They appear here the moment a client you referred pays. Each one is payable after the {PARTNER_TERMS.refundWindowDays}-day refund window.</p>
+            <p className="mt-5 rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No commissions yet. They show up here when a client you referred pays. Each one becomes payable after the {PARTNER_TERMS.refundWindowDays}-day refund window.</p>
           )}
         </section>
 

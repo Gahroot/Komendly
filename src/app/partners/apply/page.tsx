@@ -32,7 +32,7 @@ export default async function PartnerApplyPage() {
           {!user ? (
             <div className="space-y-4 text-center">
               <h2 className="font-display text-2xl font-medium">First, your Komendly account</h2>
-              <p className="text-sm text-muted-foreground">Partners use a normal Komendly account: it holds your link, your payouts and your own free ad pack. It takes 20 seconds.</p>
+              <p className="text-sm text-muted-foreground">Partners use a normal Komendly account. It holds your link, your payouts and your free ad pack. Sign-up takes 20 seconds.</p>
               <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
                 <Button asChild size="lg"><Link href={`/ads/signup?next=${NEXT}`}>Create my free account</Link></Button>
                 <Button asChild size="lg" variant="outline"><Link href={`/ads/login?next=${NEXT}`}>I have an account</Link></Button>
@@ -45,13 +45,13 @@ export default async function PartnerApplyPage() {
             </div>
           ) : partner?.status === "applied" || partner?.status === "paused" ? (
             <div className="space-y-3 text-center" role="status">
-              <h2 className="font-display text-2xl font-medium">{partner.status === "applied" ? "Your application is in" : "Your partner account is paused"}</h2>
-              <p className="text-sm text-muted-foreground">{partner.status === "applied" ? "We review every application by hand, usually within 2 business days. We'll email you." : "Reply to any of our emails and we'll sort it out."}</p>
+              <h2 className="font-display text-2xl font-medium">{partner.status === "applied" ? "Your application is in" : "We paused your partner account"}</h2>
+              <p className="text-sm text-muted-foreground">{partner.status === "applied" ? "We review every application by hand, usually within 2 business days. We'll email you." : "Reply to any email from us and we'll fix it."}</p>
             </div>
           ) : (
             <>
               <p className="mb-5 text-sm text-muted-foreground">Applying as <span className="text-foreground">{user.name ? `${user.name} · ` : ""}{user.email}</span>. <Link className="underline underline-offset-4" href={`/ads/login?next=${NEXT}`}>Not you?</Link></p>
-              {partner?.status === "rejected" && <p className="mb-5 rounded-lg border border-border p-3 text-sm text-muted-foreground">Your last application wasn&apos;t approved{partner.adminNote ? `: ${partner.adminNote}` : "."} You&apos;re welcome to apply again.</p>}
+              {partner?.status === "rejected" && <p className="mb-5 rounded-lg border border-border p-3 text-sm text-muted-foreground">We didn&apos;t approve your last application{partner.adminNote ? `: ${partner.adminNote}` : "."} You can apply again.</p>}
               <PartnerApplyForm defaultEmail={user.email} />
             </>
           )}

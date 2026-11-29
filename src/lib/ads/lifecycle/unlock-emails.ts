@@ -35,31 +35,47 @@ export interface UnlockEmail {
   text: string;
 }
 
+/** "Done for you" + what's included. A plain list ("a, b, and c") becomes one "- item" line each, so it never reads as one long sentence; text already in sentences stays a paragraph. */
+function doneForYou(list: string): string[] {
+  const items = /\.\s/.test(list) ? [] : list.split(/,\s+(?:and\s+)?|;\s+/).map((x) => x.trim()).filter(Boolean);
+  return items.length > 1 ? ["Done for you:", ...items.map((x) => `- ${x}`)] : [`Done for you: ${list.replace(/\.?$/, ".")}`];
+}
+
+/** "a, b; c" -> "a, b. C." (each clause after a semicolon becomes its own short sentence). */
+function sentences(text: string): string {
+  return text.split(/;\s+/).map((x, n) => (n ? x.charAt(0).toUpperCase() + x.slice(1) : x)).map((x) => (/[.!?]$/.test(x) ? x : `${x}.`)).join(" ");
+}
+
 export function unlockEmail(i: UnlockEmailInput): UnlockEmail {
   const hi = `Hi ${i.firstName?.trim() || "there"},`;
   const brand = i.brandName?.trim() || null;
   const sign = ["", "Nolan", "", "--", `Don't want these emails? Unsubscribe: ${i.unsubscribeUrl}`];
-  const ask = `What are you hoping these ads do for ${brand ?? "you"}? Just hit reply, I read every one myself.`;
+  const ask = `What do you hope these ads do for ${brand ?? "you"}? Hit reply. I read every one myself.`;
   const upsell = i.autopilotOpen
     ? [
-        `If you'd rather not do it yourself: we can put them live in your own Facebook and Instagram account for you. Growth Autopilot is ${AUTOPILOT_FIRST_MONTH_LINE}, and it is done for you: ${HERO_INCLUDES}. Ad spend is paid by you straight to Meta.`,
+        "Rather not do it yourself? We can put them live in your own Facebook and Instagram account for you.",
+        "",
+        `Growth Autopilot is ${AUTOPILOT_FIRST_MONTH_LINE}.`,
+        ...doneForYou(HERO_INCLUDES),
+        "",
+        "You pay your ad spend straight to Meta.",
         "",
         AUTOPILOT_GUARANTEE_LINE,
         "",
         `Details, no pressure: ${i.offerUrl}`,
       ]
     : [
-        "If you'd rather not do it yourself: Growth Autopilot puts your ads live in your own Facebook and Instagram account for you. Reply and I'll tell you how it works. No pressure.",
+        "Rather not do it yourself? Growth Autopilot puts your ads live in your own Facebook and Instagram account for you. Reply and I'll tell you how it works. No pressure.",
       ];
   if (i.kind === "unlock_thanks") {
     return {
-      subject: brand ? `your ${brand} ads are unlocked` : "your komendly ads are unlocked",
+      subject: brand ? `you unlocked your ${brand} ads` : "you unlocked your komendly ads",
       text: [
         hi,
         "",
-        "Thank you for unlocking your pack, it means a lot.",
+        "Thank you for unlocking your pack. It means a lot.",
         "",
-        `To download all your ads: open your pack and press "Download all". ${i.packUrl}`,
+        `To get all your ads, open your pack and press "Download all": ${i.packUrl}`,
         "",
         ...upsell,
         "",
@@ -74,7 +90,7 @@ export function unlockEmail(i: UnlockEmailInput): UnlockEmail {
       text: [
         hi,
         "",
-        `Quick check-in: have you put your ${brand ? `${brand} ` : ""}ads live yet? Posting them takes a few minutes, and the in-app guide walks you through it. ${i.packUrl}`,
+        `Quick check-in: are your ${brand ? `${brand} ` : ""}ads live yet? Posting them takes a few minutes. The in-app guide walks you through it: ${i.packUrl}`,
         "",
         ...upsell,
         "",
@@ -89,9 +105,11 @@ export function unlockEmail(i: UnlockEmailInput): UnlockEmail {
     text: [
       hi,
       "",
-      "If the done-for-you plan isn't for you right now, that's fine. There is a lighter option where you stay in control.",
+      "Prefer to post the ads yourself? There's a lighter plan where you stay in control.",
       "",
-      `${DIY_STEP_DOWN.name}: ${DIY_STEP_DOWN.terms} ${i.diyFirstMonthOpen ? DIY_STEP_DOWN.priceLine : `${DIY_STEP_DOWN.monthly}/month`}. Cancel anytime online.`,
+      `${i.diyFirstMonthOpen ? DIY_STEP_DOWN.priceLine : `${DIY_STEP_DOWN.name}: ${DIY_STEP_DOWN.monthly}/month`}. Cancel anytime online.`,
+      "",
+      `What you get: ${sentences(DIY_STEP_DOWN.terms)}`,
       "",
       `See it here: ${i.pricingUrl}`,
       "",

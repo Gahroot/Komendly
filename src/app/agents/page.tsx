@@ -11,7 +11,7 @@ import "@/components/studio/studio.css";
 
 // Static, session-independent marketing page (cached publicly via next.config.ts headers()).
 const DESCRIPTION =
-  "Let Claude, Cursor, ChatGPT or any AI agent make videos and ad packs with Ozzy. Add the Ozzy MCP server and sign in, or use the komendly CLI, on your normal plan and credits.";
+  "Let Claude, Cursor, ChatGPT or any AI agent make videos and ad packs with Ozzy. Add the Ozzy MCP server or the komendly CLI. It runs on your normal plan and credits.";
 
 export const metadata: Metadata = {
   title: "Ozzy for your AI agent",
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 };
 
 const CAN_DO = [
-  { title: "Studio videos and animations", line: "Your agent describes the video, Ozzy builds it, then the agent asks for edits: \"make it 9:16\", \"add captions\", \"slower intro\"." },
+  { title: "Studio videos and animations", line: "Your agent describes the video and Ozzy builds it. Then the agent asks for edits: \"make it 9:16\", \"add captions\", \"slower intro\"." },
   { title: "Your own footage", line: "Hand it a clip, a product photo or a voiceover. The agent uploads it and Ozzy cuts, captions and animates around it." },
   { title: "Ad packs from a website", line: "Give it a URL and get a pack of static ads plus animated ads, written from the brand's own site and reviews." },
   { title: "Status and downloads", line: "The agent checks progress, waits for renders and downloads the finished MP4s, PNGs or the whole pack as a ZIP." },
@@ -31,7 +31,7 @@ const MCP_URL = "https://www.komendly.com/api/mcp";
 
 const SNIPPETS = [
   { label: "Claude (claude.ai and Claude Desktop)", hint: "Settings > Connectors > Add custom connector, paste the URL, then sign in.", code: MCP_URL },
-  { label: "ChatGPT", hint: "Settings > Apps & Connectors > Create (developer mode), paste the URL, choose OAuth, then sign in.", code: MCP_URL },
+  { label: "ChatGPT", hint: "Settings > Apps & Connectors > Create (developer mode). Paste the URL, choose OAuth, then sign in.", code: MCP_URL },
   { label: "Cursor (mcp.json)", hint: "Add this, then click Connect next to ozzy and sign in.", code: '{\n  "mcpServers": {\n    "ozzy": { "url": "https://www.komendly.com/api/mcp" }\n  }\n}' },
   { label: "Claude Code", hint: "Run this, then type /mcp and pick ozzy to sign in.", code: `claude mcp add --transport http ozzy ${MCP_URL}` },
   { label: "Any agent or script (CLI)", hint: "Uses a personal API key from Dashboard > API.", code: 'npx komendly login\nnpx komendly video "15s launch teaser for my coffee app" --wait --out ./videos' },
@@ -46,11 +46,11 @@ const PROMPTS = [
 ];
 
 const FAQ = [
-  { q: "What does it cost to use Ozzy from an agent?", a: "The same as the web app. Your agent works on your account, with your plan and your credits. Nothing extra to buy and no separate API pricing." },
-  { q: "Do the free video and free ad pack work from an agent?", a: "Yes. A new account gets the same free Ozzy Studio video and free ad pack whether you start them in the browser or from Claude, Cursor, ChatGPT or the CLI." },
+  { q: "What does it cost to use Ozzy from an agent?", a: "The same as the web app. Your agent works on your account, with your plan and your credits. There's nothing extra to buy and no separate API price." },
+  { q: "Do the free video and free ad pack work from an agent?", a: "Yes. A new account gets the same free Ozzy Studio video and free ad pack. Start them in the browser or from Claude, Cursor, ChatGPT or the CLI." },
   { q: "Do agent requests use my plan the same way?", a: "Yes. Studio videos and ad packs made from an agent use the same plan usage as the app: 20x Starter on Ad Department, 50x on Agency." },
-  { q: "What happens when I run out of credits?", a: "Ozzy tells your agent in plain words and includes a link to the pricing page, so the agent can pass it on to you. Nothing is charged without you." },
-  { q: "Is it safe to connect?", a: "You sign in on komendly.com and approve each app yourself; the app never sees your password. You can see every connected app and CLI key at Dashboard > API and disconnect any of them at once." },
+  { q: "What happens when I run out of credits?", a: "Ozzy tells your agent in plain words and adds a link to the pricing page. Your agent passes it on to you. We charge nothing without your OK." },
+  { q: "Is it safe to connect?", a: "You sign in on komendly.com and approve each app yourself. The app never sees your password. Dashboard > API lists every connected app and CLI key. Disconnect any of them at once." },
 ];
 
 const jsonLd = graph(faqJsonLd(FAQ, `${SITE_URL}/agents`));
@@ -66,7 +66,7 @@ export default function AgentsPage() {
           <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">MCP server · CLI</p>
           <h1 className="font-display mt-3 text-balance text-[2.3rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-6xl">Ozzy for your AI agent</h1>
           <p className="mx-auto mt-5 max-w-2xl text-pretty text-base text-muted-foreground sm:text-lg">
-            Let Claude, Cursor, ChatGPT or your own scripts make videos and ad packs with Ozzy. Same account, same plan, same credits: your agent just does the clicking.
+            Let Claude, Cursor, ChatGPT or your own scripts make videos and ad packs with Ozzy. Same account, same plan, same credits. Your agent does the clicking.
           </p>
           <div className="mt-8 flex justify-center"><CtaButton href="/register">Create your free account</CtaButton></div>
         </section>
@@ -117,11 +117,11 @@ export default function AgentsPage() {
 
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6" aria-labelledby="launch-title">
           <h2 id="launch-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-5xl">Launch videos for builders</h2>
-          <p className="mt-4 max-w-2xl text-muted-foreground">Just shipped something? Ozzy opens your real product, records it (cursor on your main button, smooth scrolls, key pages) and cuts a 20–40 second launch video with captions and your link. Local or staging app? The CLI records it on your machine.</p>
+          <p className="mt-4 max-w-2xl text-muted-foreground">Shipped something new? Ozzy opens your real product and records it: cursor on your main button, smooth scrolls, key pages. Then it cuts a 20–40 second launch video with captions and your link. Local or staging app? The CLI records it on your machine.</p>
           <div className="mt-8 grid gap-4 lg:grid-cols-2">
             <div className="studio-frame rounded-xl p-4">
               <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Ask Claude Code</p>
-              <p className="mt-3 rounded-md bg-black/40 p-3 text-sm text-foreground">“make a launch video for what we just shipped”</p>
+              <p className="mt-3 rounded-md bg-black/40 p-3 text-sm text-foreground">“make a launch video for what we shipped”</p>
             </div>
             <div className="studio-frame rounded-xl p-4">
               <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Or run it yourself</p>
@@ -132,7 +132,7 @@ export default function AgentsPage() {
 
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6" aria-labelledby="campaign-title">
           <h2 id="campaign-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-5xl">Run a whole campaign from ChatGPT or Claude</h2>
-          <p className="mt-4 max-w-2xl text-muted-foreground">Step-by-step guides: <a href="/integrations/chatgpt" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">ChatGPT</a>, <a href="/integrations/claude" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">Claude</a>, or <a href="/integrations" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">all integrations</a>. Ozzy makes the creatives; your Meta Ads MCP puts them live. Ozzy hands over every video and ad with its link, headline, text, button and placement, so nothing gets copied by hand. You still approve the budget.</p>
+          <p className="mt-4 max-w-2xl text-muted-foreground">Step-by-step guides: <a href="/integrations/chatgpt" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">ChatGPT</a>, <a href="/integrations/claude" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">Claude</a>, or <a href="/integrations" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">all integrations</a>. Ozzy makes the creatives; your Meta Ads MCP puts them live. Ozzy hands over each video and ad with its link and headline. The text, button and placement come too. You copy nothing by hand. You still approve the budget.</p>
           <ol className="mt-8 grid gap-4 lg:grid-cols-3">
             <li className="studio-frame rounded-xl p-4">
               <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">1. Connect Ozzy</p>

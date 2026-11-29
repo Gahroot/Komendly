@@ -23,8 +23,8 @@ const STEPS = [
 ];
 
 const PROOF = [
-  { icon: Video, title: "Real examples above", text: "Every video on this page was made with Komendly from a written review." },
-  { icon: Clock3, title: "Minutes, not weeks", text: `Typical creator rates are $${UGC_CREATOR_RATE_USD.low}–${UGC_CREATOR_RATE_USD.high} per testimonial video and a week or two of back-and-forth. No filming day, no editor here.` },
+  { icon: Video, title: "Real examples above", text: "We made every video on this page with Komendly, from a written review." },
+  { icon: Clock3, title: "Minutes, not weeks", text: `Creator rates run $${UGC_CREATOR_RATE_USD.low}–${UGC_CREATOR_RATE_USD.high} per testimonial video, plus a week or two of back-and-forth. Here you need no filming day and no editor.` },
   { icon: ShieldCheck, title: "Looks real or it's free", text: GUARANTEE },
 ];
 
@@ -42,7 +42,7 @@ export default function TestimonialsPage() {
             Turn 5-star reviews into videos that <em className="text-[var(--studio-gold)]">sell</em>.
           </h1>
           <p className="max-w-xl text-lg text-muted-foreground">
-            Paste a review a customer already wrote. A realistic presenter says it on camera, ready for Reels, TikTok and your site. No creators to brief, no filming day.
+            Paste a review a customer already wrote. A realistic presenter says it on camera. Post it on Reels, TikTok and your site. No creators to brief, no filming day.
           </p>
           <div className="flex items-start gap-4 lg:hidden">
             <HeroVideo className="w-40 shrink-0" />
@@ -85,7 +85,7 @@ export default function TestimonialsPage() {
 
       {/* Offer + value */}
       <section className="mx-auto max-w-4xl px-4 py-14 sm:px-6" aria-labelledby="offer-title">
-        <SectionHeading id="offer-title" eyebrow={`The ${FIRST_VIDEO_OFFER.name}`} title={`${videosLabel(FIRST_VIDEO_OFFER.minutes)}. ${formatUsd(FIRST_VIDEO_OFFER.priceCents)}, once.`} description={`That's ${perVideoUsd(FIRST_VIDEO_OFFER.priceCents, FIRST_VIDEO_OFFER.minutes)} a video, against typical creator rates of $${UGC_CREATOR_RATE_USD.low}–${UGC_CREATOR_RATE_USD.high}. No subscription, no auto-renew.`} />
+        <SectionHeading id="offer-title" eyebrow={`The ${FIRST_VIDEO_OFFER.name}`} title={`${videosLabel(FIRST_VIDEO_OFFER.minutes)}. ${formatUsd(FIRST_VIDEO_OFFER.priceCents)}, once.`} description={`That's ${perVideoUsd(FIRST_VIDEO_OFFER.priceCents, FIRST_VIDEO_OFFER.minutes)} a video. Typical creator rates run $${UGC_CREATOR_RATE_USD.low}–${UGC_CREATOR_RATE_USD.high}. No subscription, no auto-renew.`} />
         <div className="mt-10"><OfferSectionCta /></div>
         <TrackOnMount event="offer_view" params={{ product: "testimonials", placement: "landing" }} onceKey="testi_offer_view_landing" />
       </section>

@@ -69,8 +69,8 @@ export function SearchAdsGuide({ guide, mode, googlePath, tools }: { guide: Sear
     <section id="google-ads" className="mx-auto mt-16 max-w-5xl scroll-mt-24 px-4 sm:px-6" aria-labelledby="google-ads-title">
       <h2 id="google-ads-title" className={h2}>{mode === "full" ? `Google search ad examples for ${guide.who}` : `Google ad examples for ${guide.who}`}</h2>
       <p className="mt-4 max-w-3xl text-muted-foreground">
-        Someone typing a problem into Google is ready to call. {mode === "full" ? `Here are four search ads, one for each kind of ${guide.term} search, written as examples by Komendly's Ozzy.` : `Here are two search ads written as examples by Komendly's Ozzy; the full guide has four.`}{" "}
-        They aren&apos;t real companies or customer ads and claim no results. {TOWN} stands in for your town and counts as {charCount(TOWN)} characters; every line still fits with a town name up to {TOWN_FIT_CHARS} characters, so recount if yours is longer.
+        Someone typing a problem into Google is ready to call. {mode === "full" ? `Komendly's Ozzy wrote four example search ads, one for each kind of ${guide.term} search.` : `Komendly's Ozzy wrote two example search ads here. The full guide has four.`}{" "}
+        They aren&apos;t real companies or customer ads and claim no results. {TOWN} stands in for your town and counts as {charCount(TOWN)} characters. Every line still fits a town name up to {TOWN_FIT_CHARS} characters. Recount if yours is longer.
       </p>
 
       <h3 className={`${h3} mt-10`}>What people search, and what the ad should say</h3>
@@ -79,7 +79,7 @@ export function SearchAdsGuide({ guide, mode, googlePath, tools }: { guide: Sear
       <h3 className={`${h3} mt-12`}>{mode === "full" ? "Four example search ads" : "Two example search ads"}</h3>
       <p className="mt-3 text-sm text-muted-foreground">Each line shows its character count against Google&apos;s limit for responsive search ads ({RSA_LIMITS.headline} for a headline, {RSA_LIMITS.description} for a description). A real ad can hold up to {RSA_LIMITS.maxHeadlines} headlines and {RSA_LIMITS.maxDescriptions} descriptions; Google shows up to 3 headlines and 2 descriptions at a time.</p>
       <ul className="mt-6 grid gap-5 lg:grid-cols-2">{ads.map((a) => <SearchAdCard key={a.label} ad={a} />)}</ul>
-      <p className="mt-4 text-sm text-muted-foreground">Same-day, 24/7, free estimate, licensed and insured and price-before-work lines are placeholders: keep each one only if it is true for your business.</p>
+      <p className="mt-4 text-sm text-muted-foreground">Same-day, 24/7, free estimate, licensed and insured and price-before-work lines are placeholders. Keep each one only if it is true for your business.</p>
 
       {mode === "summary" ? (
         <p className="mt-6 text-muted-foreground">
@@ -100,11 +100,11 @@ export function SearchAdsGuide({ guide, mode, googlePath, tools }: { guide: Sear
           </div>
           <div className="mt-12 rounded-xl border border-border p-6">
             <h3 className={h3}>What to ask for if someone else sets up your Google Ads</h3>
-            <p className="mt-3 text-sm text-muted-foreground">If you hire an agency or a freelancer, these are fair things to ask for in writing before you start.</p>
+            <p className="mt-3 text-sm text-muted-foreground">Hiring an agency or a freelancer? Ask for these in writing before you start.</p>
             <Bullets items={SEARCH_ASK_FOR} />
           </div>
           <p className="mt-8 text-muted-foreground">
-            Write your own lines with the free <Link href={tools.headline} className={link}>Google Ads headline generator</Link>, which keeps to these limits, and check any line with the <Link href={tools.counter} className={link}>ad character counter</Link>. Komendly doesn&apos;t run or post Google ads: you paste the text into your own Google Ads account.
+            Write your own lines with the free <Link href={tools.headline} className={link}>Google Ads headline generator</Link>. It keeps to these limits. Check any line with the <Link href={tools.counter} className={link}>ad character counter</Link>. Komendly doesn&apos;t run or post Google ads. You paste the text into your own Google Ads account.
           </p>
         </>
       )}
@@ -144,7 +144,7 @@ export function TikTokGuide({ links }: { links: { hook: string; script: string; 
     <section id="tiktok-examples" className="mx-auto mt-16 max-w-5xl scroll-mt-24 px-4 sm:px-6" aria-labelledby="tiktok-examples-title">
       <h2 id="tiktok-examples-title" className={h2}>TikTok ad examples for local businesses</h2>
       <p className="mt-4 max-w-3xl text-muted-foreground">
-        Five video ad ideas for trades and local services, written as examples by Komendly&apos;s Ozzy. They aren&apos;t real companies or customer ads and claim no results. {TOWN} stands in for your town. Each ad text is counted against TikTok&apos;s {TIKTOK_AD_TEXT_MAX}-character limit.
+        Komendly&apos;s Ozzy wrote these five example video ad ideas for trades and local services. They aren&apos;t real companies or customer ads and claim no results. {TOWN} stands in for your town. We checked each ad text against TikTok&apos;s {TIKTOK_AD_TEXT_MAX}-character limit.
       </p>
       <ul className="mt-8 grid gap-5 md:grid-cols-2">{TIKTOK_EXAMPLES.map((e) => <TikTokCard key={e.trade} ex={e} />)}</ul>
       <div className="mt-14 grid gap-10 md:grid-cols-2">
@@ -158,10 +158,10 @@ export function TikTokGuide({ links }: { links: { hook: string; script: string; 
         </div>
       </div>
       <p className="mt-10 text-muted-foreground">
-        Komendly doesn&apos;t post or run TikTok ads. To write the opening line and script, use the free <Link href={links.hook} className={link}>hook generator</Link> and <Link href={links.script} className={link}>UGC script generator</Link>, and check sizes in the <Link href={links.size} className={link}>ad size guide</Link>. Film it on your phone and upload it yourself.
+        Komendly doesn&apos;t post or run TikTok ads. Write the opening line and script with the free <Link href={links.hook} className={link}>hook generator</Link> and <Link href={links.script} className={link}>UGC script generator</Link>. Check sizes in the <Link href={links.size} className={link}>ad size guide</Link>. Film it on your phone and upload it yourself.
       </p>
       <p className="mt-3 text-muted-foreground">
-        Need calls from people whose pipe has burst or whose AC has stopped? They are searching, not scrolling: see <Link href={links.plumbersGoogle} className={link}>Google ads for plumbers</Link> and <Link href={links.hvacGoogle} className={link}>Google ads for heating and cooling repair companies</Link>.
+        Need calls from people whose pipe has burst or whose AC has stopped? They are searching, not scrolling. See <Link href={links.plumbersGoogle} className={link}>Google ads for plumbers</Link> and <Link href={links.hvacGoogle} className={link}>Google ads for heating and cooling repair companies</Link>.
       </p>
     </section>
   );

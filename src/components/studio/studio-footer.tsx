@@ -23,7 +23,7 @@ export function StudioFooter() {
             <BrandMark className="size-8" />
             Komendly
           </p>
-          <p className="max-w-xs text-sm text-muted-foreground">Ozzy turns your website into ads your customers recognise themselves in. Built under the southern sky.</p>
+          <p className="max-w-xs text-sm text-muted-foreground">Ozzy turns your website into ads your customers see themselves in. Built under the southern sky.</p>
         </div>
         {COLS.map((c) => (
           <nav key={c.title} aria-label={c.title} className="space-y-3">

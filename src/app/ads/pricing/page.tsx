@@ -12,8 +12,8 @@ import { prisma } from "@/lib/prisma";
 import { HERO_HEADLINE, HERO_OUTCOME, HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 
 export const metadata: Metadata = {
-  title: `Pricing: ${HERO_HEADLINE}`,
-  description: `${HERO_HEADLINE}. ${HERO_OUTCOME} ${HERO_PRICE_LINE}. Ad spend is paid to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`,
+  title: "Pricing: Facebook ads for local businesses",
+  description: `${HERO_HEADLINE}. ${HERO_OUTCOME} ${HERO_PRICE_LINE}. You pay ad spend to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`,
   alternates: { canonical: "/pricing" },
 };
 

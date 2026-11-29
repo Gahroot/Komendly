@@ -75,7 +75,7 @@ export default async function ToolPage({ params }: PageProps) {
           {also && <p className="mx-auto mt-3 max-w-2xl text-sm text-muted-foreground">{also}</p>}
         </header>
         <section className="mx-auto mt-10 max-w-2xl" aria-label={t.name}>
-          {on ? <ToolRunner slug={t.slug} /> : <p className="rounded-xl border border-border p-6 text-center text-muted-foreground">This tool is taking a short break. Back soon! Meanwhile, Ozzy can still make you free ads from your website.</p>}
+          {on ? <ToolRunner slug={t.slug} /> : <p className="rounded-xl border border-border p-6 text-center text-muted-foreground">This tool is on a short break. Back soon! Ozzy can still make you free ads from your website.</p>}
         </section>
         {t.related?.length ? (
           <p className="mx-auto mt-6 max-w-2xl text-center text-sm text-muted-foreground">
@@ -97,7 +97,7 @@ export default async function ToolPage({ params }: PageProps) {
         </section>
         <section className="mx-auto mt-16 max-w-3xl text-center" aria-labelledby="next-title">
           <h2 id="next-title" className="font-display text-2xl font-medium sm:text-3xl">Turn this into finished ads</h2>
-          <p className="mt-3 text-muted-foreground">Paste your website and Ozzy makes 10 ready-to-run image ads plus an animated one with your brand, photos and offers. Free, no card.</p>
+          <p className="mt-3 text-muted-foreground">Paste your website. Ozzy makes 10 ready-to-run image ads plus an animated one with your brand, photos and offers. Free, no card.</p>
           <div className="mt-6"><MakeYoursUrlBox href={toolCtaHref(t.slug, "url_box")} /></div>
         </section>
         <section className="mx-auto mt-16 max-w-3xl" aria-labelledby="faq-title">
@@ -148,14 +148,14 @@ function AdCheckRubric() {
   return (
     <section className="mx-auto mt-14 max-w-3xl" aria-labelledby="rubric-title">
       <h2 id="rubric-title" className="font-display text-2xl font-medium sm:text-3xl">How the score works</h2>
-      <p className="mt-3 text-muted-foreground">Every point comes from one fact anyone can check in the public Meta Ad Library (active ads shown in the US, on the day of the scan). No spend, results or industry averages are used.</p>
+      <p className="mt-3 text-muted-foreground">Every point comes from one fact anyone can check in the public Meta Ad Library. We count active ads shown in the US on the day of the scan. We use no spend, results or industry averages.</p>
       <div className="mt-4 overflow-x-auto rounded-xl border border-border">
         <table className="w-full text-left text-sm">
           <thead className="text-muted-foreground"><tr><th className="px-4 py-2 font-medium">Check</th><th className="px-4 py-2 font-medium">Points</th><th className="px-4 py-2 font-medium">Rule</th></tr></thead>
           <tbody>{AD_CHECK_RUBRIC.map((r) => <tr key={r.id} className="border-t border-border"><td className="px-4 py-2">{r.label}</td><td className="px-4 py-2 font-mono">{r.max}</td><td className="px-4 py-2 text-muted-foreground">{r.rule}</td></tr>)}</tbody>
         </table>
       </div>
-      <p className="mt-3 text-sm text-muted-foreground">Local comparison: up to 3 businesses in the same trade and state that run Meta ads, with their live ad count and longest-running ad. They are not scored. Meta Ad Check is a free tool by Komendly; it is not made or endorsed by Meta.</p>
+      <p className="mt-3 text-sm text-muted-foreground">Local comparison: up to 3 businesses in the same trade and state that run Meta ads, with their live ad count and longest-running ad. We don&apos;t score them. Meta Ad Check is a free tool by Komendly. Meta did not make or endorse it.</p>
     </section>
   );
 }

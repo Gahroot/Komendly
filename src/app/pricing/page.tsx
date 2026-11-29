@@ -35,7 +35,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
         testimonialActions={<Suspense fallback={null}><LaunchKitActions /></Suspense>}
       />
       <p className="-mt-16 mb-16 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-        <ShieldCheck aria-hidden className="size-4" /> Secure payment by Stripe. We never store your card.
+        <ShieldCheck aria-hidden className="size-4" /> Stripe keeps your payment secure. We never store your card.
       </p>
       <SiteFooter />
       <PriceSurvey placement="pricing" trigger="visitor" />

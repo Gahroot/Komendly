@@ -29,7 +29,7 @@ export default async function Page({ params }: { params: Promise<{ trade: string
   const path = `${COPY_LIBRARY_BASE}/${trade}`;
   const t = term(trade);
   return (
-    <PageShell crumbs={[{ name: "Home", href: "/" }, { name: "Ad copy library", href: COPY_LIBRARY_BASE }, { name: t }]} h1={`${t.charAt(0).toUpperCase() + t.slice(1)} ad headlines and copy`} intro={`Headlines stay under 40 characters so they are not cut off on mobile. Fill the [brackets] with your own details and only claim what is true for you.`} campaign={`copy-${trade}`}
+    <PageShell crumbs={[{ name: "Home", href: "/" }, { name: "Ad copy library", href: COPY_LIBRARY_BASE }, { name: t }]} h1={`${t.charAt(0).toUpperCase() + t.slice(1)} ad headlines and copy`} intro={`Headlines stay under 40 characters, so they fit on mobile. Fill the [brackets] with your own details. Claim only what is true for you.`} campaign={`copy-${trade}`}
       jsonLd={graph(breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Ad copy library", path: COPY_LIBRARY_BASE }, { name: t, path }]))}>
       <h2 className="font-display text-2xl font-medium">Headlines</h2>
       <ul className="mt-4 space-y-2">{c.headlines.map((h) => <li key={h.text} className="flex items-center justify-between gap-3 rounded-lg border border-border px-4 py-3"><span><span className="mr-3 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--studio-gold)]">{ANGLE_LABEL[h.angle]}</span>{h.text}</span><CopyButton text={h.text} /></li>)}</ul>

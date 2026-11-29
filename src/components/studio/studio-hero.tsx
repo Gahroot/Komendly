@@ -6,15 +6,15 @@ import { StudioUrlForm } from "./studio-url-form";
 const COPY = {
   control: {
     title: (
-      <>A steady flow of <em className="not-italic text-[var(--studio-gold)]">customers asking for quotes</em>, without you running Facebook ads</>
+      <>Local businesses: get a steady flow of <em className="not-italic text-[var(--studio-gold)]">customers asking for quotes</em> while we run your Facebook ads</>
     ),
-    sub: "For local businesses: roofers, plumbers, HVAC, landscapers, cleaners, dentists. Paste your website and see 10 ads made from your own logo and colors, free. Then we run them on Facebook and Instagram and email you the leads. You set one budget and read one email a week.",
+    sub: "For roofers, plumbers, HVAC pros, cleaners and other local businesses. Paste your website and see 10 free ads in your own logo and colors. Then we run them on Facebook and Instagram and email you the leads. You set one budget and read one email a week.",
   },
   companion: {
     title: (
       <>Meet Ozzy, the wizard who turns your website into <em className="italic text-[var(--studio-gold)]">ads that sell</em></>
     ),
-    sub: "Paste your link and your little ad wizard gets to work: audience, offer, customer pains, brand kit, then on-brand ads for every stage of awareness.",
+    sub: "Paste your link and your little ad wizard gets to work. He finds your audience, offer, customer pains and brand kit. Then he makes on-brand ads for every stage of awareness.",
   },
 } as const;
 

@@ -31,7 +31,7 @@ export default async function AudiencePage({ params }: { params: Promise<{ slug:
       <Faq items={a.faq} />
       <FinalCta
         title="See it on a real website"
-        line="Free to try. Komendly makes Facebook and Instagram ads only, and can't promise leads or sales."
+        line="Free to try. Komendly makes Facebook and Instagram ads only. We can't promise leads or sales."
         cta={
           <div className="flex flex-col items-center gap-3">
             <CtaButton href={audienceCtaHref(a.slug, "end")}>Make a free ad pack</CtaButton>

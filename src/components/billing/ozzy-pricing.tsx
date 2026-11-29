@@ -42,27 +42,27 @@ const APPS = [
 ] as const;
 
 const STACK = [
-  { icon: Sparkles, title: "What you get", body: "A team that makes your ads, runs them in your own Meta account, checks them every day and sends you every lead." },
-  { icon: ShieldCheck, title: "Why you can trust it", body: "You see 10 free ads from your website before you pay. Spend never goes over your monthly limit, and you can pause any time." },
-  { icon: Clock, title: "How fast", body: "Free ads in a few minutes. When you join, we set up your Meta connection with you; once your limit is set, the team launches your ads without more clicks from you." },
-  { icon: Wand2, title: "How much effort", body: "Set up Meta with us once, set a monthly limit, read the weekly report, call your leads. No ad jargon to learn." },
+  { icon: Sparkles, title: "What you get", body: "A team that makes your ads and runs them in your own Meta account. It checks them every day and sends you every lead." },
+  { icon: ShieldCheck, title: "Why you can trust it", body: "You see 10 free ads from your website before you pay. Spend stays inside your monthly limit. Pause any time." },
+  { icon: Clock, title: "How fast", body: "Free ads in a few minutes. When you join, we set up your Meta connection with you. Once you set your limit, the team launches your ads. No more clicks from you." },
+  { icon: Wand2, title: "How much effort", body: "Set up Meta with us once. Set a monthly limit. Read the weekly report and call your leads. No ad jargon to learn." },
 ] as const;
 
 const FAQ = [
-  { q: "What does Ozzy's team actually do?", a: "Every week it makes fresh ads from your website, launches them as Facebook and Instagram lead ads in your own Meta account, checks results every day, pauses ads that waste money, emails you each new lead within minutes and sends you a plain-English report. Everything it did shows up in your dashboard." },
-  { q: "Who pays for the ads?", a: `${AD_SPEND_LINE} The ${PUBLIC_OFFER.heroPrice}/month is only for the team. You can lower your limit or pause your ads any time.` },
+  { q: "What does Ozzy's team do?", a: "Every week it makes fresh ads from your website. It launches them as Facebook and Instagram lead ads in your own Meta account. It checks results every day and pauses ads that waste money. It emails you each new lead within minutes and sends you a plain-English report. Your dashboard shows everything it did." },
+  { q: "Who pays for the ads?", a: `${AD_SPEND_LINE} The ${PUBLIC_OFFER.heroPrice}/month pays for the team only. Lower your limit or pause your ads any time.` },
   { q: "How many leads will I get?", a: `${NO_GUARANTEE_LINE} You see every lead and every dollar spent, so you can judge it yourself.` },
   { q: "What do I need to do?", a: "When you join, we set up your Facebook and Instagram (Meta) connection with you. Then you set a monthly ad budget limit, read the weekly report and call your leads." },
-  { q: "What is a founding spot?", a: `${FOUNDING_SPOTS_LINE} Founding members pay ${PUBLIC_OFFER.heroPrice}/month instead of the regular ${PUBLIC_OFFER.heroRegularPrice}/month, locked for as long as they stay subscribed. When the spots are gone, there's a waitlist.` },
-  { q: "What's the difference with Ozzy Ad Department?", a: `${PUBLIC_OFFER.diyName} is the do-it-yourself plan: ${DIY_INCLUDES}. ${PUBLIC_OFFER.heroPlanName} is done for you: Ozzy's team also launches and runs your Facebook and Instagram lead ads.` },
-  { q: "Who is it not for (yet)?", a: "Businesses whose ads Meta treats as a special category (housing, loans and credit, jobs, politics). You can still get free ads and make your own, but the team won't run those campaigns." },
+  { q: "What is a founding spot?", a: `${FOUNDING_SPOTS_LINE} Founding members pay ${PUBLIC_OFFER.heroPrice}/month instead of the regular ${PUBLIC_OFFER.heroRegularPrice}/month. The price stays locked while they stay subscribed. When the spots are gone, there's a waitlist.` },
+  { q: "How is Ozzy Ad Department different?", a: `${PUBLIC_OFFER.diyName} is the do-it-yourself plan: ${DIY_INCLUDES}. ${PUBLIC_OFFER.heroPlanName} is done for you: Ozzy's team also launches and runs your Facebook and Instagram lead ads.` },
+  { q: "Who is it not for (yet)?", a: "Businesses whose ads Meta treats as a special category (housing, loans and credit, jobs, politics). You can still get free ads and make your own. The team won't run those campaigns." },
   { q: "What does 20x Starter mean?", a: `${PLAN_USAGE_NOTE} ${FOUNDING_TERMS} ${FOUNDING_PRICE_LOCK}` },
-  { q: "What is an Ozzy credit?", a: `One wallet for Ad Packs and Ozzy Studio. A static ad costs 1 credit, an animated ad 5. A new Studio video costs ${STUDIO_PRICE.newShort} credits (${STUDIO_PRICE.newLong} if longer than ${STUDIO_PRICE.longOverSeconds}s), with ${STUDIO_PRICE.includedRevisions} revisions included and ${STUDIO_PRICE.revision} credit per revision after that.` },
-  { q: "Why are testimonial videos only on Agency?", a: "Each AI testimonial video takes real presenter rendering time and costs us far more than an ad, so we keep them scarce: 3 a month on Agency, plus one-off packs. Unused plan testimonials don't roll over." },
-  { q: "Is there really a free video?", a: `Yes. Everyone gets ${ATTRACTION.studio}. Invite a friend and they get ${STUDIO_INVITE.friendFreeVideos} free videos; you get ${STUDIO_INVITE.senderRewardVideos} more when they join.` },
+  { q: "What is an Ozzy credit?", a: `One wallet for Ad Packs and Ozzy Studio. A static ad costs 1 credit, an animated ad 5. A new Studio video costs ${STUDIO_PRICE.newShort} credits (${STUDIO_PRICE.newLong} if longer than ${STUDIO_PRICE.longOverSeconds}s) and includes ${STUDIO_PRICE.includedRevisions} revisions. After that, each revision costs ${STUDIO_PRICE.revision} credit.` },
+  { q: "Why are testimonial videos only on Agency?", a: "Each AI testimonial video takes real presenter rendering time. It costs us far more than an ad. So we keep them scarce: 3 a month on Agency, plus one-off packs. Unused plan testimonials don't roll over." },
+  { q: "Is there a free video?", a: `Yes. Everyone gets ${ATTRACTION.studio}. Invite a friend and they get ${STUDIO_INVITE.friendFreeVideos} free videos. You get ${STUDIO_INVITE.senderRewardVideos} more when they join.` },
   { q: "Do credits expire?", a: "Plan credits reset each billing period (yearly plans get all 12 months up front, valid for the year). Top-up credits never expire." },
-  { q: "I'm on an old testimonials plan. What happens?", a: "Nothing changes unless you want it to: your plan and price stay as they are. You can switch to an Ozzy plan from Billing." },
-  { q: "Can I cancel?", a: `Any time, online, from Manage subscription on your billing page. Your plan runs to the end of the period you paid for, then the team pauses your ads. ${ADS_GUARANTEE}` },
+  { q: "I'm on an old testimonials plan. What happens?", a: "Your plan and price stay as they are. Switch to an Ozzy plan from Billing whenever you want." },
+  { q: "Can I cancel?", a: `Yes, any time online. Use Manage subscription on your billing page. Your plan runs to the end of the period you paid for. Then the team pauses your ads. ${ADS_GUARANTEE}` },
 ] as const;
 
 function priceOf(p: AdsPlanTier, yearly: boolean) {
@@ -130,14 +130,14 @@ export function OzzyPricing({ yearly, basePath, planHref, freeHref, spotsLeft, t
 
       {hero && (
         <section aria-labelledby="hero-stack-h" className="glass mx-auto mt-12 max-w-3xl rounded-2xl p-6">
-          <h2 id="hero-stack-h" className="font-display text-2xl font-medium">What you get, and what we take off your plate</h2>
+          <h2 id="hero-stack-h" className="font-display text-2xl font-medium">What you get and what we do for you</h2>
           <ul className="mt-4 space-y-2.5 text-sm">
             {OBJECTION_STACK.map((o) => (
               <li key={o.worry} className="flex gap-2"><Check aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" /><span><span className="font-medium">{o.worry}</span> <span className="text-muted-foreground">{o.answer}</span></span></li>
             ))}
           </ul>
           <p className="mt-4 border-t border-border pt-4 text-sm">Founding price: <span className="font-semibold">{formatCents(hero.priceCents)}/month</span> (regular {PUBLIC_OFFER.heroRegularPrice}/month). {AUTOPILOT_PRICE_LOCK} {AUTOPILOT_GUARANTEE_LINE}</p>
-          <p className="mt-2 text-sm text-[var(--studio-gold)]">For businesses that have made their free ads: {AUTOPILOT_FIRST_MONTH_LINE}. {AUTOPILOT_LAUNCH_NOTE}</p>
+          <p className="mt-2 text-sm text-[var(--studio-gold)]">Made your free ads? Then it&apos;s {AUTOPILOT_FIRST_MONTH_LINE}. {AUTOPILOT_LAUNCH_NOTE}</p>
           <p className="mt-2 flex gap-2 text-xs text-muted-foreground"><Wallet aria-hidden className="mt-0.5 size-3.5 shrink-0 text-[var(--studio-gold)]" />{AD_SPEND_LINE} {NO_GUARANTEE_LINE}</p>
           <p className="mt-2 text-xs text-muted-foreground">{FOUNDING_SPOTS_LINE}</p>
         </section>
@@ -172,8 +172,8 @@ export function OzzyPricing({ yearly, basePath, planHref, freeHref, spotsLeft, t
 
       <section aria-labelledby="topups-h" className="mt-16 grid gap-5 md:grid-cols-[1fr_auto] md:items-center">
         <div className="glass rounded-2xl p-6">
-          <h2 id="topups-h" className="font-display text-2xl font-medium">Just need a few more credits?</h2>
-          <p className="mt-1 text-sm text-muted-foreground">One-time top-ups for Ad Packs and Studio, no subscription, never expire: {ADS_TOPUPS.map((t) => `${t.name} for ${formatCents(t.priceCents)}`).join(" · ")}.</p>
+          <h2 id="topups-h" className="font-display text-2xl font-medium">Need a few more credits?</h2>
+          <p className="mt-1 text-sm text-muted-foreground">One-time top-ups for Ad Packs and Studio. No subscription, and they never expire: {ADS_TOPUPS.map((t) => `${t.name} for ${formatCents(t.priceCents)}`).join(" · ")}.</p>
         </div>
         <Link href={planHref()} data-pricing-plan="topup" className="inline-flex h-11 items-center justify-center rounded-xl border border-border px-6 font-semibold transition-colors hover:bg-accent">Buy credits</Link>
       </section>
@@ -181,7 +181,7 @@ export function OzzyPricing({ yearly, basePath, planHref, freeHref, spotsLeft, t
       <section id="testimonial-packs" aria-labelledby="packs-h" className="pixel-frame mt-16 rounded-2xl border border-[var(--studio-gold)]/40 bg-card/60 p-6 sm:p-8">
         <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]"><Gem aria-hidden className="size-4" />Premium add-on</p>
         <h2 id="packs-h" className="font-display mt-2 text-3xl font-medium">AI testimonial videos</h2>
-        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Your real customer reviews, spoken on camera by a realistic AI presenter. They take serious rendering, so they never cost credits: they come with Agency (3 a month), or as one-off packs.</p>
+        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">A realistic AI presenter speaks your real customer reviews on camera. They take heavy rendering, so they never cost credits. They come with Agency (3 a month) or as one-off packs.</p>
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           <div className="glass rounded-2xl p-5">
             <p className="font-medium">{FIRST_VIDEO_OFFER.name}</p>

@@ -6,7 +6,7 @@ import { faqJsonLd, graph, jsonLdString } from "@/lib/seo/jsonld";
 import { SITE_URL } from "@/lib/site";
 
 const TITLE = "Facebook ads for Jobber businesses";
-const DESCRIPTION = "Connect Jobber to Komendly: get a free pack of Facebook and Instagram ads made from your website, then fresh ad ideas from the jobs you finish. For roofers, HVAC, plumbers and home services.";
+const DESCRIPTION = "Connect Jobber to Komendly. Get a free pack of Facebook and Instagram ads made from your website, then fresh ad ideas from the jobs you finish. For roofers, HVAC, plumbers and home services.";
 const CONNECT = "/api/integrations/jobber/authorize";
 
 export const metadata: Metadata = {
@@ -17,24 +17,24 @@ export const metadata: Metadata = {
 };
 
 const APP_DOES = [
-  { title: "Free ad pack on connect", line: "Connect Jobber, paste your website, and Ozzy makes 3 ready-to-run Facebook and Instagram ads in your brand's look, with headlines and ad copy." },
-  { title: "Finished jobs become ad ideas", line: "When you close a job or complete a visit in Jobber, Komendly reads the service and the city (for example \"roof replacement in Austin, TX\") and uses it to steer your next weekly ads." },
-  { title: "Read-only, no client details", line: "The app only reads your account name and the jobs you finish. It never changes anything in Jobber and doesn't keep client names, phone numbers or street addresses." },
-  { title: "Disconnect any time", line: "Disconnect from Jobber's App Marketplace and Komendly deletes the access it was given straight away." },
+  { title: "Free ad pack on connect", line: "Connect Jobber and paste your website. Ozzy makes 3 ready-to-run Facebook and Instagram ads in your brand's look, with headlines and ad copy." },
+  { title: "Finished jobs become ad ideas", line: "Close a job or finish a visit in Jobber. Komendly reads the service and the city (for example \"roof replacement in Austin, TX\"). It uses them to steer your next weekly ads." },
+  { title: "Read-only, no client details", line: "The app reads only your account name and the jobs you finish. It never changes anything in Jobber. It keeps no client names, phone numbers or street addresses." },
+  { title: "Disconnect any time", line: "Disconnect from Jobber's App Marketplace and Komendly deletes its access straight away." },
 ];
 
 const FAQ = [
   { q: "What does the Komendly Jobber app cost?", a: "Connecting is free and your first 10 ads are free. Ozzy Ad Department, with fresh ads every week, is $97 for the first month and $197 a month after that." },
-  { q: "Does it read my reviews?", a: "Jobber's API doesn't share reviews with apps today, so Komendly uses the jobs you finish. Reviews on your own website are read when Ozzy makes your ads from it." },
+  { q: "Does it read my reviews?", a: "Jobber's API doesn't share reviews with apps today. So Komendly uses the jobs you finish. Ozzy reads the reviews on your own website when he makes your ads." },
   { q: "Which ad platforms does it work with?", a: "Meta only: Facebook and Instagram. You can download the ads or publish them from Komendly." },
   { q: "Will it change anything in Jobber?", a: "No. The app has read-only access and never creates or edits clients, jobs, quotes or invoices." },
-  { q: "I use Housecall Pro. Is there an app?", a: "Not yet: Housecall Pro only opens its API to approved partners. Paste your website into the free ad pack instead; it makes the same ads." },
+  { q: "I use Housecall Pro. Is there an app?", a: "Not yet. Housecall Pro opens its API only to approved partners. Paste your website into the free ad pack instead. It makes the same ads." },
 ];
 
 const NOTICES: Record<string, string> = {
-  unavailable: "Connecting Jobber is paused for a little while. Please try again later, or paste your website for a free ad pack.",
-  denied: "Jobber wasn't connected. You can try again whenever you like.",
-  error: "That didn't work. Please connect Jobber again.",
+  unavailable: "We paused Jobber connections for a little while. Try again later, or paste your website for a free ad pack.",
+  denied: "You didn't connect Jobber. Try again whenever you like.",
+  error: "That didn't work. Try connecting Jobber again.",
 };
 
 /** Plain link (not next/link): prefetching the authorize route would start an OAuth flow. */
@@ -57,7 +57,7 @@ export default async function JobberIntegration({ searchParams }: { searchParams
         kicker="Jobber app"
         title="Facebook ads for your Jobber business"
         also="For roofers, HVAC, plumbers, cleaners, landscapers and every home-service business that runs on Jobber."
-        intro={<p>You already do great work. Komendly turns your website and the jobs you finish in Jobber into Facebook and Instagram ads that bring in the next customer. Your first 10 ads are free.</p>}
+        intro={<p>You already do great work. Komendly turns your website and the jobs you finish in Jobber into Facebook and Instagram ads. Your first 10 ads are free.</p>}
         cta={<ConnectButton>Connect Jobber, get 10 free ads</ConnectButton>}
       />
       {notice ? <p role="status" className="mx-auto max-w-3xl px-4 text-sm text-muted-foreground sm:px-6">{notice}</p> : null}

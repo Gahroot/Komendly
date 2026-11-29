@@ -50,7 +50,7 @@ function RegisterContent() {
     e.preventDefault();
     setError(null);
     if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+      setError("Use at least 8 characters for your password.");
       return;
     }
     setStep("account");
@@ -66,7 +66,7 @@ function RegisterContent() {
       const data: { user?: { id: string; email: string }; redirectTo?: string } = { user: me.user, redirectTo: "/dashboard" };
       if (!res.ok || !data.user) {
         const msg = typeof err.error === "string" ? err.error : err.error?.message ?? err.message;
-        setError(msg || "Registration failed. Please try again.");
+        setError(msg || "We couldn't create your account. Please try again.");
         setStep("form");
         return;
       }
@@ -111,7 +111,7 @@ function RegisterContent() {
           offerFlow ? (
             <>Create your account, then pay {formatUsd(FIRST_VIDEO_OFFER.priceCents)} once and we start filming{draft ? " your review" : ""}.</>
           ) : (
-            <>Then you&apos;ll go straight to secure checkout for {plan ? plan[0]?.toUpperCase() + plan.slice(1) : "your plan"}.</>
+            <>Next, you go straight to secure checkout for {plan ? plan[0]?.toUpperCase() + plan.slice(1) : "your plan"}.</>
           )
         }
         mood={mood}

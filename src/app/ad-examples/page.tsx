@@ -52,7 +52,7 @@ export default async function AdExamplesHub() {
           <div className="flex justify-center"><Breadcrumbs items={[{ name: "Home", href: "/" }, { name: "Ad examples" }]} /></div>
           <h1 id="hub-title" className="font-display mt-5 text-balance text-[2.3rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-6xl">Facebook ad examples, by industry</h1>
           <p className="mx-auto mt-5 max-w-2xl text-pretty text-base text-muted-foreground sm:text-lg">
-            Real ads small businesses made from their own websites with Komendly, shown with their permission. Pick your industry and steal the ideas.
+            Real ads small businesses made from their own websites with Komendly. We show them with permission. Pick your industry and steal the ideas.
           </p>
           {total > 0 && <p className="mt-4 font-mono text-xs uppercase tracking-[0.14em] text-[var(--studio-gold)]">{total} real {total === 1 ? "ad" : "ads"} · {industries.length} {industries.length === 1 ? "industry" : "industries"}</p>}
           <div className="mt-7 flex justify-center"><CtaButton href={galleryCtaHref("hub", "hero")}>Make yours free</CtaButton></div>
@@ -82,7 +82,7 @@ export default async function AdExamplesHub() {
         ) : (
           <section className="mx-auto mt-12 max-w-xl px-4 text-center sm:px-6">
             <Image src="/brand/ozzy-explorer-focused.png" alt="" width={120} height={120} unoptimized className="mx-auto [image-rendering:pixelated]" />
-            <p className="mt-4 text-muted-foreground">Ozzy is collecting the first examples. Make your ads and share your favourite to be featured here.</p>
+            <p className="mt-4 text-muted-foreground">Ozzy is collecting the first examples. Make your ads and share your favourite. We may feature it here.</p>
           </section>
         )}
 

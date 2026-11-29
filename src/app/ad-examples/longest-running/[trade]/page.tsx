@@ -60,7 +60,7 @@ export default async function LongestRunningTrade({ params }: PageProps) {
             (median ad age across all {l.advertisers}: {l.medianDays} days). An ad that keeps running is one its owner chose to keep live; the list says nothing about spend or results.
           </p>
           <p className="mt-4 rounded-xl border border-[var(--studio-gold)]/40 bg-[var(--studio-gold)]/[0.06] px-4 py-3 text-sm">
-            <strong>Data:</strong> public Meta Ad Library, collected {month(r.collectedOn)} by Komendly · <strong>n =</strong> {l.advertisers} advertisers · Updated monthly · Names, websites, phones, addresses and towns are left out of the excerpts.
+            <strong>Data:</strong> public Meta Ad Library, collected {month(r.collectedOn)} by Komendly · <strong>n =</strong> {l.advertisers} advertisers · Updated monthly · The excerpts leave out names, websites, phones, addresses and towns.
           </p>
           <ol className="mt-10 space-y-5">
             {l.entries.map((e) => (

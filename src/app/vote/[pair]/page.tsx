@@ -22,7 +22,7 @@ export default async function Page({ params }: P) {
   if (!a || !b) notFound();
   const tally = (await pairTally(pair)) ?? { a: 0, b: 0, total: 0, aPct: 0, bPct: 0 };
   return (
-    <HubShell wide title="Which ad wins?" lead="Both ads were made with Komendly by customers who agreed to feature them.">
+    <HubShell wide title="Which ad wins?" lead="Komendly customers made both ads and agreed to feature them.">
       <div className="grid gap-4 sm:grid-cols-2">
         {([["A", a], ["B", b]] as const).map(([l, x]) => (
           <figure key={l}><Image src={x.src} alt={x.headline} width={x.width} height={x.height} unoptimized className="h-auto w-full rounded-xl" /><figcaption className="mt-2 text-sm text-muted-foreground">{l}: {x.brandName ?? "A Komendly customer"}</figcaption></figure>

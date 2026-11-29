@@ -32,16 +32,16 @@ export async function generateMetadata({ params }: { params: Promise<{ trade: st
   const path = `/free-ads/${hero.trade.slug}`;
   return {
     title: `Free Facebook ads for ${hero.trade.who}: ${FREE_TRIAL_ADS} ads from your website`,
-    description: `Paste your website and get ${FREE_TRIAL_ADS} Facebook ads made for your business in a few minutes. For ${hero.trade.who}. Free, no card.`,
+    description: `For ${hero.trade.who}. Paste your website. Get ${FREE_TRIAL_ADS} Facebook ads for your business in a few minutes. Free, no card.`,
     alternates: { canonical: path },
     openGraph: { title: hero.trade.headline, description: `${FREE_TRIAL_ADS} Facebook ads made from your website. Free, no card.`, url: path },
   };
 }
 
 const STEPS = [
-  { n: "1", t: "Paste your website", d: "Just the address. Nothing to fill in, no design files." },
-  { n: "2", t: "Check what we found", d: "Your services, your area and what customers care about, taken from your site. Fix anything in one click." },
-  { n: "3", t: "Download your ads", d: "Your first ad shows up in about 2 minutes. We also email you when they're all ready." },
+  { n: "1", t: "Paste your website", d: "Only the address. No forms, no design files." },
+  { n: "2", t: "Check what we found", d: "We pull your services, your area and what customers care about from your site. Fix anything in seconds." },
+  { n: "3", t: "Download your ads", d: "Your first ad shows up in about 2 minutes. We email you when they're all ready." },
 ];
 const TRUST = ["No card needed", "Ready in minutes", "One free pack per business"];
 
@@ -53,9 +53,9 @@ export default async function FreeAdsTradePage({ params }: { params: Promise<{ t
   const examples = tradePage(slug)?.examples ?? [];
   const cta = `Get my ${FREE_TRIAL_ADS} free ads`;
   const faq = [
-    { q: "Is it really free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You only pay if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
-    { q: "I'm not good with computers. Can I do this?", a: "If you can type your website address, you can do this. We do the design and the writing." },
-    { q: "Where can I run the ads?", a: "On Facebook and Instagram, or anywhere you advertise. They're made in the feed size, and they're yours to use." },
+    { q: "Is it free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You pay only if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
+    { q: "I'm not good with computers. Can I do this?", a: "Yes. If you can type your website address, you can do this. We do the design and the writing." },
+    { q: "Where can I run the ads?", a: "On Facebook, Instagram or anywhere you advertise. They come in the feed size. They're yours to use." },
   ];
   return (
     <StudioRoot className={`${fraunces.variable} min-h-screen bg-[#0c0820]`}>
@@ -68,7 +68,7 @@ export default async function FreeAdsTradePage({ params }: { params: Promise<{ t
           <p className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-1.5 text-sm font-semibold uppercase tracking-[0.1em] text-[var(--studio-gold)]">For {trade.who}</p>
           <h1 id="offer-title" className="font-display mt-3 text-balance text-[2.4rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-6xl">{trade.headline}</h1>
           <p className="mt-3 max-w-xl text-pretty text-lg text-foreground/90 sm:text-xl">
-            Paste your website. Get {FREE_TRIAL_ADS} ready-to-run ads for {hero.services.join(", ")} and more, in a few minutes. Free, no card.
+            Paste your website. Get {FREE_TRIAL_ADS} ready-to-run ads for {hero.services.join(", ")} and more. Ready in a few minutes. Free, no card.
           </p>
           <div id="start" className="mt-5 flex w-full justify-center">
             <div className="w-full max-w-2xl">
@@ -82,7 +82,7 @@ export default async function FreeAdsTradePage({ params }: { params: Promise<{ t
         {examples.length > 0 && (
           <section className="mx-auto max-w-5xl px-4 pb-14 sm:px-6" aria-labelledby="examples-title">
             <h2 id="examples-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">The kind of ads Ozzy writes for {trade.who}</h2>
-            <p className="mt-2 text-lg text-foreground/90">These are templates, not real companies. Yours are made from your own website: your name, your services, your town.</p>
+            <p className="mt-2 text-lg text-foreground/90">These are templates, not real companies. We make yours from your own website, with your name, services and town.</p>
             <ul className="mt-6 grid gap-4 md:grid-cols-3">{examples.map((a) => <TemplateAdCard key={a.business} ad={a} />)}</ul>
           </section>
         )}

@@ -18,7 +18,7 @@ export default async function ResultsPage() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-16 text-foreground">
       <h1 className="text-3xl font-semibold">Customer results</h1>
-      <p className="mt-3 text-muted-foreground">Only customers who said yes appear here. Every number is measured from their own Meta ad account and lead form. Nothing is estimated, and results differ for every business.</p>
+      <p className="mt-3 text-muted-foreground">Only customers who said yes appear here. We measure every number from their own Meta ad account and lead form. We estimate nothing. Results differ for every business.</p>
       {studies.length === 0 ? (
         <p className="mt-10 rounded-lg border p-6">{RESULTS_EMPTY}</p>
       ) : (

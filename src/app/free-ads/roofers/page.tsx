@@ -26,7 +26,7 @@ import { tradePage } from "@/lib/growth/trade-playbooks";
 // next.config.ts marketing-pages rule). TradeCookie tags the visitor so sign-up records trade=roofers on the workspace.
 export const metadata: Metadata = {
   title: `Free Facebook ads for roofing companies: ${FREE_TRIAL_ADS} ads from your website`,
-  description: `For roofing company owners: paste your website and get ${FREE_TRIAL_ADS} Facebook ads made for your roofing company in a few minutes. Free, no card.`,
+  description: `For roofing company owners. Paste your website. Get ${FREE_TRIAL_ADS} Facebook ads for your roofing company in a few minutes. Free, no card.`,
   alternates: { canonical: "/free-ads/roofers" },
   openGraph: { title: "A steady flow of homeowners asking for roof quotes, without you running Facebook ads", description: `${FREE_TRIAL_ADS} Facebook ads made from your roofing company's website. Free, no card.`, url: "/free-ads/roofers" },
 };
@@ -48,16 +48,16 @@ const ONE_AD_SHARE = ROOFER_ROW ? Math.round(100 - ROOFER_ROW.multiAdShare) : nu
 const EXAMPLES = tradePage(ROOFERS)?.examples ?? [];
 
 const STEPS = [
-  { n: "1", t: "Paste your website", d: "Just the address. Nothing to fill in, no design files." },
-  { n: "2", t: "Check what we found", d: "Your services, your area and what homeowners care about, taken from your site. Fix anything in seconds." },
-  { n: "3", t: "Download your ads", d: "Your first ad shows up in about 2 minutes. We also email you when they're all ready." },
+  { n: "1", t: "Paste your website", d: "Only the address. No forms, no design files." },
+  { n: "2", t: "Check what we found", d: "We pull your services, your area and what homeowners care about from your site. Fix anything in seconds." },
+  { n: "3", t: "Download your ads", d: "Your first ad shows up in about 2 minutes. We email you when they're all ready." },
 ];
 
 const FAQ = [
-  { q: "Is it really free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You only pay if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
-  { q: "I'm not good with computers. Can I do this?", a: "If you can type your website address, you can do this. We do the design and the writing." },
-  { q: "Where can I run the ads?", a: "On Facebook and Instagram, or anywhere you advertise. They're made in the feed size, and they're yours to use." },
-  { q: "Do I have to sign up for anything after?", a: "No. The free ads are yours either way. If you want Ozzy's team to run them for you, that's a separate monthly plan you can pick later." },
+  { q: "Is it free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You pay only if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
+  { q: "I'm not good with computers. Can I do this?", a: "Yes. If you can type your website address, you can do this. We do the design and the writing." },
+  { q: "Where can I run the ads?", a: "On Facebook, Instagram or anywhere you advertise. They come in the feed size. They're yours to use." },
+  { q: "Do I have to sign up for anything after?", a: "No. The free ads are yours either way. Want Ozzy's team to run them for you? That's a separate monthly plan. You can pick it later." },
 ];
 
 const TRUST = ["No card needed", "Ready in minutes", "One free pack per business"];
@@ -112,11 +112,11 @@ export default function FreeAdsRoofersPage() {
             A steady flow of homeowners asking for roof quotes, without you running Facebook ads.
           </h1>
           <p className="mt-3 max-w-xl text-pretty text-lg text-foreground/90 sm:text-xl">
-            Paste your website and see {FREE_TRIAL_ADS} ads made from your own logo and colors in minutes. Free, no card. Like them? We run them for you and email you the leads. You set one budget and read one email a week.
+            Paste your website. See {FREE_TRIAL_ADS} ads with your own logo and colors in minutes. Free, no card. Like them? We run them for you and email you the leads. You set one budget and read one email a week.
           </p>
           <div id="start" className="mt-5 flex w-full justify-center"><Cta id="hero" /></div>
           <p className="mt-6 max-w-2xl text-pretty text-left text-lg leading-relaxed text-foreground/90 sm:text-center">
-            After a storm the phone doesn&apos;t stop. Six weeks later it&apos;s quiet and you&apos;re back to waiting on referrals. You&apos;ve boosted a post, maybe paid an agency, and still couldn&apos;t tell what it did.
+            After a storm the phone rings all day. Six weeks later it&apos;s quiet and you&apos;re back to waiting on referrals. You boosted a post. Maybe you paid an agency. You still can&apos;t tell what it did.
           </p>
           <div className="mt-6 flex w-full justify-center"><MaxQuote /></div>
         </section>
@@ -124,13 +124,13 @@ export default function FreeAdsRoofersPage() {
         {EXAMPLES.length > 0 && (
           <section className="mx-auto max-w-5xl px-4 pb-14 sm:px-6" aria-labelledby="examples-title">
             <h2 id="examples-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Roofing ads, the kind Ozzy writes</h2>
-            <p className="mt-2 text-lg text-foreground/90">These are templates, not real companies. Yours are made from your own website: your name, your services, your town.</p>
+            <p className="mt-2 text-lg text-foreground/90">These are templates, not real companies. We make yours from your own website, with your name, services and town.</p>
             <ul className="mt-6 grid gap-4 md:grid-cols-3">
               {EXAMPLES.map((a) => <TemplateAdCard key={a.business} ad={a} />)}
             </ul>
             {ROOFER_ROW && ONE_AD_SHARE !== null && (
               <p className="mt-6 rounded-xl border border-border p-4 text-lg">
-                We checked {ROOFER_ROW.advertisers} roofing companies in Meta&apos;s public Ad Library. {ONE_AD_SHARE}% were running just one ad.{" "}
+                We checked {ROOFER_ROW.advertisers} roofing companies in Meta&apos;s public Ad Library. {ONE_AD_SHARE}% ran only one ad.{" "}
                 <Link href={ADLIB_REPORT_PATH} className="text-[var(--studio-gold)] underline-offset-4 hover:underline">See the report</Link>
               </p>
             )}
@@ -152,8 +152,8 @@ export default function FreeAdsRoofersPage() {
 
         <section className="mx-auto max-w-3xl px-4 pb-14 sm:px-6" aria-labelledby="next-title">
           <p className="text-sm font-semibold uppercase tracking-[0.1em] text-[var(--studio-gold)]">After your free ads</p>
-          <h2 id="next-title" className="font-display mt-2 text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Want us to put these live and send you the leads?</h2>
-          <p className="mt-2 text-lg text-foreground/90">We run them on Facebook and Instagram, connected with you step by step, and pause the ones that waste money. A founding offer for roofing companies, shown once your ads are ready. Nothing to decide today.</p>
+          <h2 id="next-title" className="font-display mt-2 text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Want us to run these ads and send you the leads?</h2>
+          <p className="mt-2 text-lg text-foreground/90">We run them on Facebook and Instagram. We set it up with you, step by step. We pause the ads that waste money. You see this founding offer for roofing companies once your ads are ready. Nothing to decide today.</p>
           <div className="mt-6 rounded-2xl border border-[var(--studio-gold)]/50 bg-white/[0.04] p-5 sm:p-6">
             <ul className="space-y-3">
               {offer.features.map((f) => (
@@ -163,7 +163,7 @@ export default function FreeAdsRoofersPage() {
             <div className="mt-5 border-t border-border pt-5">
               <p className="text-2xl font-semibold"><span className="text-[var(--studio-gold)]">{offer.price}</span> founding price</p>
               <p className="mt-1 text-base text-foreground/80">{offer.priceNote} {offer.scarcity}</p>
-              <p className="mt-1 text-base text-foreground/80">Once your free ads are made: {AUTOPILOT_FIRST_MONTH_LINE}. {AUTOPILOT_LAUNCH_NOTE}</p>
+              <p className="mt-1 text-base text-foreground/80">Once your free ads are ready: {AUTOPILOT_FIRST_MONTH_LINE}. {AUTOPILOT_LAUNCH_NOTE}</p>
               <p className="mt-3 flex items-start gap-2 text-base text-foreground/90"><ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--studio-gold)]" />{AUTOPILOT_GUARANTEE_LINE} You set a hard monthly limit and see what you spent every week.</p>
             </div>
           </div>
@@ -181,7 +181,7 @@ export default function FreeAdsRoofersPage() {
         <section className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-24 text-center sm:px-6" aria-labelledby="close-title">
           <h2 id="close-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">See your roofing ads before you spend a cent</h2>
           <div id="start-bottom" className="mt-6 flex w-full justify-center"><Cta id="bottom" /></div>
-          <p className="mt-6 text-lg text-foreground/90">Want Ozzy to run them for you? The founding offer for roofing companies opens right after your ads are ready.</p>
+          <p className="mt-6 text-lg text-foreground/90">Want Ozzy to run them for you? The founding offer for roofing companies opens once your ads are ready.</p>
           <p className="mt-4 text-base text-foreground/80">See more <Link href="/ad-examples/roofers" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">roofing ad examples</Link> or our <Link href="/pricing" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">plans</Link>.</p>
         </section>
       </main>

@@ -39,12 +39,12 @@ export default function ExamplesPage() {
         <section className="mx-auto max-w-3xl px-4 pt-8 text-center sm:px-6 sm:pt-14">
           <h1 className="font-display text-balance text-[2.3rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-6xl">Things Ozzy made</h1>
           <p className="mx-auto mt-5 max-w-2xl text-pretty text-base text-muted-foreground sm:text-lg">
-            Animated ads, static ad packs and video testimonials, all made with Komendly. Pick the one you want and make yours free.
+            Animated ads, static ad packs and video testimonials. Komendly made them all. Pick one and make yours free.
           </p>
         </section>
 
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20" aria-labelledby="studio-title">
-          <SectionHead id="studio-title" kicker="Ozzy Studio · animated ads" title="Ads that move" line="Tell Ozzy what you want in a sentence and he builds a 9:16 video ad for Reels and TikTok. Tap one for sound." />
+          <SectionHead id="studio-title" kicker="Ozzy Studio · animated ads" title="Ads that move" line="Tell Ozzy what you want in a sentence. He builds a 9:16 video ad for Reels and TikTok. Tap one for sound." />
           <div className="mt-8"><StudioVideoGrid examples={STUDIO_EXAMPLES} /></div>
           <div className="mt-8"><CtaButton href="/ozzy-studio">Make a video free</CtaButton></div>
         </section>
@@ -60,7 +60,7 @@ export default function ExamplesPage() {
               </li>
             ))}
           </ul>
-          <p className="mt-4 text-xs text-white/55">Made by Ozzy from real websites, including demo businesses we built to show more trades.</p>
+          <p className="mt-4 text-xs text-white/55">Ozzy made these from real websites. Some are demo businesses we built to show more trades.</p>
           <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
             <CtaButton href="/free-ads">Get free ads</CtaButton>
             <Link href="/ad-examples" className="text-sm text-[var(--studio-gold)] underline-offset-4 hover:underline">Browse real customer ads by industry →</Link>

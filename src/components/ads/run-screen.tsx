@@ -96,7 +96,7 @@ export function RunScreen({ initial }: { initial: RunView }) {
       <Card className="mx-auto max-w-md bg-card/70 backdrop-blur">
         <CardHeader>
           <CardTitle>We couldn&apos;t finish this run</CardTitle>
-          <CardDescription>{run.error ?? "Something went wrong on our side. Any reserved credits were refunded."}</CardDescription>
+          <CardDescription>{run.error ?? "Something went wrong on our side. We refunded any credits we held for it."}</CardDescription>
         </CardHeader>
         <CardFooter><Button asChild><Link href="/ads/app">Back to home</Link></Button></CardFooter>
       </Card>

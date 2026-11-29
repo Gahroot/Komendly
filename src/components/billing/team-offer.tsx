@@ -60,7 +60,7 @@ export function TeamOffer({ hireHref, freeHref, spotsLeft, diyHref = "/pricing#a
         <p className="mt-2 flex items-baseline gap-2"><span className="text-4xl font-semibold tabular-nums">{PUBLIC_OFFER.heroPrice}</span><span className="text-sm text-muted-foreground">/ month founding price</span></p>
         <p className="mt-1 text-sm text-muted-foreground">Regular price <s className="tabular-nums">{PUBLIC_OFFER.heroRegularPrice}</s>/month. {AUTOPILOT_PRICE_LOCK}</p>
         <p className="mt-2 text-sm text-[var(--studio-gold)]">{FOUNDING_SPOTS_LINE}{spotsLeft !== null && !full ? ` ${spotsLeft} left.` : ""}</p>
-        <p className="mt-1 text-sm text-muted-foreground">For businesses that have made their free ads: {AUTOPILOT_FIRST_MONTH_LINE}. {AUTOPILOT_LAUNCH_NOTE}</p>
+        <p className="mt-1 text-sm text-muted-foreground">Made your free ads? Then it&apos;s {AUTOPILOT_FIRST_MONTH_LINE}. {AUTOPILOT_LAUNCH_NOTE}</p>
 
         <p className="mt-5 text-sm font-medium">What you do</p>
         <ol className="mt-2 space-y-1.5 text-sm text-muted-foreground">

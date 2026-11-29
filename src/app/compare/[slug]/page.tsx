@@ -14,7 +14,7 @@ const get = async (p: Promise<{ slug: string }>) => getCompetitor(slugFromParam(
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const c = await get(params); if (!c) return {};
-  const description = `Komendly vs ${c.name}: what each is for, what ${c.name} lists on its public pricing page (verified ${VERIFIED_ON}), and when ${c.name} is the better choice.`;
+  const description = `Komendly vs ${c.name}: what each is for and what ${c.name} lists on its public pricing page (verified ${VERIFIED_ON}). Plus when ${c.name} is the better choice.`;
   return { title: `Komendly vs ${c.name}: Honest Comparison`, description, alternates: { canonical: comparePath(c) }, openGraph: { title: `Komendly vs ${c.name}`, description, url: comparePath(c) } };
 }
 

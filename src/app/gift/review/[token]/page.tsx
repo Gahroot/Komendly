@@ -42,7 +42,7 @@ export default async function ReviewGiftPage({ params }: Props) {
         <header className="mt-8 text-center">
           <p className="inline-block rounded-full border border-[var(--studio-gold)]/40 bg-[var(--studio-gold)]/10 px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">A gift for {g.businessName}</p>
           <h1 className="font-display mt-4 text-balance text-[2.2rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-5xl">Your review, as a video</h1>
-          <p className="mt-3 text-pretty text-muted-foreground">Made from a real review published on your website. Yours to post, free.</p>
+          <p className="mt-3 text-pretty text-muted-foreground">We made it from a real review on your website. It&apos;s yours to post, free.</p>
         </header>
         <div className="mx-auto mt-8 max-w-sm overflow-hidden rounded-3xl border border-[var(--studio-gold)]/30 bg-black">
           <video src={`/api/ads/gift-public/review/${token}/video`} controls playsInline preload="metadata" className="aspect-[9/16] w-full" />

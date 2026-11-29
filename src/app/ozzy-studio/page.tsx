@@ -31,7 +31,7 @@ const MAKES = [
   { icon: Zap, title: "Promos", body: "A 15-second promo for your business, from a sentence and your website." },
   { icon: Sparkles, title: "Hype ads", body: "Fast cuts, bold type and a punchy beat, sized 9:16 for Reels and TikTok." },
   { icon: Clapperboard, title: "Logo animations", body: "Drop in your logo and get a short animated intro or outro." },
-  { icon: Film, title: "Footage edits", body: "Upload your clips; Ozzy cuts them into an ad with animated captions." },
+  { icon: Film, title: "Footage edits", body: "Upload your clips. Ozzy cuts them into an ad with animated captions." },
   { icon: Rocket, title: "Launch videos", body: "Announce a new product, menu item or offer with a short launch video." },
   { icon: MessageSquareQuote, title: "Reviews to motion graphics", body: "Turn a customer review into a bold animated quote." },
 ] as const;
@@ -45,23 +45,23 @@ const STEPS = [
 const FAQ = [
   {
     q: "What is a credit?",
-    a: `Credits are the one wallet for Ozzy Studio and Ad Packs. A new Studio video costs ${STUDIO_PRICE.newShort} credits (up to ${STUDIO_PRICE.longOverSeconds}s) or ${STUDIO_PRICE.newLong} credits (longer). The first ${STUDIO_PRICE.includedRevisions} revisions of a video are included; later revisions cost ${STUDIO_PRICE.revision} credit each. Plans add credits every month.`,
+    a: `Credits are the one wallet for Ozzy Studio and Ad Packs. A new Studio video costs ${STUDIO_PRICE.newShort} credits (up to ${STUDIO_PRICE.longOverSeconds}s) or ${STUDIO_PRICE.newLong} credits (longer). The first ${STUDIO_PRICE.includedRevisions} revisions of a video come included. Each one after that costs ${STUDIO_PRICE.revision} credit. Plans add credits every month.`,
   },
   {
     q: "Can I upload my own footage?",
-    a: `Yes. On a paid plan you can upload files up to ${MB(STUDIO_UPLOAD_LIMITS.maxBytes)} MB and make videos up to ${STUDIO_MAX_SECONDS.paid} seconds. On the free video, uploads go up to ${MB(STUDIO_UPLOAD_LIMITS.maxBytesFree)} MB and videos up to ${STUDIO_MAX_SECONDS.free} seconds. Video, images and audio all work.`,
+    a: `Yes. On a paid plan you upload files up to ${MB(STUDIO_UPLOAD_LIMITS.maxBytes)} MB. Your videos run up to ${STUDIO_MAX_SECONDS.paid} seconds. On the free video, uploads go up to ${MB(STUDIO_UPLOAD_LIMITS.maxBytesFree)} MB and videos up to ${STUDIO_MAX_SECONDS.free} seconds. Video, images and audio all work.`,
   },
   {
     q: "Is there a watermark?",
-    a: "No. Your free video is yours to post as-is: no watermark, no branding. Paid videos don’t have one either.",
+    a: "No. Post your free video as-is. It has no watermark and no branding. Paid videos have none either.",
   },
   {
     q: "Who owns the video?",
-    a: "You do. You can download it and use it in your ads, on social and on your website. See our terms for the details.",
+    a: "You do. Download it and use it in your ads, on social and on your website. See our terms for the details.",
   },
   {
     q: "How long does a video take?",
-    a: "It depends on the video. Ozzy shows each step and the real render progress while he works, so you can see where he is.",
+    a: "It depends on the video. Ozzy shows each step and the real render progress as he works.",
   },
 ] as const;
 
@@ -83,7 +83,7 @@ export default function OzzyStudioPage() {
               Tell Ozzy what you want. Get a <em className="italic text-[var(--studio-gold)]">scroll&#8209;stopping</em> video.
             </h1>
             <p className="studio-rise mt-5 max-w-xl text-pretty text-base text-muted-foreground sm:text-lg" style={{ ["--rise-delay" as string]: "160ms" }}>
-              Chat with Ozzy to make video ads, motion graphics and animations, or to edit your own footage with captions. Revise it by asking.
+              Chat with Ozzy to make video ads, motion graphics and animations. Or edit your own footage with captions. Ask for changes in the chat.
             </p>
             <div className="mt-6" aria-hidden><OzzyLazy size={112} perch="ledge" pose={{ form: "creator", expression: "happy", motion: "idle" }} /></div>
             <div className="studio-rise w-full max-w-2xl" style={{ ["--rise-delay" as string]: "240ms" }}>
@@ -97,7 +97,7 @@ export default function OzzyStudioPage() {
             <div className="space-y-4">
               <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">How a chat goes</p>
               <h2 id="chat-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Like texting a motion designer who never sleeps</h2>
-              <p className="text-muted-foreground">Ozzy streams his reply, shows each step while he builds, and drops the finished video right into the chat. Don’t like something? Say so, and he makes a new version.</p>
+              <p className="text-muted-foreground">Ozzy streams his reply and shows each step as he builds. Then he drops the finished video into the chat. Want a change? Say so and he makes a new version.</p>
               <p className="text-xs text-muted-foreground">Example chat, replayed for illustration.</p>
             </div>
             <ChatDemo />
@@ -105,7 +105,7 @@ export default function OzzyStudioPage() {
 
           <section id="examples" className="mx-auto max-w-6xl px-4 py-16 sm:px-6" aria-labelledby="examples-title">
             <h2 id="examples-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Made with Ozzy’s motion engine</h2>
-            <p className="mt-3 max-w-2xl text-muted-foreground">Real 9:16 hype ads for local businesses, for Komendly and for Ozzy Studio itself, rendered by the same engine that powers Ozzy Studio. Each one started from a website and the prompt “make hype video ads that are super fast cuts and energetic”.</p>
+            <p className="mt-3 max-w-2xl text-muted-foreground">Real 9:16 hype ads for local businesses, Komendly and Ozzy Studio. The engine behind Ozzy Studio rendered each one. Each started from a website and the prompt “make hype video ads that are super fast cuts and energetic”.</p>
             <ul className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-5">
               {STUDIO_EXAMPLES.map((v) => (
                 <li key={v.id} className="space-y-2">

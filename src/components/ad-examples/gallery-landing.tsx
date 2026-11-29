@@ -98,7 +98,7 @@ export async function GalleryLanding({ pageKey }: { pageKey: string }) {
   const isTikTok = page.key === "platform:tiktok";
   const faq = search ? mergeFaq(search.googleFaq, e.faq) : isTikTok ? mergeFaq(TIKTOK_FAQ, e.faq) : e.faq;
   const packNote = search ? (
-    <>No card. The free pack is Facebook &amp; Instagram ads made from your site, which you post yourself. Google search ads are text: write yours with the <Link href="/tools/google-ads-headline-generator" className="text-[var(--studio-gold)] hover:underline">free Google Ads headline generator</Link>.</>
+    <>No card. The free pack holds Facebook &amp; Instagram ads made from your site. You post them yourself. Google search ads are text. Write yours with the <Link href="/tools/google-ads-headline-generator" className="text-[var(--studio-gold)] hover:underline">free Google Ads headline generator</Link>.</>
   ) : undefined;
 
   return (
@@ -149,7 +149,7 @@ export async function GalleryLanding({ pageKey }: { pageKey: string }) {
             {!search && (
               <>
                 <h2 className="font-display mt-16 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">Sample ads to adapt</h2>
-                <p className="mt-3 text-sm text-muted-foreground">Example ads written by Ozzy, Komendly&apos;s AI ad maker, as templates: not real companies or customer ads, and no results claimed. Swap in your business name, town, offer and photos.</p>
+                <p className="mt-3 text-sm text-muted-foreground">Ozzy, Komendly&apos;s AI ad maker, wrote these example ads as templates. They aren&apos;t real companies or customer ads, and they claim no results. Swap in your business name, town, offer and photos.</p>
                 <ul className="mt-6 grid gap-5 sm:grid-cols-2">{content.samples.map((a, n) => <SampleAdCard key={n} ad={templatizeSample(a)} />)}</ul>
               </>
             )}
