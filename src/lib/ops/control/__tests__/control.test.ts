@@ -104,6 +104,7 @@ describe("capacity, emergency, brief", () => {
     expect(p.turnOff).toEqual(["outbound"]);
     expect(planResume({ turnedOff: ["outbound", "sys_optimizer", "stripe"] })).toEqual(["outbound"]);
     expect(EMERGENCY_FLAGS).not.toContain("sys_optimizer");
+    expect(EMERGENCY_FLAGS).toContain("ops_coder");
     expect(planResume(null)).toEqual([]);
   });
   it("brief is <=12 lines, dedupes against other digests", () => {

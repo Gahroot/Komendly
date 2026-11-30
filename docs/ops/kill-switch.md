@@ -4,7 +4,7 @@
 
 **Do it:** `/admin/ads/ops` -> **Pause all outbound** -> confirm. API: `POST /api/admin/ops/emergency-stop {"action":"stop"}` (admin session).
 
-**What it turns OFF** (`EMERGENCY_FLAGS` in `src/lib/ops/control/emergency.ts`): `outbound`, `lifecycle_email`, and the sending/posting/outreach systems (creative outreach/publish, reels, nurture, review gifts, ad watch, reactivation, expansion, winback, checkout recovery, AI assistant, activation, proof, cancel-save) and the three digests.
+**What it turns OFF** (`EMERGENCY_FLAGS` in `src/lib/ops/control/emergency.ts`): `outbound`, `lifecycle_email`, and the sending/posting/outreach systems (creative outreach/publish, reels, nurture, review gifts, ad watch, reactivation, expansion, winback, checkout recovery, AI assistant, activation, proof, cancel-save), the three digests, and `ops_coder` (the service that pushes code fixes to main).
 
 **What keeps running:** billing and Stripe webhooks, pack delivery, inbound replies/bounce/unsubscribe processing, monitoring and alerts, the ledger itself.
 
