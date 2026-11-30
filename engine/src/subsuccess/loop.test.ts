@@ -6,7 +6,7 @@ import { subscriberSuccessTick } from "./loop";
 const ctx = (o: Partial<TouchContext> = {}): TouchContext => ({
   kind: "start_here", appUrl: "https://www.komendly.com", businessName: "R Hill", paidAt: new Date("2026-11-30T17:56:00Z"), readySincePaid: 22, keptSincePaid: 0,
   topAds: [{ headline: "Care costs can go beyond a health plan", runId: "r1", score: 88 }, { headline: "B", runId: "r1", score: null }],
-  weekly: { runId: "w1", ready: 5, promised: 6 }, month: { ads: 22, videos: 1, weeklyDrops: 1, bonuses: ["website_checkup"] },
+  weekly: { runId: "w1", ready: 5, promised: 6 }, month: { ads: 22, packs: 2, videos: 1, weeklyDrops: 1, bonuses: ["website_checkup"] },
   renewal: { at: new Date("2026-12-30T17:56:00Z"), priceUsd: 197, planName: "Ozzy Ad Department" }, lastActiveAt: new Date("2026-11-30T18:06:00Z"),
   niche: "insurance_health", boost: null, remaking: 0, ...o,
 });

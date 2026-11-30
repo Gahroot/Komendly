@@ -141,7 +141,7 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
   const [paid, sessions30, events, sentMail, opsSent, unsub, replies, grant, touchRows, boostRows, scores] = await Promise.all([
     db.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: ws.id }, orderBy: { createdAt: "asc" }, select: { createdAt: true, props: true } }),
     db.session.findMany({ where: { userId: user.id, createdAt: { gte: since(30) } }, select: { createdAt: true } }),
-    db.adsEvent.findMany({ where: { ...who, createdAt: { gte: since(45) }, name: { in: [...ACTIVE_NAMES, ...KEPT_NAMES, "cancel_intent", "payment_failed", "bonus_ready", "coach_ready"] } }, select: { name: true, createdAt: true, props: true } }),
+    db.adsEvent.findMany({ where: { ...who, createdAt: { gte: since(45) }, name: { in: [...ACTIVE_NAMES, ...KEPT_NAMES, "cancel_intent", "payment_failed", "bonus_ready", "coach_ready", "studio_render_delivered"] } }, select: { name: true, createdAt: true, props: true } }),
     db.adsEvent.findMany({ where: { userId: user.id, name: { in: [...SEND_EVENT_NAMES] }, createdAt: { gte: since(30) } }, orderBy: { createdAt: "desc" }, select: { name: true, props: true, createdAt: true } }),
     db.adsEvent.findMany({ where: { userId: user.id, name: "ops_action", createdAt: { gte: since(30) }, AND: [{ props: { path: ["tool"], equals: "reply_customer" } }, { props: { path: ["dry"], equals: false } }, { props: { path: ["ok"], equals: true } }] }, select: { createdAt: true } }),
     db.adsEvent.findFirst({ where: { userId: user.id, name: "email_unsubscribed" }, select: { id: true } }),
@@ -214,7 +214,7 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
     const ctx: TouchContext = {
       kind: cand.kind, appUrl: appUrl(env), businessName: brand?.name ?? ws.name, paidAt, readySincePaid, keptSincePaid: kept.filter(after(paidAt)).length, topAds: top,
       weekly: weeklyRun ? { runId: weeklyRun.id, ready: weeklyRun.ads.filter((a) => a.status === "ready").length, promised: weeklyRun.staticCount + weeklyRun.motionCount } : null,
-      month: { ads: monthAds.length, videos: monthAds.filter((a) => a.kind === "motion").length, weeklyDrops: runs.filter((r) => r.kind === "weekly" && r.createdAt >= periodStart).length, bonuses: [...new Set(events.filter((e) => e.name === "bonus_ready" && e.createdAt >= periodStart).map((e) => String(o(e.props).kind ?? o(e.props).bonus ?? "bonus")))] },
+      month: { ads: monthAds.length, packs: new Set(monthAds.map((a) => a.runId)).size, videos: monthAds.filter((a) => a.kind === "motion").length + events.filter((e) => e.name === "studio_render_delivered" && e.createdAt >= periodStart).length, weeklyDrops: runs.filter((r) => r.kind === "weekly" && r.createdAt >= periodStart).length, bonuses: [...new Set(events.filter((e) => e.name === "bonus_ready" && e.createdAt >= periodStart).map((e) => String(o(e.props).kind ?? o(e.props).bonus ?? "bonus")))] },
       renewal: ws.currentPeriodEnd && plan ? { at: ws.currentPeriodEnd, priceUsd: plan.priceCents / 100, planName: planDisplayName(plan) } : null,
       lastActiveAt, niche: decision.candidates.length ? detectNiche(nicheText) : null,
       // Live only: a boost is announced only once it is really granted (executor not wired yet -> never in live mode).

@@ -24,7 +24,7 @@ export interface TouchContext {
   topAds: { headline: string; runId: string; score: number | null }[];
   weekly: { runId: string; ready: number; promised: number } | null;
   /** This billing period so far. */
-  month: { ads: number; videos: number; weeklyDrops: number; bonuses: string[] } | null;
+  month: { ads: number; packs: number; videos: number; weeklyDrops: number; bonuses: string[] } | null;
   renewal: { at: Date; priceUsd: number; planName: string } | null;
   lastActiveAt: Date | null;
   niche: Niche;
@@ -64,7 +64,8 @@ export function touchFacts(c: TouchContext): { facts: Fact[]; actions: string[] 
   }
   if (c.weekly && (c.kind === "weekly_ready" || c.kind === "quiet_checkin")) add("sub.weekly", `This week's Monday ads: ${c.weekly.ready} of ${c.weekly.promised} ready, ${link(c.weekly.runId)}.`);
   if (c.month && c.kind === "renewal_recap") {
-    add("sub.month", `This billing month so far: ${c.month.ads} ads ready (${c.month.videos} of them videos), ${c.month.weeklyDrops} weekly drop(s), bonuses ready: ${c.month.bonuses.length ? c.month.bonuses.join(", ") : "none"}.`);
+    const parts = [`${c.month.ads} ads made ready in total across ${c.month.packs} pack(s)`, c.month.weeklyDrops ? `${c.month.weeklyDrops} of those packs were Monday weekly drops` : "", c.month.videos ? `${c.month.videos} video(s) delivered` : "", c.month.bonuses.length ? `bonuses ready: ${c.month.bonuses.join(", ")}` : ""].filter(Boolean);
+    add("sub.month", `This billing month so far: ${parts.join("; ")}.`);
   }
   if (c.renewal && c.kind === "renewal_recap") add("sub.renewal", `The ${c.renewal.planName} plan renews on ${day(c.renewal.at)} at $${c.renewal.priceUsd}/month. They can cancel any time under Billing.`);
   if (c.lastActiveAt && c.kind === "quiet_checkin") add("sub.last_active", `Last activity in the account: ${day(c.lastActiveAt)}.`);

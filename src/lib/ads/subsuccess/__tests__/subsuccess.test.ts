@@ -129,7 +129,7 @@ describe("decideBoost", () => {
   });
   it("one boost per 14 days; at most 100% per billing month", () => {
     expect(decideBoost({ ...base, lastActiveAt: ago(8), boosts: [{ at: ago(5), pct: 25, moment: "weekly_short" }] }).boost).toBeNull();
-    const capped = decideBoost({ ...base, lastActiveAt: ago(8), boosts: [{ at: ago(2.9), pct: 100, moment: "heavy_user_limit" }].map((b) => ({ ...b, at: ago(20) })), periodStart: ago(25) });
+    const capped = decideBoost({ ...base, lastActiveAt: ago(8), boosts: [{ at: ago(20), pct: 100, moment: "heavy_user_limit" as const }], periodStart: ago(25) });
     expect(capped.boost).toBeNull();
     expect(capped.why).toMatch(/cap/);
   });
