@@ -1,5 +1,6 @@
 // Read-only lookups for the ops agent: the customer's DB state (feeds the facts pack), runs, email history.
 import type { CustomerState } from "../../../src/lib/ops/agent/facts";
+import { adBlocker } from "../../../src/lib/ops/agent/freshness";
 import type { Db } from "../db";
 
 const o = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -47,10 +48,17 @@ export async function customerState(db: Db, q: { email?: string | null; userId?:
 }
 
 export async function runDetail(db: Db, runId: string, workspaceId: string | null): Promise<Record<string, unknown> | null> {
-  const r = await db.adRun.findUnique({ where: { id: runId }, select: { id: true, workspaceId: true, status: true, url: true, isTrial: true, kind: true, error: true, createdAt: true, completedAt: true, ads: { select: { id: true, kind: true, status: true, index: true, _count: { select: { assets: true } } }, orderBy: { index: "asc" } } } });
+  const r = await db.adRun.findUnique({ where: { id: runId }, select: { id: true, workspaceId: true, status: true, url: true, isTrial: true, kind: true, error: true, createdAt: true, completedAt: true, ads: { select: { id: true, kind: true, status: true, index: true, qcReport: true, _count: { select: { assets: true } } }, orderBy: { index: "asc" } } } });
   if (!r || (workspaceId && r.workspaceId !== workspaceId)) return null;
-  const jobs = await db.adJob.findMany({ where: { runId, status: { in: ["failed", "dead", "queued", "running"] } }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, type: true, adId: true, status: true, attempts: true, lastError: true, createdAt: true } });
-  return { ...r, ads: r.ads.map((a) => ({ id: a.id, kind: a.kind, status: a.status, index: a.index, files: a._count.assets })), openOrFailedJobs: jobs.map((j) => ({ ...j, lastError: j.lastError?.slice(0, 300) ?? null })) };
+  const all = await db.adJob.findMany({ where: { runId }, orderBy: { createdAt: "desc" }, take: 400, select: { id: true, type: true, adId: true, status: true, attempts: true, lastError: true, createdAt: true } });
+  const ads = r.ads.map((a) => ({ id: a.id, kind: a.kind, status: a.status, index: a.index, files: a._count.assets, now: adBlocker({ id: a.id, status: a.status, files: a._count.assets, qcReport: a.qcReport }, all) }));
+  const blocked = ads.filter((a) => a.now.state !== "ok");
+  return {
+    id: r.id, status: r.status, url: r.url, isTrial: r.isTrial, kind: r.kind, error: r.error, createdAt: r.createdAt, completedAt: r.completedAt,
+    adsReady: ads.length - blocked.length, adsTotal: ads.length,
+    blockedAds: blocked.map((a) => ({ id: a.id, kind: a.kind, status: a.status, files: a.files, currentBlocker: `${a.now.state}: ${a.now.detail}` })),
+    newestJobs: all.slice(0, 15).map((j) => ({ ...j, lastError: j.lastError?.slice(0, 200) ?? null })),
+  };
 }
 
 export async function emailHistory(db: Db, email: string): Promise<string[]> {

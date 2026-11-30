@@ -39,10 +39,10 @@ export const REFUND_WORDS = /\b(refund|money back|reimburse|charge ?back|cancel 
 export type MessageFlag = "legal" | "angry" | "opt_out" | "refund_request";
 export function classifyMessage(text: string): MessageFlag[] {
   const t = text ?? "";
-  const shouty = (t.match(/\b[A-Z]{4,}\b/g) ?? []).length >= 4;
   const out: MessageFlag[] = [];
   if (LEGAL_RE.test(t)) out.push("legal");
-  if (ANGRY_RE.test(t) || shouty || /!{3,}/.test(t)) out.push("angry");
+  // Words only: all-caps headings and "!!!" are common in newsletters/notifications (mcpservers.org false positive).
+  if (ANGRY_RE.test(t)) out.push("angry");
   if (OPTOUT_RE.test(t)) out.push("opt_out");
   if (REFUND_WORDS.test(t)) out.push("refund_request");
   return out;
@@ -161,5 +161,116 @@ export function isOwnerAlertAddress(to: string, env: Record<string, string | und
 /** Reply-To rewrite when re-routed: replies that went to Nolan's inbox go to the agent-read mailbox. */
 export function rerouteReplyTo(replyTo: string | undefined, agentMailbox: string): string | undefined {
   if (!replyTo) return replyTo;
-  return /nolan@prestyj\.com/i.test(replyTo) ? agentMailbox : replyTo;
+  return /nolan@(prestyj|komendly)\.com/i.test(replyTo) ? agentMailbox : replyTo;
+}
+
+// ---------- escalation: immediate email vs the daily summary's "waiting on you" ----------
+
+/** Only a human can do these (founder list). Everything else waits for the daily summary. */
+export const HUMAN_ONLY_CATEGORIES = ["angry", "legal", "human_only", "money_outside_policy"] as const;
+/** An item first seen longer ago than this is already known: summary only. */
+export const NEW_ITEM_MS = 24 * 3_600_000;
+
+export interface EscalationInput {
+  category: string;
+  taskKind: string;
+  /** When the underlying problem was first seen (task createdAt, incident detectedAt, customer message time). */
+  firstSeenAt: Date;
+  /** This task key was escalated before (immediately or into the summary). */
+  alreadyEscalated: boolean;
+  now: Date;
+}
+export type EscalationMode = "immediate" | "summary";
+
+export function escalationMode(i: EscalationInput): EscalationMode {
+  if (i.alreadyEscalated) return "summary";
+  if (i.category === "angry" || i.category === "legal") return "immediate";
+  // A customer we told "let me check" is waiting on a decision only Nolan can make.
+  const humanOnly = (HUMAN_ONLY_CATEGORIES as readonly string[]).includes(i.category) || (i.taskKind === "support" && i.category === "needs_check");
+  if (!humanOnly) return "summary";
+  return i.now.getTime() - i.firstSeenAt.getTime() <= NEW_ITEM_MS ? "immediate" : "summary";
+}
+
+/** QC refill: paying customers' failed ads are re-rendered with a fresh QC budget, at most this many times per ad by the agent. */
+export const MAX_AGENT_REQUEUES_PER_AD = 2;
+
+// ---------- customer mail: quiet period + one shared per-customer cooldown ----------
+// Founder 30 Nov 2026: no system STARTS a conversation with a customer before 2 Dec (ET). Replies to a customer who
+// wrote to us are fine. One cooldown rule for every sender (ops agent, subscriber success, lifecycle): count ALL
+// AdsEvent `email_sent` rows for the person (any props.kind, founder_note included).
+
+/** 2 Dec 2026 00:00 America/New_York. */
+export const CUSTOMER_QUIET_UNTIL = new Date("2026-12-02T05:00:00Z");
+export const MAIL_COOLDOWN = {
+  /** Event that counts as "we emailed this person" (any props.kind). */
+  event: "email_sent",
+  /** Proactive mail: nothing else sent to them in this window. */
+  proactiveGapMs: 72 * 3_600_000,
+  /** Proactive mail: at most this many emails of any kind in 7 days (including the new one). */
+  maxPer7Days: 3,
+  /** Replies to their message: at most this many emails of any kind in 24 hours before the reply. */
+  replyMaxPer24h: 3,
+} as const;
+
+export type MailKind = "reply" | "proactive";
+export interface CooldownInput {
+  kind: MailKind;
+  /** createdAt of every `email_sent` AdsEvent for this customer (any kind, founder_note included). */
+  sentAt: readonly Date[];
+  now: Date;
+}
+export type CooldownResult = { ok: true } | { ok: false; reason: string; retryAt: Date | null };
+
+/** The shared rule: may we email this customer now? */
+export function mailCooldown(i: CooldownInput): CooldownResult {
+  const t = i.now.getTime();
+  const within = (ms: number) => i.sentAt.filter((d) => t - d.getTime() < ms && d.getTime() <= t);
+  if (i.kind === "reply") {
+    const day = within(86_400_000);
+    if (day.length >= MAIL_COOLDOWN.replyMaxPer24h) {
+      const oldest = Math.min(...day.map((d) => d.getTime()));
+      return { ok: false, reason: `${day.length} emails to this customer in the last 24h`, retryAt: new Date(oldest + 86_400_000) };
+    }
+    return { ok: true };
+  }
+  if (t < CUSTOMER_QUIET_UNTIL.getTime()) return { ok: false, reason: "customer quiet period: no new conversations before 2 Dec", retryAt: CUSTOMER_QUIET_UNTIL };
+  const recent = within(MAIL_COOLDOWN.proactiveGapMs);
+  if (recent.length) {
+    const newest = Math.max(...recent.map((d) => d.getTime()));
+    return { ok: false, reason: "emailed in the last 72h", retryAt: new Date(newest + MAIL_COOLDOWN.proactiveGapMs) };
+  }
+  const week = within(7 * 86_400_000);
+  if (week.length + 1 > MAIL_COOLDOWN.maxPer7Days) {
+    const oldest = Math.min(...week.map((d) => d.getTime()));
+    return { ok: false, reason: `${week.length} emails in the last 7 days`, retryAt: new Date(oldest + 7 * 86_400_000) };
+  }
+  return { ok: true };
+}
+
+// ---------- re-route: one decision for every mail choke point (engine createSmtpSender, web sendAdsMail) ----------
+
+export const AGENT_REPLY_MAILBOX = "hello@getkomendly.com";
+/** Reply-To values that land in Nolan's own inboxes; re-routed to the agent-read mailbox. */
+const NOLAN_REPLY_RE = /\bnolan@(prestyj\.com|komendly\.com)\b/i;
+
+export interface RouteMail { to: string; subject: string; text: string; replyTo?: string; headers?: Record<string, string> }
+export type MailRoute =
+  | { action: "send"; replyTo?: string }
+  | { action: "task"; task: { key: string; title: string; detail: string; severity: "p2" | "p3" } };
+
+/**
+ * When re-routed (rerouteActive / engine live + OPS_AGENT_REROUTE=1): owner alert emails become ops tasks except
+ * human-only ones (still emailed at once); customer mail gets Reply-To = the agent mailbox instead of Nolan's inbox.
+ * The agent's own mail to Nolan carries X-Komendly-Ops and always goes through. Not active: unchanged.
+ */
+export function routeMail(m: RouteMail, o: { active: boolean; defaultReplyTo?: string; env: Record<string, string | undefined>; now: Date }): MailRoute {
+  if (!o.active) return { action: "send", replyTo: m.replyTo };
+  if (m.headers && Object.keys(m.headers).some((h) => h.toLowerCase() === "x-komendly-ops")) return { action: "send", replyTo: m.replyTo };
+  if (isOwnerAlertAddress(m.to, o.env)) {
+    if (humanOnlyAlert(m.subject, m.text)) return { action: "send", replyTo: m.replyTo };
+    const norm = m.subject.toLowerCase().replace(/\d+/g, "#").replace(/[^a-z#]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
+    return { action: "task", task: { key: `alert:${norm}:${o.now.toISOString().slice(0, 10)}`, title: m.subject.slice(0, 200), detail: m.text.slice(0, 4000), severity: /down|fail|stuck|error|incident|p1/i.test(m.subject) ? "p2" : "p3" } };
+  }
+  const rt = m.replyTo ?? o.defaultReplyTo;
+  return { action: "send", replyTo: rt && NOLAN_REPLY_RE.test(rt) ? AGENT_REPLY_MAILBOX : m.replyTo };
 }

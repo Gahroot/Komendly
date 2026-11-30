@@ -9,8 +9,9 @@ import {
   type ActionRecord, type AgentRunProps, type AgentTask, type ReplyVerdict, type RunStatus,
 } from "../../../src/lib/ops/agent/contract";
 import { customerFacts, factsText, productFacts, type Fact } from "../../../src/lib/ops/agent/facts";
-import { classifyMessage, goodwillAllowed, goodwillKey, LIMITS, LIVE_GUARANTEE_DAYS, mustEscalate, refundAllowed, replyAllowed, type MessageFlag } from "../../../src/lib/ops/agent/policy";
+import { classifyMessage, escalationMode, goodwillAllowed, MAIL_COOLDOWN, mailCooldown, goodwillKey, LIMITS, LIVE_GUARANTEE_DAYS, mustEscalate, refundAllowed, replyAllowed, type MessageFlag } from "../../../src/lib/ops/agent/policy";
 import { kbAnswer } from "../../../src/lib/ops/kb";
+import { codeFixStale, errorSignature, idsIn } from "../../../src/lib/ops/agent/freshness";
 import { guaranteeBreach, partnerAccountPicked, partnerRequestedAt } from "../../../src/lib/growth/proof";
 import { TEAM_PLAN_KEYS } from "../../../src/lib/ads/billing-config";
 import { WRITING_RULES } from "../../../src/lib/writing-style";
@@ -52,7 +53,7 @@ You handle one task at a time with tools. Each turn, return ONE tool call as JSO
 
 TOOLS
 - lookup_customer {email?|workspaceId?}: account, plan, purchases, runs, refunds, opt-out, recent emails.
-- lookup_run {runId}: a run's ads (status, files) and failed/dead jobs with errors.
+- lookup_run {runId}: a run's ads with each ad's CURRENT blocker (newest jobs + QC report), plus open/failed jobs.
 - lookup_emails {email}: the conversation history with this person.
 - search_kb {question}: the support knowledge base answer.
 - requeue_ad {adId, reason}: re-render one ad of this customer that failed or lost its files (free).
@@ -60,7 +61,7 @@ TOOLS
 - request_refund {basis: "30_day"|"live_7_day", quote}: ONLY if the customer asked for a refund in writing; quote their exact words.
 - reply_customer {body}: email the customer (body only: greeting to last sentence; the signature is added). Only for support tasks with a customer message.
 - file_code_fix {key, title, detail, area, severity}: a real bug in our code for the coding agent (evidence: ids, errors). Never for one-off infra blips.
-- escalate {category, reason}: Nolan must act (angry/legal, money outside policy, ID/captcha/billing on his accounts, decisions, unusual, or something you need checked).
+- escalate {category, reason}: only for things a human must do. category: human_only (ID verification, captchas, billing on Nolan's accounts, blocklist delistings, decisions), money_outside_policy, legal, angry, needs_check (we told a customer we'd check), unusual, bug_no_fix. Code decides whether Nolan gets an email now or sees it in his daily summary; known items are never re-sent.
 - resolve {status: resolved|waiting_customer|no_action, summary}: finish the task. Always end with resolve or escalate.
 
 HARD RULES (code enforces them; a blocked action wastes a step)
@@ -70,7 +71,10 @@ HARD RULES (code enforces them; a blocked action wastes a step)
 - Angry or legal messages: escalate, do not reply. Opt-outs: no reply, resolve.
 - Money: refunds only under the guarantee and only when asked in writing; goodwill <= 25 credits once per incident. Anything else with money: escalate.
 - Messages that are not from customers (partnership pitches, vendors, notifications): no reply; resolve no_action or escalate unusual if Nolan should see it.
-- Delivery/incident tasks: look things up, requeue failed ads of paying customers when it helps, file_code_fix for a repeating code error, and resolve. Do not email the customer about it unless they wrote to us.
+- FRESHNESS: judge only the CURRENT state. Old dead jobs whose newest attempt succeeded are history, not bugs. File a code_fix only for an error that is still happening now (code refuses stale ones).
+- Paying customers' ads that failed QC or failed to render are re-rendered automatically with a fresh QC budget (QC refill); you need not requeue those.
+- Incidents: if the signal no longer shows, resolve. Something only Nolan can fix (e.g. a domain blocklist delisting) -> escalate human_only once; do not repeat it.
+- Delivery/incident tasks: look things up, requeue failed ads of paying customers when it helps, file_code_fix for a repeating code error that still happens, and resolve. Do not email the customer about it unless they wrote to us.
 Max ${LIMITS.maxStepsPerTask} steps.
 
 ${WRITING_RULES}`;
@@ -95,6 +99,13 @@ interface Ctx {
   escalation: AgentRunProps["escalation"];
   usage: UsageMeter[];
   requeues: number;
+  /** When the underlying problem was first seen (immediate escalation only for NEW human-only items). */
+  seenAt: Date;
+}
+
+function firstSeen(t: AgentTask, createdAt: Date): Date {
+  const cands = [t.refs.detectedAt, t.refs.receivedAt].filter(Boolean).map((x) => new Date(x!)).filter((x) => !Number.isNaN(x.getTime()));
+  return cands.length ? new Date(Math.min(createdAt.getTime(), ...cands.map((x) => x.getTime()))) : createdAt;
 }
 
 async function countToday(db: Db, now: Date, where: Prisma.AdsEventWhereInput): Promise<number> {
@@ -113,13 +124,16 @@ const isCustomerTask = (t: AgentTask) => t.kind === "support" && Boolean(t.email
 
 async function sendEscalation(c: Ctx, category: string, reason: string): Promise<string> {
   c.escalation = { category, reason };
-  const budget = await countToday(c.d.db, c.d.now, actionWhere("escalate", c.d.dry));
-  if (budget >= LIMITS.maxEscalationsPerDay) return record(c, "escalate", { category, reason }, { ok: false, blocked: "daily escalation budget used (it will be in the daily summary)", result: "" });
+  const already = await c.d.db.adsEvent.count({ where: { ...actionWhere("escalate", c.d.dry), props: { path: ["key"], equals: c.task.key } } });
+  const mode = escalationMode({ category, taskKind: c.task.kind, firstSeenAt: c.seenAt, alreadyEscalated: already > 0, now: c.d.now });
+  if (mode === "summary") return record(c, "escalate", { category, reason, mode }, { ok: true, result: already ? "already known: stays on the daily summary's waiting list (no email)" : "added to the daily summary's waiting list (no immediate email)" });
+  const budget = await c.d.db.adsEvent.count({ where: { ...actionWhere("escalate", c.d.dry), createdAt: { gte: new Date(c.d.now.getTime() - 86_400_000) }, props: { path: ["args", "mode"], equals: "immediate" } } });
+  if (budget >= LIMITS.maxEscalationsPerDay) return record(c, "escalate", { category, reason, mode: "summary" }, { ok: true, result: "daily immediate-email budget used: on the daily summary instead" });
   const draft = c.reply ? `\n\nDrafted reply (${c.reply.sent ? "sent" : "NOT sent"}):\n${c.reply.text}` : "";
   const text = [`Ops agent needs you (${category}): ${c.task.title}`, "", reason, "", `Task ${c.task.key} (${c.task.kind})${c.task.email ? ` from ${c.task.email}` : ""}`, "", c.task.detail.slice(0, 1500), draft, "", "Admin: https://www.komendly.com/admin/ads/support"].join("\n");
-  if (c.d.dry) return record(c, "escalate", { category, reason, email: text }, { ok: true, dryAction: true, result: "DRY: would email Nolan now" });
+  if (c.d.dry) return record(c, "escalate", { category, reason, mode, email: text }, { ok: true, dryAction: true, result: "DRY: would email Nolan now" });
   await c.d.send({ to: NOLAN_EMAIL, subject: `[Ozzy Ops] ${category}: ${c.task.title}`.slice(0, 160), text, html: "", headers: { [OPS_MAIL_HEADER]: "escalation" } });
-  return record(c, "escalate", { category, reason }, { ok: true, result: "emailed Nolan" });
+  return record(c, "escalate", { category, reason, mode }, { ok: true, result: "emailed Nolan" });
 }
 
 async function doReply(c: Ctx, body: string): Promise<string> {
@@ -135,6 +149,11 @@ async function doReply(c: Ctx, body: string): Promise<string> {
     repliesToCustomer24h: toCustomer, repliesToday: await countToday(c.d.db, c.d.now, actionWhere("reply_customer", c.d.dry)),
   });
   if (!gate.ok) return record(c, "reply_customer", { to, body }, { ok: false, blocked: gate.reason, result: "" });
+  // Shared cooldown (policy.mailCooldown): every email_sent to this person counts, founder notes included. The agent
+  // only ever answers a customer's message (kind "reply"); it never starts a conversation (quiet period applies to that).
+  const sent = customer ? await c.d.db.adsEvent.findMany({ where: { userId: customer.id, name: MAIL_COOLDOWN.event, createdAt: { gte: new Date(c.d.now.getTime() - 7 * DAY) } }, select: { createdAt: true } }) : [];
+  const cool = mailCooldown({ kind: "reply", sentAt: sent.map((x) => x.createdAt), now: c.d.now });
+  if (!cool.ok) return record(c, "reply_customer", { to, body }, { ok: false, blocked: `mail cooldown: ${cool.reason}`, result: "" });
   const out = await checkedReply(c.d.provider, body, c.facts, c.done, c.usage);
   const subject = /^re:/i.test(c.task.title) ? c.task.title : `Re: ${c.task.title}`;
   c.reply = { to, subject, text: out.text, sent: false, verdicts: out.verdicts as ReplyVerdict[] };
@@ -148,11 +167,14 @@ async function doReply(c: Ctx, body: string): Promise<string> {
     if (needsCheck && !c.escalation) await sendEscalation(c, "needs_check", "The reply says we will check: please confirm what we can do.");
     return r;
   }
-  const fromBox = c.task.refs.to && /@(get)?komendly\.com$/i.test(c.task.refs.to) ? c.task.refs.to : AGENT_MAILBOX;
+  const box = [c.task.refs.mailbox, c.task.refs.to].map((x) => (x ?? "").replace(/^\[?"?|"?\]?$/g, "").trim()).find((x) => /@(get)?komendly\.com$/i.test(x));
+  const fromBox = box ?? AGENT_MAILBOX;
   const headers: Record<string, string> = { [OPS_MAIL_HEADER]: "reply" };
   if (c.task.refs.inReplyTo) { headers["In-Reply-To"] = c.task.refs.inReplyTo; headers.References = c.task.refs.inReplyTo; }
   await c.d.send({ to, from: `Ozzy from Komendly <${fromBox}>`, replyTo: AGENT_MAILBOX, subject, text: out.text, html: "", headers });
   c.reply.sent = true;
+  // Count it in the shared per-customer cooldown like every other email.
+  if (customer) await c.d.db.adsEvent.create({ data: { name: MAIL_COOLDOWN.event, userId: customer.id, workspaceId: c.task.workspaceId, props: { kind: "ops_reply", source: "ops-agent", subject, key: c.task.key } } });
   const r = await record(c, "reply_customer", { to, subject, body: out.text, verdicts: out.verdicts }, { ok: true, result: "sent" });
   if (needsCheck && !c.escalation) await sendEscalation(c, "needs_check", "The reply says we will check: please confirm what we can do.");
   return r;
@@ -226,10 +248,32 @@ async function doRequeue(c: Ctx, adId: string, reason: string): Promise<string> 
   return record(c, "requeue_ad", args, { ok: moved, result: moved ? "re-render queued" : "ad changed meanwhile; not requeued" });
 }
 
+/** Re-check the failures a code_fix cites against the newest attempts (freshness.ts). */
+async function codeFixFreshness(c: Ctx, text: string): Promise<string | null> {
+  const ids = idsIn(text);
+  if (!ids.length) return null;
+  const cited = await c.d.db.adJob.findMany({ where: { id: { in: ids }, status: { in: ["dead", "failed"] } }, select: { id: true, type: true, adId: true, status: true, lastError: true, createdAt: true } });
+  if (!cited.length) return null;
+  const adIds = [...new Set(cited.map((j) => j.adId).filter((x): x is string => Boolean(x)))];
+  const sameAds = adIds.length ? await c.d.db.adJob.findMany({ where: { adId: { in: adIds } }, select: { id: true, type: true, adId: true, status: true, lastError: true, createdAt: true } }) : [];
+  const signatures = new Map<string, { lastAt: Date; laterSuccesses: number }>();
+  for (const j of cited) {
+    const sig = errorSignature(j.lastError);
+    if (!sig || signatures.has(sig)) continue;
+    const recent = await c.d.db.adJob.findMany({ where: { type: j.type, status: { in: ["dead", "failed"] }, lastError: { not: null }, createdAt: { gte: new Date(c.d.now.getTime() - 7 * 86_400_000) } }, orderBy: { createdAt: "desc" }, take: 200, select: { lastError: true, createdAt: true } });
+    const lastAt = recent.find((r) => errorSignature(r.lastError) === sig)?.createdAt ?? j.createdAt;
+    const laterSuccesses = await c.d.db.adJob.count({ where: { type: j.type, status: "succeeded", createdAt: { gt: lastAt } } });
+    signatures.set(sig, { lastAt, laterSuccesses });
+  }
+  return codeFixStale({ cited, sameAds, signatures, now: c.d.now });
+}
+
 async function doCodeFix(c: Ctx, a: Step["args"]): Promise<string> {
   const parsed = CodeFixTaskSchema.safeParse({ kind: "code_fix", key: a.key ? (a.key.startsWith("fix:") ? a.key : `fix:${a.key}`) : "", title: a.title, detail: a.detail, area: a.area ?? "unknown", severity: a.severity ?? "p3", createdBy: "ops-agent" });
   if (!parsed.success) return record(c, "file_code_fix", a, { ok: false, blocked: `invalid code_fix: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`, result: "" });
   const t = parsed.data;
+  const stale = await codeFixFreshness(c, `${t.detail}\n${c.task.detail}\n${Object.values(c.task.refs).join(" ")}`);
+  if (stale) return record(c, "file_code_fix", t, { ok: false, blocked: `stale evidence: ${stale}. Look at the current state (lookup_run) instead.`, result: "" });
   const dup = await c.d.db.adsEvent.findFirst({ where: { name: OPS_TASK_EVENT, props: { path: ["key"], equals: t.key } }, select: { id: true } });
   const dupDry = c.d.dry ? await c.d.db.adsEvent.findFirst({ where: { ...actionWhere("file_code_fix", true), props: { path: ["args", "key"], equals: t.key } }, select: { id: true } }) : null;
   if (dup || dupDry) return record(c, "file_code_fix", t, { ok: true, result: "already filed (same key): nothing new" });
@@ -275,9 +319,9 @@ function initialPrompt(c: Ctx): string {
 }
 
 /** One task: up to maxStepsPerTask tool calls, recorded as ops_action rows + one ops_agent_run row. */
-export async function runTask(d: AgentDeps, task: AgentTask): Promise<AgentRunProps> {
+export async function runTask(d: AgentDeps, task: AgentTask, taskCreatedAt: Date = d.now): Promise<AgentRunProps> {
   const flags = task.kind === "support" ? classifyMessage(`${task.title}\n${task.detail}`) : [];
-  const c: Ctx = { d, task, facts: productFacts(), flags, actions: [], done: [], reply: null, escalation: null, usage: [], requeues: 0 };
+  const c: Ctx = { d, task, facts: productFacts(), flags, actions: [], done: [], reply: null, escalation: null, usage: [], requeues: 0, seenAt: firstSeen(task, taskCreatedAt) };
   let status: RunStatus = "failed", summary = "", error: string | null = null, steps = 0;
   try {
     if (task.email || task.workspaceId || task.userId) {

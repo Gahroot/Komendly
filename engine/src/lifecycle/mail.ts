@@ -15,6 +15,11 @@ export interface OutMail {
 
 export type SendMail = (mail: OutMail) => Promise<void>;
 
+/** Process-wide hook applied by every SMTP sender (null = send unchanged). */
+export type MailRouter = (mail: OutMail) => Promise<OutMail | null>;
+let mailRouter: MailRouter | null = null;
+export function setMailRouter(r: MailRouter | null): void { mailRouter = r; }
+
 export function smtpConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS);
 }
@@ -25,6 +30,11 @@ export function createSmtpSender(env: NodeJS.ProcessEnv = process.env): SendMail
   const from = env.SMTP_FROM || env.SMTP_USER;
   const defaultReplyTo = env.SMTP_REPLY_TO || undefined;
   return async (m) => {
+    // Ops agent re-route (opsagent/route.ts registers it when live + OPS_AGENT_REROUTE=1): may turn an owner alert into
+    // an ops task (returns null = don't send) or move Reply-To off Nolan's inbox.
+    const routed = mailRouter ? await mailRouter({ ...m, replyTo: m.replyTo || defaultReplyTo }) : m;
+    if (!routed) return;
+    m = routed;
     await transporter.sendMail({ from: m.from || from, replyTo: m.replyTo || defaultReplyTo, to: m.to, subject: m.subject, text: m.text, html: m.html || undefined, headers: m.headers });
   };
 }

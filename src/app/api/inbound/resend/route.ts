@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { recordWebhookFailure } from "@/lib/ops/webhook-failure";
 import { prisma } from "@/lib/prisma";
+import { opsRerouteActive } from "@/lib/ops/agent/reroute-server";
 import { buildReplyForward, headerValue, htmlToText, parseAddress, replyForwardTo, stripQuotedReply, verifySvixSignature } from "@/lib/ads/inbound";
 import { sendAdsMail } from "@/lib/ads/mailer";
 import { handleAutoReply } from "@/lib/ads/auto-reply-server";
@@ -79,6 +80,8 @@ export async function POST(request: NextRequest) {
     });
     // A person must read replies: forward to the founder's inbox (Reply-To = the sender). Best effort: the reply is stored.
     // Auto-responder (fails closed, never throws): answers safe categories as Nolan, flags the rest.
+    // Ops agent re-routed: the agent reads this reply (email_replied) and answers it; no auto-reply, no forward to Nolan.
+    if (await opsRerouteActive()) return NextResponse.json({ ok: true, routed: "ops-agent" });
     const auto = await handleAutoReply({
       emailId, from: fromEmail, fromName, subject, text, userId: user?.id ?? null, workspaceId: member?.workspaceId ?? null, forwardTo: replyForwardTo(),
       headers,

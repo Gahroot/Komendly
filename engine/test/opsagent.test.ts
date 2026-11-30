@@ -65,3 +65,40 @@ describe("task selection", () => {
   });
   it("dry by default", () => { expect(isDry({})).toBe(true); expect(isDry({ OPS_AGENT_DRY: "1" })).toBe(true); expect(isDry({ OPS_AGENT_DRY: "0" })).toBe(false); });
 });
+
+import { setMailRouter, createSmtpSender } from "../src/lifecycle/mail";
+import { rerouteConfigured } from "../src/opsagent/route";
+describe("re-route switch", () => {
+  it("only when live and OPS_AGENT_REROUTE=1", () => {
+    expect(rerouteConfigured({ OPS_AGENT_REROUTE: "1" })).toBe(false); // dry by default
+    expect(rerouteConfigured({ OPS_AGENT_DRY: "0" })).toBe(false);
+    expect(rerouteConfigured({ OPS_AGENT_DRY: "0", OPS_AGENT_REROUTE: "1" })).toBe(true);
+  });
+  it("a router returning null drops the mail before SMTP", async () => {
+    setMailRouter(async () => null);
+    const send = createSmtpSender({ SMTP_HOST: "127.0.0.1", SMTP_PORT: "1", SMTP_USER: "u", SMTP_PASS: "p" } as NodeJS.ProcessEnv);
+    await expect(send({ to: "sold@nolangrout.com", subject: "x", text: "x", html: "", headers: {} })).resolves.toBeUndefined();
+    setMailRouter(null);
+  });
+});
+
+import { qcRefill, SUBSCRIBER_STATUSES } from "../src/opsagent/refill";
+describe("qc refill ownership", () => {
+  it("skips subscribers (subscriber-success owns them), covers other paying customers, dry writes nothing but the audit row", async () => {
+    const created: unknown[] = [];
+    const adQueries: unknown[] = [];
+    const db = {
+      creditLedger: { findMany: async () => [{ workspaceId: "sub" }, { workspaceId: "unlock" }] },
+      adsWorkspace: { findMany: async (q: { where: { subscriptionStatus: { in: string[] } } }) => { expect(q.where.subscriptionStatus.in).toEqual([...SUBSCRIBER_STATUSES]); return [{ id: "sub" }]; } },
+      ad: { findMany: async (q: { where: { workspaceId: { in: string[] } } }) => { adQueries.push(q.where.workspaceId.in); return [{ id: "a1", kind: "static", runId: "r1", workspaceId: "unlock", status: "failed_qc", qcReport: { checks: [{ name: "x", pass: false, detail: "d" }] }, visualBrief: null, run: { kind: "standard", userId: "u" } }]; } },
+      adJob: { count: async () => 0 },
+      adAsset: { count: async () => 1 },
+      adsEvent: { count: async () => 0, create: async (x: unknown) => { created.push(x); } },
+      $transaction: async () => { throw new Error("dry must not write"); },
+    };
+    const r = await qcRefill(db as never, true, new Date("2026-11-30T21:00:00Z"));
+    expect(adQueries).toEqual([["unlock"]]);
+    expect(r).toEqual({ requeued: 1, skipped: 0 });
+    expect(created).toHaveLength(1);
+  });
+});

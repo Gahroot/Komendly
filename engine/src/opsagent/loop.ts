@@ -10,6 +10,8 @@ import { errMsg, log } from "../log";
 import type { AIProvider } from "../providers/types";
 import { runTask } from "./agent";
 import { intakeTick } from "./intake";
+import { qcRefill } from "./refill";
+import { dailySummaryTick } from "./summary";
 
 export const OPS_AGENT_TICK_MS = 5 * 60_000;
 const DAY = 86_400_000;
@@ -48,28 +50,35 @@ export async function opsAgentTick(d: OpsAgentDeps): Promise<{ ran: number; skip
   };
   if (!flag?.enabled) { await beat(true, "off (flag ops_agent)"); return { ran: 0, skipped: "flag off" }; }
   const intake = await intakeTick(d.db, now, env);
+  // Only tasks still open at their source are worked (a cleared incident or a healed pack drops out of intake).
+  const openKeys = new Set(intake.keys);
+  const refill = await qcRefill(d.db, dry, now).catch((e) => { log("warn", "ops agent qc refill failed", { error: errMsg(e) }); return null; });
   const [rows, runRows, today] = await Promise.all([
     d.db.adsEvent.findMany({ where: { name: OPS_TASK_EVENT, createdAt: { gte: new Date(now.getTime() - 45 * DAY) } }, select: { props: true, createdAt: true } }),
     d.db.adsEvent.findMany({ where: { name: OPS_AGENT_RUN_EVENT, createdAt: { gte: new Date(now.getTime() - 45 * DAY) } }, select: { props: true, createdAt: true } }),
     d.db.adsEvent.count({ where: { name: OPS_AGENT_RUN_EVENT, createdAt: { gte: new Date(now.getTime() - DAY) } } }),
   ]);
-  const tasks: { task: AgentTask; at: Date }[] = [];
+  // Owner alerts filed by the mail re-route (route.ts) have no source to re-check: open for 48h.
+  for (const r of rows) { const p = o(r.props); if (p.kind === "owner_alert" && now.getTime() - r.createdAt.getTime() < 2 * DAY) openKeys.add(String(p.key)); }
+  const tasks: { task: AgentTask; at: Date; createdAt: Date }[] = [];
   for (const r of rows) {
     const t = parseTask(r.props);
-    if (!t || t.kind === "code_fix") continue; // code_fix belongs to ops-coder
+    if (!t || t.kind === "code_fix" || !openKeys.has(t.key)) continue; // code_fix belongs to ops-coder
     const upd = o(r.props).updatedAt;
-    tasks.push({ task: t, at: typeof upd === "string" ? new Date(upd) : r.createdAt });
+    tasks.push({ task: t, at: typeof upd === "string" ? new Date(upd) : r.createdAt, createdAt: r.createdAt });
   }
   const runs = runRows.map((r) => { const p = o(r.props); return { key: String(p.key ?? ""), dry: p.dry === true, status: String(p.status ?? ""), at: r.createdAt }; });
   const due = dueTasks(tasks, runs, dry, now);
   const budget = Math.max(0, Math.min(LIMITS.maxTasksPerTick, LIMITS.maxLlmTasksPerDay - today));
+  const created = new Map(tasks.map((t) => [t.task.key, t.createdAt]));
   let ran = 0;
   for (const task of due.slice(0, budget)) {
-    const r = await runTask({ db: d.db, provider: d.provider, send: d.send, dry, env, now: new Date() }, task);
+    const r = await runTask({ db: d.db, provider: d.provider, send: d.send, dry, env, now: new Date() }, task, created.get(task.key) ?? now);
     ran++;
     log("info", "ops agent task", { key: task.key, kind: task.kind, dry, status: r.status, steps: r.steps, actions: r.actions.map((a) => `${a.tool}${a.blocked ? "(blocked)" : ""}`).join(",") });
   }
-  await beat(true, `${dry ? "dry" : "live"}: ${ran} ran, ${Math.max(0, due.length - ran)} waiting`, { intake, due: due.length, ran, budgetLeft: budget - ran });
+  const summary = await dailySummaryTick({ db: d.db, send: d.send, dry, env, now, openKeys }).catch((e) => { log("warn", "ops agent summary failed", { error: errMsg(e) }); return null; });
+  await beat(true, `${dry ? "dry" : "live"}: ${ran} ran, ${Math.max(0, due.length - ran)} waiting`, { intake: { ...intake, keys: undefined }, refill, summary, due: due.length, ran, budgetLeft: budget - ran });
   return { ran };
 }
 

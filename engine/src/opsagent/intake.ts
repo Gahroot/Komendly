@@ -7,6 +7,7 @@ import { AgentTaskSchema, OPS_TASK_EVENT, type AgentTask } from "../../../src/li
 import { isInternalEmail, isMachineSender } from "../../../src/lib/ops/agent/policy";
 import type { Db } from "../db";
 import { paidWorkspaceIds } from "../jobs/paid";
+import { adBlocker, incidentStale } from "../../../src/lib/ops/agent/freshness";
 
 export const INTAKE_WINDOW_DAYS = { replies: 14, tickets: 7, delivery: 3, runs: 3 } as const;
 const DAY = 86_400_000;
@@ -15,7 +16,7 @@ const s = (v: unknown): string => (typeof v === "string" ? v : "");
 
 export type TaskDraft = Omit<AgentTask, "createdBy"> & { createdBy?: "ops-agent" };
 
-export interface IntakeResult { created: number; updated: number; skipped: Record<string, number> }
+export interface IntakeResult { created: number; updated: number; skipped: Record<string, number>; keys: string[] }
 
 /** Candidate tasks from the DB (pure-ish: reads only). */
 export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<{ tasks: TaskDraft[]; skipped: Record<string, number> }> {
@@ -43,7 +44,8 @@ export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = p
     if (isInternalEmail(from) && !testing) { skip("reply_internal"); continue; }
     if (p.auto === true || isMachineSender(from, subject)) { skip("reply_machine"); continue; }
     // Replies to cold outreach (kly mailboxes) belong to kly's lead follow-up, not support.
-    if (s(p.source) === "kly") { skip("reply_kly_outbound"); continue; }
+    // (kly also reads hello@/ozzy@getkomendly.com: a kly row with no lead is a customer writing to us.)
+    if (s(p.source) === "kly" && s(p.leadId)) { skip("reply_kly_outbound"); continue; }
     const nh = needsBy.get(emailId);
     tasks.push({
       kind: "support", key: `support:${emailId}`, title: subject.slice(0, 200) || "(no subject)",
@@ -64,21 +66,33 @@ export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = p
     tasks.push({ kind: "delivery", key: `ticket:${s(p.jobId) || t.id}`, title: `Failed ${s(p.type) || "job"} for a customer`, detail: `cause: ${s(p.cause)}\n${JSON.stringify(p).slice(0, 1500)}`, severity: "p2", email: null, userId: t.userId, workspaceId: t.workspaceId, refs: { eventId: t.id, ...(s(p.jobId) ? { jobId: s(p.jobId) } : {}), ...(s(p.runId) ? { runId: s(p.runId) } : {}) } });
   }
 
-  // 3) Unhealed delivery issues, one task per run (or workspace when there is no run).
+  // 3) Unhealed delivery issues, one task per run, judged on the CURRENT state of each ad (freshness.ts): issues whose
+  // ad is now ready, still in progress, or failed QC (the QC refill re-renders those) are dropped; old dead jobs whose
+  // newest attempt succeeded are history, not evidence.
   const issues = await db.adsEvent.findMany({ where: { name: "delivery_issue", createdAt: { gte: since(INTAKE_WINDOW_DAYS.delivery) } }, orderBy: { createdAt: "asc" }, take: 300 });
   const healed = new Set(issues.filter((i) => o(i.props).healed === true).map((i) => s(o(i.props).key)));
-  const byGroup = new Map<string, typeof issues>();
-  for (const i of issues) {
+  const open = issues.filter((i) => o(i.props).healed !== true && !healed.has(s(o(i.props).key)));
+  const adIds = [...new Set(open.map((i) => s(o(i.props).adId)).filter(Boolean))];
+  const [ads, adJobs] = adIds.length
+    ? await Promise.all([
+      db.ad.findMany({ where: { id: { in: adIds } }, select: { id: true, status: true, qcReport: true, _count: { select: { assets: true } } } }),
+      db.adJob.findMany({ where: { adId: { in: adIds } }, select: { id: true, type: true, adId: true, status: true, lastError: true, createdAt: true } }),
+    ])
+    : [[], []];
+  const blockerOf = new Map(ads.map((a) => [a.id, adBlocker({ id: a.id, status: a.status, files: a._count.assets, qcReport: a.qcReport }, adJobs)]));
+  const byGroup = new Map<string, { i: (typeof issues)[number]; now: string }[]>();
+  for (const i of open) {
     const p = o(i.props);
-    if (p.healed === true || healed.has(s(p.key))) continue;
+    const b = s(p.adId) ? blockerOf.get(s(p.adId)) : null;
+    if (b && b.state !== "render") { skip(`delivery_now_${b.state}`); continue; }
     const g = s(p.runId) || i.workspaceId || s(p.key);
-    byGroup.set(g, [...(byGroup.get(g) ?? []), i]);
+    byGroup.set(g, [...(byGroup.get(g) ?? []), { i, now: b ? b.detail : s(p.detail) }]);
   }
   for (const [g, list] of byGroup) {
-    const first = list[0]!;
-    const keys = [...new Set(list.map((i) => s(o(i.props).key)))];
-    const lines = [...new Map(list.map((i) => { const p = o(i.props); return [s(p.key), `- ${s(p.kind)} ad ${s(p.adId) || "-"} job ${s(p.jobId) || "-"}: ${s(p.detail)}`]; })).values()];
-    tasks.push({ kind: "delivery", key: `delivery:${g}`, title: `Paid delivery issue: ${keys.length} open (${[...new Set(list.map((i) => s(o(i.props).kind)))].join(", ")})`, detail: lines.join("\n").slice(0, 4000), severity: "p2", email: null, userId: first.userId, workspaceId: first.workspaceId, refs: { issueKeys: keys.join(",").slice(0, 1500), ...(s(o(first.props).runId) ? { runId: s(o(first.props).runId) } : {}) } });
+    const first = list[0]!.i;
+    const keys = [...new Set(list.map((x) => s(o(x.i.props).key)))];
+    const lines = [...new Map(list.map(({ i, now: cur }) => { const p = o(i.props); const ad = s(p.adId); return [ad || s(p.key), `- ad ${ad || "-"}: NOW ${cur} (flagged as ${s(p.kind)}: ${s(p.detail).slice(0, 160)})`]; })).values()];
+    tasks.push({ kind: "delivery", key: `delivery:${g}`, title: `Paid delivery issue: ${lines.length} ad${lines.length === 1 ? "" : "s"} still blocked`, detail: lines.join("\n").slice(0, 4000), severity: "p2", email: null, userId: first.userId, workspaceId: first.workspaceId, refs: { issueKeys: keys.join(",").slice(0, 1500), ...(s(o(first.props).runId) ? { runId: s(o(first.props).runId) } : {}) } });
   }
 
   // 4) Open incidents (latest row per incidentId).
@@ -89,10 +103,11 @@ export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = p
     const id = s(p.incidentId) || i.id;
     if (seenInc.has(id)) continue;
     seenInc.add(id);
-    if (s(p.status) === "resolved") continue;
+    if (incidentStale({ status: s(p.status), lastSeenAt: s(p.lastSeenAt) || null }, now)) { skip("incident_cleared"); continue; }
     const sev = s(p.severity).toLowerCase();
-    const sigs = Array.isArray(p.signals) ? (p.signals as unknown[]).slice(-5).map((x) => `- ${s(o(x).at)} ${s(o(x).detail)}`) : [];
-    tasks.push({ kind: "incident", key: `incident:${id}`, title: s(p.title).slice(0, 200) || id, detail: [`type ${s(p.type)}, status ${s(p.status)}, detected ${s(p.detectedAt)}`, ...sigs].join("\n").slice(0, 4000), severity: sev === "p1" || sev === "p2" ? sev : "p3", email: null, userId: null, workspaceId: i.workspaceId, refs: { eventId: i.id, incidentKey: s(p.key) } });
+    // Detail without timestamps: a still-firing incident must not look like new evidence every tick.
+    const sigs = Array.isArray(p.signals) ? [...new Set((p.signals as unknown[]).map((x) => s(o(x).detail)))].slice(-5).map((d) => `- ${d}`) : [];
+    tasks.push({ kind: "incident", key: `incident:${id}`, title: s(p.title).slice(0, 200) || id, detail: [`type ${s(p.type)}, severity ${s(p.severity)}, detected ${s(p.detectedAt)}`, ...sigs].join("\n").slice(0, 4000), severity: sev === "p1" || sev === "p2" ? sev : "p3", email: null, userId: null, workspaceId: i.workspaceId, refs: { incidentKey: s(p.key), detectedAt: s(p.detectedAt) } });
   }
 
   // 5) Failed paid runs (paying workspaces, non-trial or trial of a paid workspace).
@@ -137,5 +152,5 @@ export async function upsertTasks(db: Db, drafts: TaskDraft[], now: Date): Promi
 export async function intakeTick(db: Db, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<IntakeResult> {
   const { tasks, skipped } = await collectTasks(db, now, env);
   const r = await upsertTasks(db, tasks, now);
-  return { ...r, skipped };
+  return { ...r, skipped, keys: tasks.map((t) => t.key) };
 }

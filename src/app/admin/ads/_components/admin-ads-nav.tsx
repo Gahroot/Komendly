@@ -33,6 +33,7 @@ const TABS = [
   { href: "/admin/ads/inbox", label: "Inbox" },
   { href: "/admin/ads/support", label: "Support" },
   { href: "/admin/ads/incidents", label: "Incidents" },
+  { href: "/admin/ads/ops-agent", label: "Ops agent" },
 ];
 
 export function AdminAdsNav() {

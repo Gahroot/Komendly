@@ -126,6 +126,6 @@ describe("policy", () => {
     expect(rerouteActive({ ...hb, flagOn: false })).toBe(false);
     expect(rerouteActive({ ...hb, heartbeatAt: new Date(now.getTime() - 3_600_000) })).toBe(false);
     expect(rerouteReplyTo("nolan@prestyj.com", "hello@getkomendly.com")).toBe("hello@getkomendly.com");
-    expect(rerouteReplyTo("nolan@komendly.com", "hello@getkomendly.com")).toBe("nolan@komendly.com");
+    expect(rerouteReplyTo("nolan@komendly.com", "hello@getkomendly.com")).toBe("hello@getkomendly.com");
   });
 });
