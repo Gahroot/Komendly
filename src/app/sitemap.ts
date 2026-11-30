@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next'
 import { AUTHORS } from '@/lib/authors'
 import { CATEGORIES, MIN_INDEXABLE_TAG_POSTS, getAllTags, getBlogPosts, getBlogPostsByTag, tagSlug } from '@/lib/blog'
+import { tradeServiceExample } from '@/lib/growth/trade-service-examples'
 import { loadIndexableIndustryLinks } from '@/lib/growth/industry-examples-server'
 import { loadAllGalleryPageStates } from '@/lib/growth/ad-pages-server'
 import { FREE_TOOLS } from '@/lib/growth/free-tools'
@@ -100,6 +101,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const galleryPages: MetadataRoute.Sitemap = (await loadIndexableIndustryLinks()).map((x) => ({
     url: `${SITE_URL}/ad-examples/${x.slug}`,
     lastModified: x.updatedAt,
+    ...(tradeServiceExample(x.slug) ? { images: [`${SITE_URL}${tradeServiceExample(x.slug)!.src}`] } : {}),
     changeFrequency: 'weekly' as const,
     priority: 0.6,
   }))

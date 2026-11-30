@@ -26,6 +26,7 @@ import { ADLIB_REPORT_PATH, leaderboardPath } from "@/lib/growth/adlib-report";
 import { loadAdlibReport } from "@/lib/growth/adlib-report-server";
 import { breadcrumbJsonLd, faqJsonLd, galleryPageJsonLd, graph } from "@/lib/seo/jsonld";
 import { instagramPathFor } from "@/lib/growth/instagram-trade-pages";
+import { tradeServiceExample } from "@/lib/growth/trade-service-examples";
 import "@/components/studio/studio.css";
 
 // Programmatic SEO page per industry. Rendered for any known industry; noindex below MIN_INDEXABLE_INDUSTRY_ADS consented ads.
@@ -111,6 +112,8 @@ export default async function IndustryPage({ params }: PageProps) {
   const adlib = await loadAdlibReport();
   const adlibTrades = adlib.byTrade.filter((t) => t.playbook === i.slug);
   const igPath = instagramPathFor(i.slug);
+  const example = tradeServiceExample(i.slug);
+  const offerId = i.slug === "plumbers" ? "plumbing-offer" : "service-offer";
 
   return (
     <StudioRoot className={`${fraunces.variable} min-h-screen bg-[#0c0820]`}>
@@ -162,6 +165,18 @@ export default async function IndustryPage({ params }: PageProps) {
             </div>
           )}
         </section>
+
+        {example && (
+          <section aria-labelledby={offerId} className="mx-auto mt-12 grid max-w-4xl items-center gap-6 px-4 sm:grid-cols-[1fr_2fr] sm:px-6">
+            <figure><Image src={example.src} width={1024} height={1536} sizes="(max-width: 640px) 80vw, 280px" alt={example.alt} className="mx-auto w-full max-w-72 rounded-xl" /><figcaption className="mt-2 text-xs text-muted-foreground">Demo business, not a customer result.</figcaption></figure>
+            <div><h2 id={offerId} className="font-display text-2xl">{example.heading}</h2>
+              {example.jobs.map(([label, copy]) => (
+                <p key={label} className="mt-3"><strong>{label}:</strong> {copy}</p>
+              ))}
+              <p className="mt-4"><Link href={galleryCtaHref(i.slug, "service-examples")} className="text-[var(--studio-gold)] underline">{example.cta}</Link></p>
+            </div>
+          </section>
+        )}
 
         {search && googleCombo && <SearchAdsGuide guide={search} mode="summary" googlePath={googleCombo.path} tools={{ headline: "/tools/google-ads-headline-generator", counter: "/tools/ad-character-counter" }} />}
 

@@ -24,7 +24,7 @@ const DESCRIPTION = "Real Facebook and Instagram ads made by small businesses wi
 export const metadata: Metadata = {
   title: "Facebook Ad Examples by Industry: real small-business ads",
   description: DESCRIPTION,
-  alternates: { canonical: "/ad-examples" },
+  alternates: { canonical: "/ad-examples", types: { "application/rss+xml": "/ad-examples/feed.xml" } },
   openGraph: { title: "Facebook ad examples by industry", description: DESCRIPTION, url: "/ad-examples" },
 };
 
@@ -54,6 +54,7 @@ export default async function AdExamplesHub() {
           <p className="mx-auto mt-5 max-w-2xl text-pretty text-base text-muted-foreground sm:text-lg">
             Real ads small businesses made from their own websites with Komendly. We show them with permission. Pick your industry and steal the ideas.
           </p>
+          <p className="mt-3 text-sm"><a href="/ad-examples/feed.xml" className="text-[var(--studio-gold)] underline">Follow new trade ad examples by RSS</a></p>
           {total > 0 && <p className="mt-4 font-mono text-xs uppercase tracking-[0.14em] text-[var(--studio-gold)]">{total} real {total === 1 ? "ad" : "ads"} · {industries.length} {industries.length === 1 ? "industry" : "industries"}</p>}
           <div className="mt-7 flex justify-center"><CtaButton href={galleryCtaHref("hub", "hero")}>Make yours free</CtaButton></div>
         </section>

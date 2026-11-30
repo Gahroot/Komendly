@@ -44,6 +44,7 @@ const publicRoutes = ["/", "/testimonials", "/login", "/register", "/pricing", "
 // Routes that start with these prefixes are public
 const publicPrefixes = [
   "/api/experiments",      // Offer experiments: assign + exposure/conversion events (cookie kmd_vid, flag sys_offer_intel)
+  "/ad-examples/feed.xml", // Public RSS of indexable, dated trade examples
   "/blog",                 // Blog pages, hubs and /blog/feed.xml (RSS)
   "/api/auth/",
   "/api/stripe/webhooks",  // Stripe webhooks must be public

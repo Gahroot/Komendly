@@ -78,6 +78,11 @@ export const INDUSTRIES: readonly Industry[] = [
   I("optometrists", "optometrist", "optometrists", "local-venue", "eye exams, glasses and contacts", ["optometrist", "optometry", "eye exam", "eye exams", "eyeglasses", "contact lenses", "eye doctor"]),
   I("towing", "towing company", "towing companies", "local-service", "towing and roadside help", ["towing", "tow truck", "roadside assistance", "wrecker", "jump start", "flatbed"]),
   I("auto-glass", "auto glass shop", "auto glass shops", "local-service", "windshield repair and replacement", ["auto glass", "windshield", "windshield replacement", "windshield repair", "chip repair", "car window"]),
+  I("flooring-contractors", "flooring contractor", "flooring contractors", "local-service", "hardwood refinishing and floor installation", ["flooring contractor", "flooring contractors", "hardwood refinishing", "floor installation", "subfloor repairs"]),
+  I("fence-installers", "fence installer", "fence installers", "local-service", "fence replacement and gate installation", ["fence installer", "fence installers", "fence replacement", "gate installation", "privacy panels"]),
+  I("septic-services", "septic service company", "septic service companies", "local-service", "scheduled tank pumping and septic inspections", ["septic service company", "septic service companies", "scheduled tank pumping", "septic inspections", "riser installation"]),
+  I("concrete-contractors", "concrete contractor", "concrete contractors", "local-service", "driveway replacement and patio installation", ["concrete contractor", "concrete contractors", "driveway replacement", "patio installation", "walkway repairs"]),
+  I("window-cleaners", "window cleaning business", "window cleaning businesses", "local-service", "exterior glass cleaning and storefront cleaning", ["window cleaning business", "window cleaning businesses", "exterior glass cleaning", "storefront cleaning", "screen washing"]),
   I("churches", "church", "churches", "local-venue", "a welcoming church community", ["church", "churches", "worship", "sunday service", "ministry", "congregation", "pastor", "sermon", "bible study"]),
 ];
 
