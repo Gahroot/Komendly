@@ -25,6 +25,7 @@ import { startOptimizerLoop } from "./optimizer/run";
 import { startExecStrategyLoop } from "./exec/strategy";
 import { startProductIntelLoop } from "./productintel/loop";
 import { startCustomerMemoryLoop } from "./customerintel/tick";
+import { startSubscriberSuccessLoop } from "./subsuccess/loop";
 import { startAiAssistantLoop } from "./growth/ai-assistant";
 import { startShopifyLoop } from "./growth/shopify";
 import { startAdWatchLoop } from "./growth/ad-watch";
@@ -131,6 +132,7 @@ async function main(): Promise<void> {
   // Ozzy Ops agent (flag ops_agent, OFF; OPS_AGENT_DRY defaults ON): support replies, delivery/incident triage, escalations (src/lib/ops/agent/).
   installMailRouter(db); // no-op unless OPS_AGENT_DRY=0 + OPS_AGENT_REROUTE=1 (and flag ops_agent on)
   const stopOpsAgent = safeStart("startOpsAgentLoop", () => startOpsAgentLoop({ db, provider, send }));
+  const stopSubSuccess = safeStart("startSubscriberSuccessLoop", () => startSubscriberSuccessLoop({ db, provider, send })); // flag subscriber_success; SUBSCRIBER_SUCCESS_DRY / _REMAKE
   log("info", "engine started", { worker: config.workerId, port: config.port, provider: provider.name, concurrency: config.concurrency, providerOk: runner.providerHealthy });
 
   let shutting = false;
@@ -157,6 +159,7 @@ async function main(): Promise<void> {
       stopAiGateway();
       stopBusinessOps();
       stopOpsAgent();
+      stopSubSuccess();
       stopProductEngine();
       stopAdWatch();
       stopFreeTools();
