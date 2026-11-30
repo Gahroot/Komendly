@@ -295,7 +295,9 @@ export function isUnlimitedPlan(ws: PlanCheckWorkspace, now: Date = new Date()):
  * passes already bought run to their end. Fair use as before: one Ad Pack + one Studio turn in progress at a time.
  */
 export const UNLIMITED_WEEK_DAYS = 7;
-export const UNLIMITED_WEEK_FOR_SALE = true;
+// Withdrawn 2026-11-30: no live Stripe price (STRIPE_ADS_UNLIMITED_WEEK_PRICE_ID unset), so every "Go unlimited" button
+// 400'd. Passes already bought still run to their end (webhook + unlimitedPassActive are unchanged).
+export const UNLIMITED_WEEK_FOR_SALE = false;
 export const UNLIMITED_WEEK: AdsTopupPack = { key: "unlimited_week", name: "Unlimited week", priceCents: 4900, credits: 0, priceEnv: "STRIPE_ADS_UNLIMITED_WEEK_PRICE_ID" };
 /** CreditLedger note on the pass's 0-credit purchase row (idempotency per checkout session). */
 export const UNLIMITED_WEEK_NOTE = "unlimited_week";

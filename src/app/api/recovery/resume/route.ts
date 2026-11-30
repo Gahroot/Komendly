@@ -2,7 +2,7 @@
 // + item, expiring). Recreates a fresh Stripe Checkout session for the same item (one-time 20% off on the final step
 // while its 72h window is open) and redirects to it. Anything invalid lands on the pricing/billing page instead.
 import { NextRequest, NextResponse } from "next/server";
-import { komendlyCheckoutText } from "@/lib/checkout-branding";
+import { checkoutTextKind, komendlyCheckoutText } from "@/lib/checkout-branding";
 import { annualPriceIdFor, canBuyUnlimitedWeek, getOffer, getPlan, getTopup, isPlanForSale, offerCouponId, priceIdFor, UNLIMITED_WEEK } from "@/lib/ads/billing-config";
 import { appUrl, getAdsStripe } from "@/lib/ads/billing-stripe";
 import { prisma } from "@/lib/prisma";
@@ -93,7 +93,6 @@ async function resumeAds(p: ResumePayload, discount: boolean) {
     recoveryKey: p.k,
     recoveryStep: p.st,
   };
-  const founding = (plan?.usageMultiple || (offer && getPlan(offer.plan)?.usageMultiple)) ? true : false;
   // Same return pages as the main checkout route: the $9 unlock goes back to its pack.
   const unlockRunId = topup?.key === UNLOCK_PACK.key
     ? (await prisma.adRun.findFirst({ where: { workspaceId: ws.id, isTrial: true }, orderBy: { createdAt: "desc" }, select: { id: true } }))?.id ?? null
@@ -104,7 +103,7 @@ async function resumeAds(p: ResumePayload, discount: boolean) {
     customer: customerId,
     line_items: [{ price: priceId, quantity: 1 }],
     metadata,
-    ...komendlyCheckoutText(founding ? "founding" : recurring ? "plan" : "pack", { terms: launchTerms }),
+    ...komendlyCheckoutText(checkoutTextKind(plan?.key ?? offer?.plan ?? null, recurring), { terms: launchTerms }),
     ...(recurring ? { subscription_data: { metadata } } : { payment_intent_data: oneTimePaymentIntentData(metadata) }),
     ...savedCardOptions(),
     ...(coupon ? { discounts: [{ coupon }] } : launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : {}),

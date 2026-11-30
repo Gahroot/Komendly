@@ -3,7 +3,7 @@
 //   reason -> records churn_reason (one-click) and lands on a thank-you page
 //   resume -> fresh checkout for their previous ads plan (one-time 20% off on the final step), else /pricing
 import { NextRequest, NextResponse } from "next/server";
-import { komendlyCheckoutText } from "@/lib/checkout-branding";
+import { checkoutTextKind, komendlyCheckoutText } from "@/lib/checkout-branding";
 import { getPlan, isPlanForSale, priceIdFor } from "@/lib/ads/billing-config";
 import { appUrl, getAdsStripe } from "@/lib/ads/billing-stripe";
 import { prisma } from "@/lib/prisma";
@@ -75,7 +75,7 @@ async function resume(p: WinbackLink, discount: boolean) {
     customer: customerId,
     line_items: [{ price: priceId, quantity: 1 }],
     metadata,
-    ...komendlyCheckoutText(plan.usageMultiple ? "founding" : "plan"),
+    ...komendlyCheckoutText(checkoutTextKind(plan.key, true)),
     subscription_data: { metadata },
     ...(coupon ? { discounts: [{ coupon }] } : {}),
     success_url: `${appUrl()}/ads/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,

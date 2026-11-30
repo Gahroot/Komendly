@@ -23,3 +23,19 @@ describe("launch offer terms in Stripe", () => {
     expect(komendlyCheckoutText("founding").custom_text.submit.message).not.toMatch(/today, then/);
   });
 });
+
+describe("checkout text per plan (Agency got the Ad Department founding text, 2026-11-30)", () => {
+  it("gives Agency and Autopilot their own text, Ad Department the founding text", async () => {
+    const { checkoutTextKind } = await import("../checkout-branding");
+    expect(checkoutTextKind("agency", true)).toBe("agency");
+    expect(checkoutTextKind("autopilot", true)).toBe("autopilot");
+    expect(checkoutTextKind("ad_department", true)).toBe("founding");
+    expect(checkoutTextKind("starter", true)).toBe("plan");
+    expect(checkoutTextKind("growth", true)).toBe("plan");
+    expect(checkoutTextKind(null, false)).toBe("pack");
+    const agency = komendlyCheckoutText("agency").custom_text.submit.message;
+    expect(agency).toMatch(/^Ozzy Agency/);
+    expect(agency).not.toMatch(/founding member|first 100 members|unlimited/i);
+    expect(komendlyCheckoutText("autopilot").custom_text.submit.message).not.toMatch(/founding member/);
+  });
+});

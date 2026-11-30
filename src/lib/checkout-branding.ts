@@ -1,6 +1,6 @@
 // Shared Stripe Checkout copy so every checkout reads as Komendly + Ozzy (not the Stripe account's legal name).
 // custom_text renders above the pay button; max 1200 chars each.
-import { ADS_GUARANTEE, AUTOPILOT_DISPLAY_NAME, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_PLAN_NAME, AUTOPILOT_PRICE_LOCK, PLAN_USAGE_NOTE, FOUNDING_PRICE_LOCK, FOUNDING_TERMS } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, AGENCY_USAGE_MULTIPLE, AUTOPILOT_DISPLAY_NAME, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_PLAN_NAME, AUTOPILOT_PRICE_LOCK, PLAN_USAGE_NOTE, FOUNDING_PRICE_LOCK, FOUNDING_TERMS } from "@/lib/ads/billing-config";
 
 /** Per-session Checkout branding: shows Komendly + the Ozzy mark instead of the Stripe account's legal name/colours. */
 function brandingSettings() {
@@ -13,9 +13,26 @@ function brandingSettings() {
  * `terms`: one plain price line for discounted first months (launch offers), shown first, e.g.
  * "$97 today, then $197/month, renews monthly." Build it with launchOfferTerms (src/lib/ads/plan-checkout.ts).
  */
-export function komendlyCheckoutText(kind: "plan" | "pack" | "testimonials" | "founding" | "autopilot" = "plan", opts: { terms?: string | null } = {}) {
+export type CheckoutTextKind = "plan" | "pack" | "testimonials" | "founding" | "autopilot" | "agency";
+
+/**
+ * Which checkout text an ads purchase gets, from the plan it buys (a plan key, or an offer's plan): Growth Autopilot and
+ * Agency have their own text; only Ozzy Ad Department is the "founding member" plan (Agency used to get its text
+ * because it also has a usage multiple). One-time packs get the pack text.
+ */
+export function checkoutTextKind(planKey: string | null | undefined, recurring: boolean): CheckoutTextKind {
+  if (!recurring) return "pack";
+  if (planKey === "autopilot") return "autopilot";
+  if (planKey === "agency") return "agency";
+  if (planKey === "ad_department") return "founding";
+  return "plan";
+}
+
+export function komendlyCheckoutText(kind: CheckoutTextKind = "plan", opts: { terms?: string | null } = {}) {
   const body =
-    kind === "autopilot"
+    kind === "agency"
+      ? `Ozzy Agency: everything in Ozzy Ad Department for your client brands, ${AGENCY_USAGE_MULTIPLE}x the usage of Starter, 3 AI testimonial videos and 4 gift packs a month. ${ADS_GUARANTEE} Cancel anytime in Billing.`
+      : kind === "autopilot"
       ? `${AUTOPILOT_DISPLAY_NAME} (${AUTOPILOT_PLAN_NAME}). ${AUTOPILOT_PRICE_LOCK} ${AUTOPILOT_FOUNDING_LINE} Ad spend is paid by you directly to Meta and never goes over your monthly limit. ${ADS_GUARANTEE}`
       : kind === "founding"
       ? `Ozzy Ad Department, founding member. ${PLAN_USAGE_NOTE} ${FOUNDING_TERMS} ${FOUNDING_PRICE_LOCK} ${ADS_GUARANTEE}`

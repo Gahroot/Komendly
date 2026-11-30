@@ -183,9 +183,11 @@ describe("Unlimited week pass (one-time add-on, never a plan)", () => {
     expect(extendUnlimitedUntil(new Date(now.getTime() + 2 * day), now).getTime()).toBe(now.getTime() + 9 * day);
     expect(extendUnlimitedUntil(new Date(now.getTime() - day), now).getTime()).toBe(now.getTime() + 7 * day);
   });
-  it("only active paid plans may buy it", async () => {
-    const { canBuyUnlimitedWeek } = await import("../billing-config");
-    expect(canBuyUnlimitedWeek({ adsPlan: "starter", subscriptionStatus: "active" })).toBe(true);
+  it("only active paid plans may buy it, and only while it is for sale (withdrawn 2026-11-30: no live price)", async () => {
+    const { canBuyUnlimitedWeek, UNLIMITED_WEEK_FOR_SALE } = await import("../billing-config");
+    expect(UNLIMITED_WEEK_FOR_SALE).toBe(false);
+    expect(canBuyUnlimitedWeek({ adsPlan: "starter", subscriptionStatus: "active" })).toBe(UNLIMITED_WEEK_FOR_SALE);
+    expect(canBuyUnlimitedWeek({ adsPlan: "agency", subscriptionStatus: "active" })).toBe(false);
     expect(canBuyUnlimitedWeek({ adsPlan: "trial", subscriptionStatus: "none" })).toBe(false);
     expect(canBuyUnlimitedWeek({ adsPlan: "starter", subscriptionStatus: "canceled" })).toBe(false);
     expect(canBuyUnlimitedWeek({ adsPlan: "starter", subscriptionStatus: "active", suspendedAt: new Date() })).toBe(false);

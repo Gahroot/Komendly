@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { komendlyCheckoutText } from "@/lib/checkout-branding";
+import { checkoutTextKind, komendlyCheckoutText } from "@/lib/checkout-branding";
 import { z } from "zod";
 import { annualPriceIdFor, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_LAUNCH, canBuyUnlimitedWeek, UNLIMITED_WEEK, getOffer, getPlan, isPlanForSale, LAUNCH_QUARTER, offerCouponId, getTopup, priceIdFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, unlockPackCouponId } from "@/lib/ads/billing-config";
 import { getLaunchOfferState } from "@/lib/ads/launch-offer";
@@ -109,8 +109,6 @@ export async function POST(request: NextRequest) {
     // Launch offers (72h post-trial, Studio launch): $100 off the first hero-plan invoice. No coupon = not sold.
     const launchCoupon = offer ? offerCouponId(offer) : studioLaunch ? offerCouponId(LAUNCH_QUARTER) : null;
     if ((offer?.couponEnv || studioLaunch) && !launchCoupon) return NextResponse.json({ error: "That option isn't available.", code: "unknown_price" }, { status: 400 });
-    const autopilot = autopilotLaunch || (kind === "plan" && key === "autopilot");
-    const founding = !autopilot && ((kind === "plan" && getPlan(key)?.usageMultiple) || (offer && getPlan(offer.plan)?.usageMultiple));
     const unlockCredit = couponId && !ws.stripeSubscriptionId
       ? Boolean(await prisma.creditLedger.findFirst({ where: { workspaceId: ws.id, reason: "topup", note: UNLOCK_PACK_NOTE, delta: { gt: 0 } }, select: { id: true } }))
       : false;
@@ -126,7 +124,7 @@ export async function POST(request: NextRequest) {
       line_items: [{ price: priceId, quantity: 1 }],
       metadata,
       // Launch offers say the real first charge and renewal ("$97 today, then $197/month") above the pay button.
-      ...komendlyCheckoutText(autopilot ? "autopilot" : founding ? "founding" : recurring ? "plan" : "pack", { terms: launchCoupon ? (offer ? launchOfferTerms(offer) : launchOfferTerms(LAUNCH_QUARTER, item.priceCents)) : null }),
+      ...komendlyCheckoutText(checkoutTextKind(offer ? offer.plan : freeMonth ? "starter" : kind === "plan" ? key : null, recurring), { terms: launchCoupon ? (offer ? launchOfferTerms(offer) : launchOfferTerms(LAUNCH_QUARTER, item.priceCents)) : null }),
       ...(recurring
         ? { subscription_data: { metadata, ...(freeMonth ? { trial_period_days: freeMonthCheckoutParams().trialDays } : {}) } }
         : { payment_intent_data: oneTimePaymentIntentData(metadata) }),
