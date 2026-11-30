@@ -9,6 +9,7 @@ import { ProviderUnavailableError } from "./providers/errors";
 import type { AIProvider, UsageMeter } from "./providers/types";
 import { JobAbortedError } from "./jobs/abort";
 import { cappedTypes, DEFAULT_FAIRNESS, overCap, startLaneLimits } from "./queue/fairness";
+import { budgetLevel, claimableTypes, heartbeatStale, nextCriticalSince, readTaskBudget, shouldExit, type BudgetLevel, type TaskBudget } from "./queue/task-budget";
 import { claimJobs, completeJob, enqueueOnce, failJob, recoverOrphanedJobs, recoverStaleJobs, releaseJob, renewLeases, type ClaimedJob } from "./queue/queue";
 import type { Storage } from "./storage/s3";
 import { cleanupJob } from "./jobs/cleanup";
@@ -80,6 +81,9 @@ export interface RunnerDeps {
   launchBrowser: () => Promise<Browser>;
   /** Only process jobs of this run (scripts that share the dev DB with other workers). */
   scopeRunId?: string;
+  /** Tests: container task budget reader (default: cgroup pids files) and process exit. */
+  readBudget?: () => Promise<TaskBudget | null>;
+  exit?: (code: number) => void;
 }
 
 export function isTransient(e: unknown): boolean {
@@ -173,6 +177,13 @@ export class Runner {
       this.timers.push(t);
     };
     every(this.d.config.heartbeatMs, () => this.heartbeat(), "heartbeat");
+    // Self-check (30 Nov 2026 freeze): a process that can no longer write its heartbeat is stuck; exit so the platform
+    // restarts a clean container instead of leaving paid runs queued for hours.
+    every(60_000, async () => {
+      if (!heartbeatStale(this.lastBeatOkAt, Date.now())) return;
+      log("error", "heartbeat not written for minutes: exiting so the platform restarts a clean container", { lastOkAt: new Date(this.lastBeatOkAt).toISOString() });
+      (this.d.exit ?? ((code: number) => process.exit(code)))(1);
+    }, "liveness");
     // Keep the leases of running jobs fresh so stale recovery never steals a healthy long render.
     every(this.d.config.leaseRenewMs, () => renewLeases(this.d.db, this.d.config.workerId, [...this.active.keys()]), "lease");
     every(60_000, () => recoverStaleJobs(this.d.db, this.d.config.staleLockMs).then((n) => n && log("warn", "recovered stale jobs", { n })), "stale");
@@ -215,6 +226,28 @@ export class Runner {
       create: { id: config.workerId, kind: "worker", ok: true, message: null, meta },
       update: { ok: !this.stopping, meta },
     });
+    this.lastBeatOkAt = Date.now();
+  }
+
+  private criticalSince: number | null = null;
+  private lastBeatOkAt = Date.now();
+  private budgetLoggedAt = 0;
+
+  /** Container task budget (src/queue/task-budget.ts): tight = no new browser/ffmpeg work; stuck critical = exit for a clean restart. */
+  private async taskBudgetLevel(): Promise<BudgetLevel> {
+    const b = await (this.d.readBudget ?? readTaskBudget)().catch(() => null);
+    const level = budgetLevel(b);
+    const now = Date.now();
+    this.criticalSince = nextCriticalSince(this.criticalSince, level, now);
+    if (level !== "ok" && now - this.budgetLoggedAt > 60_000) {
+      this.budgetLoggedAt = now;
+      log(level === "critical" ? "error" : "warn", "task budget " + level + ": not claiming browser/ffmpeg work", { current: b?.current, max: b?.max, active: this.active.size });
+    }
+    if (shouldExit(this.criticalSince, now)) {
+      log("error", "task budget exhausted for minutes: exiting so the platform restarts a clean container", { current: b?.current, max: b?.max });
+      (this.d.exit ?? ((code: number) => process.exit(code)))(1);
+    }
+    return level;
   }
 
   private async loop(): Promise<void> {
@@ -224,7 +257,8 @@ export class Runner {
       if (free > 0) {
         const caps = { render_motion: Math.max(1, this.d.config.maxMotion ?? 3) };
         const activeList = [...this.activeTypes.values()];
-        const types = cappedTypes(this.providerOk ? [...AI_TYPES, ...NON_AI_TYPES] : NON_AI_TYPES, activeList, caps);
+        const level = await this.taskBudgetLevel();
+        const types = claimableTypes(cappedTypes(this.providerOk ? [...AI_TYPES, ...NON_AI_TYPES] : NON_AI_TYPES, activeList, caps), level);
         // Lane split: reserved slots are kept for start work (extract/plan) so a new run never
         // waits for long renders to finish.
         const activeStart = [...this.activeTypes.values()].filter((t) => START_TYPES.has(t)).length;

@@ -119,6 +119,8 @@ ENV HOME=/home/app
 # EZMotion (HyperFrames) reuses Playwright's Chrome headless shell instead of
 # `hyperframes browser ensure` (its downloader hangs in non-TTY builds).
 ENV PRODUCER_HEADLESS_SHELL_PATH=/opt/headless-shell
+# Caps ffmpeg's threads for HyperFrames encodes (host-core default was ~216 threads; container limit is 1,000 tasks).
+ENV HYPERFRAMES_FFMPEG_PATH=/app/engine/scripts/ffmpeg-capped.sh
 
 EXPOSE 4100
 # tini is PID 1: it forwards SIGTERM to node and reaps orphaned Chrome/renderer processes. Without it node was

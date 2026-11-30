@@ -1,0 +1,63 @@
+// Container task (process + thread) budget. Railway caps the engine at pids.max = 1,000 tasks; Chrome renders and
+// ffmpeg encodes each take dozens to hundreds. On 30 Nov 2026 a burst hit the cap: Chrome could not start threads
+// (pthread_create EAGAIN), then node froze with zero CPU and no heartbeat for 5 hours while paid runs waited.
+// Pure rules here; the runner reads the cgroup files, stops claiming browser/encoder work when the budget is tight,
+// and exits (Railway restarts the container) when it stays exhausted.
+
+export interface TaskBudget { current: number; max: number }
+export type BudgetLevel = "ok" | "tight" | "critical";
+
+/** Above this share of pids.max, no new heavy (browser/ffmpeg) jobs are claimed. */
+export const TIGHT_SHARE = 0.7;
+/** At or above this share the box is effectively out of tasks. */
+export const CRITICAL_SHARE = 0.92;
+/** Exhausted this long (while not claiming heavy work) = stuck: exit so the platform restarts a clean container. */
+export const CRITICAL_EXIT_MS = 4 * 60_000;
+
+/** cgroup v2 pids.current / pids.max ("max" = unlimited -> null). */
+export function parseTaskBudget(current: string | null, max: string | null): TaskBudget | null {
+  const c = Number((current ?? "").trim());
+  const m = Number((max ?? "").trim());
+  if (!Number.isFinite(c) || !Number.isFinite(m) || m <= 0 || !(current ?? "").trim()) return null;
+  return { current: c, max: m };
+}
+
+export function budgetLevel(b: TaskBudget | null): BudgetLevel {
+  if (!b) return "ok";
+  const share = b.current / b.max;
+  return share >= CRITICAL_SHARE ? "critical" : share >= TIGHT_SHARE ? "tight" : "ok";
+}
+
+/** Job types that launch Chrome, HyperFrames or ffmpeg (each costs tens to hundreds of tasks). */
+export function isHeavyType(type: string): boolean {
+  return /render|studio|extract|capture|ingest|testimonial|review_quote|reel|adlib/.test(type);
+}
+
+/** Types the runner may claim at this budget level. */
+export function claimableTypes(types: readonly string[], level: BudgetLevel): string[] {
+  return level === "ok" ? [...types] : types.filter((t) => !isHeavyType(t));
+}
+
+/** Tracks how long the budget has been critical; returns true once it has been for CRITICAL_EXIT_MS. */
+export function nextCriticalSince(prev: number | null, level: BudgetLevel, now: number): number | null {
+  return level === "critical" ? (prev ?? now) : null;
+}
+export function shouldExit(criticalSince: number | null, now: number): boolean {
+  return criticalSince !== null && now - criticalSince >= CRITICAL_EXIT_MS;
+}
+
+/** Reads the container's budget (null off Linux / without cgroup v2). */
+export async function readTaskBudget(): Promise<TaskBudget | null> {
+  const { readFile } = await import("node:fs/promises");
+  const [c, m] = await Promise.all([
+    readFile("/sys/fs/cgroup/pids.current", "utf8").catch(() => null),
+    readFile("/sys/fs/cgroup/pids.max", "utf8").catch(() => null),
+  ]);
+  return parseTaskBudget(c, m);
+}
+
+/** No successful heartbeat write for this long = the process is stuck (DB client or threads gone): exit and restart. */
+export const LIVENESS_MS = 6 * 60_000;
+export function heartbeatStale(lastOkAt: number, now: number, ms: number = LIVENESS_MS): boolean {
+  return now - lastOkAt >= ms;
+}
