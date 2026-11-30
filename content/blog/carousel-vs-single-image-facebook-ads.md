@@ -16,8 +16,9 @@ image:
   alt: "Illustration of carousel vs single image Facebook ads shown as one ad card and linked cards beside a shop."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "carousel vs single image facebook ads"
 secondary_keywords:
   - "facebook carousel vs image ads"
