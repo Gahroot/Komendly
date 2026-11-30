@@ -1,5 +1,5 @@
 // LLM access: Codex CLI only (owner's ChatGPT subscription, $0). Paid APIs are never called.
-import { codexBlock, runCodex, handleFailure, recordSuccess, recordUsage } from './codex.js';
+import { codexBlock, runCodex, handleFailure, recordSuccess, recordUsage, usageJob } from './codex.js';
 import { codexOnly, DeferError } from './mode.js';
 
 export const llmConfigured = (env = process.env) => codexOnly(env);
@@ -10,7 +10,7 @@ export async function tryCodex(system, prompt, { db, env = process.env, job, now
   if (block) throw new DeferError(`codex unavailable: ${block}`);
   try {
     const r = await runCodex(system ? `${system}\n\n---\n\n${prompt}` : prompt, { env, search });
-    await recordUsage(db, { job: job || 'adhoc', provider: 'codex', model: env.CODEX_MODEL || 'codex-default', ...r.usage });
+    await recordUsage(db, { job: usageJob(job || 'adhoc', env), provider: 'codex', model: env.CODEX_MODEL || 'codex-default', ...r.usage });
     await recordSuccess(db);
     return full ? r : r.text;
   } catch (e) {

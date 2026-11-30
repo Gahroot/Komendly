@@ -10,6 +10,7 @@ import path from 'node:path';
 import { zonedParts } from './scheduler.js';
 import { githubConfigured, upsertIssue } from './github.js';
 import { codexOnly } from './mode.js';
+import { codexUsage, surplusStopPct, surplusMaxCalls, surplusWindowHours } from './usage.js';
 
 const DAY = 86_400_000;
 export const TIMEOUT_MS = 10 * 60_000;
@@ -71,7 +72,19 @@ export async function recordUsage(db, u) {
 
 export async function codexCallsLastWeek(db, now = new Date()) {
   if (!db) return 0;
-  const r = await db.query("SELECT COUNT(*)::int AS n FROM ai_usage WHERE provider = 'codex' AND job <> 'codex_keepalive' AND created_at > $1", [new Date(now.getTime() - 7 * DAY)]);
+  const r = await db.query("SELECT COUNT(*)::int AS n FROM ai_usage WHERE provider = 'codex' AND job <> 'codex_keepalive' AND job NOT LIKE 'surplus:%' AND created_at > $1", [new Date(now.getTime() - 7 * DAY)]);
+  return r.rows[0].n;
+}
+
+// Surplus (weekly top-up) runs: the `surplus` job passes a derived env with SURPLUS_RUN_MARK set. Their calls are recorded
+// as job 'surplus:<job>', skip the night window and the weekly cap, and count against SURPLUS_MAX_CALLS instead.
+export const SURPLUS_RUN_MARK = '_SURPLUS_RUN';
+export const isSurplusRun = (env = process.env) => env[SURPLUS_RUN_MARK] === '1';
+export const usageJob = (job, env = process.env) => (isSurplusRun(env) ? `surplus:${job}` : job);
+
+export async function surplusCallsInWindow(db, now = new Date(), hours = 24) {
+  if (!db) return 0;
+  const r = await db.query("SELECT COUNT(*)::int AS n FROM ai_usage WHERE provider = 'codex' AND job LIKE 'surplus:%' AND created_at > $1", [new Date(now.getTime() - hours * 3_600_000)]);
   return r.rows[0].n;
 }
 
@@ -87,9 +100,18 @@ export function isNight(now = new Date(), env = process.env) {
 export async function codexBlock(db, job, { env = process.env, now = new Date() } = {}) {
   if (!codexOnly(env)) return 'LLM_PROVIDER_ORDER is not codex';
   if (!(await codexAvailable(env))) return 'not available (not installed or not logged in)';
-  if (job !== 'codex_keepalive' && !isNight(now, env) && env.CODEX_ANYTIME !== 'true') return 'daytime (Codex runs 23:00-08:00 NY so the ads engine keeps the subscription)';
+  const surplus = isSurplusRun(env) && job !== 'codex_keepalive';
+  if (job !== 'codex_keepalive' && !surplus && !isNight(now, env) && env.CODEX_ANYTIME !== 'true') return 'daytime (Codex runs 23:00-08:00 NY so the ads engine keeps the subscription)';
   const until = await getState(db, 'backoff_until');
   if (until && new Date(until).getTime() > now.getTime()) return `backing off until ${until}`;
+  if (surplus) { // the usage-limit back-off above still applies
+    const u = await codexUsage(env);
+    if (!u) return 'surplus: plan usage unknown';
+    if (u.pct >= surplusStopPct(env)) return `surplus: plan usage ${u.pct}% >= ${surplusStopPct(env)}%`;
+    if (u.resetAt && now.getTime() >= u.resetAt.getTime()) return 'surplus: weekly window has reset';
+    if ((await surplusCallsInWindow(db, now, surplusWindowHours(env))) >= surplusMaxCalls(env)) return 'surplus call cap reached';
+    return null;
+  }
   if (job !== 'codex_keepalive' && (await codexCallsLastWeek(db, now)) >= weeklyCap(env)) return 'weekly cap reached';
   return null;
 }

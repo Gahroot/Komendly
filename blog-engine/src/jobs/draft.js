@@ -192,17 +192,31 @@ export async function draftOne({ db, env, log, d, knowledge, competitors }) {
   return { slug: fin.post.slug, ...r, image: hero ? hero.image.src : null, issues: fin.issues, ...(duplicates.length ? { duplicates } : {}) };
 }
 
-export async function run({ db, env = process.env, log = console, deps = {} }) {
+// Slugs drafted by the `surplus` job (weekly top-up) in the last 2 days: they don't use up DRAFTS_PER_DAY.
+async function surplusSlugs(db, since) {
+  const rows = (await db.query("SELECT result FROM job_runs WHERE job = 'surplus' AND started_at > $1", [since])).rows;
+  const out = new Set();
+  for (const { result } of rows) {
+    let r = result; if (typeof r === 'string') { try { r = JSON.parse(r); } catch { r = null; } }
+    if (r && r.kind === 'draft' && r.slug) out.add(r.slug);
+  }
+  return out;
+}
+
+/** surplus=true (only from the `surplus` job): ignore DRAFTS_PER_DAY; the surplus job enforces its own extra-draft limit. */
+export async function run({ db, env = process.env, log = console, deps = {}, surplus = false }) {
   if (!llmConfigured(env)) return { skipped: 'not configured: LLM_PROVIDER_ORDER must be codex' };
   if (!githubConfigured(env)) return { skipped: 'not configured: GITHUB_TOKEN' };
   const d = { complete: completeJson, finalize: finalizePost, openPr: openPostPr, gate: gateOne, existing: existingArticles, heroImage: generateHeroImage,
     competitors: loadCompetitors, topics: loadTopics, knowledge: runtimeKnowledge, now: () => new Date(), ...deps };
   await seedTopics(db, await d.topics());
   const today = todayNY(d.now());
-  const recentRows = (await db.query("SELECT created_at FROM posts WHERE kind = 'new' AND pr_number IS NOT NULL AND created_at > $1", [new Date(d.now().getTime() - 2 * 86_400_000)])).rows;
-  const done = recentRows.filter((r) => todayNY(new Date(r.created_at)) === today).length;
+  const since = new Date(d.now().getTime() - 2 * 86_400_000);
+  const recentRows = (await db.query("SELECT slug, created_at FROM posts WHERE kind = 'new' AND pr_number IS NOT NULL AND created_at > $1", [since])).rows;
+  const extra = await surplusSlugs(db, since);
+  const done = recentRows.filter((r) => todayNY(new Date(r.created_at)) === today && !extra.has(r.slug)).length;
   const quota = draftsPerDay(env) - done;
-  if (quota <= 0) return { skipped: `daily quota reached (${done}/${draftsPerDay(env)} drafts today)` };
+  if (quota <= 0 && !surplus) return { skipped: `daily quota reached (${done}/${draftsPerDay(env)} drafts today)` };
   // One draft per run; the job is scheduled at two night hours, so DRAFTS_PER_DAY=2 means two runs a day.
   return draftOne({ db, env, log, d, knowledge: await d.knowledge(env), competitors: await d.competitors() });
 }

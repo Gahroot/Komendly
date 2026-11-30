@@ -19,6 +19,7 @@ It never talks to the Komendly app or its database.
 | audit | Sat 4:00 | Re-checks up to `AUDIT_MAX_PER_RUN` (2) published posts not audited in `AUDIT_EVERY_DAYS` (30). This includes the 12 older hand-written posts, which contain unsourced stats such as "79% of consumers". A post that fails gets a refresh PR, rewritten into the CONTRACT.md format with every stat cited or removed, keeping its original `date`. The live post stays up until the gate merges the rewrite. |
 | ai_visibility | Wed 5:00, even ISO weeks | Asks ChatGPT (Codex with `web_search="live"`) up to 12 target questions and records whether komendly.com is cited, mentioned or recommended. |
 | codex_keepalive | Sat 5:00 | Sends one tiny `codex exec` so the login refreshes in quiet weeks. |
+| surplus | hourly | Weekly top-up. In the last `SURPLUS_WINDOW_HOURS` (24) before the ChatGPT plan's weekly reset, if plan usage is under `SURPLUS_MAX_PCT` (60%), it runs one extra draft per hour (up to `SURPLUS_EXTRA_DRAFTS`, default 4, beyond `DRAFTS_PER_DAY`), then extra audits (one post each, up to `SURPLUS_EXTRA_AUDITS`, default 4). Once started it continues until usage reaches `SURPLUS_STOP_PCT` (85%). It waits while another Codex job runs. Drafts and audits use the normal PR + gate flow. Usage comes from `GET chatgpt.com/backend-api/wham/usage` using the access token in `$CODEX_HOME/auth.json` (cached 15 min, never logged); if that fails, nothing extra runs. |
 | report | Mon 8:00 | Opens a GitHub issue labelled `weekly-report` (also saved in the DB). |
 
 The seed files `seed/topics.json` (backlog, priority order) and `seed/competitors.json` are loaded into the backlog idempotently. If they are missing, the backlog simply stays empty.
@@ -49,7 +50,8 @@ Only the fact-check step is held to the Codex night window. Waiting for Vercel, 
 Every AI call (research, drafting, repairs, revisions, fact-check, AI visibility) runs `codex exec` on the owner's ChatGPT subscription. Paid APIs are never called. The same subscription also powers the paying-customer ads engine (`../engine`), so this engine uses it lightly:
 - Codex runs only between **23:00 and 08:00 NY**. Change this with `CODEX_ANYTIME=true` or `CODEX_NIGHT_START`/`CODEX_NIGHT_END`.
 - There is a weekly cap, `CODEX_MAX_CALLS_PER_WEEK` (default 120; the keep-alive is not counted).
-- A usage-limit reply pauses Codex for 24 h. Only one Codex process runs at a time, and each call times out after 25 min.
+- Surplus runs (job `surplus`, see above) ignore the night window and the weekly cap. Their calls are recorded as `surplus:<job>` in `ai_usage` and capped by `SURPLUS_MAX_CALLS` (default 100 per surplus window).
+- A usage-limit reply pauses Codex for 24 h, including surplus runs. Only one Codex process runs at a time, and each call times out after 25 min.
 - An auth error opens one `engine-alert` issue, "Codex login needs renewing", at most once every 7 days.
 
 Each call is `codex exec --skip-git-repo-check --ephemeral --sandbox read-only -c approval_policy="never" -c model_reasoning_effort="$CODEX_REASONING_EFFORT" [-c web_search="live"] -m $CODEX_MODEL`, run in an empty temp dir. The login lives in `$CODEX_HOME/auth.json` (`/data/codex` on the volume). The engine only reads `auth_mode` and `last_refresh` from it and never prints or copies it. The image pins `@openai/codex@0.167.0`.
@@ -77,6 +79,7 @@ Each call is `codex exec --skip-git-repo-check --ephemeral --sandbox read-only -
 | GATE_MAX_REVISIONS, GATE_CI_TIMEOUT_MS, GATE_CI_POLL_MS, GATE_STATUS_CONTEXT, GATE_LIVE_TIMEOUT_MS | | optional (3, 20 min, 30 s, `Vercel`, 10 min) |
 | OPTIMIZE_MIN_IMPRESSIONS, AUDIT_EVERY_DAYS, AUDIT_MAX_PER_RUN, AI_VIS_MAX_QUESTIONS | | optional |
 | APPROVER_NAME, GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL | | optional |
+| SURPLUS, SURPLUS_WINDOW_HOURS, SURPLUS_MAX_PCT, SURPLUS_STOP_PCT, SURPLUS_EXTRA_DRAFTS, SURPLUS_EXTRA_AUDITS, SURPLUS_MAX_CALLS | | optional weekly top-up: `SURPLUS=0` disables; defaults 24 h, 60%, 85%, 4, 4, 100 |
 | SCHEDULER | | `off` = API only |
 
 Set variables with `cd /Users/groot/Komendly/blog-engine && railway variables --service blog-engine --set "NAME=value"`.
