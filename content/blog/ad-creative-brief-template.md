@@ -16,8 +16,9 @@ image:
   alt: "Illustration of an ad creative brief template shown through paper slips, a shop front, design tools, and an ad card"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "ad creative brief template"
 secondary_keywords:
   - "facebook ad creative brief"
