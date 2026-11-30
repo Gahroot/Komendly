@@ -79,4 +79,24 @@ describe.skipIf(!hasDb)("reapOrphans (dev DB)", async () => {
     expect(await reapOrphans(db, { now, maxRunAgeHours: 0.25, stuckRunHours: 0.1, onlyWorkspaceIds: [wsId] })).toEqual({ canceledJobs: 0, finalizedRuns: 0 });
     await db.adJob.update({ where: { id: jFresh.id }, data: { status: "canceled" } });
   });
+
+  it("fails an extracting run whose latest extract job died (restart recovery), not one with a live re-extract", async () => {
+    const base = { workspaceId: wsId, userId, url: "https://example.org/", status: "extracting" as const };
+    const dead = await db.adRun.create({ data: base });
+    const retried = await db.adRun.create({ data: base });
+    const t = (m: number) => new Date(now.getTime() - m * 60_000);
+    // Real "extract" type on runs of this test workspace only; status dead/queued-in-future so no worker claims them.
+    await db.adJob.create({ data: { type: "extract", runId: dead.id, workspaceId: wsId, status: "dead", lastError: "stale lock recovered", createdAt: t(10) } });
+    await db.adJob.create({ data: { type: "extract", runId: retried.id, workspaceId: wsId, status: "dead", createdAt: t(10) } });
+    const live = await db.adJob.create({ data: { type: "extract", runId: retried.id, workspaceId: wsId, status: "queued", runAt: new Date(now.getTime() + 86_400_000), createdAt: t(1) } });
+
+    const res = await reapOrphans(db, { now, maxRunAgeHours: 24, stuckRunHours: 1, onlyWorkspaceIds: [wsId] });
+    expect(res.finalizedRuns).toBe(1);
+    const d = await db.adRun.findUniqueOrThrow({ where: { id: dead.id } });
+    expect(d.status).toBe("failed");
+    expect(d.error).toMatch(/^reaped:/);
+    expect((await db.adRun.findUniqueOrThrow({ where: { id: retried.id } })).status).toBe("extracting");
+    await db.adJob.update({ where: { id: live.id }, data: { status: "canceled" } });
+    await db.adRun.update({ where: { id: retried.id }, data: { status: "canceled" } });
+  });
 });

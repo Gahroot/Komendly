@@ -1,5 +1,6 @@
 // Orphan reaper: stops abandoned work from competing with live runs.
 // - Cancels queued/failed jobs whose run is failed/canceled or older than maxRunAgeHours.
+// - Fails runs still "extracting" whose latest extract job is dead (killed by restart recovery, no onDead).
 // - Finalizes runs stuck in queued/generating past stuckRunHours: open jobs canceled,
 //   unfinished ads failed with credits released, run marked partial (or failed if nothing is ready).
 import type { Db } from "../db";
@@ -24,6 +25,8 @@ export interface ReaperResult {
 const OPEN_JOB = ["queued", "failed"] as const;
 const UNFINISHED_AD = ["planned", "rendering", "qc"] as const;
 const REAP_NOTE = "reaped: run abandoned or stuck";
+/** Starts with "reaped" so the customer sees the "stopped, credits refunded" copy (src/lib/ads/run-error.ts). */
+export const EXTRACT_DEAD_NOTE = "reaped: extraction stopped (worker restarted too often)";
 
 export function reaperOptionsFromEnv(env: NodeJS.ProcessEnv, now: Date): ReaperOptions {
   const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
@@ -64,6 +67,21 @@ export async function reapOrphans(db: Db, o: ReaperOptions): Promise<ReaperResul
     }
     const status = await maybeFinalizeRun(db, run.id, o.now);
     if (!status) await failRun(db, run.id, REAP_NOTE); // no ads, or a replacement still pending
+    finalizedRuns++;
+  }
+
+  // 1b) Extraction that died without failing its run: recoverStaleJobs/recoverOrphanedJobs kill a job after
+  // MAX_RESTARTS worker restarts in SQL, so the runner's onDead never fails the run and it sat in "extracting"
+  // until maxRunAgeHours (24h): a trial customer watched a spinner all day (30 Nov outage: 38 runs).
+  const dying = await db.adRun.findMany({
+    where: { workspaceId: ws, status: "extracting", jobs: { some: { type: "extract", status: "dead" } } },
+    select: { id: true, jobs: { where: { type: "extract" }, orderBy: { createdAt: "desc" }, take: 1, select: { status: true } } },
+    orderBy: { createdAt: "asc" },
+    take: 200,
+  });
+  for (const run of dying) {
+    if (run.jobs[0]?.status !== "dead") continue; // a newer extract (re-extract after corrections) is still going
+    await failRun(db, run.id, EXTRACT_DEAD_NOTE);
     finalizedRuns++;
   }
 
