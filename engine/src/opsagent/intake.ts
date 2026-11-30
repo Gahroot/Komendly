@@ -1,0 +1,141 @@
+// Ozzy Ops agent intake: gathers open work into AdsEvent `ops_task` rows, deduped by props.key.
+// Sources: customer email replies (email_replied, with email_needs_human context), failed-job support tickets
+// (support_ticket), unhealed delivery_issue rows (grouped per run), open incidents, failed paid runs, checkout sync failures.
+// A task row is updated (props.updatedAt) when new evidence arrives for the same key, which re-opens it for the agent.
+import type { Prisma } from "@prisma/client";
+import { AgentTaskSchema, OPS_TASK_EVENT, type AgentTask } from "../../../src/lib/ops/agent/contract";
+import { isInternalEmail, isMachineSender } from "../../../src/lib/ops/agent/policy";
+import type { Db } from "../db";
+import { paidWorkspaceIds } from "../jobs/paid";
+
+export const INTAKE_WINDOW_DAYS = { replies: 14, tickets: 7, delivery: 3, runs: 3 } as const;
+const DAY = 86_400_000;
+const o = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const s = (v: unknown): string => (typeof v === "string" ? v : "");
+
+export type TaskDraft = Omit<AgentTask, "createdBy"> & { createdBy?: "ops-agent" };
+
+export interface IntakeResult { created: number; updated: number; skipped: Record<string, number> }
+
+/** Candidate tasks from the DB (pure-ish: reads only). */
+export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<{ tasks: TaskDraft[]; skipped: Record<string, number> }> {
+  const tasks: TaskDraft[] = [];
+  const skipped: Record<string, number> = {};
+  const skip = (why: string) => { skipped[why] = (skipped[why] ?? 0) + 1; };
+  const testing = env.OPS_AGENT_TEST === "1";
+  const since = (d: number) => new Date(now.getTime() - d * DAY);
+
+  // 1) Customer replies.
+  const [replies, needs, handled] = await Promise.all([
+    db.adsEvent.findMany({ where: { name: "email_replied", createdAt: { gte: since(INTAKE_WINDOW_DAYS.replies) } }, orderBy: { createdAt: "asc" }, take: 300 }),
+    db.adsEvent.findMany({ where: { name: "email_needs_human", createdAt: { gte: since(INTAKE_WINDOW_DAYS.replies) } }, select: { props: true } }),
+    db.adsEvent.findMany({ where: { name: "email_reply_handled", createdAt: { gte: since(INTAKE_WINDOW_DAYS.replies) } }, select: { props: true } }),
+  ]);
+  const handledIds = new Set(handled.map((e) => s(o(e.props).emailId)));
+  const needsBy = new Map(needs.map((e) => [s(o(e.props).emailId), o(e.props)]));
+  for (const e of replies) {
+    const p = o(e.props);
+    const emailId = s(p.emailId) || e.id;
+    const from = s(p.from).trim().toLowerCase();
+    const subject = s(p.subject);
+    if (handledIds.has(emailId)) { skip("reply_handled_by_owner"); continue; }
+    if (!from) { skip("reply_no_sender"); continue; }
+    if (isInternalEmail(from) && !testing) { skip("reply_internal"); continue; }
+    if (p.auto === true || isMachineSender(from, subject)) { skip("reply_machine"); continue; }
+    // Replies to cold outreach (kly mailboxes) belong to kly's lead follow-up, not support.
+    if (s(p.source) === "kly") { skip("reply_kly_outbound"); continue; }
+    const nh = needsBy.get(emailId);
+    tasks.push({
+      kind: "support", key: `support:${emailId}`, title: subject.slice(0, 200) || "(no subject)",
+      detail: s(p.text).slice(0, 4000), severity: nh?.paying === true ? "p2" : "p3",
+      email: from, userId: e.userId, workspaceId: e.workspaceId,
+      refs: { eventId: e.id, emailId, receivedAt: s(p.receivedAt) || e.createdAt.toISOString(), ...(s(p.inReplyTo) ? { inReplyTo: s(p.inReplyTo) } : {}), ...(s(p.mailbox) ? { mailbox: s(p.mailbox) } : {}), ...(s(p.to) ? { to: s(p.to) } : {}), ...(nh ? { autoReplyCategory: s(nh.category) } : {}) },
+    });
+  }
+
+  // 2) Failed-job support tickets (engine/src/ops/support.ts), until their run completes.
+  const tickets = await db.adsEvent.findMany({ where: { name: "support_ticket", createdAt: { gte: since(INTAKE_WINDOW_DAYS.tickets) } }, take: 100 });
+  const runIds = [...new Set(tickets.map((t) => s(o(t.props).runId)).filter(Boolean))];
+  const runs = runIds.length ? await db.adRun.findMany({ where: { id: { in: runIds } }, select: { id: true, status: true } }) : [];
+  const runOk = new Set(runs.filter((r) => r.status === "completed" || r.status === "partial").map((r) => r.id));
+  for (const t of tickets) {
+    const p = o(t.props);
+    if (s(p.runId) && runOk.has(s(p.runId))) { skip("ticket_run_ok"); continue; }
+    tasks.push({ kind: "delivery", key: `ticket:${s(p.jobId) || t.id}`, title: `Failed ${s(p.type) || "job"} for a customer`, detail: `cause: ${s(p.cause)}\n${JSON.stringify(p).slice(0, 1500)}`, severity: "p2", email: null, userId: t.userId, workspaceId: t.workspaceId, refs: { eventId: t.id, ...(s(p.jobId) ? { jobId: s(p.jobId) } : {}), ...(s(p.runId) ? { runId: s(p.runId) } : {}) } });
+  }
+
+  // 3) Unhealed delivery issues, one task per run (or workspace when there is no run).
+  const issues = await db.adsEvent.findMany({ where: { name: "delivery_issue", createdAt: { gte: since(INTAKE_WINDOW_DAYS.delivery) } }, orderBy: { createdAt: "asc" }, take: 300 });
+  const healed = new Set(issues.filter((i) => o(i.props).healed === true).map((i) => s(o(i.props).key)));
+  const byGroup = new Map<string, typeof issues>();
+  for (const i of issues) {
+    const p = o(i.props);
+    if (p.healed === true || healed.has(s(p.key))) continue;
+    const g = s(p.runId) || i.workspaceId || s(p.key);
+    byGroup.set(g, [...(byGroup.get(g) ?? []), i]);
+  }
+  for (const [g, list] of byGroup) {
+    const first = list[0]!;
+    const keys = [...new Set(list.map((i) => s(o(i.props).key)))];
+    const lines = [...new Map(list.map((i) => { const p = o(i.props); return [s(p.key), `- ${s(p.kind)} ad ${s(p.adId) || "-"} job ${s(p.jobId) || "-"}: ${s(p.detail)}`]; })).values()];
+    tasks.push({ kind: "delivery", key: `delivery:${g}`, title: `Paid delivery issue: ${keys.length} open (${[...new Set(list.map((i) => s(o(i.props).kind)))].join(", ")})`, detail: lines.join("\n").slice(0, 4000), severity: "p2", email: null, userId: first.userId, workspaceId: first.workspaceId, refs: { issueKeys: keys.join(",").slice(0, 1500), ...(s(o(first.props).runId) ? { runId: s(o(first.props).runId) } : {}) } });
+  }
+
+  // 4) Open incidents (latest row per incidentId).
+  const inc = await db.adsEvent.findMany({ where: { name: "incident", createdAt: { gte: since(30) } }, orderBy: { createdAt: "desc" }, take: 200 });
+  const seenInc = new Set<string>();
+  for (const i of inc) {
+    const p = o(i.props);
+    const id = s(p.incidentId) || i.id;
+    if (seenInc.has(id)) continue;
+    seenInc.add(id);
+    if (s(p.status) === "resolved") continue;
+    const sev = s(p.severity).toLowerCase();
+    const sigs = Array.isArray(p.signals) ? (p.signals as unknown[]).slice(-5).map((x) => `- ${s(o(x).at)} ${s(o(x).detail)}`) : [];
+    tasks.push({ kind: "incident", key: `incident:${id}`, title: s(p.title).slice(0, 200) || id, detail: [`type ${s(p.type)}, status ${s(p.status)}, detected ${s(p.detectedAt)}`, ...sigs].join("\n").slice(0, 4000), severity: sev === "p1" || sev === "p2" ? sev : "p3", email: null, userId: null, workspaceId: i.workspaceId, refs: { eventId: i.id, incidentKey: s(p.key) } });
+  }
+
+  // 5) Failed paid runs (paying workspaces, non-trial or trial of a paid workspace).
+  const paid = await paidWorkspaceIds(db);
+  if (paid.length) {
+    const failed = await db.adRun.findMany({ where: { workspaceId: { in: paid }, status: "failed", updatedAt: { gte: since(INTAKE_WINDOW_DAYS.runs) }, kind: { not: "gift" } }, select: { id: true, workspaceId: true, userId: true, error: true, url: true, updatedAt: true }, take: 50 });
+    for (const r of failed) tasks.push({ kind: "delivery", key: `run:${r.id}`, title: `Paid ad pack failed (${r.url})`.slice(0, 200), detail: `run ${r.id} failed at ${r.updatedAt.toISOString()}: ${r.error ?? "no error recorded"}`, severity: "p2", email: null, userId: r.userId, workspaceId: r.workspaceId, refs: { runId: r.id } });
+  }
+
+  // 6) Checkout sync failures (paid but not synced): payment kind. Test sessions are skipped.
+  const sync = await db.adsEvent.findMany({ where: { name: "checkout_sync_failed", createdAt: { gte: since(7) } }, take: 50 });
+  for (const e of sync) {
+    const p = o(e.props);
+    if (/cs_test_/.test(s(p.checkoutSessionId))) { skip("payment_test_session"); continue; }
+    tasks.push({ kind: "payment", key: `payment:${s(p.checkoutSessionId) || e.id}`, title: "Checkout paid but sync failed", detail: JSON.stringify(p).slice(0, 2000), severity: "p1", email: null, userId: e.userId, workspaceId: e.workspaceId, refs: { eventId: e.id } });
+  }
+  return { tasks, skipped };
+}
+
+/** Insert new task rows; refresh a task whose evidence changed (detail/refs differ). */
+export async function upsertTasks(db: Db, drafts: TaskDraft[], now: Date): Promise<{ created: number; updated: number }> {
+  let created = 0, updated = 0;
+  if (!drafts.length) return { created, updated };
+  const existing = await db.adsEvent.findMany({ where: { name: OPS_TASK_EVENT, createdAt: { gte: new Date(now.getTime() - 45 * DAY) } }, select: { id: true, props: true } });
+  const byKey = new Map(existing.map((e) => [s(o(e.props).key), e]));
+  for (const d of drafts) {
+    const task = AgentTaskSchema.parse({ ...d, createdBy: "ops-agent" });
+    const prev = byKey.get(task.key);
+    if (!prev) {
+      await db.adsEvent.create({ data: { name: OPS_TASK_EVENT, workspaceId: task.workspaceId, userId: task.userId, props: task as unknown as Prisma.InputJsonValue } });
+      created++;
+      continue;
+    }
+    const pp = o(prev.props);
+    if (s(pp.detail) === task.detail && JSON.stringify(pp.refs ?? {}) === JSON.stringify(task.refs)) continue;
+    await db.adsEvent.update({ where: { id: prev.id }, data: { props: { ...pp, ...task, updatedAt: now.toISOString() } as unknown as Prisma.InputJsonValue } });
+    updated++;
+  }
+  return { created, updated };
+}
+
+export async function intakeTick(db: Db, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<IntakeResult> {
+  const { tasks, skipped } = await collectTasks(db, now, env);
+  const r = await upsertTasks(db, tasks, now);
+  return { ...r, skipped };
+}

@@ -32,6 +32,7 @@ COPY src/lib/testimonial/contracts.ts src/lib/testimonial/contracts.ts
 COPY src/lib/studio/contracts.ts src/lib/studio/contracts.ts
 COPY src/lib/hub/money-model.ts src/lib/hub/money-model.ts
 COPY src/lib/ads/billing-config.ts src/lib/ads/billing-config.ts
+COPY src/lib/ads/self-refund-rules.ts src/lib/ads/self-refund-rules.ts
 COPY src/lib/ads/bfcm.ts src/lib/ads/bfcm.ts
 COPY src/lib/ads/public-offer.ts src/lib/ads/public-offer.ts
 COPY src/lib/ads/weekly-drop.ts src/lib/ads/weekly-drop.ts

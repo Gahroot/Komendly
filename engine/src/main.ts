@@ -40,6 +40,7 @@ import { startExecLoop } from "./exec/coordinate";
 import { startOpsControlLoop } from "./ops/control";
 import { startAiGatewayLoop } from "./aigateway/loop";
 import { startBusinessOpsLoop } from "./ops/business";
+import { startOpsAgentLoop } from "./opsagent/loop";
 
 // Crash safety: a failure in ONE background loop (sync start error or a stray rejected promise from a timer) must never take the
 // whole engine (revenue work: ad rendering, Studio turns) down. Log and carry on; the loop's own heartbeat/ledger shows it as silent.
@@ -126,6 +127,8 @@ async function main(): Promise<void> {
   const stopBusinessOps = safeStart("startBusinessOpsLoop", () => startBusinessOpsLoop({ db, send }));
   // Product intelligence (sys_reliability, sys_delivery_econ, sys_competitive, sys_product_loop): SLO snapshot, cost-to-deliver, scorecard proposals, weekly product backlog.
   const stopProductEngine = safeStart("startProductEngineLoop", () => startProductEngineLoop({ db, send }));
+  // Ozzy Ops agent (flag ops_agent, OFF; OPS_AGENT_DRY defaults ON): support replies, delivery/incident triage, escalations (src/lib/ops/agent/).
+  const stopOpsAgent = safeStart("startOpsAgentLoop", () => startOpsAgentLoop({ db, provider, send }));
   log("info", "engine started", { worker: config.workerId, port: config.port, provider: provider.name, concurrency: config.concurrency, providerOk: runner.providerHealthy });
 
   let shutting = false;
@@ -151,6 +154,7 @@ async function main(): Promise<void> {
       stopExec();
       stopAiGateway();
       stopBusinessOps();
+      stopOpsAgent();
       stopProductEngine();
       stopAdWatch();
       stopFreeTools();
