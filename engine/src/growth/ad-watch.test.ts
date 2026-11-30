@@ -110,4 +110,18 @@ describe("ad watch tick", () => {
     expect(h.rows.some((x) => x.name === "ad_watch_skipped" || x.name === "ad_watch_sent")).toBe(false);
     expect(sent).toHaveLength(1);
   });
+
+  it("a page with no active ads (scan null) closes the week as nothing new; only a thrown scan retries", async () => {
+    const sent: OutMail[] = [];
+    const f = fakeDb(subRows());
+    const none = await adWatchTick({ db: f.db, provider: approve, send: async (m) => { sent.push(m); }, scan: async () => null, env, now: () => NOW });
+    expect(none).toMatchObject({ errors: [], skipped: 1, sent: 0 });
+    expect(f.rows.find((x) => x.name === "ad_watch_skipped")?.props.reason).toBe("nothing_new");
+
+    const g = fakeDb(subRows());
+    const down = await adWatchTick({ db: g.db, provider: approve, send: async (m) => { sent.push(m); }, scan: async () => { throw new Error("ad library 429"); }, env, now: () => NOW });
+    expect(down.errors).toHaveLength(1);
+    expect(g.rows.some((x) => x.name === "ad_watch_skipped")).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
 });

@@ -56,17 +56,20 @@ async function optedOutNow(db: Db, sub: AdWatchSub): Promise<boolean> {
   return Boolean(hit);
 }
 
-async function runSub(d: AdWatchDeps, scan: ScanPage, cache: Map<string, Promise<AdlibPageScan | null>>, sub: AdWatchSub, week: string, now: Date): Promise<Outcome> {
+/** Per-tick scan cache: a scan, null (page found no active ads / no page: a real answer), or undefined (scanner threw). */
+type ScanCache = Map<string, Promise<AdlibPageScan | null | undefined>>;
+
+async function runSub(d: AdWatchDeps, scan: ScanPage, cache: ScanCache, sub: AdWatchSub, week: string, now: Date): Promise<Outcome> {
   const env = d.env ?? process.env;
   const secret = env.LIFECYCLE_EMAIL_SECRET ?? "";
   if (!secret) throw new Error("LIFECYCLE_EMAIL_SECRET unset");
   const scans: AdlibPageScan[] = [];
   let failed = 0;
   for (const page of sub.pages) {
-    if (!cache.has(page)) cache.set(page, scan(d.db, page).catch((e) => { log("warn", "ad watch scan failed", { page, error: errMsg(e) }); return null; }));
+    if (!cache.has(page)) cache.set(page, scan(d.db, page).catch((e) => { log("warn", "ad watch scan failed", { page, error: errMsg(e) }); return undefined; }));
     const s = await cache.get(page)!;
     if (s) scans.push(s);
-    else failed++;
+    else if (s === undefined) failed++; // null = no active ads / page not found: nothing new this week, not a failure
   }
   if (!scans.length && failed) return "retry"; // scanner down: keep the week open, try next tick
   const ads = pickNewAds(scans, sub.seen, now);
@@ -129,7 +132,7 @@ export async function adWatchTick(d: AdWatchDeps): Promise<AdWatchTickResult> {
       });
       out.due = due.length;
       const scan: ScanPage = d.scan ?? scanPage;
-      const cache = new Map<string, Promise<AdlibPageScan | null>>();
+      const cache: ScanCache = new Map();
       for (const { sub, week } of due.slice(0, MAX_PER_TICK)) {
         if (!(await systemEnabled(d.db, AD_WATCH_SYSTEM))) break;
         try {
