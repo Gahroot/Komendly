@@ -16,8 +16,9 @@ image:
   alt: "Illustration of meta ad library competitor research with ad cards sorted into trays beside a fresh creative."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "meta ad library competitor research"
 secondary_keywords:
   - "find competitors facebook ads"
