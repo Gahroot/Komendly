@@ -7,6 +7,7 @@ import { loadAllGalleryPageStates } from '@/lib/growth/ad-pages-server'
 import { FREE_TOOLS } from '@/lib/growth/free-tools'
 import { CHROME_EXTENSION_PATH, CHROME_EXTENSION_URL } from '@/lib/growth/chrome-extension'
 import { SITE_URL } from '@/lib/site'
+import { CHANGELOG } from '@/lib/changelog'
 import { AUDIENCES, audiencePath } from '@/lib/growth/audiences'
 import { INTEGRATION_PATHS } from '@/lib/integrations'
 import { REPORT_PATH } from '@/lib/growth/ad-report'
@@ -68,6 +69,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/privacy`, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${SITE_URL}/terms`, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${SITE_URL}/blog`, lastModified: blogLastMod, changeFrequency: 'daily', priority: 0.8 },
+    { url: `${SITE_URL}/changelog`, lastModified: CHANGELOG[0]?.date, changeFrequency: 'weekly', priority: 0.5 },
   ]
 
   const postPages: MetadataRoute.Sitemap = posts.map((post) => ({
