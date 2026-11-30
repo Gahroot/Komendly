@@ -23,12 +23,12 @@ secondary_keywords:
   - "find competitors facebook ads"
   - "facebook ad library research"
   - "competitor ad analysis"
-answer: "For meta ad library competitor research, search Meta Ad Library by advertiser or keyword.[^1] Record each ad's offer, layout, proof and landing page promise. Split what you see from what you guess. Build a fresh brief with your own claims and assets. Public ad activity does not prove that an ad earns a profit.[^2]"
+answer: "For meta ad library competitor research, search Meta Ad Library by advertiser or keyword.[^1] Record each ad's offer, layout, proof and landing page promise. Split what you see from what you guess. Build a fresh brief with your own claims and assets. Public ad activity does not prove sales or return on ad spend.[^2]"
 key_takeaways:
   - "Choose one research question before you collect ads."
   - "Use the Four Box Ad Map to record the offer, frame, proof and page promise."
   - "Keep facts, guesses and test ideas in separate fields."
-  - "Treat a live ad as a research lead. Its age does not prove profit.[^2]"
+  - "Treat a live ad as a research lead. Its age does not prove a win.[^2]"
   - "Build your brief with your own offer, words, images and proof."
 cta: "ads"
 faq:
@@ -36,8 +36,8 @@ faq:
     a: "Open Meta Ad Library, choose a location and ad category, then search for the advertiser.[^1] Check that the Page matches the business you mean."
   - q: "What should I record when researching competitor creatives?"
     a: "Record the offer, layout, proof, call to action and landing page promise. Add the source link, date and search settings. Keep your guesses in a separate field."
-  - q: "Can Meta Ad Library tell me whether an ad is profitable?"
-    a: "No. Public ad activity does not prove sales or return on ad spend.[^2] Use each ad to help you plan your own test."
+  - q: "Can Meta Ad Library show sales or return on ad spend?"
+    a: "Public ad activity does not prove sales or return on ad spend.[^2] Use each ad to help you plan your own test."
   - q: "How do I use competitor research without copying their ads?"
     a: "Name the broad idea, such as showing how a product works. Then write a fresh brief with your own offer, words, images and proof."
   - q: "How many competitor ads should I review?"
@@ -67,7 +67,7 @@ claims:
     source: 2
   - text: "Meta says users can search their Page or use their brand as a keyword to find ads about their brand."
     source: 3
-  - text: "Public ad activity does not establish sales, return on ad spend or profitability."
+  - text: "Public ad activity does not prove sales or return on ad spend."
     source: 2
   - text: "An old start date or repeated creative does not prove an ad is a winner."
     source: 2
@@ -143,9 +143,9 @@ Write “None shown” when you see no proof. Write “Page not reached” when 
 
 **Page:** Open the linked page when you can. Read the first screen. Note the main promise, the next step and any terms you can find. Compare those with the ad. Mark what you see before you judge the match.
 
-## Can Meta Ad Library tell me whether an ad is profitable?
+## Can Meta Ad Library show sales or return on ad spend?
 
-No. Public ad activity does not prove sales or return on ad spend.[^2]
+Public ad activity does not prove sales or return on ad spend.[^2]
 
 An old start date or repeated creative does not prove a win.[^2] Use those clues to form a question for your own test.
 
