@@ -95,6 +95,7 @@ COPY src/lib/ops/ src/lib/ops/
 COPY docs/ops/fixed-costs.json docs/ops/obligations.json docs/ops/
 COPY src/lib/ads/meta/readiness.ts src/lib/ads/meta/readiness.ts
 COPY src/lib/ads/leads/retention.ts src/lib/ads/leads/retention.ts
+COPY src/lib/ads/subsuccess/ src/lib/ads/subsuccess/
 COPY engine/package.json engine/package-lock.json engine/
 COPY engine/scripts/prisma-generate.mjs engine/scripts/prisma-generate.mjs
 

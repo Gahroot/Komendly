@@ -50,3 +50,12 @@ describe("motion QC safe-zone check", () => {
     expect(safeZoneCheck({ render: { safeZone: { ok: false, checked: true, issues: ["a", "b"] } } })).toEqual({ name: "motion_safe_zone", pass: false, detail: "a | b" });
   });
 });
+
+describe("posterRatio (end card QC is judged with the 9:16 rule)", () => {
+  it("takes the poster from the 9:16 render even when 4:5 renders first", async () => {
+    const { posterRatio } = await import("./index");
+    expect(posterRatio(["4:5", "1:1", "9:16"])).toBe("9:16");
+    expect(posterRatio(["9:16"])).toBe("9:16");
+    expect(posterRatio(["1:1", "4:5"])).toBe("1:1");
+  });
+});

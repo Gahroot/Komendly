@@ -117,6 +117,15 @@ export function motionStyle(env: NodeJS.ProcessEnv = process.env): "agent" | "hy
   return cliAvailable() ? "agent" : "hype";
 }
 
+/**
+ * The poster is the end card QC judges with the 9:16 Reels placement rule (END_CARD_POLICY_SYSTEM: nothing in the bottom
+ * 35%). It must come from the 9:16 render whenever there is one: a 4:5/1:1 end card keeps its CTA lower (7% margin rule)
+ * and failed that check on paid packs (ratios 4:5, 1:1, 9:16 render 4:5 first).
+ */
+export function posterRatio(ratios: readonly Ratio[]): Ratio | undefined {
+  return ratios.includes("9:16") ? "9:16" : ratios[0];
+}
+
 export const renderMotionAd: RenderMotionAd = (input) => {
   const style = motionStyle();
   return style === "agent" ? renderAgentAd(input) : style === "hype" ? renderHypeAd(input) : renderClassicMotionAd(input);
@@ -147,10 +156,14 @@ export async function renderAgentAd(input: MotionRenderInput): Promise<MotionRen
         if (!(await flashCheck(out, input.signal)).ok) continue;
         const bytes = (await stat(out)).size;
         files.push({ ratio, path: out, mime: "video/mp4", width: info.width, height: info.height, bytes, durationSec: Math.round(info.durationSec * 100) / 100 });
-        if (!posterPath) {
+        if (ratio === posterRatio(ratios)) {
           const p = join(input.workDir, `motion-${input.spec.index}-poster.jpg`);
           if (await extractFrame(out, Math.max(0, info.durationSec - 0.8), p, input.signal)) posterPath = p;
         }
+      }
+      if (!posterPath && files[0]) {
+        const p = join(input.workDir, `motion-${input.spec.index}-poster.jpg`);
+        if (await extractFrame(files[0].path, Math.max(0, (files[0].durationSec ?? 1) - 0.8), p, input.signal)) posterPath = p;
       }
       // Every requested ratio must exist; a missing one is re-cut by the hype edit.
       const missing = ratios.filter((r) => !files.some((f) => f.ratio === r));
@@ -273,7 +286,7 @@ export async function renderHypeAd(input: MotionRenderInput): Promise<MotionRend
     const bytes = (await stat(out)).size;
     if (!info || bytes >= MAX_BYTES) throw new Error(`Output invalid or too large (${ratio}, ${bytes} bytes)`);
     files.push({ ratio, path: out, mime: "video/mp4", width: info.width, height: info.height, bytes, durationSec: Math.round(info.durationSec * 100) / 100 });
-    if (!posterPath) {
+    if (ratio === posterRatio(ratios)) {
       const end = built.shots.find((s) => s.kind === "end");
       const p = join(input.workDir, `motion-${input.spec.index}-poster.jpg`);
       if (end && (await extractFrame(out, beatTime(end.startBeat) + 1.6, p, input.signal))) posterPath = p;
@@ -378,7 +391,7 @@ export const renderClassicMotionAd: RenderMotionAd = async (input) => {
     const bytes = (await stat(out)).size;
     if (!info || bytes >= MAX_BYTES) throw new Error(`Output invalid or too large (${ratio}, ${bytes} bytes)`);
     files.push({ ratio, path: out, mime: "video/mp4", width: info.width, height: info.height, bytes, durationSec: Math.round(info.durationSec * 100) / 100 });
-    if (!posterPath) {
+    if (ratio === posterRatio(ratios)) {
       const p = join(input.workDir, `motion-${input.spec.index}-poster.jpg`);
       if (await extractFrame(out, sceneTimes(duration, structure).end.start + 2, p, input.signal)) posterPath = p;
     }

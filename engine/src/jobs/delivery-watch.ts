@@ -64,7 +64,7 @@ export interface WatchResult {
 type AdLite = { id: string; kind: string; runId: string; workspaceId: string };
 
 /** Moves an ad back to planned (only from the given statuses) and queues a paid-priority render. */
-export async function requeueAd(db: Db, ad: AdLite, from: readonly ("ready" | "planned" | "rendering" | "qc")[], reason: string): Promise<boolean> {
+export async function requeueAd(db: Db, ad: AdLite, from: readonly ("ready" | "planned" | "rendering" | "qc" | "failed" | "failed_qc")[], reason: string): Promise<boolean> {
   return db.$transaction(async (tx) => {
     // A re-render must get a fresh QC budget, or an ad that used its attempts fails QC on the first nit.
     const moved = await tx.ad.updateMany({ where: { id: ad.id, status: { in: [...from] } }, data: { status: "planned", qcAttempts: 0 } });
