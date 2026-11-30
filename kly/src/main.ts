@@ -64,6 +64,9 @@ export function statusOf(state: LoopState, env: NodeJS.ProcessEnv, aiConfigured:
     lastTickMs: state.lastTickMs,
     dailyVolume: state.dailyVolume,
     codexWeeklyPct: state.codexPct,
+    codexResetAt: state.codexResetAt?.toISOString() ?? null,
+    /** Surplus mode: spare weekly Codex capacity before the reset is spent on prebuilt gifts. */
+    surplus: state.surplus,
     errors: state.errors,
   };
 }

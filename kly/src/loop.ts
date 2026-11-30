@@ -7,7 +7,7 @@ import { audienceOf } from "./targets";
 import type { Db } from "./db";
 import { errMsg, log } from "./log";
 import type { KlyAI } from "./ai";
-import { codexWeeklyPct } from "./ai";
+import { codexWeeklyUsage } from "./ai";
 import { governorTick } from "./governor";
 import { pauseNextStep, readNotices, writeNotices } from "./notices";
 import { chooseArm, ensureSeeds, promoteAndRetire, refreshArmStats, seededRng, type Rng } from "./arms";
@@ -79,9 +79,44 @@ export function giftAllowance(g: GiftGate, perTick = MAX_GIFTS_PER_TICK): { allo
 
 export const IDLE_GIFT_STOCK = 6;
 
-/** Gifts that may still start given unsent gifted leads: ~BUFFER_DAYS of volume when live, a small stock otherwise. */
-export function giftHeadroom(sendingLive: boolean, dailyVolume: number, unsent: number): number {
-  return Math.max(0, (sendingLive ? dailyVolume * BUFFER_DAYS : IDLE_GIFT_STOCK) - unsent);
+/** Gifts that may still start given unsent gifted leads: ~bufferDays of volume when live, a small stock otherwise. */
+export function giftHeadroom(sendingLive: boolean, dailyVolume: number, unsent: number, bufferDays = BUFFER_DAYS): number {
+  return Math.max(0, (sendingLive ? dailyVolume * bufferDays : IDLE_GIFT_STOCK) - unsent);
+}
+
+// Surplus mode ("Sunday top-up"): in the last hours before the Codex weekly window resets, unused plan capacity is lost,
+// so prebuilt-arm gifts are made further ahead. Still prebuilt-arm leads only, still stopped by spendStop.
+export const SURPLUS_BUFFER_DAYS = 7;
+export const SURPLUS_GIFTS_PER_TICK = 10;
+export const SURPLUS_DEFAULTS = { windowHours: 24, maxPct: 60, giftCap: 300 };
+
+/** Env knobs (read per call): KLY_SURPLUS=0 disables; KLY_SURPLUS_WINDOW_HOURS, KLY_SURPLUS_MAX_PCT, KLY_SURPLUS_GIFT_CAP. */
+export function surplusConfig(env: NodeJS.ProcessEnv = process.env): { enabled: boolean; windowHours: number; maxPct: number; giftCap: number } {
+  const num = (v: string | undefined, d: number) => {
+    const n = Number(v);
+    return v !== undefined && v.trim() !== "" && Number.isFinite(n) && n > 0 ? n : d;
+  };
+  return {
+    enabled: env.KLY_SURPLUS !== "0",
+    windowHours: num(env.KLY_SURPLUS_WINDOW_HOURS, SURPLUS_DEFAULTS.windowHours),
+    maxPct: num(env.KLY_SURPLUS_MAX_PCT, SURPLUS_DEFAULTS.maxPct),
+    giftCap: Math.floor(num(env.KLY_SURPLUS_GIFT_CAP, SURPLUS_DEFAULTS.giftCap)),
+  };
+}
+
+/** True when the weekly reset is known, `now` is within `windowHours` before it, and usage is below `maxPct`. */
+export function surplusMode(o: { pct: number | null; resetAt: Date | null; now: Date; windowHours?: number; maxPct?: number }): boolean {
+  const windowHours = o.windowHours ?? SURPLUS_DEFAULTS.windowHours;
+  const maxPct = o.maxPct ?? SURPLUS_DEFAULTS.maxPct;
+  if (!o.resetAt || o.pct === null) return false;
+  const left = o.resetAt.getTime() - o.now.getTime();
+  return left > 0 && left <= windowHours * 3_600_000 && o.pct < maxPct;
+}
+
+/** Gift pacing for this tick: normal (BUFFER_DAYS, dailyGiftCap, MAX_GIFTS_PER_TICK) or surplus. */
+export function giftPlan(surplus: boolean, dailyGiftCap: number, env: NodeJS.ProcessEnv = process.env): { bufferDays: number; dailyCap: number; perTick: number } {
+  if (!surplus) return { bufferDays: BUFFER_DAYS, dailyCap: dailyGiftCap, perTick: MAX_GIFTS_PER_TICK };
+  return { bufferDays: SURPLUS_BUFFER_DAYS, dailyCap: Math.max(dailyGiftCap, surplusConfig(env).giftCap), perTick: SURPLUS_GIFTS_PER_TICK };
 }
 
 /** Standing lead stock (Nov 16): discovery keeps at least this many sendable leads waiting even while today's volume
@@ -110,6 +145,10 @@ export interface LoopState {
   lastImapAt: number;
   lastRetentionDay: string | null;
   codexPct: number | null;
+  /** Codex weekly window reset time (from the same usage read as codexPct). */
+  codexResetAt: Date | null;
+  /** Surplus mode this tick (spare weekly Codex capacity before the reset; see surplusMode). */
+  surplus: boolean;
   codexPctAt: number;
   lastStop: string | null;
   killSwitch: string | null;
@@ -137,7 +176,7 @@ export interface LoopState {
 }
 
 export function newLoopState(): LoopState {
-  return { ticks: 0, lastTickAt: null, lastTickMs: null, lastImapAt: 0, lastRetentionDay: null, codexPct: null, codexPctAt: 0, lastStop: null, killSwitch: null, dailyVolume: null, alertedUntil: null, errors: [], sources: createSourceRuntime(), mail: createMailRuntime(), verify: createVerifyRuntime(), growth: { lastAt: {}, newBiz: createNewBizRuntime() } };
+  return { ticks: 0, lastTickAt: null, lastTickMs: null, lastImapAt: 0, lastRetentionDay: null, codexPct: null, codexResetAt: null, surplus: false, codexPctAt: 0, lastStop: null, killSwitch: null, dailyVolume: null, alertedUntil: null, errors: [], sources: createSourceRuntime(), mail: createMailRuntime(), verify: createVerifyRuntime(), growth: { lastAt: {}, newBiz: createNewBizRuntime() } };
 }
 
 /** Kinds of KlyDecision that mean something stopped (a domain/mailbox paused, warm-up off, spend stop). */
@@ -309,13 +348,23 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   await step(state, "spend", async () => {
     if (d.ai && Date.now() - state.codexPctAt >= CODEX_USAGE_EVERY_MS) {
       state.codexPctAt = Date.now();
-      state.codexPct = await codexWeeklyPct(d.ai.auth).catch((e: unknown) => (log("warn", "kly codex usage unknown", { error: errMsg(e) }), state.codexPct));
+      const u = await codexWeeklyUsage(d.ai.auth).catch((e: unknown) => (log("warn", "kly codex usage unknown", { error: errMsg(e) }), undefined));
+      if (u !== undefined) {
+        state.codexPct = u?.pct ?? null;
+        state.codexResetAt = u?.resetAt ?? null;
+      }
     }
     const b = await overBudget(db, s, now);
     stop = spendStop({ overBudget: b.over, codexPct: state.codexPct, maxCodexWeeklyPct: s.maxCodexWeeklyPct });
     if (stop && stop !== state.lastStop) await decide(db, "budget", `Paused new gifts and discovery: ${stop}.`, { spentMicros: b.spentMicros.toString(), budgetMicros: b.budgetMicros.toString(), codexPct: state.codexPct });
     if (!stop && state.lastStop) await decide(db, "resume", `Resumed gifts and discovery (${state.lastStop} cleared).`);
     state.lastStop = stop;
+    // Surplus mode: spare weekly Codex capacity in the last hours before the reset (never while a spend stop holds).
+    const sc = surplusConfig(env);
+    const surplus = sc.enabled && !stop && surplusMode({ pct: state.codexPct, resetAt: state.codexResetAt, now, windowHours: sc.windowHours, maxPct: sc.maxPct });
+    if (surplus && !state.surplus) await decide(db, "surplus", `Surplus mode on: Codex weekly usage ${state.codexPct}% with the reset at ${state.codexResetAt?.toISOString()}; prebuilt gifts up to ${sc.giftCap}/day, ${SURPLUS_BUFFER_DAYS} days ahead.`, { surplus: true, codexPct: state.codexPct, resetAt: state.codexResetAt?.toISOString() ?? null, giftCap: sc.giftCap });
+    if (!surplus && state.surplus) await decide(db, "surplus", `Surplus mode off (Codex weekly usage ${state.codexPct ?? "unknown"}%${stop ? `; ${stop}` : ""}).`, { surplus: false, codexPct: state.codexPct, resetAt: state.codexResetAt?.toISOString() ?? null });
+    state.surplus = surplus;
   });
 
   if (!kill) {
@@ -324,15 +373,17 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
     await step(state, "gifts", async () => {
       // AI gift runs started today (on-click gift pages without a run yet cost nothing).
       const giftsToday = await db.adsGift.count({ where: { source: OUTBOUND_GIFT_SOURCE, runId: { not: null }, createdAt: { gte: dayStart(now) } } });
-      const g = giftAllowance({ dailyGiftCap: s.dailyGiftCap, giftsToday, overBudget: stop === "monthly budget reached", codexPct: state.codexPct, maxCodexWeeklyPct: s.maxCodexWeeklyPct });
+      // Surplus mode: a 7-day buffer and a higher daily cap (prebuilt-arm leads only; spendStop still applies).
+      const plan = giftPlan(state.surplus, s.dailyGiftCap, env);
+      const g = giftAllowance({ dailyGiftCap: plan.dailyCap, giftsToday, overBudget: stop === "monthly budget reached", codexPct: state.codexPct, maxCodexWeeklyPct: s.maxCodexWeeklyPct }, plan.perTick);
       // Only make gifts a little ahead of what can actually be sent (no mailboxes yet -> a small ready stock).
       const unsent = await db.outboundLead.count({ where: { step: 0, giftId: { not: null }, status: { in: ["found", "ad_made", "queued"] } } });
-      const headroom = giftHeadroom(sendingLive, volume, unsent);
+      const headroom = giftHeadroom(sendingLive, volume, unsent, plan.bufferDays);
       // Timing first (free): on-click leads become sendable at once; prebuilt ones join the AI queue below.
       // Pre-made gifts are capped per day (dailyGiftCap); once a day's worth is queued, new leads go on-click so
       // sending at mailbox scale never waits on the gift queue.
       const waiting = await prebuiltWaiting(db);
-      const t = await assignGiftTiming(db, { limit: Math.max(0, headroom - Math.min(waiting, s.dailyGiftCap)), senderName: cfg.senderName, minScore: s.minLeadScore, rng, explorationPct: s.explorationPct, forceOnClick: Boolean(stop) || waiting >= s.dailyGiftCap, env });
+      const t = await assignGiftTiming(db, { limit: Math.max(0, headroom - Math.min(waiting, plan.dailyCap)), senderName: cfg.senderName, minScore: s.minLeadScore, rng, explorationPct: s.explorationPct, forceOnClick: Boolean(stop) || waiting >= plan.dailyCap, env });
       if (t.onClick || t.prebuilt) log("info", "kly gift timing", t);
       const allowed = Math.min(g.allowed, headroom);
       if (allowed > 0) await startHookAds(db, { limit: allowed, senderName: cfg.senderName, minScore: s.minLeadScore, rng, explorationPct: s.explorationPct, env });
