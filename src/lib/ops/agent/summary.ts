@@ -10,6 +10,23 @@ export function etParts(d: Date): { date: string; hour: number } {
   const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
 }
+/**
+ * DONE section input: only actions recorded today (ET) by the current build, from each task's newest run (a later run
+ * supersedes an earlier decision), never blocked ones; refill re-renders counted once per ad.
+ */
+export interface ActionRow { key: string; at: Date; build: string | null; tool: string; ok: boolean; dry: boolean; blocked: unknown; args: Record<string, unknown>; result: string; runAt: Date | null }
+export function doneActions(rows: readonly ActionRow[], o: { build: string | null; now: Date; latestRunAt: ReadonlyMap<string, Date> }): ActionRow[] {
+  const today = etParts(o.now).date;
+  const seenAd = new Set<string>();
+  return rows.filter((r) => {
+    if (!r.ok || r.blocked || r.tool === "escalate") return false;
+    if (etParts(r.at).date !== today || r.build !== o.build) return false;
+    if (r.runAt) { const latest = o.latestRunAt.get(r.key); if (latest && latest.getTime() !== r.runAt.getTime()) return false; }
+    if (r.tool === "requeue_ad") { const ad = String(r.args.adId ?? ""); if (seenAd.has(ad)) return false; seenAd.add(ad); }
+    return true;
+  });
+}
+
 /** The summary key due now (null before 8am ET). */
 export function summaryDue(now: Date): string | null {
   const { date, hour } = etParts(now);

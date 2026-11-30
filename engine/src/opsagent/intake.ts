@@ -7,7 +7,7 @@ import { AgentTaskSchema, OPS_TASK_EVENT, type AgentTask } from "../../../src/li
 import { isInternalEmail, isMachineSender } from "../../../src/lib/ops/agent/policy";
 import type { Db } from "../db";
 import { paidWorkspaceIds } from "../jobs/paid";
-import { adBlocker, incidentStale } from "../../../src/lib/ops/agent/freshness";
+import { adBlocker, handledEarlier, incidentStale, stableJson, STUCK_JOB_MS } from "../../../src/lib/ops/agent/freshness";
 
 export const INTAKE_WINDOW_DAYS = { replies: 14, tickets: 7, delivery: 3, runs: 3 } as const;
 const DAY = 86_400_000;
@@ -16,11 +16,12 @@ const s = (v: unknown): string => (typeof v === "string" ? v : "");
 
 export type TaskDraft = Omit<AgentTask, "createdBy"> & { createdBy?: "ops-agent" };
 
-export interface IntakeResult { created: number; updated: number; skipped: Record<string, number>; keys: string[] }
+export interface IntakeResult { created: number; updated: number; skipped: Record<string, number>; keys: string[]; closed: { key: string; reason: string }[] }
 
 /** Candidate tasks from the DB (pure-ish: reads only). */
-export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<{ tasks: TaskDraft[]; skipped: Record<string, number> }> {
+export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<{ tasks: TaskDraft[]; skipped: Record<string, number>; closed: { key: string; reason: string }[] }> {
   const tasks: TaskDraft[] = [];
+  const closed: { key: string; reason: string }[] = [];
   const skipped: Record<string, number> = {};
   const skip = (why: string) => { skipped[why] = (skipped[why] ?? 0) + 1; };
   const testing = env.OPS_AGENT_TEST === "1";
@@ -33,6 +34,22 @@ export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = p
     db.adsEvent.findMany({ where: { name: "email_reply_handled", createdAt: { gte: since(INTAKE_WINDOW_DAYS.replies) } }, select: { props: true } }),
   ]);
   const handledIds = new Set(handled.map((e) => s(o(e.props).emailId)));
+  // Handled earlier (freshness.handledEarlier): any email we sent that person after their message (email_sent incl.
+  // founder notes, auto-replies, kly outreach sends), a newer message from them, or older than 10 days.
+  const senders = [...new Set(replies.map((e) => s(o(e.props).from).trim().toLowerCase()).filter(Boolean))];
+  const users = senders.length ? await db.user.findMany({ where: { email: { in: senders, mode: "insensitive" } }, select: { id: true, email: true } }) : [];
+  const userOf = new Map(users.map((u) => [u.email.toLowerCase(), u.id]));
+  const userIds = [...new Set([...users.map((u) => u.id), ...replies.map((e) => e.userId).filter((x): x is string => Boolean(x))])];
+  const [sentRows, klySends] = await Promise.all([
+    userIds.length ? db.adsEvent.findMany({ where: { userId: { in: userIds }, name: { in: ["email_sent", "email_auto_replied"] } }, select: { userId: true, createdAt: true } }) : [],
+    senders.length ? db.outboundSend.findMany({ where: { lead: { email: { in: senders, mode: "insensitive" } } }, select: { sentAt: true, lead: { select: { email: true } } } }).catch(() => []) : [],
+  ]);
+  const outByUser = new Map<string, Date[]>();
+  for (const r of sentRows) if (r.userId) outByUser.set(r.userId, [...(outByUser.get(r.userId) ?? []), r.createdAt]);
+  const outByEmail = new Map<string, Date[]>();
+  for (const k of klySends) { const em = k.lead.email.toLowerCase(); outByEmail.set(em, [...(outByEmail.get(em) ?? []), k.sentAt]); }
+  const inByEmail = new Map<string, Date[]>();
+  for (const e of replies) { const f = s(o(e.props).from).trim().toLowerCase(); const at = new Date(s(o(e.props).receivedAt) || e.createdAt.toISOString()); inByEmail.set(f, [...(inByEmail.get(f) ?? []), at]); }
   const needsBy = new Map(needs.map((e) => [s(o(e.props).emailId), o(e.props)]));
   for (const e of replies) {
     const p = o(e.props);
@@ -46,6 +63,10 @@ export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = p
     // Replies to cold outreach (kly mailboxes) belong to kly's lead follow-up, not support.
     // (kly also reads hello@/ozzy@getkomendly.com: a kly row with no lead is a customer writing to us.)
     if (s(p.source) === "kly" && s(p.leadId)) { skip("reply_kly_outbound"); continue; }
+    const receivedAt = new Date(s(p.receivedAt) || e.createdAt.toISOString());
+    const uid = e.userId ?? userOf.get(from) ?? null;
+    const done = handledEarlier({ receivedAt, outboundAt: [...(uid ? outByUser.get(uid) ?? [] : []), ...(outByEmail.get(from) ?? [])], laterInboundAt: inByEmail.get(from) ?? [], now });
+    if (done) { skip("reply_handled_earlier"); closed.push({ key: `support:${emailId}`, reason: done }); continue; }
     const nh = needsBy.get(emailId);
     tasks.push({
       kind: "support", key: `support:${emailId}`, title: subject.slice(0, 200) || "(no subject)",
@@ -103,11 +124,19 @@ export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = p
     const id = s(p.incidentId) || i.id;
     if (seenInc.has(id)) continue;
     seenInc.add(id);
-    if (incidentStale({ status: s(p.status), lastSeenAt: s(p.lastSeenAt) || null }, now)) { skip("incident_cleared"); continue; }
+    if (incidentStale({ status: s(p.status), lastSeenAt: s(p.lastSeenAt) || null }, now)) { skip("incident_cleared"); closed.push({ key: `incident:${id}`, reason: "incident cleared (not seen for 30 min)" }); continue; }
+    // Stuck-queue incidents: judged on the LIVE queue, not the alert. Nothing stuck now = resolved.
+    let live = "";
+    if (/stuck\s+adjobs|stuck jobs|queue (is )?stuck/i.test(`${s(p.title)} ${s(p.key)}`)) {
+      const cut = new Date(now.getTime() - STUCK_JOB_MS);
+      const stuck = await db.adJob.findMany({ where: { OR: [{ status: "running", lockedAt: { lt: cut } }, { status: "queued", runAt: { lt: cut } }] }, select: { id: true, type: true, status: true }, take: 20 });
+      if (!stuck.length) { skip("incident_cleared_live"); closed.push({ key: `incident:${id}`, reason: "live queue checked: nothing running or queued for over 30 min" }); continue; }
+      live = `\nLIVE NOW: ${stuck.length} stuck job(s): ${stuck.map((j) => `${j.type} ${j.id} ${j.status}`).join(", ")}. The engine runner recovers stale locks itself (recoverStaleJobs); if they stay stuck, file a code_fix.`;
+    }
     const sev = s(p.severity).toLowerCase();
     // Detail without timestamps: a still-firing incident must not look like new evidence every tick.
     const sigs = Array.isArray(p.signals) ? [...new Set((p.signals as unknown[]).map((x) => s(o(x).detail)))].slice(-5).map((d) => `- ${d}`) : [];
-    tasks.push({ kind: "incident", key: `incident:${id}`, title: s(p.title).slice(0, 200) || id, detail: [`type ${s(p.type)}, severity ${s(p.severity)}, detected ${s(p.detectedAt)}`, ...sigs].join("\n").slice(0, 4000), severity: sev === "p1" || sev === "p2" ? sev : "p3", email: null, userId: null, workspaceId: i.workspaceId, refs: { incidentKey: s(p.key), detectedAt: s(p.detectedAt) } });
+    tasks.push({ kind: "incident", key: `incident:${id}`, title: s(p.title).slice(0, 200) || id, detail: ([`type ${s(p.type)}, severity ${s(p.severity)}, detected ${s(p.detectedAt)}`, ...sigs].join("\n") + live).slice(0, 4000), severity: sev === "p1" || sev === "p2" ? sev : "p3", email: null, userId: null, workspaceId: i.workspaceId, refs: { incidentKey: s(p.key), detectedAt: s(p.detectedAt), incidentType: s(p.type) } });
   }
 
   // 5) Failed paid runs (paying workspaces, non-trial or trial of a paid workspace).
@@ -124,7 +153,7 @@ export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = p
     if (/cs_test_/.test(s(p.checkoutSessionId))) { skip("payment_test_session"); continue; }
     tasks.push({ kind: "payment", key: `payment:${s(p.checkoutSessionId) || e.id}`, title: "Checkout paid but sync failed", detail: JSON.stringify(p).slice(0, 2000), severity: "p1", email: null, userId: e.userId, workspaceId: e.workspaceId, refs: { eventId: e.id } });
   }
-  return { tasks, skipped };
+  return { tasks, skipped, closed };
 }
 
 /** Insert new task rows; refresh a task whose evidence changed (detail/refs differ). */
@@ -142,7 +171,8 @@ export async function upsertTasks(db: Db, drafts: TaskDraft[], now: Date): Promi
       continue;
     }
     const pp = o(prev.props);
-    if (s(pp.detail) === task.detail && JSON.stringify(pp.refs ?? {}) === JSON.stringify(task.refs)) continue;
+    // Stable compare: jsonb reorders keys, so a plain JSON.stringify always differed and re-ran every task every tick.
+    if (s(pp.detail) === task.detail && stableJson(pp.refs ?? {}) === stableJson(task.refs)) continue;
     await db.adsEvent.update({ where: { id: prev.id }, data: { props: { ...pp, ...task, updatedAt: now.toISOString() } as unknown as Prisma.InputJsonValue } });
     updated++;
   }
@@ -150,7 +180,7 @@ export async function upsertTasks(db: Db, drafts: TaskDraft[], now: Date): Promi
 }
 
 export async function intakeTick(db: Db, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<IntakeResult> {
-  const { tasks, skipped } = await collectTasks(db, now, env);
+  const { tasks, skipped, closed } = await collectTasks(db, now, env);
   const r = await upsertTasks(db, tasks, now);
-  return { ...r, skipped, keys: tasks.map((t) => t.key) };
+  return { ...r, skipped, keys: tasks.map((t) => t.key), closed };
 }

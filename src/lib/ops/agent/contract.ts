@@ -72,7 +72,7 @@ export function parseTask(props: unknown): OpsTask | null {
 }
 
 /** Outcome of one agent pass over a task (AdsEvent ops_agent_run). */
-export const RUN_STATUSES = ["resolved", "waiting_customer", "escalated", "no_action", "failed", "skipped"] as const;
+export const RUN_STATUSES = ["resolved", "waiting_customer", "escalated", "no_action", "failed", "skipped", "handled_earlier"] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
 
 export interface ActionRecord {

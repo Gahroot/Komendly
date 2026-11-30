@@ -116,3 +116,38 @@ describe("re-route (routeMail)", () => {
     expect(routeMail({ to: "c@cust.com", subject: "hi", text: "", replyTo: "billing@x.com" }, on)).toEqual({ action: "send", replyTo: "billing@x.com" });
   });
 });
+
+import { handledEarlier, incidentHumanOnly, stableJson } from "../freshness";
+import { doneActions, type ActionRow } from "../summary";
+describe("dry review fixes (30 Nov)", () => {
+  const d = (s: string) => new Date(s);
+  it("merchman13: founder emailed after his 18 Nov message -> handled earlier", () => {
+    expect(handledEarlier({ receivedAt: d("2026-11-18T19:40:45Z"), outboundAt: [d("2026-11-18T17:11:57Z"), d("2026-11-24T15:40:13Z")], laterInboundAt: [], now })).toMatch(/emailed them after it \(2026-11-24\)/);
+  });
+  it("older than 10 days with no follow-up, or superseded by a newer message", () => {
+    expect(handledEarlier({ receivedAt: d("2026-11-19T00:00:00Z"), outboundAt: [], laterInboundAt: [], now })).toMatch(/older than 10 days/);
+    expect(handledEarlier({ receivedAt: d("2026-11-28T00:00:00Z"), outboundAt: [], laterInboundAt: [d("2026-11-29T00:00:00Z")], now })).toMatch(/wrote again/);
+    expect(handledEarlier({ receivedAt: d("2026-11-28T00:00:00Z"), outboundAt: [d("2026-11-27T00:00:00Z")], laterInboundAt: [d("2026-11-28T00:00:00Z")], now })).toBeNull();
+  });
+  it("only deliverability/billing/provider incidents are human-only", () => {
+    expect(incidentHumanOnly("deliverability")).toBe(true);
+    expect(incidentHumanOnly("funnel")).toBe(false);
+    expect(incidentHumanOnly("")).toBe(false);
+  });
+  it("stableJson ignores key order (jsonb)", () => expect(stableJson({ b: 1, a: { d: 2, c: 3 } })).toBe(stableJson({ a: { c: 3, d: 2 }, b: 1 })));
+  it("DONE lists only today's current-build actions from each task's newest run", () => {
+    const at = d("2026-11-30T21:30:00Z"), old = d("2026-11-30T21:10:00Z");
+    const row = (x: Partial<ActionRow>): ActionRow => ({ key: "k", at, build: "b2", tool: "file_code_fix", ok: true, dry: true, blocked: null, args: {}, result: "", runAt: at, ...x });
+    const rows = [
+      row({ key: "a", at: old, runAt: old, build: "b1" }), // earlier build
+      row({ key: "b", at: old, runAt: old }), // superseded by b's newer run
+      row({ key: "b", tool: "resolve" }),
+      row({ key: "c", blocked: "stale evidence" }),
+      row({ key: "d", at: d("2026-11-29T20:00:00Z"), runAt: d("2026-11-29T20:00:00Z") }), // yesterday
+      row({ key: "qc:1", tool: "requeue_ad", args: { adId: "x" }, runAt: null }),
+      row({ key: "qc:1", tool: "requeue_ad", args: { adId: "x" }, runAt: null }),
+    ];
+    const latest = new Map([["a", old], ["b", at], ["c", at], ["d", d("2026-11-29T20:00:00Z")]]);
+    expect(doneActions(rows, { build: "b2", now, latestRunAt: latest }).map((r) => `${r.key}:${r.tool}`)).toEqual(["b:resolve", "qc:1:requeue_ad"]);
+  });
+});

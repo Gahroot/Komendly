@@ -11,6 +11,7 @@ import type { AIProvider } from "../providers/types";
 import { runTask } from "./agent";
 import { intakeTick } from "./intake";
 import { qcRefill } from "./refill";
+import { currentBuild } from "./build";
 import { dailySummaryTick } from "./summary";
 
 export const OPS_AGENT_TICK_MS = 5 * 60_000;
@@ -68,6 +69,16 @@ export async function opsAgentTick(d: OpsAgentDeps): Promise<{ ran: number; skip
     tasks.push({ task: t, at: typeof upd === "string" ? new Date(upd) : r.createdAt, createdAt: r.createdAt });
   }
   const runs = runRows.map((r) => { const p = o(r.props); return { key: String(p.key ?? ""), dry: p.dry === true, status: String(p.status ?? ""), at: r.createdAt }; });
+  // Close tasks the intake found handled earlier / cleared: one run row each (status handled_earlier), no LLM, no escalation.
+  const lastStatus = new Map<string, { status: string; at: Date }>();
+  for (const r of runs) if (r.dry === dry) { const p = lastStatus.get(r.key); if (!p || r.at > p.at) lastStatus.set(r.key, r); }
+  const taskKeys = new Set(rows.map((r) => String(o(r.props).key ?? "")));
+  let closedNow = 0;
+  for (const c of intake.closed) {
+    if (!taskKeys.has(c.key) || lastStatus.get(c.key)?.status === "handled_earlier") continue;
+    await d.db.adsEvent.create({ data: { name: OPS_AGENT_RUN_EVENT, props: { key: c.key, kind: c.key.split(":")[0], dry, status: "handled_earlier", summary: `Closed: ${c.reason}.`, steps: 0, actions: [], reply: null, escalation: null, error: null, model: "rules", build: currentBuild(env) } as unknown as Prisma.InputJsonValue } });
+    closedNow++;
+  }
   const due = dueTasks(tasks, runs, dry, now);
   const budget = Math.max(0, Math.min(LIMITS.maxTasksPerTick, LIMITS.maxLlmTasksPerDay - today));
   const created = new Map(tasks.map((t) => [t.task.key, t.createdAt]));
@@ -78,7 +89,7 @@ export async function opsAgentTick(d: OpsAgentDeps): Promise<{ ran: number; skip
     log("info", "ops agent task", { key: task.key, kind: task.kind, dry, status: r.status, steps: r.steps, actions: r.actions.map((a) => `${a.tool}${a.blocked ? "(blocked)" : ""}`).join(",") });
   }
   const summary = await dailySummaryTick({ db: d.db, send: d.send, dry, env, now, openKeys }).catch((e) => { log("warn", "ops agent summary failed", { error: errMsg(e) }); return null; });
-  await beat(true, `${dry ? "dry" : "live"}: ${ran} ran, ${Math.max(0, due.length - ran)} waiting`, { intake: { ...intake, keys: undefined }, refill, summary, due: due.length, ran, budgetLeft: budget - ran });
+  await beat(true, `${dry ? "dry" : "live"}: ${ran} ran, ${Math.max(0, due.length - ran)} waiting`, { intake: { ...intake, keys: undefined, closed: intake.closed.length }, closedNow, refill, summary, due: due.length, ran, budgetLeft: budget - ran });
   return { ran };
 }
 

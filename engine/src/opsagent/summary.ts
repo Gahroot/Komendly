@@ -2,7 +2,8 @@
 // Dry mode records the summary but only emails it with OPS_AGENT_SUMMARY_IN_DRY=1.
 import type { Prisma } from "@prisma/client";
 import { NOLAN_EMAIL, OPS_ACTION_EVENT, OPS_AGENT_RUN_EVENT, OPS_MAIL_HEADER, OPS_SUMMARY_EVENT, OPS_TASK_EVENT, OPS_TASK_UPDATE_EVENT, parseTask } from "../../../src/lib/ops/agent/contract";
-import { buildSummary, etParts, summaryDue } from "../../../src/lib/ops/agent/summary";
+import { buildSummary, doneActions, etParts, summaryDue, type ActionRow } from "../../../src/lib/ops/agent/summary";
+import { currentBuild } from "./build";
 import type { Db } from "../db";
 import type { SendMail } from "../lifecycle/mail";
 
@@ -34,14 +35,34 @@ export async function dailySummaryTick(d: { db: Db; send: SendMail; dry: boolean
   if (!key) return null;
   if (await d.db.adsEvent.findFirst({ where: { name: OPS_SUMMARY_EVENT, props: { path: ["key"], equals: key } }, select: { id: true } })) return null;
   const since = new Date(d.now.getTime() - DAY);
-  const [tasks, actions, updates, waiting] = await Promise.all([
+  const [tasks, runs, refills, updates, waiting] = await Promise.all([
     d.db.adsEvent.findMany({ where: { name: OPS_TASK_EVENT, createdAt: { gte: since } }, select: { props: true } }),
-    d.db.adsEvent.findMany({ where: { name: OPS_ACTION_EVENT, createdAt: { gte: since } }, select: { props: true } }),
+    d.db.adsEvent.findMany({ where: { name: OPS_AGENT_RUN_EVENT, createdAt: { gte: since } }, select: { props: true, createdAt: true } }),
+    d.db.adsEvent.findMany({ where: { name: OPS_ACTION_EVENT, createdAt: { gte: since }, props: { path: ["tool"], equals: "requeue_ad" } }, select: { props: true, createdAt: true } }),
     d.db.adsEvent.findMany({ where: { name: OPS_TASK_UPDATE_EVENT, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, select: { props: true } }),
     waitingOnNolan(d.db, d.dry, d.openKeys, d.now),
   ]);
-  const acts = actions.map((a) => o(a.props)).filter((p) => p.ok === true && p.dry === d.dry && !p.blocked && !(p.tool === "escalate"))
-    .map((p) => ({ tool: str(p.tool), dry: p.dry === true, args: o(p.args), result: str(p.result) }));
+  // DONE: today's actions of the current build, from each task's newest run; refill re-renders once per ad.
+  const build = currentBuild(d.env);
+  const latestRunAt = new Map<string, Date>();
+  const rows: ActionRow[] = [];
+  for (const r of runs) {
+    const p = o(r.props);
+    if ((p.dry === true) !== d.dry) continue;
+    const k = str(p.key);
+    const prev = latestRunAt.get(k);
+    if (!prev || r.createdAt > prev) latestRunAt.set(k, r.createdAt);
+    for (const a of Array.isArray(p.actions) ? (p.actions as unknown[]) : []) {
+      const x = o(a);
+      rows.push({ key: k, at: r.createdAt, build: str(p.build) || null, tool: str(x.tool), ok: x.ok === true, dry: x.dry === true || d.dry, blocked: x.blocked ?? null, args: o(x.args), result: str(x.result), runAt: r.createdAt });
+    }
+  }
+  for (const r of refills) {
+    const p = o(r.props);
+    if (!str(p.key).startsWith("qc:") || (p.dry === true) !== d.dry) continue;
+    rows.push({ key: str(p.key), at: r.createdAt, build: str(p.build) || null, tool: "requeue_ad", ok: p.ok === true, dry: p.dry === true, blocked: p.blocked ?? null, args: o(p.args), result: str(p.result), runAt: null });
+  }
+  const acts = doneActions(rows, { build, now: d.now, latestRunAt }).map((r) => ({ tool: r.tool, dry: r.dry, args: r.args, result: r.result }));
   const m = buildSummary({
     dry: d.dry, dateLabel: key.slice(8),
     cameIn: tasks.map((t) => o(t.props)).filter((p) => p.kind !== "code_fix").map((p) => ({ kind: str(p.kind), title: str(p.title) })),

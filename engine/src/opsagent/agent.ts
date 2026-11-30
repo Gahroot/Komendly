@@ -11,7 +11,8 @@ import {
 import { customerFacts, factsText, productFacts, type Fact } from "../../../src/lib/ops/agent/facts";
 import { classifyMessage, escalationMode, goodwillAllowed, MAIL_COOLDOWN, mailCooldown, goodwillKey, LIMITS, LIVE_GUARANTEE_DAYS, mustEscalate, refundAllowed, replyAllowed, type MessageFlag } from "../../../src/lib/ops/agent/policy";
 import { kbAnswer } from "../../../src/lib/ops/kb";
-import { codeFixStale, errorSignature, idsIn } from "../../../src/lib/ops/agent/freshness";
+import { codeFixStale, errorSignature, idsIn, incidentHumanOnly } from "../../../src/lib/ops/agent/freshness";
+import { currentBuild } from "./build";
 import { guaranteeBreach, partnerAccountPicked, partnerRequestedAt } from "../../../src/lib/growth/proof";
 import { TEAM_PLAN_KEYS } from "../../../src/lib/ads/billing-config";
 import { WRITING_RULES } from "../../../src/lib/writing-style";
@@ -123,6 +124,10 @@ async function record(c: Ctx, tool: string, args: Record<string, unknown>, r: { 
 const isCustomerTask = (t: AgentTask) => t.kind === "support" && Boolean(t.email);
 
 async function sendEscalation(c: Ctx, category: string, reason: string): Promise<string> {
+  // System incidents (stuck queue, failing loop...) are ours to fix: recovery + code_fix, never Nolan.
+  if (c.task.kind === "incident" && !incidentHumanOnly(c.task.refs.incidentType ?? "")) {
+    return record(c, "escalate", { category, reason }, { ok: false, blocked: `a ${c.task.refs.incidentType || "system"} incident is not human-only: check the live state, file_code_fix if it still happens, then resolve`, result: "" });
+  }
   c.escalation = { category, reason };
   const already = await c.d.db.adsEvent.count({ where: { ...actionWhere("escalate", c.d.dry), props: { path: ["key"], equals: c.task.key } } });
   const mode = escalationMode({ category, taskKind: c.task.kind, firstSeenAt: c.seenAt, alreadyEscalated: already > 0, now: c.d.now });
@@ -349,6 +354,6 @@ export async function runTask(d: AgentDeps, task: AgentTask, taskCreatedAt: Date
     log("warn", "ops agent task failed", { key: task.key, error });
   }
   const run: AgentRunProps = { key: task.key, kind: task.kind, dry: d.dry, status, summary: summary.slice(0, 1000), steps, actions: c.actions, reply: c.reply, escalation: c.escalation, error, model: OPS_AGENT_MODEL };
-  await d.db.adsEvent.create({ data: { name: OPS_AGENT_RUN_EVENT, workspaceId: task.workspaceId, userId: task.userId, props: { ...run, flags, tokensIn: c.usage.reduce((n, u) => n + (u.inputTokens ?? 0), 0), tokensOut: c.usage.reduce((n, u) => n + (u.outputTokens ?? 0), 0) } as unknown as Prisma.InputJsonValue } });
+  await d.db.adsEvent.create({ data: { name: OPS_AGENT_RUN_EVENT, workspaceId: task.workspaceId, userId: task.userId, props: { ...run, build: currentBuild(d.env), flags, tokensIn: c.usage.reduce((n, u) => n + (u.inputTokens ?? 0), 0), tokensOut: c.usage.reduce((n, u) => n + (u.outputTokens ?? 0), 0) } as unknown as Prisma.InputJsonValue } });
   return run;
 }

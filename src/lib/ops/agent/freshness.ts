@@ -81,3 +81,35 @@ export function incidentStale(i: { status: string; lastSeenAt: string | null }, 
 export function idsIn(text: string): string[] {
   return [...new Set([...(text ?? "").matchAll(/\b(c[a-z0-9]{24}|(?:rerender|ops|ops_ffp)_[a-z0-9_]{8,})\b/g)].map((m) => m[1]!))];
 }
+
+// ---------- customer messages already handled ----------
+
+/** A customer message older than this with no follow-up from them is treated as handled. */
+export const HANDLED_AFTER_MS = 10 * 86_400_000;
+
+/**
+ * Null = still open. A message is handled when we emailed that person after it (any email_sent / outreach send /
+ * auto-reply), when they wrote again later (the newer message is the open one), or when it is older than 10 days.
+ */
+export function handledEarlier(i: { receivedAt: Date; outboundAt: readonly Date[]; laterInboundAt: readonly Date[]; now: Date }): string | null {
+  const t = i.receivedAt.getTime();
+  const out = i.outboundAt.filter((d) => d.getTime() > t).sort((a, b) => a.getTime() - b.getTime())[0];
+  if (out) return `we emailed them after it (${out.toISOString().slice(0, 10)})`;
+  if (i.laterInboundAt.some((d) => d.getTime() > t)) return "they wrote again later (the newer message is the open one)";
+  if (i.now.getTime() - t > HANDLED_AFTER_MS) return "older than 10 days with no follow-up from them";
+  return null;
+}
+
+/** Incident types only a person can fix (domain delistings, billing on our accounts, provider logins). */
+const HUMAN_INCIDENT_TYPES = new Set(["deliverability", "billing", "provider", "security", "legal"]);
+export const incidentHumanOnly = (type: string): boolean => HUMAN_INCIDENT_TYPES.has(type.toLowerCase());
+
+/** A running job locked longer than this, or a queued job due longer than this, is stuck. */
+export const STUCK_JOB_MS = 30 * 60_000;
+
+/** JSON with sorted keys (Postgres jsonb reorders keys: plain JSON.stringify comparisons always differ). */
+export function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(v ?? null);
+}
