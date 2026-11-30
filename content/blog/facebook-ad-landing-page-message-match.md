@@ -15,8 +15,9 @@ image:
   alt: "Abstract illustration of floating ad cards, video frames and gold stars representing facebook ad landing page message match"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ad landing page message match"
 secondary_keywords:
   - "ad message match"
