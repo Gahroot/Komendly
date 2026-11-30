@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ paid: true, moved: 1, events: [] as Array<{ name: string; props: Record<string, unknown> }>, jobs: [] as Array<Record<string, unknown>>, updates: [] as unknown[] }));
+const h = vi.hoisted(() => ({ paid: true, plan: false, runKind: "standard", moved: 1, events: [] as Array<{ name: string; props: Record<string, unknown> }>, jobs: [] as Array<Record<string, unknown>>, updates: [] as unknown[] }));
 vi.mock("@/lib/prisma", () => {
   const tx = {
     ad: { updateMany: vi.fn(async (a: unknown) => { h.updates.push(a); return { count: h.moved }; }) },
@@ -9,6 +9,8 @@ vi.mock("@/lib/prisma", () => {
   return {
     prisma: {
       creditLedger: { findFirst: vi.fn(async () => (h.paid ? { id: "l" } : null)) },
+      adsWorkspace: { findUnique: vi.fn(async () => (h.plan ? { adsPlan: "ad_department", subscriptionStatus: "active", suspendedAt: null, unlimitedUntil: null } : { adsPlan: "trial", subscriptionStatus: "none", suspendedAt: null, unlimitedUntil: null })) },
+      adRun: { findUnique: vi.fn(async () => ({ kind: h.runKind })) },
       adsEvent: { create: vi.fn(async (a: { data: { name: string; props: Record<string, unknown> } }) => { h.events.push(a.data); return {}; }) },
       adJob: { findMany: vi.fn(async () => [{ adId: "b" }, { adId: null }]) },
       ad: { findMany: vi.fn(async () => [{ id: "b", kind: "motion", status: "ready", visualBrief: {}, assets: [{ ratio: "9:16" }] }]) },
@@ -25,7 +27,7 @@ const ads = [
 ];
 
 beforeEach(() => {
-  h.paid = true; h.moved = 1; h.events = []; h.jobs = []; h.updates = [];
+  h.paid = true; h.plan = false; h.runKind = "standard"; h.moved = 1; h.events = []; h.jobs = []; h.updates = [];
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -35,6 +37,14 @@ describe("queueRestore", () => {
     expect(h.updates).toEqual([{ where: { id: "b", status: "ready" }, data: { status: "planned", qcAttempts: 0 } }]);
     expect(h.jobs).toEqual([{ type: "render_motion", runId: "r", adId: "b", workspaceId: "w", priority: 120, payload: { reason: "assets_expired_restore", source: "run_view" } }]);
     expect(h.events.map((e) => e.name)).toEqual(["delivery_restore_queued"]);
+  });
+
+  it("a plan granted by hand (no top-up/plan-grant ledger row) restores its packs, not its free gift runs", async () => {
+    h.paid = false; h.plan = true;
+    expect(await queueRestore({ workspaceId: "w", runId: "r", ads, source: "run_view" })).toEqual(["b"]);
+    h.runKind = "gift"; h.jobs = [];
+    expect(await queueRestore({ workspaceId: "w", runId: "r", ads, source: "run_view" })).toEqual([]);
+    expect(h.jobs).toEqual([]);
   });
 
   it("never queues twice (the engine sweep or another tab got there first)", async () => {

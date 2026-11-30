@@ -122,3 +122,17 @@ export function trialLockedAdIds(run: { isTrial: boolean }, ads: readonly LockCa
     .sort((a, b) => a.index - b.index);
   return new Set(live.slice(free).map((a) => a.id));
 }
+
+/**
+ * The asset a list thumbnail (hub, weekly drop) may show, or null when there is no file yet (the tile then shows its
+ * placeholder). Locked bonus ads: only their blurred "preview" poster (the full-size file answers 403). Others: the
+ * 4:5 still, else any other real still, else a motion ad's poster frame. Never a video.
+ */
+export function thumbAssetFor<A extends { ratio: string; mime: string }>(ad: { visualBrief: unknown; assets: readonly A[] }, unlocked: boolean): A | null {
+  const images = ad.assets.filter((a) => a.mime.startsWith("image/"));
+  if (isAdLocked(ad.visualBrief, unlocked)) return images.find((a) => a.ratio === PREVIEW_RATIO) ?? null;
+  return images.find((a) => a.ratio === "4:5")
+    ?? images.find((a) => a.ratio !== PREVIEW_RATIO && a.ratio !== "poster")
+    ?? images.find((a) => a.ratio === "poster")
+    ?? null;
+}

@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- token-checked streamed ad images */
 
 import { useSyncExternalStore } from "react";
 import Image from "next/image";
@@ -10,6 +9,7 @@ import { adsFetcher } from "@/lib/ads/run-client";
 import { giftMessage, postGiftShared, type GiftView } from "@/lib/ads/gift-client";
 import { GiftStatusBadge } from "./gift-status";
 import { ShareButtons } from "./share-buttons";
+import { PreviewImage } from "@/components/ads/ad-media";
 
 const noop = () => () => undefined;
 
@@ -48,7 +48,7 @@ export function GiftProgress({ initial }: { initial: GiftView }) {
         {slots.map((ad, i) => (
           <div key={ad?.id ?? `slot-${i}`} className="studio-frame aspect-square overflow-hidden rounded-xl p-1 sm:rounded-2xl sm:p-1.5">
             {ad ? (
-              <img src={ad.imageUrl} alt={ad.headline} className="size-full rounded-lg object-cover" />
+              <PreviewImage src={ad.imageUrl} alt={ad.headline} compact className="size-full rounded-lg" />
             ) : (
               <div className="flex size-full items-center justify-center rounded-lg bg-gradient-to-br from-white/[0.06] to-white/[0.02]">
                 <span className="flex flex-col items-center gap-2 text-[11px] text-muted-foreground sm:text-xs"><span className="size-2 animate-ping rounded-full bg-[var(--studio-gold)]" aria-hidden />{g.status === "failed" ? "—" : "Drawing…"}</span>

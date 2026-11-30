@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { youtubeId } from "./logic";
+import { PreviewImage } from "@/components/ads/ad-media";
 
 export function PickAdsStep({
   previews, selected, onChange, youtubeUrl, onYoutubeUrl,
@@ -35,7 +36,7 @@ export function PickAdsStep({
                 <li key={p.adId}>
                   <label className={`relative block cursor-pointer overflow-hidden rounded-md border-2 ${on ? "border-primary" : "border-border"}`}>
                     <input type="checkbox" className="peer sr-only" checked={on} onChange={() => toggle(p.adId)} aria-label={`Image ${i + 1}`} />
-                    <img src={p.previewUrl} alt="" loading="lazy" className="aspect-square w-full bg-muted object-cover" />
+                    <PreviewImage src={p.previewUrl} compact className="aspect-square w-full" />
                     <span className={`absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-full border-2 border-background shadow peer-focus-visible:ring-2 peer-focus-visible:ring-ring ${on ? "bg-primary text-primary-foreground" : "bg-background/80"}`}>
                       {on && <Check className="size-4" />}
                     </span>

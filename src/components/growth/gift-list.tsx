@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- token-checked streamed ad images */
 
 import { useState } from "react";
 import Link from "next/link";
@@ -10,6 +9,7 @@ import { adsFetcher } from "@/lib/ads/run-client";
 import { giftLink, postGiftShared, type GiftListResponse, type GiftView } from "@/lib/ads/gift-client";
 import { GiftForm } from "./gift-form";
 import { GiftStatusBadge } from "./gift-status";
+import { PreviewImage } from "@/components/ads/ad-media";
 
 function CopyLink({ gift }: { gift: GiftView }) {
   const [copied, setCopied] = useState(false);
@@ -67,7 +67,7 @@ export function GiftList({ admin = false }: { admin?: boolean }) {
               <li key={g.id} className="glass flex flex-col gap-3 rounded-2xl p-3 sm:flex-row sm:items-center sm:p-4">
                 <Link href={`/ads/gifts/${g.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                   <div className="size-14 shrink-0 overflow-hidden rounded-xl bg-white/[0.05]">
-                    {g.ads[0] ? <img src={g.ads[0].imageUrl} alt="" className="size-full object-cover" /> : <Gift className="m-4 size-6 text-muted-foreground" aria-hidden />}
+                    {g.ads[0] ? <PreviewImage src={g.ads[0].imageUrl} compact className="size-full" /> : <Gift className="m-4 size-6 text-muted-foreground" aria-hidden />}
                   </div>
                   <div className="min-w-0">
                     <p className="truncate font-medium">{g.businessName}</p>

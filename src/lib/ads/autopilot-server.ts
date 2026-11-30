@@ -3,6 +3,7 @@ import type { AdsWorkspace } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AUTOPILOT_UPGRADE_HREF, autopilotEligible, autopilotSettings, dropTimeLabel, nextDropLabel, type AutopilotPatch, type AutopilotSettings } from "./autopilot";
 import { WEEKLY_KIND, WEEKLY_STARTED, weeklyDropDecision, weeklyDropEnabled, weeklyDropTitle } from "./weekly-drop";
+import { thumbAssetFor } from "./bonus-access";
 
 export interface AutopilotView {
   eligible: boolean;
@@ -46,7 +47,7 @@ export async function loadAutopilot(ws: Ws, now: Date = new Date()): Promise<Aut
     const run = await prisma.adRun.findFirst({
       where: { workspaceId: ws.id, kind: WEEKLY_KIND },
       orderBy: { createdAt: "desc" },
-      select: { id: true, createdAt: true, status: true, ads: { where: { status: "ready" }, orderBy: { index: "asc" }, take: 6, select: { id: true, headline: true, assets: { where: { mime: { startsWith: "image/" } }, orderBy: { createdAt: "asc" }, take: 1, select: { id: true } } } } },
+      select: { id: true, createdAt: true, status: true, ads: { where: { status: "ready" }, orderBy: { index: "asc" }, take: 6, select: { id: true, headline: true, visualBrief: true, assets: { orderBy: { createdAt: "asc" }, select: { id: true, ratio: true, mime: true } } } } },
     });
     if (run) {
       const started = await prisma.adsEvent.findFirst({ where: { name: WEEKLY_STARTED, runId: run.id }, select: { props: true } });
@@ -58,7 +59,8 @@ export async function loadAutopilot(ws: Ws, now: Date = new Date()): Promise<Aut
         title: weeklyDropTitle(run.createdAt, s.timezone),
         status: run.status,
         url: `/ads/runs/${run.id}`,
-        ads: run.ads.flatMap((a) => (a.assets[0] ? [{ id: a.id, headline: a.headline, thumbnailUrl: `/api/ads/assets/${a.assets[0].id}/preview` }] : [])),
+        // Only ads with a stored still get a tile (weekly drops are paid work: never locked, so unlocked = true).
+        ads: run.ads.flatMap((a) => { const t = thumbAssetFor(a, true); return t ? [{ id: a.id, headline: a.headline, thumbnailUrl: `/api/ads/assets/${t.id}/preview` }] : []; }),
         video: session
           ? { sessionId: session.id, url: `/studio/${session.id}`, status: render ? "ready" : session.status === "queued" || session.status === "working" ? "making" : "not_made", posterUrl: render?.posterKey ? `/api/studio/media?render=${render.id}&kind=poster` : null }
           : null,

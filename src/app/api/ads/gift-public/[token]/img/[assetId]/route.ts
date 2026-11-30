@@ -7,15 +7,20 @@ import { getObjectStream } from "@/lib/ads/storage";
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string; assetId: string }> }) {
   const { token, assetId } = await params;
   const gift = await giftByToken(token);
-  if (!gift?.runId) return new NextResponse("Not found", { status: 404 });
+  if (!gift?.runId) return notFound();
   const asset = await prisma.adAsset.findUnique({ where: { id: assetId }, select: { storageKey: true, mime: true, expiresAt: true, ad: { select: { runId: true, status: true } } } });
   if (!asset || (asset.ad.runId !== gift.runId && asset.ad.runId !== gift.extraRunId) || asset.ad.status !== "ready" || !asset.mime.startsWith("image/") || (asset.expiresAt && asset.expiresAt < new Date())) {
-    return new NextResponse("Not found", { status: 404 });
+    return notFound();
   }
   try {
     const body = await getObjectStream(asset.storageKey);
     return new NextResponse(body, { headers: { "Content-Type": asset.mime, "Cache-Control": "public, max-age=86400, immutable", "X-Robots-Tag": "noindex" } });
   } catch {
-    return new NextResponse("Not found", { status: 404 });
+    return notFound();
   }
+}
+
+/** A miss (file not there yet, swept, bad token) must never be cached: the <img> retries and must reach the server again. */
+function notFound(): NextResponse {
+  return new NextResponse("Not found", { status: 404, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 }

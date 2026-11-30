@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- blurred thumbnails come from our own preview route */
 
 import { Lock } from "lucide-react";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
@@ -11,6 +10,7 @@ import { adDepartmentOffer, liveCtaLabel, livePriceLine } from "@/lib/ads/offer-
 import { useLaunchOffer } from "@/hooks/useLaunchOffer";
 import type { AdView } from "@/lib/ads/run-types";
 import { trackOfferView } from "./launch-quarter-card";
+import { PreviewImage } from "@/components/ads/ad-media";
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(0)}`;
 
@@ -18,7 +18,7 @@ function LockedAdCard({ ad }: { ad: AdView }) {
   return (
     <figure className="space-y-2.5">
       <div className="relative aspect-[4/5] overflow-hidden rounded-2xl border bg-muted shadow-sm">
-        {ad.lockedPreviewUrl && <img src={ad.lockedPreviewUrl} alt="" aria-hidden loading="lazy" className="size-full scale-110 object-cover blur-sm" />}
+        <PreviewImage src={ad.lockedPreviewUrl} compact className="absolute inset-0 size-full" imgClassName="scale-110 object-cover blur-sm" />
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/30 p-4 text-center">
           <span className="flex size-10 items-center justify-center rounded-full border bg-background/90 shadow-sm"><Lock className="size-4" /></span>
           <span className="text-sm font-medium">Ready. Unlock to download</span>

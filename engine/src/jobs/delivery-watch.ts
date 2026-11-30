@@ -10,6 +10,7 @@ import { createSmtpSender, smtpConfigured, type SendMail } from "../lifecycle/ma
 import { errMsg, log } from "../log";
 import { maybeFinalizeRun } from "./finalize";
 import { bonusKindOf } from "./trial-fill";
+import { FREE_RUN_KINDS } from "./paid";
 
 export const DELIVERY_EVENT = "delivery_issue";
 export const DELIVERY_ALERT_TO = "nolan@prestyj.com";
@@ -86,7 +87,7 @@ const replaced = (q: unknown) => Boolean(q && typeof q === "object" && (q as { r
 /** (a) Ready ads with no AdAsset rows (files swept or never written). Heal: re-render. */
 export async function detectNoAssets(d: WatchDeps, paid: string[], limit = 40): Promise<Finding[]> {
   const ads = await d.db.ad.findMany({
-    where: { workspaceId: { in: paid }, status: "ready", assets: { none: {} } },
+    where: { workspaceId: { in: paid }, status: "ready", assets: { none: {} }, run: { kind: { notIn: FREE_RUN_KINDS } } },
     select: { id: true, kind: true, runId: true, workspaceId: true, visualBrief: true },
     take: limit,
   });
@@ -102,7 +103,7 @@ export async function detectNoAssets(d: WatchDeps, paid: string[], limit = 40): 
 export async function detectMissingObjects(d: WatchDeps, paid: string[], sample = HEAD_SAMPLE, rand: () => number = Math.random): Promise<Finding[]> {
   const exists = d.storage?.exists;
   if (!exists) return [];
-  const where = { ad: { workspaceId: { in: paid }, status: "ready" as const } };
+  const where = { ad: { workspaceId: { in: paid }, status: "ready" as const, run: { kind: { notIn: FREE_RUN_KINDS } } } };
   const select = { id: true, storageKey: true, ad: { select: { id: true, kind: true, runId: true, workspaceId: true } } } as const;
   const half = Math.ceil(sample / 2);
   const newest = await d.db.adAsset.findMany({ where, select, orderBy: { createdAt: "desc" }, take: half });
@@ -127,7 +128,7 @@ export async function detectMissingObjects(d: WatchDeps, paid: string[], sample 
 export async function detectStuckRuns(d: WatchDeps, paid: string[]): Promise<Finding[]> {
   const before = new Date(d.now.getTime() - STUCK_RUN_MS);
   const runs = await d.db.adRun.findMany({
-    where: { workspaceId: { in: paid }, status: { in: ["queued", "generating"] }, OR: [{ confirmedAt: { lt: before } }, { confirmedAt: null, createdAt: { lt: before } }] },
+    where: { workspaceId: { in: paid }, kind: { notIn: FREE_RUN_KINDS }, status: { in: ["queued", "generating"] }, OR: [{ confirmedAt: { lt: before } }, { confirmedAt: null, createdAt: { lt: before } }] },
     select: { id: true, workspaceId: true, status: true },
     take: 50,
   });
@@ -150,7 +151,7 @@ export async function detectStuckRuns(d: WatchDeps, paid: string[]): Promise<Fin
 /** (d) Ads stuck planned/rendering/qc past 30 min with no open AdJob (the job was lost). Heal: re-render. */
 export async function detectStuckAds(d: WatchDeps, paid: string[], limit = 50): Promise<Finding[]> {
   const ads = await d.db.ad.findMany({
-    where: { workspaceId: { in: paid }, status: { in: [...UNFINISHED_AD] }, updatedAt: { lt: new Date(d.now.getTime() - STUCK_AD_MS) }, run: { status: { in: [...LIVE_RUN] } } },
+    where: { workspaceId: { in: paid }, status: { in: [...UNFINISHED_AD] }, updatedAt: { lt: new Date(d.now.getTime() - STUCK_AD_MS) }, run: { status: { in: [...LIVE_RUN] }, kind: { notIn: FREE_RUN_KINDS } } },
     select: { id: true, kind: true, runId: true, workspaceId: true, status: true, visualBrief: true, qcReport: true },
     take: limit,
   });
@@ -176,6 +177,7 @@ export async function detectDeadJobs(d: WatchDeps, paid: string[]): Promise<Find
       status: "dead",
       AND: [
         { OR: [{ workspaceId: { in: paid } }, { run: { workspaceId: { in: paid } } }] },
+        { NOT: { run: { kind: { in: FREE_RUN_KINDS } } } },
         { OR: [{ finishedAt: { gte: since } }, { finishedAt: null, createdAt: { gte: since } }] },
       ],
     },

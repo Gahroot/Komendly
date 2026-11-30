@@ -90,3 +90,26 @@ export function missingFilesNote(missing: readonly string[], restoring: number):
   lines.push("", "Questions? Reply to any Komendly email.");
   return `${lines.join("\n")}\n`;
 }
+
+/** Free side runs (gift/nurture): never paid work (engine/src/jobs/paid.ts FREE_RUN_KINDS). */
+export const FREE_RUN_KINDS: readonly string[] = ["gift", "nurture"];
+const LIVE_PLAN_STATUSES = new Set(["active", "trialing", "past_due"]);
+
+/**
+ * Pure: may this run's lost files be re-created (same rule as the engine's cleanup keptAdWhere)? Any run of a workspace
+ * that paid through the ledger; otherwise a workspace on a live plan however it was granted (an internal account's plan
+ * leaves only admin_adjust rows), or in an unlimited week, for its paid work only (not free gift/nurture runs).
+ * Trial workspaces never qualify.
+ */
+export function restoreAllowed(input: {
+  ledgerPaid: boolean;
+  workspace: { adsPlan: string; subscriptionStatus: string; suspendedAt?: Date | null; unlimitedUntil?: Date | null } | null;
+  runKind: string | null | undefined;
+  now: Date;
+}): boolean {
+  if (input.ledgerPaid) return true;
+  const ws = input.workspace;
+  if (!ws || ws.suspendedAt) return false;
+  const livePlan = (ws.adsPlan !== "trial" && ws.adsPlan !== "none" && LIVE_PLAN_STATUSES.has(ws.subscriptionStatus)) || Boolean(ws.unlimitedUntil && ws.unlimitedUntil > input.now);
+  return livePlan && !FREE_RUN_KINDS.includes(input.runKind ?? "");
+}

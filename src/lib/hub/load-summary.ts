@@ -2,6 +2,8 @@
 import type { AdsWorkspace, User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { presignGet } from "@/lib/ads/storage";
+import { thumbAssetFor } from "@/lib/ads/bonus-access";
+import { isBonusUnlocked } from "@/lib/ads/bonus-unlock";
 import {
   canMakeTestimonials, firstNameOf, mergeRecent, planView, walletView,
   type HubApp, type HubCounts, type HubItem, type HubSummary,
@@ -39,7 +41,7 @@ export async function loadHubItems(user: User, ws: AdsWorkspace, opts: { app?: H
           where: { workspaceId: ws.id, status: { in: ["ready", "rendering", "qc", "planned"] } },
           orderBy: [{ createdAt: "desc" }, { id: "asc" }],
           take,
-          select: { id: true, runId: true, headline: true, kind: true, status: true, createdAt: true, assets: { take: 1, orderBy: { createdAt: "asc" }, select: { id: true, mime: true } } },
+          select: { id: true, runId: true, headline: true, kind: true, status: true, createdAt: true, visualBrief: true, assets: { orderBy: { createdAt: "asc" }, select: { id: true, mime: true, ratio: true } } },
         })
       : [],
     want("studio")
@@ -79,14 +81,16 @@ export async function loadHubItems(user: User, ws: AdsWorkspace, opts: { app?: H
       createdAt: r.createdAt.toISOString(),
     })),
   );
+  // Locked bonus ads may only show their blurred poster (full size = 403); an ad with no file yet shows the placeholder.
+  const unlocked = ads.length ? await isBonusUnlocked(ws).catch(() => false) : false;
   const adItems = ads.map((a): HubItem => {
-    const asset = a.assets[0];
+    const asset = a.status === "ready" ? thumbAssetFor(a, unlocked) : null;
     return {
       id: `ads:${a.id}`,
       app: "ads",
       title: a.headline,
-      media: asset?.mime.startsWith("video/") || a.kind === "motion" ? "video" : "image",
-      thumbUrl: asset && !asset.mime.startsWith("video/") ? `/api/ads/assets/${asset.id}/preview` : null,
+      media: a.kind === "motion" ? "video" : "image",
+      thumbUrl: asset ? `/api/ads/assets/${asset.id}/preview` : null,
       href: `/ads/runs/${a.runId}`,
       status: a.status === "ready" ? "ready" : "working",
       createdAt: a.createdAt.toISOString(),

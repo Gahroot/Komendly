@@ -2,7 +2,7 @@
 // whose files are gone, find re-creations in flight, and record every delivery/fulfilment problem as an AdsEvent so it is
 // visible in admin instead of swallowed. Written directly (not trackAdsEvent): these are ops signals, never Meta CAPI.
 import { prisma } from "@/lib/prisma";
-import { adsNeedingRestore, RESTORE_PRIORITY, RESTORE_REASON, type RestoreCandidate } from "./delivery";
+import { adsNeedingRestore, RESTORE_PRIORITY, RESTORE_REASON, restoreAllowed, type RestoreCandidate } from "./delivery";
 
 export type DeliveryIssue =
   | "delivery_restore_queued" // ads moved back to planned + a render AdJob (props.adIds, props.source)
@@ -22,10 +22,17 @@ export async function recordDeliveryIssue(name: DeliveryIssue, data: { workspace
   } catch { /* the ops ledger must never break delivery */ }
 }
 
-/** Same rule as the engine's paidWorkspaceIds: bought a pack (the $9 unlock is one) or had a plan grant, ever. */
-export async function workspaceEverPaid(workspaceId: string): Promise<boolean> {
-  const row = await prisma.creditLedger.findFirst({ where: { workspaceId, reason: { in: ["topup", "subscription_grant"] }, delta: { gt: 0 } }, select: { id: true } });
-  return Boolean(row);
+/**
+ * Same rule as the engine's paidWorkspaceIds / cleanup keptAdWhere: bought a pack (the $9 unlock is one) or had a plan
+ * grant, ever; or is on a live plan now however it was granted (then not for free gift/nurture runs, see restoreAllowed).
+ */
+export async function workspaceEverPaid(workspaceId: string, runId?: string): Promise<boolean> {
+  const [row, workspace, run] = await Promise.all([
+    prisma.creditLedger.findFirst({ where: { workspaceId, reason: { in: ["topup", "subscription_grant"] }, delta: { gt: 0 } }, select: { id: true } }),
+    prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true, unlimitedUntil: true } }),
+    runId ? prisma.adRun.findUnique({ where: { id: runId }, select: { kind: true } }) : Promise.resolve(null),
+  ]);
+  return restoreAllowed({ ledgerPaid: Boolean(row), workspace, runKind: run?.kind ?? null, now: new Date() });
 }
 
 type RestoreAd = RestoreCandidate & { kind: string };
@@ -39,7 +46,7 @@ export async function queueRestore(input: { workspaceId: string; runId: string; 
   const ids = adsNeedingRestore(input.ads, input.missing);
   if (!ids.length) return [];
   try {
-    if (!(await workspaceEverPaid(input.workspaceId))) return [];
+    if (!(await workspaceEverPaid(input.workspaceId, input.runId))) return [];
     const kinds = new Map(input.ads.map((a) => [a.id, a.kind]));
     const queued: string[] = [];
     for (const adId of ids) {

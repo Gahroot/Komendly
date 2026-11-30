@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- presigned bucket URLs via redirect */
 
 import Link from "next/link";
 import { Film, Lock, Smartphone } from "lucide-react";
@@ -14,6 +13,7 @@ import type { AdView } from "@/lib/ads/run-types";
 import { AdCard } from "./ad-card";
 import { AdSkeletonCard } from "./ad-skeleton-card";
 import { OfferCountdown, trackOfferView } from "./launch-quarter-card";
+import { PreviewImage } from "@/components/ads/ad-media";
 
 /** One locked bonus tile: only the blurred preview poster, with a lock overlay. */
 function LockedBonusCard({ ad, offerOpen, unlockPack }: { ad: AdView; offerOpen: boolean; unlockPack: boolean }) {
@@ -23,7 +23,7 @@ function LockedBonusCard({ ad, offerOpen, unlockPack }: { ad: AdView; offerOpen:
   return (
     <figure className="space-y-2.5">
       <div className={`relative overflow-hidden rounded-2xl border bg-muted shadow-sm ${isStory ? "aspect-[9/16]" : "aspect-[4/5]"}`}>
-        {ad.lockedPreviewUrl && <img src={ad.lockedPreviewUrl} alt="" aria-hidden loading="lazy" className="size-full scale-110 object-cover blur-md" />}
+        <PreviewImage src={ad.lockedPreviewUrl} compact className="absolute inset-0 size-full" imgClassName="scale-110 object-cover blur-md" />
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/40 p-4 text-center backdrop-blur-[2px]">
           <span className="flex size-10 items-center justify-center rounded-full border bg-background/90 shadow-sm"><Lock className="size-4" /></span>
           <span className="text-sm font-medium">{label}</span>

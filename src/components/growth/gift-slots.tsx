@@ -1,8 +1,8 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- token-checked streamed ad images */
 
 import { useEffect, useState } from "react";
 import type { GiftAdView } from "@/lib/ads/gifts";
+import { PreviewImage } from "@/components/ads/ad-media";
 
 type Live = { status: string; encore: string; expected: number; ads: GiftAdView[] };
 
@@ -47,7 +47,7 @@ export function GiftSlots({ token, initial, outbound }: { token: string; initial
           // Mobile: the hook ad full width, the extras side by side under it (keeps the offer near the top).
           <div key={ad?.id ?? `slot-${i}`} className={`studio-frame studio-rise overflow-hidden rounded-2xl p-1.5 sm:p-2 ${count === 3 && i === 0 ? "col-span-2 sm:col-span-1" : ""}`} style={{ ["--tilt" as string]: TILTS[i % 3] }}>
             {ad ? (
-              <img src={ad.imageUrl} alt={ad.headline} width={ad.width} height={ad.height} className="h-auto w-full rounded-xl" />
+              <PreviewImage src={ad.imageUrl} alt={ad.headline} className="w-full rounded-xl" style={{ aspectRatio: ad.width > 0 && ad.height > 0 ? `${ad.width} / ${ad.height}` : "1 / 1" }} />
             ) : (
               <div className="flex aspect-[4/5] flex-col items-center justify-center gap-3 rounded-xl bg-white/[0.04] px-4 text-center text-sm text-muted-foreground">
                 {drawing ? (

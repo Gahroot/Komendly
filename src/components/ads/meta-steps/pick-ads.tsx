@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { MetaAdView } from "@/lib/ads/meta/status-types";
+import { PreviewImage } from "@/components/ads/ad-media";
 
 export function PickAdsStep({ ads, selected, onChange }: { ads: MetaAdView[]; selected: string[]; onChange: (ids: string[]) => void }) {
   const ready = ads.filter((a) => a.eligible).map((a) => a.id);
@@ -27,8 +28,8 @@ export function PickAdsStep({ ads, selected, onChange }: { ads: MetaAdView[]; se
                 {a.thumb ? (
                   a.thumbIsVideo
                     ? <video src={a.thumb} muted playsInline preload="metadata" className="aspect-[4/5] w-full bg-muted object-cover" aria-hidden />
-                    : <img src={a.thumb} alt="" loading="lazy" className="aspect-[4/5] w-full bg-muted object-cover" />
-                ) : <div className="aspect-[4/5] w-full bg-muted" />}
+                    : <PreviewImage src={a.thumb} compact className="aspect-[4/5] w-full" />
+                ) : <PreviewImage src={null} compact className="aspect-[4/5] w-full" />}
                 <span className={`absolute right-2 top-2 flex size-6 items-center justify-center rounded-full border-2 border-background shadow peer-focus-visible:ring-2 peer-focus-visible:ring-ring ${on ? "bg-primary text-primary-foreground" : "bg-background/80"}`}>
                   {on && <Check className="size-4" />}
                 </span>

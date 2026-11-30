@@ -11,6 +11,7 @@ import { WEEKLY_SWAP_STEPS, WEEKLY_SWAP_TITLE } from "@/lib/ads/launch-guide";
 import { AutopilotControls } from "./autopilot-controls";
 import { ResultsSummary } from "./results-summary";
 import { WeeklyRetryButton } from "./weekly-retry-button";
+import { PreviewImage } from "@/components/ads/ad-media";
 
 export async function WeeklyDropCard({ workspace }: { workspace: { id: string; adsPlan: string; subscriptionStatus: string; suspendedAt: Date | null } }) {
   const ap = await loadAutopilot(workspace);
@@ -56,8 +57,7 @@ export async function WeeklyDropCard({ workspace }: { workspace: { id: string; a
             ) : (
               <Link href={d.url} className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {d.ads.map((a) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img key={a.id} src={a.thumbnailUrl} alt={a.headline} loading="lazy" className="aspect-[4/5] w-full rounded-lg object-cover" />
+                  <PreviewImage key={a.id} src={a.thumbnailUrl} alt={a.headline} compact className="aspect-[4/5] w-full rounded-lg" />
                 ))}
               </Link>
             )}
