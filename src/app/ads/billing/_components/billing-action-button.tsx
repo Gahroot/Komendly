@@ -11,6 +11,8 @@ interface Props {
   label: string;
   disabled?: boolean;
   variant?: "default" | "outline";
+  /** Extra classes on the button (e.g. let a long label wrap on phones). */
+  className?: string;
 }
 
 async function startBilling(endpoint: Props["endpoint"], body: Props["body"]): Promise<void> {
@@ -40,7 +42,7 @@ export function AutoCheckout({ planKey, planName, interval }: { planKey: string;
 }
 
 /** Starts Stripe Checkout / Customer Portal and redirects. */
-export function BillingActionButton({ endpoint, body, label, disabled, variant = "default" }: Props) {
+export function BillingActionButton({ endpoint, body, label, disabled, variant = "default", className }: Props) {
   const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true);
@@ -51,7 +53,7 @@ export function BillingActionButton({ endpoint, body, label, disabled, variant =
     }
   }
   return (
-    <Button className="w-full" variant={variant} data-pricing-plan={body ? `${body.kind === "plan" ? "" : `${body.kind}:`}${body.key}` : undefined} data-pricing-interval={body?.interval} disabled={disabled || busy} onClick={() => void go()}>
+    <Button className={className ? `w-full ${className}` : "w-full"} variant={variant} data-pricing-plan={body ? `${body.kind === "plan" ? "" : `${body.kind}:`}${body.key}` : undefined} data-pricing-interval={body?.interval} disabled={disabled || busy} onClick={() => void go()}>
       {busy ? "Opening…" : label}
     </Button>
   );

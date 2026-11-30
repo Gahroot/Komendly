@@ -80,7 +80,7 @@ export function BfcmOffer({ state, placement, showAnnual = false }: { state: Bfc
           <h2 className="text-xl font-semibold">{unlock ? "Or pay for the year at the Cyber Week price" : "Pay for the year at the Cyber Week price"}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {annual.map((v) => (
-              <div key={v.plan} className="flex flex-col gap-2 rounded-xl border bg-background p-4">
+              <div key={v.plan} className="flex min-w-0 flex-col gap-2 rounded-xl border bg-background p-4">
                 <p className="font-semibold">{v.name}, yearly</p>
                 <p className="text-2xl font-semibold">{v.price}<span className="text-sm font-normal text-muted-foreground"> for 12 months</span></p>
                 <p className="text-sm text-muted-foreground">12 monthly payments cost {v.twelveMonthly}. You keep {v.saving}.</p>
@@ -90,7 +90,7 @@ export function BfcmOffer({ state, placement, showAnnual = false }: { state: Bfc
                 {v.plan === "autopilot" && state.spotsLeft !== null && <p className="text-sm font-medium">{state.spotsLeft} of {AUTOPILOT_FOUNDING_SPOTS} founding spots left.</p>}
                 <p className="flex items-start gap-1.5 text-xs text-muted-foreground"><ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden />{v.plan === "autopilot" ? AUTOPILOT_GUARANTEE_LINE : ADS_GUARANTEE}</p>
                 <div className="mt-auto pt-1">
-                  <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: v.plan, interval: "year", placement, promo: "bfcm" }} label={`Get ${v.name} yearly for ${v.price}`} variant={v.plan === "autopilot" ? "default" : "outline"} />
+                  <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: v.plan, interval: "year", placement, promo: "bfcm" }} label={`Get ${v.name} yearly for ${v.price}`} variant={v.plan === "autopilot" ? "default" : "outline"} className="h-auto min-h-9 whitespace-normal" />
                 </div>
               </div>
             ))}
