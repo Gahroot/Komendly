@@ -9,6 +9,7 @@ import {
   STUDIO_SUBJECTS, studioBridgePath, studioCtaPath, studioDropStart, studioFallbackCopy, studioOfferOpen, studioStarterLinks, withUtm,
   type StudioCopyContext, type StudioDropCandidate, type StudioDropKind,
 } from "../../../src/lib/ads/lifecycle/studio-drop";
+import { successOwnsMail } from "../subsuccess/owns";
 import type { EmailCopy } from "../../../src/lib/ads/lifecycle/copy";
 import { renderLifecycleHtml, renderLifecycleText, unsubscribeHeaders, type LifecycleEmailInput } from "../../../src/lib/ads/lifecycle/template";
 import { IMG_TOKEN_TTL_DAYS, signEmailToken } from "../../../src/lib/ads/lifecycle/tokens";
@@ -126,7 +127,9 @@ export async function studioDropTick(deps: StudioDropDeps): Promise<StudioDropRe
   const start = studioDropStart(drop.updatedAt, env.LIFECYCLE_STUDIO_DROP_START);
   const dryRun = env.LIFECYCLE_DRY_RUN === "1";
   const base = (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
+  const successOwns = await successOwnsMail(deps.db, env); // Subscriber Success live: it owns paying subscribers' mail
   const due = (await loadStudioDropCandidates(deps.db, now)).flatMap((c) => {
+    if (successOwns && c.paidWorkspace) return [];
     const d = dueStudioEmail(c, now, start, env.LIFECYCLE_EXCLUDE);
     return d ? [{ c, d }] : [];
   });

@@ -32,3 +32,7 @@ export function quietUntil(env: Record<string, string | undefined>): Date {
 export function successOwnsSubscriberMail(flagOn: boolean, env: Record<string, string | undefined>): boolean {
   return flagOn && !isSuccessDry(env);
 }
+/** Engine (live only) asks the web to grant a boost: {workspaceId, key, moment, pct, credits, expiresAt}. */
+export const SS_BOOST_REQUEST_EVENT = "subsuccess_boost_request";
+/** Web executor's outcome per request (claimed first as "pending"): {requestId, status, note}. */
+export const SS_BOOST_RESULT_EVENT = "subsuccess_boost_result";

@@ -23,6 +23,8 @@ import { prisma } from "@/lib/prisma";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { checkoutTerms } from "@/lib/ads/public-offer";
 import { expiringCredits } from "@/lib/ads/referrals";
+import { activeBoosts } from "@/lib/ads/subsuccess/boost-server";
+import { BOOST_NOTE } from "@/lib/ads/subsuccess/boost";
 import { AutoCheckout, BillingActionButton } from "./_components/billing-action-button";
 import { autoCheckoutPlan, billingLaunchOffers, checkoutReturnMessage, checkoutReturnState, joinedRunHref, launchOfferTerms, signedOutBillingRedirect } from "@/lib/ads/plan-checkout";
 import { getLaunchOfferState } from "@/lib/ads/launch-offer";
@@ -73,6 +75,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const returnState = sync ? checkoutReturnState(sync) : null;
   const ledger = await prisma.creditLedger.findMany({ where: { workspaceId: ws.id }, orderBy: { createdAt: "desc" }, take: 50 });
   const expiring = await expiringCredits(ws.id, ws.creditBalance);
+  const boosts = await activeBoosts(ws.id, now);
   const configured = isBillingConfigured();
   const paid = isPaidWorkspace(ws);
   const plan = getPlan(ws.adsPlan);
@@ -185,6 +188,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
               {passOn && ws.unlimitedUntil ? <CardTitle className="text-2xl">Unlimited until {formatDate(ws.unlimitedUntil).slice(0, 10)}</CardTitle> : usageMeter(ws.adsPlan, ws.creditBalance) ? <UsageBar plan={ws.adsPlan} balance={ws.creditBalance} className="pt-2" /> : <CardTitle className="text-4xl tabular-nums">{ws.creditBalance}</CardTitle>}
             </CardHeader>
             <CardContent className="space-y-1 text-sm text-muted-foreground">
+              {boosts.map((b) => <p key={b.expiresAt.toISOString()} className="font-medium text-[var(--studio-gold,currentColor)]">Bonus boost: +{b.credits} credits, expires {b.expiresAt.toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" })}</p>)}
               {expiring.map((e) => <p key={e.expiresAt} className="font-medium text-[var(--studio-gold,currentColor)]">{e.credits} referral credits expire {formatDate(new Date(e.expiresAt)).slice(0, 10)}</p>)}
               <p>Plan usage resets each billing period. Top-up credits never expire. Referral credits expire 30 days after you earn them.</p>
             </CardContent>
@@ -308,7 +312,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
                   {ledger.map((l) => (
                     <TableRow key={l.id}>
                       <TableCell className="text-muted-foreground">{formatDate(l.createdAt)}</TableCell>
-                      <TableCell>{REASON_LABELS[l.reason] ?? l.reason}</TableCell>
+                      <TableCell>{l.reason === "offer_bonus" && l.note?.startsWith(BOOST_NOTE) ? "Bonus boost (expires)" : l.reason === "expire" && l.note?.startsWith(BOOST_NOTE) ? "Unused bonus boost expired" : REASON_LABELS[l.reason] ?? l.reason}</TableCell>
                       <TableCell className="text-right tabular-nums">{l.delta > 0 ? `+${l.delta}` : l.delta}</TableCell>
                       <TableCell className="text-right tabular-nums">{l.balanceAfter}</TableCell>
                     </TableRow>

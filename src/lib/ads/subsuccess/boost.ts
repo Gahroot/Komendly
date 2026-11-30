@@ -57,3 +57,28 @@ export function decideBoost(i: BoostInput): BoostResult {
 
 export const boostRef = (workspaceId: string, key: string): string => `${BOOST_REF_PREFIX}${workspaceId}:${key}`;
 export const boostNote = (pct: number, moment: BoostMoment): string => `${BOOST_NOTE} (${pct}% of plan, ${moment})`;
+
+/** Parse pct/moment back out of a boost ledger note (boostNote). */
+export function parseBoostNote(note: string | null | undefined): { pct: number; moment: BoostMoment } | null {
+  const m = /^success boost \((\d+)% of plan, (\w+)\)$/.exec(note ?? "");
+  return m ? { pct: Number(m[1]), moment: m[2] as BoostMoment } : null;
+}
+
+export interface BoostRequest { workspaceId: string; key: string; moment: BoostMoment; pct: number; credits: number; expiresAt: Date }
+/**
+ * Executor re-check (pure): the request must match the rules exactly, whatever the engine sent.
+ * grants = this workspace's earlier boost ledger grants; periodStart = latest plan-credit grant.
+ */
+export function boostRequestAllowed(r: BoostRequest, x: { now: Date; paying: boolean; monthlyCredits: number; periodStart: Date; grants: { at: Date; credits: number }[] }): { ok: true } | { ok: false; reason: string } {
+  const t = x.now.getTime();
+  if (!x.paying) return { ok: false, reason: "not a paying subscriber" };
+  if (![25, 50, 100].includes(r.pct)) return { ok: false, reason: `bad pct ${r.pct}` };
+  if (!Number.isInteger(r.credits) || r.credits <= 0 || r.credits !== Math.round((x.monthlyCredits * r.pct) / 100)) return { ok: false, reason: `credits ${r.credits} != ${r.pct}% of ${x.monthlyCredits}` };
+  const life = r.expiresAt.getTime() - t;
+  if (!(life > 0 && life <= (BOOST_CAPS.expiryDays + 1) * DAY)) return { ok: false, reason: "bad expiry" };
+  const last = Math.max(0, ...x.grants.map((g) => g.at.getTime()));
+  if (last && t - last < BOOST_CAPS.minGapDays * DAY) return { ok: false, reason: "a boost was granted in the last 14 days" };
+  const inPeriod = x.grants.filter((g) => g.at.getTime() >= x.periodStart.getTime()).reduce((n, g) => n + g.credits, 0);
+  if (inPeriod + r.credits > (x.monthlyCredits * BOOST_CAPS.maxPctPerPeriod) / 100) return { ok: false, reason: "monthly boost cap (100% of plan credits) reached" };
+  return { ok: true };
+}

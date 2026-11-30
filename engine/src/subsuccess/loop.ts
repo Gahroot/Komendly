@@ -5,7 +5,8 @@
 //  2. Health score (AdsEvent subsuccess_health, once per day or when the band changes).
 //  3. Success touches: drafted through the ops agent's reply pipeline (facts pack + copy lint + verifier). Sent only when
 //     SUBSCRIBER_SUCCESS_DRY=0, after the quiet date, 48h after ANY other email, max 2/week, opt-outs honoured.
-//  4. Usage boosts: decided and recorded (subsuccess_boost). Granting/expiry is not wired yet: decisions only.
+//  4. Usage boosts: decided and recorded (subsuccess_boost). Live: a subsuccess_boost_request row that the web cron
+//     /api/cron/subsuccess-boosts re-checks and grants (expiring offer_bonus credits); it also sweeps expired boosts.
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { getPlan, planDisplayName } from "../../../src/lib/ads/billing-config";
@@ -13,9 +14,9 @@ import { isPaidWorkspace } from "../../../src/lib/ads/billing-gates";
 import { isTestEmail } from "../../../src/lib/ads/lifecycle/select";
 import { signEmailToken } from "../../../src/lib/ads/lifecycle/tokens";
 import { unsubscribeHeaders } from "../../../src/lib/ads/lifecycle/template";
-import { decideBoost, type BoostMoment } from "../../../src/lib/ads/subsuccess/boost";
+import { BOOST_REF_PREFIX, decideBoost, parseBoostNote, type BoostDecision } from "../../../src/lib/ads/subsuccess/boost";
 import {
-  isSuccessDry, quietUntil, remakeLive, SS_BOOST_EVENT, SS_EMAIL_KIND_PREFIX, SS_HEALTH_EVENT, SS_HEARTBEAT, SS_PLAN_EVENT, SS_REMAKE_EVENT, SS_TOUCH_EVENT,
+  isSuccessDry, quietUntil, remakeLive, SS_BOOST_EVENT, SS_BOOST_REQUEST_EVENT, SS_BOOST_RESULT_EVENT, SS_EMAIL_KIND_PREFIX, SS_HEALTH_EVENT, SS_HEARTBEAT, SS_PLAN_EVENT, SS_REMAKE_EVENT, SS_TOUCH_EVENT,
   SUBSCRIBER_SUCCESS_FLAG,
 } from "../../../src/lib/ads/subsuccess/contract";
 import { canSettleComplete, FULLNESS_WINDOW_DAYS, fullnessPlan, type FullAd, type FullnessPlan } from "../../../src/lib/ads/subsuccess/fullness";
@@ -191,12 +192,31 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
   });
 
   // ---- 4. Boost decision ----
-  const boosts = boostRows.filter((b) => o(b.props).granted === true).map((b) => ({ at: b.createdAt, pct: Number(o(b.props).pct ?? 0), moment: o(b.props).moment as BoostMoment }));
+  // Caps count granted boosts (ledger) + requests the web cron hasn't refused yet.
+  const [boostLedger, boostReqs] = await Promise.all([
+    db.creditLedger.findMany({ where: { workspaceId: ws.id, stripeRef: { startsWith: `${BOOST_REF_PREFIX}${ws.id}:` } }, select: { id: true, createdAt: true, delta: true, note: true, expiresAt: true, stripeRef: true } }),
+    db.adsEvent.findMany({ where: { workspaceId: ws.id, name: SS_BOOST_REQUEST_EVENT, createdAt: { gte: since(45) } }, select: { id: true, createdAt: true, props: true } }),
+  ]);
+  const reqResults = boostReqs.length ? await db.adsEvent.findMany({ where: { name: SS_BOOST_RESULT_EVENT, createdAt: { gte: since(46) } }, select: { props: true } }) : [];
+  const resultOf = new Map(reqResults.map((r) => [String(o(r.props).requestId ?? ""), String(o(r.props).status ?? "")]));
+  const grantedKeys = new Set(boostLedger.map((l) => l.stripeRef ?? ""));
+  const boosts = [
+    ...boostLedger.flatMap((l) => { const n = parseBoostNote(l.note); return n ? [{ at: l.createdAt, ...n }] : []; }),
+    ...boostReqs.filter((r) => !["refused", "failed", "done"].includes(resultOf.get(r.id) ?? "") && !grantedKeys.has(`${BOOST_REF_PREFIX}${ws.id}:${String(o(r.props).key)}`))
+      .map((r) => ({ at: r.createdAt, pct: Number(o(r.props).pct ?? 0), moment: o(r.props).moment as BoostDecision["moment"] })),
+  ];
   const weeklyShortFinal = fullness.some((f) => runs.find((r) => r.id === f.runId)?.kind === "weekly" && f.remake.length === 0 && f.exhausted.length > 0);
   const boost = decideBoost({ now, monthlyCredits: plan?.monthlyCredits ?? 0, band: health.band, balance: ws.creditBalance, keptSincePaid: kept.filter(after(paidAt)).length, periodStart: grant?.createdAt ?? paidAt ?? now, renewsAt: ws.currentPeriodEnd, lastActiveAt, weeklyShortFinal, boosts });
-  if (boost.boost && !boostRows.some((b) => o(b.props).key === boost.boost?.key)) {
-    await db.adsEvent.create({ data: { name: SS_BOOST_EVENT, workspaceId: ws.id, userId: user.id, props: { ...boost.boost, expiresAt: boost.boost.expiresAt.toISOString(), dry: true, granted: false, note: "decision only: grant/expiry executor not wired yet" } } });
+  if (boost.boost && !boostRows.some((b) => o(b.props).key === boost.boost?.key && o(b.props).dry === mode.dry)) {
+    const b = { ...boost.boost, expiresAt: boost.boost.expiresAt.toISOString() };
+    await db.adsEvent.create({ data: { name: SS_BOOST_EVENT, workspaceId: ws.id, userId: user.id, props: { ...b, dry: mode.dry, requested: !mode.dry } } });
+    if (!mode.dry) await db.adsEvent.create({ data: { name: SS_BOOST_REQUEST_EVENT, workspaceId: ws.id, userId: user.id, props: { workspaceId: ws.id, ...b } } });
   }
+  // Live: announce a boost only once the web cron really granted it (ledger row), within 3 days of the grant.
+  const fresh = boostLedger.filter((l) => l.expiresAt && l.expiresAt > now && now.getTime() - l.createdAt.getTime() < 3 * DAY).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  const freshNote = fresh ? parseBoostNote(fresh.note) : null;
+  const grantedBoost: BoostDecision | null = fresh?.expiresAt && freshNote && !touchRows.some((t) => o(t.props).sent === true && o(o(t.props).boost).ledgerId === fresh.id)
+    ? { moment: freshNote.moment, pct: freshNote.pct, credits: fresh.delta, expiresAt: fresh.expiresAt, key: fresh.id, reason: "granted" } : null;
 
   // Draft (dry: once per touch key per week, even when blocked, so the founder can read it) / send (live).
   let drafted = false;
@@ -217,8 +237,7 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
       month: { ads: monthAds.length, packs: new Set(monthAds.map((a) => a.runId)).size, videos: monthAds.filter((a) => a.kind === "motion").length + events.filter((e) => e.name === "studio_render_delivered" && e.createdAt >= periodStart).length, weeklyDrops: runs.filter((r) => r.kind === "weekly" && r.createdAt >= periodStart).length, bonuses: [...new Set(events.filter((e) => e.name === "bonus_ready" && e.createdAt >= periodStart).map((e) => String(o(e.props).kind ?? o(e.props).bonus ?? "bonus")))] },
       renewal: ws.currentPeriodEnd && plan ? { at: ws.currentPeriodEnd, priceUsd: plan.priceCents / 100, planName: planDisplayName(plan) } : null,
       lastActiveAt, niche: decision.candidates.length ? detectNiche(nicheText) : null,
-      // Live only: a boost is announced only once it is really granted (executor not wired yet -> never in live mode).
-      boost: mode.dry ? boost.boost : null,
+      boost: mode.dry ? boost.boost : grantedBoost,
       remaking: remakes.filter((r) => r.queued).length,
     };
     const usage: UsageMeter[] = [];
@@ -242,7 +261,7 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
     }
     await db.adsEvent.create({ data: { name: SS_TOUCH_EVENT, workspaceId: ws.id, userId: user.id, props: {
       kind: cand.kind, key: cand.key, reason: cand.reason, dry: mode.dry, sent, sendBlocked, blockedBy: decision.blockedBy, nextAllowedAt: decision.nextAllowedAt?.toISOString() ?? null,
-      subject: draft.subject, text: draft.body, verified: draft.ok, problems: draft.problems, verdicts: draft.verdicts, boost: ctx.boost ? { credits: ctx.boost.credits, expiresAt: ctx.boost.expiresAt.toISOString() } : null,
+      subject: draft.subject, text: draft.body, verified: draft.ok, problems: draft.problems, verdicts: draft.verdicts, boost: ctx.boost ? { credits: ctx.boost.credits, expiresAt: ctx.boost.expiresAt.toISOString(), ledgerId: mode.dry ? null : ctx.boost.key } : null,
       tokens: usage.reduce((n, u) => n + ((u as { inputTokens?: number }).inputTokens ?? 0) + ((u as { outputTokens?: number }).outputTokens ?? 0), 0),
     } as unknown as Prisma.InputJsonValue } });
   }

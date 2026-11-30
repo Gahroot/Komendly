@@ -9,6 +9,7 @@
     { "path": "/api/cron/content-queue", "schedule": "0 13 * * 1" },
     { "path": "/api/cron/funnel-monitor", "schedule": "0 16 * * *" },
     { "path": "/api/cron/ops-watchdog", "schedule": "*/10 * * * *" },
-    { "path": "/api/cron/ops-executor", "schedule": "5-59/10 * * * *" }
+    { "path": "/api/cron/ops-executor", "schedule": "5-59/10 * * * *" },
+    { "path": "/api/cron/subsuccess-boosts", "schedule": "7-59/10 * * * *" }
   ]
 }

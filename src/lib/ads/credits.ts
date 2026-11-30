@@ -44,7 +44,7 @@ async function lockBalance(tx: Tx, workspaceId: string): Promise<number> {
 
 async function writeEntry(
   tx: Tx,
-  e: { workspaceId: string; delta: number; balanceAfter: number; reason: CreditReason; runId?: string; stripeRef?: string; note?: string; actorId?: string },
+  e: { workspaceId: string; delta: number; balanceAfter: number; reason: CreditReason; runId?: string; stripeRef?: string; note?: string; actorId?: string; expiresAt?: Date },
 ) {
   await tx.creditLedger.create({ data: e });
   await tx.adsWorkspace.update({ where: { id: e.workspaceId }, data: { creditBalance: e.balanceAfter } });
@@ -66,6 +66,8 @@ interface MutationInput {
   note?: string;
   actorId?: string;
   clampToBalance?: boolean;
+  /** Expiring grants only (referral rewards, success boosts): the unused remainder is swept after this. */
+  expiresAt?: Date;
 }
 
 /** Core: lock, check idempotency key, apply. */
@@ -89,6 +91,7 @@ export async function applyCreditMutation(input: MutationInput): Promise<Mutatio
         runId: input.runId,
         note: input.note,
         actorId: input.actorId,
+        ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
         delta,
         balanceAfter,
       });
@@ -248,4 +251,43 @@ export async function endUnlimitedWeek(workspaceId: string, refundKey: string, n
   } catch (err) {
     if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
   }
+}
+
+/**
+ * Subscriber Success usage boost: bonus credits that expire (CreditLedger offer_bonus + expiresAt, stripeRef
+ * `ssboost:<ws>:<key>`). Idempotent per ref. The unused remainder is removed by expireBoostCredits after expiresAt.
+ */
+export async function grantBoostCredits(workspaceId: string, stripeRef: string, credits: number, note: string, expiresAt: Date): Promise<MutationResult> {
+  if (!stripeRef.startsWith("ssboost:") || credits <= 0) throw new Error("bad boost grant");
+  return applyCreditMutation({ workspaceId, reason: "offer_bonus", delta: credits, stripeRef, note, expiresAt });
+}
+
+/**
+ * Expire the unused remainder of one boost grant (idempotent: stripeRef `expire:<ledgerId>`). Every credit spent while
+ * the boost was active counts as spent from the boost first (the kindest reading for the customer), and it never
+ * removes more than the balance, so plan, top-up and other paid credits are never touched.
+ */
+export async function expireBoostCredits(ledgerId: string, note: string): Promise<MutationResult | null> {
+  const g = await prisma.creditLedger.findUnique({ where: { id: ledgerId }, select: { id: true, workspaceId: true, delta: true, createdAt: true, expiresAt: true, reason: true, stripeRef: true } });
+  if (!g?.expiresAt || g.reason !== "offer_bonus" || !g.stripeRef?.startsWith("ssboost:")) return null;
+  const expiresAt = g.expiresAt;
+  return applyCreditMutation({
+    workspaceId: g.workspaceId,
+    reason: "expire",
+    stripeRef: `expire:${g.id}`,
+    note,
+    clampToBalance: true,
+    delta: async (balance, tx) => {
+      const spent = await tx.creditLedger.aggregate({
+        where: { workspaceId: g.workspaceId, createdAt: { gt: g.createdAt, lt: expiresAt }, reason: { in: ["reserve", "release", "studio_charge"] } },
+        _sum: { delta: true },
+      });
+      return -boostUnused(g.delta, -(spent._sum.delta ?? 0), balance);
+    },
+  });
+}
+
+/** Pure: unused boost credits = granted minus net spend while it was active, never more than the balance. */
+export function boostUnused(granted: number, netSpent: number, balance: number): number {
+  return Math.max(0, Math.min(balance, granted - Math.max(0, netSpent)));
 }

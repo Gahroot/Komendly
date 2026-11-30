@@ -12,6 +12,7 @@ import { expansionDue, expansionNote, EXPANSION_SYSTEM, type ExpansionInput, typ
 import { nurtureDue, nurtureNote, NURTURE_SYSTEM, type BridgeVariant, type NurtureInput, type NurtureKind, type Objection } from "../../../src/lib/revenue-lifecycle/nurture";
 import { cancelledDue, cancelledNote, CANCEL_FEEDBACK_DAY, dormantDue, dormantNote, REACTIVATION_SYSTEM, type ReactivationStep } from "../../../src/lib/revenue-lifecycle/reactivation";
 import { bugAlertNote, detectStuck, OUR_BUG_ALERT_EMAIL, pickRescueEmail, rescueMayEmail, rescueNote, RESCUE_SYSTEM, type StuckCause } from "../../../src/lib/revenue-lifecycle/rescue";
+import { successOwnsMail } from "../subsuccess/owns";
 import type { Db } from "../db";
 import type { SendMail } from "../lifecycle/mail";
 import { errMsg, log } from "../log";
@@ -174,8 +175,10 @@ export async function csTick(d: CsDeps): Promise<CsTickResult> {
   // ---- 4 expansion ----
   if (on.get("expansion")) {
     try {
+      const successOwns = await successOwnsMail(d.db, env); // Subscriber Success live: it owns paying subscribers' mail
       for (const p of people) {
         if (budget <= 0) break;
+        if (successOwns && isPaying(p)) continue;
         const dl = p.events.filter((e) => e.name === "export_downloaded");
         const input: ExpansionInput = {
           firstName: firstName(p), plan: p.ws.adsPlan, active: isPaying(p), firstDownloadAt: dl[0]?.createdAt ?? null,

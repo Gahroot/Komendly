@@ -139,3 +139,33 @@ describe("decideBoost", () => {
     expect(boostRef("ws1", b?.key ?? "")).toBe(`ssboost:ws1:pre_renewal:${base.periodStart.toISOString().slice(0, 10)}`);
   });
 });
+
+describe("boost executor rules", async () => {
+  const { boostRequestAllowed, boostNote, parseBoostNote } = await import("../boost");
+  const { boostUnused } = await import("../../credits");
+  const req = { workspaceId: "ws", key: "quiet_week:2026-11-30", moment: "quiet_week" as const, pct: 25, credits: 300, expiresAt: ahead(14) };
+  const x = { now, paying: true, monthlyCredits: 1200, periodStart: ago(3), grants: [] as { at: Date; credits: number }[] };
+  it("accepts an exact, in-cap request", () => {
+    expect(boostRequestAllowed(req, x)).toEqual({ ok: true });
+  });
+  it("refuses wrong amounts, non-payers, long expiry, too-soon and over-cap boosts", () => {
+    expect(boostRequestAllowed({ ...req, credits: 301 }, x).ok).toBe(false);
+    expect(boostRequestAllowed({ ...req, pct: 30, credits: 360 }, x).ok).toBe(false);
+    expect(boostRequestAllowed(req, { ...x, paying: false }).ok).toBe(false);
+    expect(boostRequestAllowed({ ...req, expiresAt: ahead(30) }, x).ok).toBe(false);
+    expect(boostRequestAllowed(req, { ...x, grants: [{ at: ago(5), credits: 300 }] }).ok).toBe(false);
+    expect(boostRequestAllowed({ ...req, pct: 50, credits: 600 }, { ...x, periodStart: ago(29), grants: [{ at: ago(20), credits: 900 }] }).ok).toBe(false);
+  });
+  it("note round-trips (ledger notes are matched in queries)", () => {
+    expect(boostNote(50, "pre_renewal")).toBe("success boost (50% of plan, pre_renewal)");
+    expect(parseBoostNote(boostNote(50, "pre_renewal"))).toEqual({ pct: 50, moment: "pre_renewal" });
+    expect(parseBoostNote("plan credits (1200)")).toBeNull();
+  });
+  it("expiry removes only the unused remainder, never more than the balance", () => {
+    expect(boostUnused(600, 0, 1800)).toBe(600);
+    expect(boostUnused(600, 250, 1550)).toBe(350);
+    expect(boostUnused(600, 900, 900)).toBe(0);
+    expect(boostUnused(600, -50, 1800)).toBe(600); // net refunds never grow the boost
+    expect(boostUnused(600, 0, 100)).toBe(100);
+  });
+});

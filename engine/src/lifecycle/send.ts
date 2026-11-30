@@ -3,6 +3,7 @@
 // AdsEvent email_sent {kind, subject} for idempotency. Kill switch: AdsFeatureFlag lifecycle_email.
 import { AUTOPILOT_FOUNDING_SPOTS, LAUNCH_QUARTER, launchOfferExpiresAt } from "../../../src/lib/ads/billing-config";
 import { autopilotOfferFor, diyOfferFor } from "../../../src/lib/ads/lifecycle/offers";
+import { successOwnsMail } from "../subsuccess/owns";
 import type { CopyContext } from "../../../src/lib/ads/lifecycle/copy";
 import { tradeTermFor } from "../../../src/lib/ads/lifecycle/trade-term";
 import { looksLikeAgency } from "../../../src/lib/ads/lifecycle/facts";
@@ -402,8 +403,10 @@ export async function lifecycleTick(deps: LifecycleDeps): Promise<SendResult[]> 
   const now = deps.now?.() ?? new Date();
   const dryRun = env.LIFECYCLE_DRY_RUN === "1";
   const studioLive = Boolean((await deps.db.adsFeatureFlag.findUnique({ where: { key: STUDIO_DROP_FLAG } }))?.enabled);
+  const successOwns = await successOwnsMail(deps.db, env); // Subscriber Success live: it owns paying subscribers' non-transactional mail
   const due = (await loadLifecycleCandidates(deps.db, now)).flatMap((c) => {
     const d = dueEmail(c, now);
+    if (d && successOwns && c.subscribed && d.kind === "free_ads_ways") return [];
     return d ? [{ c, kind: d.kind }] : [];
   });
   const out: SendResult[] = [];
