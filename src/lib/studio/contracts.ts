@@ -185,7 +185,10 @@ export interface StudioChargeInput {
   sessionFree: boolean;
   /** Workspace has free videos left (only consulted for the first render). */
   freeVideosLeft: number;
-  /** Paid plan or credit balance > 0 means paid output (no watermark). */
+  /**
+   * Live paid plan only (billing-gates isPaidWorkspace): plan members pay credits for a new video instead of spending
+   * the free video. A credit balance must NOT count: the free video comes before credits whatever the balance.
+   */
   isPaidWorkspace: boolean;
   /** Unlimited plan (billing-config isUnlimitedPlan): every render costs 0 credits. */
   unlimited?: boolean;

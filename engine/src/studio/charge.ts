@@ -15,10 +15,14 @@ export interface ChargeWorkspace {
   unlimitedUntil?: Date | null;
 }
 
-/** Mirrors src/lib/ads/billing-gates.ts isPaidWorkspace, plus "has a credit balance". */
+/** Live paid plan: mirrors src/lib/ads/billing-gates.ts isPaidWorkspace (the web's free-video gate). A credit balance does NOT count. */
+export function hasPaidStudioPlan(ws: ChargeWorkspace): boolean {
+  return ws.adsPlan !== "trial" && ws.adsPlan !== "none" && PAID_STATUSES.has(ws.subscriptionStatus) && !ws.suspendedAt;
+}
+
+/** Paid plan or any credit balance (unlock pack / top-up): the longer length cap and the paid brief. Not used to skip the free video. */
 export function isPaidStudioWorkspace(ws: ChargeWorkspace): boolean {
-  const plan = ws.adsPlan !== "trial" && ws.adsPlan !== "none" && PAID_STATUSES.has(ws.subscriptionStatus) && !ws.suspendedAt;
-  return plan || ws.creditBalance > 0;
+  return hasPaidStudioPlan(ws) || ws.creditBalance > 0;
 }
 
 export interface ChargeDecision extends StudioCharge {
@@ -30,6 +34,8 @@ export interface ChargeDecision extends StudioCharge {
 
 /**
  * Pure: the contract price, then the balance rule (never negative; short balance -> watermarked, free).
+ * The free video is spent before credits whatever the balance (2026-11-30: unlock-pack buyers with a few credits
+ * skipped it, couldn't cover 5 credits and got watermarked videos). Only a live paid plan pays credits instead.
  * Autopilot (the weekly video Ozzy makes by himself, StudioSession.autopilotWeek set): never charged and never spends the
  * free video. Included with Ad Department / Agency (clean); if the plan lapsed since, it is still free but watermarked.
  */
@@ -40,7 +46,7 @@ export function decideCharge(ws: ChargeWorkspace, o: { priorRenders: number; sec
   }
   // Unlimited week pass (or an unlimited plan): every render is free, never watermarked.
   const unlimited = isUnlimitedPlan(ws);
-  const c = studioCharge({ priorRenders: o.priorRenders, seconds: o.seconds, sessionFree: o.sessionFree, freeVideosLeft: ws.studioFreeVideos, isPaidWorkspace: isPaidStudioWorkspace(ws), unlimited });
+  const c = studioCharge({ priorRenders: o.priorRenders, seconds: o.seconds, sessionFree: o.sessionFree, freeVideosLeft: ws.studioFreeVideos, isPaidWorkspace: hasPaidStudioPlan(ws), unlimited });
   if (c.credits > ws.creditBalance) return { ...c, credits: c.credits, deducted: 0, insufficient: true, watermark: true };
   return { ...c, deducted: c.credits, insufficient: false };
 }
