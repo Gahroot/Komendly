@@ -120,7 +120,9 @@ ENV HOME=/home/app
 # `hyperframes browser ensure` (its downloader hangs in non-TTY builds).
 ENV PRODUCER_HEADLESS_SHELL_PATH=/opt/headless-shell
 # Caps ffmpeg's threads for HyperFrames encodes (host-core default was ~216 threads; container limit is 1,000 tasks).
-ENV HYPERFRAMES_FFMPEG_PATH=/app/engine/scripts/ffmpeg-capped.sh
+# ffprobePath() derives ffprobe from the ffmpeg override's folder unless this is set (without it every motion probe failed).
+ENV HYPERFRAMES_FFMPEG_PATH=/app/engine/scripts/ffmpeg-capped.sh \
+    HYPERFRAMES_FFPROBE_PATH=/usr/bin/ffprobe
 
 EXPOSE 4100
 # tini is PID 1: it forwards SIGTERM to node and reaps orphaned Chrome/renderer processes. Without it node was
