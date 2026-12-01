@@ -12,7 +12,7 @@ const STAGE_COPY: Record<string, (d: string, ready: number, total: number) => st
   building: (_d, ready, total) => (total ? `${ready} of ${total} ads ready` : "Ozzy is planning your ads"),
   done: () => "All your ads are ready",
   partial: (_d, ready, total) => `${ready} of ${total} ads made it`,
-  failed: () => "This run didn't finish",
+  failed: () => "We couldn't finish your ads",
 };
 
 /** Ozzy perched beside a four-step rail. Every value comes from the run itself. */

@@ -95,7 +95,7 @@ export function AdMedia({ asset, poster, alt, className = "" }: { asset: AdAsset
   const step = fail.id === asset.id ? fail.step : 0;
   const refetchRun = () => void mutate((key) => typeof key === "string" && key.startsWith("/api/ads/runs/"));
   if (!asset.mime.startsWith("video/")) {
-    return <PreviewImage key={asset.previewUrl} src={asset.previewUrl} alt={alt} className={`${aspect} w-full ${className}`} imgClassName="object-contain" onFail={(s) => { if (s >= 1) refetchRun(); }} />;
+    return <PreviewImage key={asset.previewUrl} src={asset.previewUrl} alt={alt} label="Loading your ad" className={`${aspect} w-full ${className}`} imgClassName="object-contain" onFail={(s) => { if (s >= 1) refetchRun(); }} />;
   }
   if (step >= 2) {
     return (

@@ -5,6 +5,7 @@ import { Film, Lock, Smartphone, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { LAUNCH_QUARTER, UNLOCK_PACK } from "@/lib/ads/billing-config";
+import { UNLOCK_BUTTON_LABEL } from "@/lib/ads/run-labels";
 import { bonusLabel, type BonusSummary } from "@/lib/ads/bonus-access";
 import { postOfferEvent } from "@/lib/ads/offer-client";
 import { firstInSession, useShownWhenVisible } from "@/lib/ads/offer-session";
@@ -20,7 +21,7 @@ function LockedBonusCard({ ad, offerOpen, unlockPack }: { ad: AdView; offerOpen:
   const isStory = ad.bonusKind === "story";
   const isFresh = ad.bonusKind === "fresh"; // a still ad made from their current website: never labelled "Animated" / "Bonus video"
   // Name only what can be bought now: the $97 first month while its window is open, else the $9 unlock or any plan.
-  const label = ad.bonusKind === "fresh" ? (unlockPack ? `Unlock for $${UNLOCK_PACK.priceCents / 100}` : "Unlock with any plan") : offerOpen ? `Unlock with ${LAUNCH_QUARTER.name}` : unlockPack ? `Unlock for $${UNLOCK_PACK.priceCents / 100}` : "Unlock with any plan";
+  const label = ad.bonusKind === "fresh" ? (unlockPack ? UNLOCK_BUTTON_LABEL : "Unlock with any plan") : offerOpen ? `Unlock with ${LAUNCH_QUARTER.name}` : unlockPack ? UNLOCK_BUTTON_LABEL : "Unlock with any plan";
   return (
     <figure className="space-y-2.5">
       <div className={`relative overflow-hidden rounded-2xl border bg-muted shadow-sm ${isStory ? "aspect-[9/16]" : "aspect-[4/5]"}`}>
@@ -79,7 +80,7 @@ export function BonusSection({ runId, ads, bonus, ratio, offerOpen, remainingMs,
             {offerOpen ? (
               <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "offer", key: LAUNCH_QUARTER.key, placement: "locked_bonus" }} label={`Unlock with ${LAUNCH_QUARTER.name}`} />
             ) : unlockPack ? (
-              <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "topup", key: UNLOCK_PACK.key, placement: "unlock_pack", returnRunId: runId }} label={`Unlock this pack for $${UNLOCK_PACK.priceCents / 100}`} />
+              <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "topup", key: UNLOCK_PACK.key, placement: "unlock_pack", returnRunId: runId }} label={UNLOCK_BUTTON_LABEL} />
             ) : (
               <Button asChild className="w-full"><Link href="/ads/billing">Unlock with any plan</Link></Button>
             )}

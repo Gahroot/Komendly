@@ -83,7 +83,7 @@ describe("checkout return notice", () => {
     expect(checkoutReturnState("skipped")).toBe("pending");
     expect(checkoutReturnState("failed")).toBe("failed");
     expect(checkoutReturnMessage("paid", false)).toMatch(/^Payment received/);
-    expect(checkoutReturnMessage("paid", true)).toBe("You're in. Ozzy is making this week's ads now.");
+    expect(checkoutReturnMessage("paid", true)).toBe("Payment received. You're in. Ozzy is making this week's ads now.");
     for (const s of ["pending", "failed"] as const) expect(checkoutReturnMessage(s, false)).not.toMatch(/Payment received/);
   });
   it("links the weekly drop run when it exists, else the app", () => {

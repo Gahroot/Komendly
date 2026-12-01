@@ -4,9 +4,11 @@ import { Lock } from "lucide-react";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { UNLOCK_PACK } from "@/lib/ads/billing-config";
+import { UNLOCK_BUTTON_LABEL } from "@/lib/ads/run-labels";
 import { postOfferEvent } from "@/lib/ads/offer-client";
 import { firstInSession, useShownWhenVisible } from "@/lib/ads/offer-session";
-import { adDepartmentOffer, liveCtaLabel, livePriceLine } from "@/lib/ads/offer-value";
+import { adDepartmentOffer, liveCtaLabel, livePriceLine, unlockPackCredits } from "@/lib/ads/offer-value";
+import { isBfcmActive } from "@/lib/ads/bfcm";
 import { useLaunchOffer } from "@/hooks/useLaunchOffer";
 import type { AdView } from "@/lib/ads/run-types";
 import { trackOfferView } from "./launch-quarter-card";
@@ -53,7 +55,7 @@ export function LockedPackSection({ runId, ads, unlockAvailable, freeAds, upsell
             <Lock className="size-4 text-primary" aria-hidden /> {n} more {n === 1 ? "ad is" : "ads are"} ready
           </h3>
           <p className="text-sm text-muted-foreground">
-            Your free pack includes {freeAds ?? FREE_TRIAL_ADS} ads. {unlockAvailable ? `Unlock the other ${n} for ${usd(UNLOCK_PACK.priceCents)}, once. No subscription.` : "Any plan unlocks the rest."}
+            Your free pack includes {freeAds ?? FREE_TRIAL_ADS} ads. {unlockAvailable ? `Unlock the other ${n} for ${usd(UNLOCK_PACK.priceCents)}, once. No subscription. You also get ${unlockPackCredits(isBfcmActive())} credits to make brand-new ads.` : "Any plan unlocks the rest."}
           </p>
           {upsellLine && <div className="space-y-2">
             <p className="text-sm text-muted-foreground">
@@ -66,7 +68,7 @@ export function LockedPackSection({ runId, ads, unlockAvailable, freeAds, upsell
         </div>
         {unlockAvailable && (
           <div className="w-full shrink-0 sm:w-60" onClickCapture={() => postOfferEvent("offer_clicked", { placement: "locked_pack", runId, offer: UNLOCK_PACK.key })}>
-            <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "topup", key: UNLOCK_PACK.key, placement: "unlock_pack" }} label={`Unlock all ${n} for ${usd(UNLOCK_PACK.priceCents)}`} />
+            <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "topup", key: UNLOCK_PACK.key, placement: "unlock_pack" }} label={UNLOCK_BUTTON_LABEL} />
           </div>
         )}
       </div>

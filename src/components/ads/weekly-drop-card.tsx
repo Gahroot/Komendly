@@ -1,9 +1,11 @@
 // Ozzy Autopilot card (dashboard + Ad Packs): ON/OFF, next drop, inline focus, last week's ads + video.
-// Not eligible: the same card as a locked teaser linking to /pricing?utm_source=autopilot.
+// Not eligible: a locked teaser linking to /pricing?utm_source=autopilot, only while Autopilot is on sale (AUTOPILOT_ON_SALE);
+// while it is paused for new buyers there is nothing to teach or sell, so the card is not shown.
 import Link from "next/link";
 import { Lock, PlayCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AUTOPILOT_UPGRADE_HREF } from "@/lib/ads/autopilot";
+import { AUTOPILOT_ON_SALE } from "@/lib/ads/billing-config";
 import { loadAutopilot } from "@/lib/ads/autopilot-server";
 import { WEEKLY_FAIL_COPY, WEEKLY_TEASER } from "@/lib/ads/weekly-drop";
 import { loadWeeklyFail } from "@/lib/ads/weekly-drop-server";
@@ -16,6 +18,7 @@ import { PreviewImage } from "@/components/ads/ad-media";
 export async function WeeklyDropCard({ workspace }: { workspace: { id: string; adsPlan: string; subscriptionStatus: string; suspendedAt: Date | null } }) {
   const ap = await loadAutopilot(workspace);
   if (!ap.eligible) {
+    if (!AUTOPILOT_ON_SALE) return null;
     return (
       <Card className="border-dashed">
         <CardHeader>
@@ -23,7 +26,7 @@ export async function WeeklyDropCard({ workspace }: { workspace: { id: string; a
           <CardDescription>{WEEKLY_TEASER}</CardDescription>
         </CardHeader>
         <CardContent>
-          <Link href={AUTOPILOT_UPGRADE_HREF} className="inline-flex rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">Turn on Autopilot</Link>
+          <Link href={AUTOPILOT_UPGRADE_HREF} className="inline-flex rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">See what&apos;s included</Link>
         </CardContent>
       </Card>
     );
@@ -41,7 +44,7 @@ export async function WeeklyDropCard({ workspace }: { workspace: { id: string; a
         <AutopilotControls enabled={ap.enabled} focus={ap.focus} />
         <ResultsSummary workspaceId={workspace.id} />
         {!d ? (
-          <p className="text-sm text-muted-foreground">Your first drop is on its way. Make a run from your website so Ozzy knows your brand.</p>
+          <p className="text-sm text-muted-foreground">Your first drop is on its way. Make ads from your website first so Ozzy knows your brand.</p>
         ) : (
           <div className="space-y-2">
             <p className="text-sm font-medium">Last drop: {d.title}</p>

@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
-import { walletView } from "@/lib/hub/summary";
+import { isLegacyTestimonialPlan, isPaidOzzyPlan, walletView } from "@/lib/hub/summary";
+import { billingHomeHref } from "@/lib/ads/plan-checkout";
 import { HubShell } from "@/components/hub/hub-shell";
 import { fraunces } from "@/components/studio/fonts";
 import { StudioBackdrop } from "@/components/studio/studio-backdrop";
@@ -16,10 +17,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   if (!user) redirect("/login");
   const ws = await getOrCreateWorkspace(user);
   const wallet = walletView(user, ws);
+  const billingHref = billingHomeHref({ paidOzzyPlan: isPaidOzzyPlan(ws), legacyTestimonialPlan: isLegacyTestimonialPlan(user), testimonialMinutes: user.bonusMinutes });
   return (
     <StudioRoot className={`${fraunces.variable} studio-app relative isolate min-h-screen`}>
       <StudioBackdrop />
-      <HubShell wallet={wallet}>{children}</HubShell>
+      <HubShell wallet={wallet} billingHref={billingHref}>{children}</HubShell>
     </StudioRoot>
   );
 }

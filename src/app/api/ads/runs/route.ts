@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { DEVICE_COOKIE, fingerprintFrom } from "@/lib/ads/run";
 import { startRun, StartRunSchema } from "@/lib/ads/run-start";
+import { pickRunThumbs, RUN_THUMBS_RUNS } from "@/lib/ads/run-thumbs";
 import type { RunSummary } from "@/lib/ads/run-types";
 import { isWeeklyRun, weeklyDropTitle } from "@/lib/ads/weekly-drop";
 import { adsErrorResponse, AdsHttpError, getOrCreateWorkspace, requireUser } from "@/lib/ads/workspace";
 import { TRADE_COOKIE } from "@/lib/ads/trade";
 import { tagWorkspaceTrade } from "@/lib/ads/trade-server";
 
-export async function GET() {
+/** `?thumbs=1` (the home screen) adds up to 3 preview URLs per pack: one extra query for the newest packs, none per pack. */
+export async function GET(request: Request) {
   try {
     const user = await requireUser();
     const workspace = await getOrCreateWorkspace(user);
@@ -18,6 +20,15 @@ export async function GET() {
       take: 20,
       include: { ads: { select: { status: true } } },
     });
+    const wantThumbs = new URL(request.url).searchParams.get("thumbs") === "1";
+    const thumbRunIds = wantThumbs ? runs.slice(0, RUN_THUMBS_RUNS).map((r) => r.id) : [];
+    const thumbs = thumbRunIds.length
+      ? pickRunThumbs(await prisma.ad.findMany({
+        where: { runId: { in: thumbRunIds }, status: "ready", kind: "static" },
+        orderBy: { index: "asc" },
+        select: { runId: true, index: true, visualBrief: true, assets: { orderBy: { createdAt: "asc" }, select: { id: true, ratio: true, mime: true } } },
+      }))
+      : new Map<string, string[]>();
     const items: RunSummary[] = runs.map((r) => ({
       id: r.id,
       url: r.url,
@@ -27,6 +38,7 @@ export async function GET() {
       readyCount: r.ads.filter((a) => a.status === "ready").length,
       totalCount: r.staticCount + r.motionCount,
       ...(isWeeklyRun(r) ? { title: weeklyDropTitle(r.createdAt) } : {}),
+      ...(wantThumbs ? { thumbs: thumbs.get(r.id) ?? [] } : {}),
     }));
     return NextResponse.json({ runs: items });
   } catch (error) {

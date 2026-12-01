@@ -32,6 +32,8 @@ import { editStaticJob } from "./jobs/edit";
 import { EDIT_JOB_TYPE, STYLE_PREVIEW_JOB_TYPE } from "../../src/lib/ads/edit-contract";
 import { convertFlatJob } from "./jobs/convert-flat";
 import { stylePreviewsJob } from "./jobs/style-previews";
+import { BRAND_REFRESH_JOB_TYPE } from "../../src/lib/ads/brand-refresh-contract";
+import { brandRefreshJob } from "./jobs/brand-refresh";
 import { CONVERT_JOB_TYPE } from "../../src/lib/ads/convert-contract";
 import { bonusJob, onBonusTerminal } from "./jobs/bonus";
 import { bonusGenerateJob } from "./bonuses/job";
@@ -57,6 +59,7 @@ export const HANDLERS: Record<string, JobHandler> = {
   [EDIT_JOB_TYPE]: editStaticJob,
   [CONVERT_JOB_TYPE]: convertFlatJob,
   [STYLE_PREVIEW_JOB_TYPE]: stylePreviewsJob,
+  [BRAND_REFRESH_JOB_TYPE]: (c) => brandRefreshJob(c),
   bonus: bonusJob,
   [BONUS_JOB_TYPE]: bonusGenerateJob,
   cleanup: cleanupJob,
@@ -77,7 +80,8 @@ export const HANDLERS: Record<string, JobHandler> = {
 };
 /** Job types that need the AI provider. */
 // convert_flat ("Make this ad editable") calls the image + vision model, so it waits while the provider is down.
-export const AI_TYPES = ["extract", "plan", "render_static", "render_motion", "qc", "bonus", BONUS_JOB_TYPE, STUDIO_TURN_JOB_TYPE, COACH_JOB_TYPE, CONVERT_JOB_TYPE];
+// brand_refresh ("Update from my website") reads the site with the same model calls as extract (not an ad run: no credits).
+export const AI_TYPES = ["extract", "plan", "render_static", "render_motion", "qc", "bonus", BONUS_JOB_TYPE, STUDIO_TURN_JOB_TYPE, COACH_JOB_TYPE, CONVERT_JOB_TYPE, BRAND_REFRESH_JOB_TYPE];
 // Testimonial jobs degrade to the free template without Codex, so they never wait on provider health.
 // edit_static re-renders from a stored layout spec with no AI call (like cleanup/publish it must run while the provider is down).
 export const NON_AI_TYPES = ["cleanup", EDIT_JOB_TYPE, STYLE_PREVIEW_JOB_TYPE, "publish_meta", "activate_meta", "publish_google", "activate_google", "sync_google", TEAM_PAUSE_JOB, TESTIMONIAL_JOB_TYPE, TESTIMONIAL_RECOMMEND_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_INGEST_JOB_TYPE, STUDIO_CAPTURE_JOB_TYPE, REVIEW_QUOTE_JOB_TYPE];

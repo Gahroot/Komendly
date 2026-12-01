@@ -14,6 +14,7 @@ import { dismissedInSession, dismissInSession, firstInSession, noopSubscribe, us
 import { unlockPackCredits } from "@/lib/ads/offer-value";
 import { isBfcmActive } from "@/lib/ads/bfcm";
 import { trackOfferView } from "./launch-quarter-card";
+import { UNLOCK_BUTTON_LABEL } from "@/lib/ads/run-labels";
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(0)}`;
 
@@ -49,14 +50,17 @@ export function UnlockPackCard({ runId, bonus, bfcmActive }: { runId: string; bo
           <p className="text-sm text-muted-foreground">Unlock your bonus ads for {usd(UNLOCK_PACK.priceCents)}, once. You also get {credits} credits for {credits} brand-new ads. No subscription.</p>
         </div>
         <div className="w-full shrink-0 sm:w-56" onClickCapture={() => postOfferEvent("offer_clicked", { placement: "unlock_pack", offer: UNLOCK_PACK.key, runId })}>
-          <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "topup", key: UNLOCK_PACK.key, placement: "unlock_pack" }} label={`Unlock this pack for ${usd(UNLOCK_PACK.priceCents)}`} />
+          <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "topup", key: UNLOCK_PACK.key, placement: "unlock_pack" }} label={UNLOCK_BUTTON_LABEL} />
         </div>
       </div>
     </aside>
   );
 }
 
-/** Success view after the $9 unlock: the next step is Starter with the $9 taken off the first month. */
+/**
+ * Success view after the $9 unlock. First: your ads are unlocked and where to get them (primary button). Then, quieter, the next
+ * step: Starter with the $9 taken off the first month. `#pack-ads` is the anchor on the ads list in run-screen.tsx.
+ */
 export function UnlockPackNext({ couponReady, adsLink = true, runId }: { couponReady: boolean; adsLink?: boolean; runId?: string }) {
   const starter = getPlan("starter");
   useEffect(() => {
@@ -64,28 +68,33 @@ export function UnlockPackNext({ couponReady, adsLink = true, runId }: { couponR
     trackOfferView("unlock_pack_next");
     postOfferEvent("upsell_shown", { placement: "unlock_pack_next", credited: couponReady });
   }, [couponReady]);
-  if (!starter) return null;
-  const first = starter.priceCents - (couponReady ? UNLOCK_PACK.priceCents : 0);
+  const first = starter ? starter.priceCents - (couponReady ? UNLOCK_PACK.priceCents : 0) : 0;
   return (
-    <Card className="glow-primary border-2 border-primary">
+    <Card className="glow-primary border-2 border-primary" role="status" aria-label="Your pack is unlocked">
       <CardHeader>
-        <CardDescription className="flex items-center gap-2"><Sparkles className="size-4 text-primary" aria-hidden /> Your pack is unlocked. Go grab your ads.</CardDescription>
-        <CardTitle className="text-2xl">Want ads like these every month?</CardTitle>
+        <CardDescription className="flex items-center gap-2"><Sparkles className="size-4 text-primary" aria-hidden /> Payment received. Thank you.</CardDescription>
+        <CardTitle className="text-2xl">Your pack is unlocked. Download your ads below.</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-2 text-sm text-muted-foreground">
-        <p>
-          {starter.name} gives you {starter.monthlyCredits} fresh ads a month, in every size.
-          {couponReady ? ` Your ${usd(UNLOCK_PACK.priceCents)} counts toward it: your first month is ${usd(first)} instead of ${usd(starter.priceCents)}.` : ` ${usd(starter.priceCents)} a month, cancel anytime.`}
-        </p>
-        <p className="text-xs">{ADS_GUARANTEE}</p>
-      </CardContent>
       <CardFooter className="flex flex-col items-stretch gap-3">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: starter.key, placement: "unlock_pack_next" }} label={`Start ${starter.name} for ${usd(first)}`} />
+          <Button asChild size="lg"><a href="#pack-ads">Go to my ads</a></Button>
           {adsLink && <Button asChild variant="outline"><Link href="/ads/app">See my unlocked ads</Link></Button>}
         </div>
-        <EditPassOption runId={runId} placement="unlock_pack_next" />
       </CardFooter>
+      {starter && (
+        <CardContent className="space-y-2 border-t pt-4 text-sm text-muted-foreground">
+          <p className="font-medium text-foreground">Want ads like these every month?</p>
+          <p>
+            {starter.name} gives you {starter.monthlyCredits} fresh ads a month, in every size.
+            {couponReady ? ` Your ${usd(UNLOCK_PACK.priceCents)} counts toward it: your first month is ${usd(first)} instead of ${usd(starter.priceCents)}.` : ` ${usd(starter.priceCents)} a month, cancel anytime.`}
+          </p>
+          <p className="text-xs">{ADS_GUARANTEE}</p>
+          <div className="max-w-xs">
+            <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: starter.key, placement: "unlock_pack_next" }} label={`Start ${starter.name} for ${usd(first)}`} variant="outline" />
+          </div>
+          <EditPassOption runId={runId} placement="unlock_pack_next" />
+        </CardContent>
+      )}
     </Card>
   );
 }

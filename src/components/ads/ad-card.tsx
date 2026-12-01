@@ -71,7 +71,7 @@ function CopyTextButton({ ad, extra }: { ad: Pick<AdView, "headline" | "body">; 
 
 const ACTION = "size-8 rounded-full border bg-background/85 shadow-sm backdrop-blur hover:bg-background";
 
-/** Creative-first tile: the ad dominates, actions appear on hover (always visible on touch). */
+/** Creative-first tile: the ad dominates; a labelled Download button always sits under it (the hover icons are extras only). */
 export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView; ratio: Ratio; runId?: string; /** Open the Edit panel once on arrival (the buyer of the editor pass lands on the ad they were editing). */ autoOpenEdit?: boolean }) {
   const [open, setOpen] = useState(false);
   // Edit panel: opened from the card or from the full-size view (which closes first); remembers the size the customer was looking at.
@@ -79,7 +79,7 @@ export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView;
   const gate = useDownloadGate();
   // Lost files being re-rendered (e.g. a pack unlocked after its files expired) read as "re-creating", never as empty.
   if (ad.restoring) return <AdSkeletonCard ratio={ratio} label="Re-creating…" />;
-  if (ad.status !== "ready") return <AdSkeletonCard ratio={ratio} label={ad.status === "planned" ? "Planned" : ad.status === "qc" ? "Quality check…" : "Rendering…"} />;
+  if (ad.status !== "ready") return <AdSkeletonCard ratio={ratio} label={ad.status === "qc" ? "Almost ready…" : "Making this ad…"} />;
   const isMotion = ad.kind === "motion";
   const asset = isMotion ? ad.assets.find((a) => a.mime.startsWith("video/")) : (ad.assets.find((a) => a.ratio === ratio) ?? ad.assets[0]);
   // Ready but no file in the view yet (the server queues the re-render on this same request for paying workspaces).
@@ -106,26 +106,24 @@ export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView;
         <div className="absolute right-3 top-3 flex gap-1.5 transition duration-200 ease-out sm:translate-y-1 sm:opacity-0 sm:group-focus-within:translate-y-0 sm:group-focus-within:opacity-100 sm:group-hover:translate-y-0 sm:group-hover:opacity-100">
           <FeatureAdButton adId={ad.id} />
           {!isMotion && (
-            <Button type="button" variant="ghost" size="icon" className={ACTION} onClick={() => setOpen(true)} aria-label="View full size">
+            <Button type="button" variant="ghost" size="icon" className={`${ACTION} hidden sm:inline-flex`} onClick={() => setOpen(true)} aria-label="View full size">
               <Maximize2 className="size-4" />
-            </Button>
-          )}
-          {asset && (
-            <Button asChild variant="ghost" size="icon" className={ACTION}>
-              <a href={asset.downloadUrl} onClick={(e) => {
-                if (gate.locked) {
-                  e.preventDefault();
-                  return gate.open();
-                }
-                notifyAdDownloaded(runId);
-              }} aria-label={`Download ${isMotion ? "MP4" : asset.ratio}`}><Download className="size-4" /></a>
             </Button>
           )}
         </div>
       </div>
+      <Button asChild variant="outline" className="h-11 w-full sm:h-9" data-testid="ad-download">
+        <a href={asset.downloadUrl} onClick={(e) => {
+          if (gate.locked) {
+            e.preventDefault();
+            return gate.open();
+          }
+          notifyAdDownloaded(runId);
+        }} aria-label={`Download ${ad.headline}`}><Download aria-hidden /> {isMotion ? "Download video" : "Download"}</a>
+      </Button>
       <figcaption className="space-y-0.5 px-1">
         <p className="line-clamp-2 text-sm font-medium leading-snug">{ad.headline}</p>
-        <p className="line-clamp-1 text-xs text-muted-foreground">{view.angle}</p>
+        <p className="line-clamp-1 hidden text-xs text-muted-foreground sm:block">{view.angle}</p>
         {!ad.locked && (
           <CopyTextButton
             ad={ad}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Image from "next/image";
 import { ChevronDown, Download, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,11 +14,21 @@ import { useDownloadGate } from "./download-gate";
  */
 export function LaunchGuideCard({ runId, ready = 0, defaultOpen = true }: { runId?: string; ready?: number; defaultOpen?: boolean }) {
   const gate = useDownloadGate();
+  // The "How to run these on Facebook" link at the top of the pack page points here: open the guide when it is followed.
+  const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const openIfLinked = () => {
+      if (window.location.hash === "#launch-guide" && details.current) details.current.open = true;
+    };
+    openIfLinked();
+    window.addEventListener("hashchange", openIfLinked);
+    return () => window.removeEventListener("hashchange", openIfLinked);
+  }, []);
   return (
     <section id="launch-guide" className="studio-frame relative scroll-mt-24 overflow-hidden rounded-3xl p-5 sm:p-7" aria-labelledby="launch-guide-title">
       <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 size-64 rounded-full bg-[var(--studio-violet)]/20 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -bottom-24 -left-10 size-56 rounded-full bg-[var(--studio-gold)]/10 blur-3xl" />
-      <details open={defaultOpen} className="group relative" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && track("launch_guide_opened", { run_id: runId ?? "billing" })}>
+      <details ref={details} open={defaultOpen} className="group relative" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && track("launch_guide_opened", { run_id: runId ?? "billing" })}>
         <summary className="flex cursor-pointer list-none items-start gap-4 [&::-webkit-details-marker]:hidden">
           <Image src="/brand/ozzy-explorer-focused.png" alt="" width={80} height={80} unoptimized className="size-16 shrink-0 [image-rendering:pixelated] sm:size-20" />
           <div className="min-w-0 flex-1">

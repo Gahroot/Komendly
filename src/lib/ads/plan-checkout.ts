@@ -106,11 +106,13 @@ export function checkoutReturnState(sync: "fulfilled" | "unpaid" | "skipped" | "
 }
 
 export const JOINED_LINE = "You're in. Ozzy is making this week's ads now.";
+/** What the success notice says for a weekly-drop plan buyer: payment first, then what happens next. */
+export const JOINED_NOTICE = `Payment received. ${JOINED_LINE}`;
 
 /** Billing notice after Stripe returns with checkout=success. `weeklyDrop` = the buyer is now on a weekly-drop plan. */
 export function checkoutReturnMessage(state: CheckoutReturnState, weeklyDrop: boolean, bought?: string): string {
   if (state === "paid" && bought === EDITOR_PASS.key) return `Payment received. Your editor pass is on: you can edit your ads for the next ${EDIT_PASS_DAYS} days.`;
-  if (state === "paid") return weeklyDrop ? JOINED_LINE : "Payment received. Your credits are in your account.";
+  if (state === "paid") return weeklyDrop ? JOINED_NOTICE : "Payment received. Your credits are in your account.";
   if (state === "pending") return "Stripe is still confirming your payment. Your plan and credits show here once it clears.";
   return "We couldn't confirm your payment yet. If Stripe charged you, your plan shows here within a few minutes. Still missing? Email nolan@komendly.com.";
 }
@@ -118,4 +120,41 @@ export function checkoutReturnMessage(state: CheckoutReturnState, weeklyDrop: bo
 /** Where "See this week's ads" goes: the run made since `since` (the weekly drop), else the app home. */
 export function joinedRunHref(run: { id: string; createdAt: Date } | null, since: Date): string {
   return run && run.createdAt >= since ? `/ads/runs/${run.id}` : "/ads/app";
+}
+
+/** The checkout the "Start Ozzy Ad Department" button (/ads/billing?plan=...) opens: the viewer's open first-month offer, else the plan. */
+export interface AutoCheckoutRequest { kind: "plan" | "offer"; key: string; interval?: "month" | "year"; placement?: "billing_offer" }
+
+/**
+ * A plan picked on a pricing page opens ONE checkout. When that plan has an open launch offer for this workspace (monthly
+ * only), the checkout is the offer (the $100-off first-month coupon); otherwise the normal plan checkout. The server
+ * re-checks the window and the coupon, so this only chooses which request to send.
+ */
+export function autoCheckoutRequest(i: { planKey: string; yearly: boolean; offers: readonly BillingLaunchOffer[] }): AutoCheckoutRequest {
+  const open = i.yearly ? undefined : i.offers.find((o) => o.offer.plan === i.planKey);
+  return open ? { kind: "offer", key: open.offer.key, placement: "billing_offer" } : { kind: "plan", key: i.planKey, interval: i.yearly ? "year" : "month" };
+}
+
+/** What a pricing page may say about the $97 first month to this viewer. */
+export type FirstMonthView =
+  | { state: "open"; expiresAt: Date | null }
+  | { state: "after_free_ads" }
+  | { state: "none" };
+
+/**
+ * open: this workspace can buy the first month right now (say the price and the time left).
+ * after_free_ads: not yet, but the free ads still start the window (signed out, or no free ads finished): say how it works, never "available".
+ * none: not obtainable (already on a plan, suspended, not sold, or the window closed): say nothing about $97.
+ */
+export function firstMonthView(i: { signedIn: boolean; paid: boolean; suspended: boolean; buyable: boolean; window?: OfferWindow }): FirstMonthView {
+  if (!i.buyable || i.paid || i.suspended) return { state: "none" };
+  if (!i.signedIn || !i.window) return { state: "after_free_ads" };
+  if (i.window.open) return { state: "open", expiresAt: i.window.expiresAt };
+  return i.window.expiresAt === null ? { state: "after_free_ads" } : { state: "none" };
+}
+
+/** Where the "Billing" link goes: ads customers (and everyone new) to /ads/billing; testimonial-video customers to their own page. */
+export function billingHomeHref(i: { paidOzzyPlan: boolean; legacyTestimonialPlan: boolean; testimonialMinutes: number }): "/ads/billing" | "/dashboard/billing" {
+  if (i.paidOzzyPlan) return "/ads/billing";
+  return i.legacyTestimonialPlan || i.testimonialMinutes > 0 ? "/dashboard/billing" : "/ads/billing";
 }

@@ -27,8 +27,11 @@ async function startBilling(endpoint: Props["endpoint"], body: Props["body"]): P
   else toast.error(data.error ?? "Couldn't open billing. Try again.");
 }
 
-/** Opens Stripe Checkout once for the plan picked on the pricing page (?plan=), then drops ?plan so Back doesn't reopen it. */
-export function AutoCheckout({ planKey, planName, interval }: { planKey: string; planName: string; interval: "month" | "year" }) {
+/**
+ * Opens Stripe Checkout once for the plan picked on the pricing page (?plan=), then drops ?plan so Back doesn't reopen it.
+ * `request` is chosen on the server (autoCheckoutRequest): the viewer's open first-month offer when they have one, else the plan.
+ */
+export function AutoCheckout({ request, planName, firstMonth }: { request: { kind: "plan" | "offer"; key: string; interval?: "month" | "year"; placement?: "billing_offer" }; planName: string; firstMonth?: string }) {
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
@@ -36,9 +39,9 @@ export function AutoCheckout({ planKey, planName, interval }: { planKey: string;
     const url = new URL(window.location.href);
     url.searchParams.delete("plan");
     window.history.replaceState(null, "", url.pathname + url.search);
-    void startBilling("/api/ads-billing/checkout", { kind: "plan", key: planKey, interval }).catch(() => toast.error("Couldn't open billing. Try again."));
-  }, [planKey, interval]);
-  return <p role="status" className="rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm">Opening secure checkout for {planName}… If nothing happens, choose it below.</p>;
+    void startBilling("/api/ads-billing/checkout", request).catch(() => toast.error("Couldn't open billing. Try again."));
+  }, [request]);
+  return <p role="status" className="rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm">Opening secure checkout for {planName}{firstMonth ? ` (${firstMonth} first month)` : ""}… If nothing happens, use the button below.</p>;
 }
 
 /** Starts Stripe Checkout / Customer Portal and redirects. */

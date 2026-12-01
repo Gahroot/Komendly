@@ -6,7 +6,8 @@ function colorsOf(value: unknown): { hex: string; role: string }[] {
   return value.filter((c): c is { hex: string; role: string } => typeof c?.hex === "string" && typeof c?.role === "string");
 }
 
-export function brandSummary(b: BrandProfile): BrandSummary {
+/** `lastReadAt`: from lastReadByBrand (brand-refresh-server.ts); null/absent = unknown, shown as nothing. */
+export function brandSummary(b: BrandProfile, lastReadAt: string | null = null): BrandSummary {
   return {
     id: b.id,
     domain: b.domain,
@@ -15,13 +16,14 @@ export function brandSummary(b: BrandProfile): BrandSummary {
     colors: colorsOf(b.colors),
     updatedAt: b.updatedAt.toISOString(),
     logoUrl: b.logoKey ? `/api/ads/brands/${b.id}/logo` : null,
+    lastReadAt,
   };
 }
 
 /** Full editable profile for /ads/brands/[id]. */
-export function brandDetail(b: BrandProfile) {
+export function brandDetail(b: BrandProfile, lastReadAt: string | null = null) {
   return {
-    ...brandSummary(b),
+    ...brandSummary(b, lastReadAt),
     fonts: Array.isArray(b.fonts) ? b.fonts : [],
     audience: b.audience ?? "",
     mainOffer: b.mainOffer ?? "",

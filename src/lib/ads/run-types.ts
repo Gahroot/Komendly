@@ -92,6 +92,8 @@ export interface RunSummary {
   totalCount: number;
   /** Set for Weekly Drop runs: "Weekly Drop · Nov 17". */
   title?: string;
+  /** Up to 3 preview URLs of the pack's first ready ads (only with `?thumbs=1`, newest packs only). */
+  thumbs?: string[];
 }
 
 export interface WorkspaceView {
@@ -119,4 +121,6 @@ export interface BrandSummary {
   colors: { hex: string; role: string }[];
   updatedAt: string;
   logoUrl: string | null;
+  /** When the saved info was last read from the website (ISO), or null when we can't say honestly (never a made-up date). */
+  lastReadAt: string | null;
 }

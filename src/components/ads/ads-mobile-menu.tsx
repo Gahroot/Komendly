@@ -9,8 +9,23 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { OzzyLazy } from "@/components/ozzy/OzzyLazy";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/brand-mark";
+import { isActiveLink, type AdsNavLink } from "@/lib/ads/home-model";
 
-export type AdsNavLink = { href: string; label: string };
+export type { AdsNavLink } from "@/lib/ads/home-model";
+
+/** Links in the bar from `sm` up; the page you are on is marked. */
+export function AdsDesktopLinks({ links }: { links: AdsNavLink[] }) {
+  const pathname = usePathname();
+  return (
+    <div className="hidden items-center gap-1 sm:flex">
+      {links.map((l) => (
+        <Button key={l.href} asChild variant="ghost" size="sm" className={cn("h-11", isActiveLink(pathname, l.href) && "bg-accent text-foreground")}>
+          <Link href={l.href} aria-current={isActiveLink(pathname, l.href) ? "page" : undefined}>{l.label}</Link>
+        </Button>
+      ))}
+    </div>
+  );
+}
 
 /** Hamburger + night sheet for the studio nav below `sm`. Ozzy naps at the bottom. */
 export function AdsMobileMenu({ links, cta }: { links: AdsNavLink[]; cta?: AdsNavLink }) {
@@ -19,7 +34,7 @@ export function AdsMobileMenu({ links, cta }: { links: AdsNavLink[]; cta?: AdsNa
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-10 sm:hidden" aria-label="Open menu"><Menu className="size-5" /></Button>
+        <Button variant="ghost" size="icon" className="size-11 sm:hidden" aria-label="Open menu"><Menu className="size-5" /></Button>
       </SheetTrigger>
       <SheetContent side="right" className="flex w-[82vw] max-w-xs flex-col">
         <SheetHeader className="pb-2">
@@ -35,10 +50,10 @@ export function AdsMobileMenu({ links, cta }: { links: AdsNavLink[]; cta?: AdsNa
               key={l.href}
               href={l.href}
               onClick={() => setOpen(false)}
-              aria-current={pathname === l.href ? "page" : undefined}
+              aria-current={isActiveLink(pathname, l.href) ? "page" : undefined}
               className={cn(
                 "flex h-12 items-center rounded-xl px-3 text-base font-medium transition-colors hover:bg-accent",
-                pathname === l.href ? "bg-accent text-foreground" : "text-muted-foreground",
+                isActiveLink(pathname, l.href) ? "bg-accent text-foreground" : "text-muted-foreground",
               )}
             >
               {l.label}

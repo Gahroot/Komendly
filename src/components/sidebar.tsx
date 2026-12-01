@@ -30,12 +30,15 @@ const APPS: NavItem[] = [
   { label: "Testimonials", href: "/dashboard/testimonials", icon: Video, also: ["/dashboard/create-fal", "/dashboard/create", "/dashboard/videos"] },
   { label: "Library", href: "/dashboard/library", icon: Library },
 ];
-const ACCOUNT: NavItem[] = [
-  { label: "Refer & earn", href: "/ads/refer", icon: Gift },
-  { label: "Billing", href: "/ads/billing", icon: CreditCard, also: ["/dashboard/billing"] },
-  { label: "Settings", href: "/dashboard/settings", icon: Settings },
-  { label: "Ozzy for agents", href: "/dashboard/api", icon: KeyRound },
-];
+/** Billing is one link, but two pages: ads customers get /ads/billing; people who bought testimonial videos keep /dashboard/billing (billingHomeHref). */
+function accountItems(billingHref: string): NavItem[] {
+  return [
+    { label: "Refer & earn", href: "/ads/refer", icon: Gift },
+    { label: "Billing", href: billingHref, icon: CreditCard },
+    { label: "Settings", href: "/dashboard/settings", icon: Settings },
+    { label: "Ozzy for agents", href: "/dashboard/api", icon: KeyRound },
+  ];
+}
 
 function isActive(pathname: string, item: NavItem): boolean {
   const hit = (p: string) => pathname === p || pathname.startsWith(p + "/");
@@ -66,7 +69,7 @@ function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: stri
 }
 
 /** The Ozzy app switcher: one nav for every app, one wallet in the footer. */
-export function Sidebar({ wallet, onNavigate }: { wallet?: SidebarWallet; onNavigate?: () => void }) {
+export function Sidebar({ wallet, billingHref = "/ads/billing", onNavigate }: { wallet?: SidebarWallet; billingHref?: string; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { user, logout } = useUser();
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
@@ -86,13 +89,13 @@ export function Sidebar({ wallet, onNavigate }: { wallet?: SidebarWallet; onNavi
         </div>
         <div className="space-y-1">
           <p className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Account</p>
-          {ACCOUNT.map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
+          {accountItems(billingHref).map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
         </div>
       </nav>
 
       <div className="space-y-3 border-t border-border p-4">
         {wallet ? (
-          <Link href="/ads/billing" onClick={onNavigate} className="block rounded-xl border border-border px-3 py-2.5 text-sm hover:bg-accent/60" aria-label="Your Ozzy wallet">
+          <Link href={billingHref} onClick={onNavigate} className="block rounded-xl border border-border px-3 py-2.5 text-sm hover:bg-accent/60" aria-label="Your Ozzy wallet">
             <span className="flex items-baseline gap-1.5">
               <span className="font-display text-xl tabular-nums text-[var(--studio-gold)]">{wallet.credits}</span>
               <span className="text-muted-foreground">Ozzy {wallet.credits === 1 ? "credit" : "credits"}</span>

@@ -1,19 +1,18 @@
 import type { Metadata } from "next";
 import { BfcmBanner } from "@/components/ads/bfcm-offer";
-import { BFCM_ENDS_AT, bfcmPricingLine, isBfcmActive } from "@/lib/ads/bfcm";
+import { BFCM_ENDS_AT, bfcmAnnualViewsForSale, isBfcmActive } from "@/lib/ads/bfcm";
 import { PricingBeacon } from "@/components/analytics/pricing-beacon";
 import { AdsNav } from "@/components/ads/ads-nav";
-import { OzzyPricing, TestimonialPackLinks } from "@/components/billing/ozzy-pricing";
+import { AdsPricing } from "@/components/billing/ads-pricing";
 import { StudioFooter } from "@/components/studio/studio-footer";
 import { getCurrentUser } from "@/lib/auth";
 import { planCheckoutPath } from "@/lib/ads/plan-checkout";
-import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
-import { prisma } from "@/lib/prisma";
+import { pricingViewer } from "@/lib/ads/first-month-viewer";
 import { AUTOPILOT_SELLING, HERO_HEADLINE, HERO_OUTCOME, HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { DIY_OFFER_LINE, DIY_OUTCOME, DREAM_HEADLINE } from "@/lib/ads/dream-copy";
 
 export const metadata: Metadata = {
-  title: "Pricing: Facebook ads for local businesses",
+  title: { absolute: "Pricing: Facebook ads for local businesses" },
   // Done for you (Growth Autopilot) only while it is on sale; otherwise Ozzy Ad Department (you post the ads).
   description: AUTOPILOT_SELLING
     ? `${HERO_HEADLINE}. ${HERO_OUTCOME} ${HERO_PRICE_LINE}. You pay ad spend to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`
@@ -21,27 +20,34 @@ export const metadata: Metadata = {
   alternates: { canonical: "/pricing" },
 };
 
-/** Ozzy pricing (same as /pricing). Buying happens on /ads/billing (signed in); signed-out visitors sign up first. */
+/**
+ * Ozzy pricing for ads customers. Buying happens on /ads/billing (signed in); signed-out visitors sign up first.
+ * The $97 first month is shown only to a viewer who can really buy it (pricingViewer); the button then goes through the
+ * first-month checkout (/ads/billing?plan=ad_department opens it: see autoCheckoutRequest), else the normal $197 checkout.
+ */
 export default async function AdsPricingPage({ searchParams }: { searchParams: Promise<{ billing?: string }> }) {
   const yearly = (await searchParams).billing === "year";
-  const [user, spotsLeft] = await Promise.all([getCurrentUser(), AUTOPILOT_SELLING ? foundingSpotsLeft(prisma).catch(() => null) : null]);
+  const user = await getCurrentUser();
   const signedIn = Boolean(user);
-  const billingPath = yearly ? "/ads/billing?billing=year" : "/ads/billing";
+  const { firstMonth, onPlan } = await pricingViewer(user);
+  const cyberOn = isBfcmActive();
+  const cyberYear = cyberOn ? bfcmAnnualViewsForSale().find((v) => v.plan === "ad_department") : undefined;
   return (
     <div className="min-h-screen">
       <AdsNav signedIn={signedIn} />
       <PricingBeacon page="/ads/pricing" />
-      {isBfcmActive() && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={bfcmPricingLine()} href="/ads/bfcm" cta="See the Cyber Week prices" /></div>}
-      <OzzyPricing
+      {cyberYear && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={`Pay for a year of ${cyberYear.name}: ${cyberYear.price} instead of ${cyberYear.twelveMonthly} for 12 monthly payments.`} href="/ads/bfcm" cta="See the Cyber Week price" /></div>}
+      <AdsPricing
         yearly={yearly}
         basePath="/ads/pricing"
         planHref={(plan, y = yearly) => {
-          const path = plan ? planCheckoutPath(plan, y) : billingPath;
+          const path = plan ? planCheckoutPath(plan, y) : y ? "/ads/billing?billing=year" : "/ads/billing";
           return signedIn ? path : `/ads/signup?next=${encodeURIComponent(path)}`;
         }}
         freeHref={signedIn ? "/studio" : "/ads/signup?next=%2Fstudio"}
-        spotsLeft={spotsLeft}
-        testimonialActions={<TestimonialPackLinks signedIn={signedIn} />}
+        firstMonth={firstMonth}
+        onPlan={onPlan}
+        cyber={cyberYear ? { price: cyberYear.price, twelveMonthly: cyberYear.twelveMonthly, href: "/ads/bfcm" } : undefined}
       />
       <StudioFooter />
     </div>

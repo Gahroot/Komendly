@@ -43,7 +43,7 @@ export function BfcmBanner({ endsAt, serverNow, href, cta, text }: { endsAt: str
         <p className="text-muted-foreground">{text}</p>
         <p className="tabular-nums text-xs font-medium text-primary">{BFCM_DEADLINE_LINE} ({formatBfcmLeft(left)})</p>
       </div>
-      {href && cta && <Link href={href} className="shrink-0 rounded-lg bg-primary px-4 py-2 text-center font-semibold text-primary-foreground">{cta}</Link>}
+      {href && cta && <Link href={href} className="inline-flex min-h-11 shrink-0 items-center font-semibold text-primary underline underline-offset-4">{cta}</Link>}
     </aside>
   );
 }
@@ -91,12 +91,12 @@ export function BfcmOffer({ state, placement, showAnnual = false }: { state: Bfc
                 {v.plan === "autopilot" && state.spotsLeft !== null && <p className="text-sm font-medium">{state.spotsLeft} of {AUTOPILOT_FOUNDING_SPOTS} founding spots left.</p>}
                 <p className="flex items-start gap-1.5 text-xs text-muted-foreground"><ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden />{v.plan === "autopilot" ? AUTOPILOT_GUARANTEE_LINE : ADS_GUARANTEE}</p>
                 <div className="mt-auto pt-1">
-                  <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: v.plan, interval: "year", placement, promo: "bfcm" }} label={`Get ${v.name} yearly for ${v.price}`} variant={v.plan === "autopilot" ? "default" : "outline"} className="h-auto min-h-9 whitespace-normal" />
+                  <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: v.plan, interval: "year", placement, promo: "bfcm" }} label={`Get ${v.name} yearly for ${v.price}`} variant={v.plan === annual[0]?.plan ? "default" : "outline"} className="h-auto min-h-11 whitespace-normal" />
                 </div>
               </div>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">{AD_SPEND_LINE} {NO_GUARANTEE_LINE}</p>
+          <p className="text-xs text-muted-foreground">{annual.some((v) => v.plan === "autopilot") ? `${AD_SPEND_LINE} ` : ""}{NO_GUARANTEE_LINE}</p>
         </div>
       )}
     </section>

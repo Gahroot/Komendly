@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -10,6 +10,9 @@ import type { RunView } from "@/lib/ads/run-types";
 import { track } from "@/lib/analytics/track";
 import type { BonusSummary } from "@/lib/ads/bonus-access";
 import { notifyAdDownloaded } from "@/lib/ads/offer-session";
+import { buildingLine, downloadableCount, packHeadline, showStickyDownload } from "@/lib/ads/pack-download";
+import { ratioLabel } from "@/lib/ads/run-labels";
+import { cn } from "@/lib/utils";
 import { AdCard } from "./ad-card";
 import { useDownloadGate } from "./download-gate";
 import { FeatureProvider } from "./feature-ad";
@@ -18,15 +21,86 @@ import { LockedPackSection } from "./locked-pack-section";
 import { AdFailedCard } from "./ad-failed-card";
 import { AwarenessGroupHeader } from "./awareness-group-header";
 import { AdSkeletonCard } from "./ad-skeleton-card";
-import { FirstAdTimer } from "./first-ad-timer";
 import { MetaPublishDialog } from "./meta-publish-dialog";
 import { GooglePublishDialog } from "./google-publish-dialog";
 import { GoogleRunPanel } from "./google-publish-status";
+import { useGoogleStatus } from "./google-steps/use-google-status";
 import { leftOutLine, packShortfall } from "@/lib/ads/pack-shortfall";
 
-export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPack = false, offerReady = true, unlockAvailable = false, lockedUpsell = true, openEditAdId = null }: { run: RunView; offerOpen?: boolean; remainingMs?: number | null; unlockPack?: boolean; offerReady?: boolean; unlockAvailable?: boolean; lockedUpsell?: boolean; openEditAdId?: string | null }) {
-  const ratios = RATIOS.filter((r) => run.ratios.includes(r));
+/** True while the element is on screen (an IntersectionObserver; stays false where the browser has none or on the server). */
+function useInView<T extends Element>(rootMargin = "0px"): [(el: T | null) => void, boolean] {
+  const [el, setEl] = useState<T | null>(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([entry]) => setInView(Boolean(entry?.isIntersecting)), { rootMargin });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [el, rootMargin]);
+  return [setEl, inView];
+}
+
+/** The big "Download all" link: the whole pack as one ZIP. Same gate, tracking and download as ever; `placement` only labels the extra spot. */
+export function DownloadAllLink({ runId, ready, className, placement }: { runId: string; ready: number; className?: string; placement?: string }) {
   const gate = useDownloadGate();
+  return (
+    <Button asChild size="lg" className={className}>
+      <a href={`/api/ads/runs/${runId}/download`} onClick={(e) => {
+        if (gate.locked) {
+          e.preventDefault();
+          return gate.open();
+        }
+        track("ad_downloaded", { run_id: runId, scope: "all", ready, ...(placement ? { placement } : {}) });
+        notifyAdDownloaded(runId);
+      }}>
+        <Download /> Download all
+      </a>
+    </Button>
+  );
+}
+
+/**
+ * Phones: "Download all" pinned to the bottom while the ads are on screen (not while the top button is, and not once the
+ * grid has scrolled past, so it never covers what comes after). `stacked` = another fixed bar already sits at the bottom
+ * (the buy bar): ride just above it instead of over it. Hidden off phones (the top button is always in view there).
+ */
+export function StickyDownloadBar({ runId, ready, visible, stacked = false }: { runId: string; ready: number; visible: boolean; stacked?: boolean }) {
+  return (
+    <div
+      role="region"
+      aria-label="Download your ads"
+      aria-hidden={!visible}
+      data-testid="sticky-download"
+      className={cn(
+        "fixed inset-x-0 z-30 border-t bg-background/95 px-3 pt-3 shadow-lg backdrop-blur transition duration-200 md:hidden",
+        stacked ? "bottom-[calc(3.25rem+max(0.75rem,env(safe-area-inset-bottom)))] pb-3" : "bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+        visible ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-full opacity-0",
+      )}
+    >
+      <DownloadAllLink runId={runId} ready={ready} placement="sticky_bar" className="h-12 w-full text-base" />
+    </div>
+  );
+}
+
+/** One quiet row for the optional "set these up in your own ad account" tools. Draws nothing unless one of them is on for this account. */
+function RunTheseAds({ runId, adIds }: { runId: string; adIds: string[] }) {
+  const google = useGoogleStatus(runId);
+  return (
+    <section className="hidden space-y-3 rounded-2xl border bg-card/40 p-4 has-[button:enabled]:block" aria-labelledby="run-ads-title">
+      <div className="space-y-1">
+        <h3 id="run-ads-title" className="text-sm font-semibold">Run these ads</h3>
+        <p className="text-sm text-muted-foreground">Want to set them up in your own ad account? Nothing goes live until you turn it on.</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <MetaPublishDialog runId={runId} />
+        {google.status?.available ? <GooglePublishDialog runId={runId} adIds={adIds} /> : null}
+      </div>
+    </section>
+  );
+}
+
+export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPack = false, offerReady = true, unlockAvailable = false, lockedUpsell = true, openEditAdId = null, stickyStacked = false }: { run: RunView; offerOpen?: boolean; remainingMs?: number | null; unlockPack?: boolean; offerReady?: boolean; unlockAvailable?: boolean; lockedUpsell?: boolean; openEditAdId?: string | null; /** Another fixed bar (the buy bar) sits at the bottom of phones: the Download all bar rides above it. */ stickyStacked?: boolean }) {
+  const ratios = RATIOS.filter((r) => run.ratios.includes(r));
   const [ratio, setRatio] = useState<Ratio>(ratios.includes("4:5") ? "4:5" : (ratios[0] ?? "4:5"));
   // Trial bonus ads (locked or unlocked) live in their own section; without them everything below is unchanged.
   const bonusAds = run.ads.filter((a) => a.bonusKind).sort((a, b) => a.index - b.index);
@@ -34,8 +108,13 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
   const bonus: BonusSummary | null = run.bonus ?? null;
   const ready = mainAds.filter((a) => a.status === "ready").length;
   // "Download all" needs at least one ad with a file (ads being re-created have none yet).
-  const downloadable = run.ads.some((a) => a.status === "ready" && !a.locked && a.assets.length > 0);
+  const downloadableAds = downloadableCount(run.ads);
+  const downloadable = downloadableAds > 0;
   const restoring = run.restoring ?? 0;
+  // Ads a customer can open right now (locked ones are counted in their own sections).
+  const readyOpen = mainAds.filter((a) => a.status === "ready" && !a.locked).length;
+  const [topRef, topInView] = useInView<HTMLDivElement>();
+  const [gridRef, gridInView] = useInView<HTMLDivElement>("0px 0px -96px 0px");
   // Monthly fresh-ad runs (kind "nurture") hold only their locked fresh ad: no main pack to count.
   const freshOnly = bonusAds.length > 0 && bonusAds.every((a) => a.bonusKind === "fresh");
   const total = freshOnly ? mainAds.length : run.staticCount + run.motionCount;
@@ -54,39 +133,31 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
   return (
     <FeatureProvider runId={run.id}>
     <section className="space-y-8">
-      <div className="glass-float z-20 flex flex-col gap-3 rounded-2xl p-4 sm:sticky sm:top-16 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-2">
-          <h2 className="text-xl font-semibold tracking-tight">{done ? "Your ads" : "Building your ads"}</h2>
-          {total > 0 && <div className="flex items-center gap-3" aria-live="polite">
-            <Progress value={total ? (ready / total) * 100 : 0} className="h-1.5 w-28" />
-            <p className="text-sm tabular-nums text-muted-foreground">{ready} of {total} ready</p>
-          </div>}
+      <div className="glass-float z-20 space-y-3 rounded-2xl p-4 sm:sticky sm:top-16" data-testid="pack-hero">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-2">
+            <h2 className="text-xl font-semibold tracking-tight">{packHeadline({ done, ready: readyOpen })}</h2>
+            {!done && total > 0 && <div className="flex items-center gap-3" aria-live="polite">
+              <Progress value={total ? (ready / total) * 100 : 0} className="h-1.5 w-28" />
+              <p className="text-sm tabular-nums text-muted-foreground">{buildingLine(ready, total)}</p>
+            </div>}
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {ratios.length > 1 && (
+              <Tabs value={ratio} onValueChange={(v) => setRatio(v as Ratio)}>
+                <TabsList>
+                  {ratios.map((r) => <TabsTrigger key={r} value={r}>{ratioLabel(r)}</TabsTrigger>)}
+                </TabsList>
+              </Tabs>
+            )}
+            {downloadable && (
+              <div ref={topRef} className="w-full sm:w-auto">
+                <DownloadAllLink runId={run.id} ready={ready} className="h-12 w-full text-base sm:min-w-48" />
+              </div>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!freshOnly && <FirstAdTimer confirmedAt={run.confirmedAt} firstAdAt={run.firstAdAt} />}
-          {ratios.length > 1 && (
-            <Tabs value={ratio} onValueChange={(v) => setRatio(v as Ratio)}>
-              <TabsList>
-                {ratios.map((r) => <TabsTrigger key={r} value={r}>{r}</TabsTrigger>)}
-              </TabsList>
-            </Tabs>
-          )}
-          {done && <MetaPublishDialog runId={run.id} />}
-          {done && <GooglePublishDialog runId={run.id} adIds={live.filter((a) => a.status === "ready").map((a) => a.id)} />}
-          <Button asChild disabled={!downloadable}>
-            <a href={downloadable ? `/api/ads/runs/${run.id}/download` : undefined} aria-disabled={!downloadable} onClick={(e) => {
-              if (!downloadable) return;
-              if (gate.locked) {
-                e.preventDefault();
-                return gate.open();
-              }
-              track("ad_downloaded", { run_id: run.id, scope: "all", ready });
-              notifyAdDownloaded(run.id);
-            }}>
-              <Download /> Download all
-            </a>
-          </Button>
-        </div>
+        {["completed", "partial"].includes(run.status) && ready > 0 && <p className="text-sm"><a href="#launch-guide" className="text-primary underline-offset-4 hover:underline">How to run these on Facebook</a></p>}
       </div>
       {restoring > 0 && (
         <div role="status" className="flex items-start gap-3 rounded-2xl border bg-primary/5 p-4 text-sm">
@@ -98,22 +169,26 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
         </div>
       )}
       {done && <GoogleRunPanel runId={run.id} />}
-      {run.status === "failed" && <p className="text-sm text-destructive">{run.error ?? "This run failed. Unused credits were refunded."}</p>}
-      {groups.map(([level, ads]) => (
-        <div key={level} className="space-y-4">
-          <AwarenessGroupHeader level={level} count={ads.length} />
-          <div className="grid items-start gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
-            {ads.map((ad) => <AdCard key={ad.id} ad={ad} ratio={ratio} runId={run.id} autoOpenEdit={ad.id === openEditAdId} />)}
-          </div>
+      {run.status === "failed" && <p className="text-sm text-destructive">{run.error ?? "We couldn't finish your ads. Unused credits were refunded."}</p>}
+      {groups.length > 0 && (
+        <div ref={gridRef} className="space-y-8">
+          {groups.map(([level, ads]) => (
+            <div key={level} className="space-y-4">
+              <AwarenessGroupHeader level={level} count={ads.length} />
+              <div className="grid grid-cols-2 items-start gap-x-3 gap-y-5 sm:gap-x-5 sm:gap-y-6 lg:grid-cols-3">
+                {ads.map((ad) => <AdCard key={ad.id} ad={ad} ratio={ratio} runId={run.id} autoOpenEdit={ad.id === openEditAdId} />)}
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
       {offerReady && <LockedPackSection runId={run.id} ads={packLocked} unlockAvailable={unlockAvailable} freeAds={run.freeAds} upsellLine={lockedUpsell} />}
       <BonusSection runId={run.id} ads={bonusAds} bonus={bonus} ratio={ratio} offerOpen={offerOpen} remainingMs={remainingMs} unlockPack={unlockPack} offerReady={offerReady} />
       {!done && missing > 0 && (
         <div className="space-y-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Still planning · {missing}</p>
-          <div className="grid items-start gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: missing }, (_, i) => <AdSkeletonCard key={`s${i}`} ratio={ratio} label="Planning…" />)}
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">On the way · {missing}</p>
+          <div className="grid grid-cols-2 items-start gap-x-3 gap-y-5 sm:gap-x-5 sm:gap-y-6 lg:grid-cols-3">
+            {Array.from({ length: missing }, (_, i) => <AdSkeletonCard key={`s${i}`} ratio={ratio} label="Making this ad…" />)}
           </div>
         </div>
       )}
@@ -124,6 +199,8 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{failed.map((ad) => <AdFailedCard key={ad.id} ad={ad} />)}</div>
         </div>
       )}
+      {done && ready > 0 && <RunTheseAds runId={run.id} adIds={live.filter((a) => a.status === "ready").map((a) => a.id)} />}
+      {showStickyDownload({ status: run.status, downloadable: downloadableAds }) && <StickyDownloadBar runId={run.id} ready={ready} visible={gridInView && !topInView} stacked={stickyStacked} />}
     </section>
     </FeatureProvider>
   );

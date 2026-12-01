@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Info, Loader2, Save } from "lucide-react";
+import { ArrowLeft, ArrowRight, Info, Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,21 +10,31 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useAdBrand } from "@/hooks/useAdBrand";
-import { changedFields, editedKeys, isHex, PROOF_KINDS, toBrandForm, type BrandForm, type ProofKind } from "@/lib/ads/brand-form";
+import { changedFields, editedKeys, isHex, PROOF_KINDS, rebaseDraft, toBrandForm, type BrandForm, type ProofKind } from "@/lib/ads/brand-form";
 import type { BrandDetail } from "@/lib/ads/brand-view";
-import { AdsApiError, postJson } from "@/lib/ads/run-client";
+import { AdsApiError, postJson, savePendingRun } from "@/lib/ads/run-client";
+import { startHref } from "@/lib/ads/url-submit";
 import { BrandAvatar } from "./brand-avatar";
 import { BrandColorEditor } from "./brand-color-editor";
 import { BrandEditorSection } from "./brand-editor-section";
 import { BrandFieldLabel } from "./brand-field-label";
 import { BrandFontEditor } from "./brand-font-editor";
 import { BrandSourcedListEditor, type SourcedRow } from "./brand-sourced-list-editor";
+import { RefreshBrandButton } from "./refresh-brand-button";
 
 const proofKind = (k: string | undefined): ProofKind => PROOF_KINDS.find((p) => p === k) ?? "other";
 
-function Editor({ brand, onSaved }: { brand: BrandDetail; onSaved: (b: BrandDetail) => void }) {
+function Editor({ brand, onSaved, onRefreshed }: { brand: BrandDetail; onSaved: (b: BrandDetail) => void; onRefreshed: () => void }) {
   const saved = useMemo(() => toBrandForm(brand), [brand]);
   const [draft, setDraft] = useState<BrandForm>(saved);
+  // A refresh from the website can land while the form is open: parts they have not touched take the new values, what they typed stays.
+  const prevSaved = useRef(saved);
+  useEffect(() => {
+    if (prevSaved.current === saved) return;
+    const prev = prevSaved.current;
+    prevSaved.current = saved;
+    setDraft((d) => rebaseDraft(prev, d, saved));
+  }, [saved]);
   const [saving, setSaving] = useState(false);
   const edited = editedKeys(brand);
   const changes = changedFields(saved, draft);
@@ -56,6 +66,7 @@ function Editor({ brand, onSaved }: { brand: BrandDetail; onSaved: (b: BrandDeta
           <a href={brand.url} target="_blank" rel="noopener noreferrer" className="text-sm text-muted-foreground hover:text-primary">{brand.domain}</a>
         </div>
       </div>
+      <RefreshBrandButton brandId={brand.id} domain={brand.domain} lastReadAt={brand.lastReadAt} checkOnMount onUpdated={onRefreshed} />
 
       <div className="glass-subtle flex gap-3 rounded-xl p-4 text-sm">
         <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
@@ -79,7 +90,7 @@ function Editor({ brand, onSaved }: { brand: BrandDetail; onSaved: (b: BrandDeta
               <BrandFontEditor fonts={draft.fonts} onChange={(v) => set("fonts", v)} />
             </div>
             <div className="space-y-2">
-              <BrandFieldLabel edited={false} help="Taken from your website. Update the logo on your site and start a new run to refresh it.">Logo</BrandFieldLabel>
+              <BrandFieldLabel edited={false} help="Taken from your website. Changed your logo? Use Update from my website at the top of this page.">Logo</BrandFieldLabel>
               <BrandAvatar name={brand.name ?? brand.domain} logoUrl={brand.logoUrl} size="lg" />
             </div>
           </BrandEditorSection>
@@ -126,6 +137,17 @@ function Editor({ brand, onSaved }: { brand: BrandDetail; onSaved: (b: BrandDeta
           </BrandEditorSection>
       </div>
 
+      <div className="glass-subtle flex flex-col gap-3 rounded-2xl p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold">Ready to make ads for {brand.domain}?</h2>
+          <p className="text-sm text-muted-foreground">We&apos;ll use what is saved here.</p>
+        </div>
+        <Button asChild className="w-full sm:w-auto">
+          {/* Saved first, as the home form does: the start page reads a saved request before the address in the link. */}
+          <Link href={startHref(brand.url, "auto", true)} onClick={() => savePendingRun({ url: brand.url, goal: "auto" })}>Make ads for this website <ArrowRight aria-hidden /></Link>
+        </Button>
+      </div>
+
       <div className={cn("glass-float sticky bottom-3 z-30 rounded-2xl sm:bottom-4", !dirty && !invalid && "hidden")}>
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <p className="text-sm text-muted-foreground" aria-live="polite">
@@ -153,7 +175,7 @@ export function BrandProfileEditor({ id }: { id: string }) {
       ) : !data ? (
         <div className="grid gap-6 lg:grid-cols-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-72 rounded-2xl" />)}</div>
       ) : (
-        <Editor key={data.updatedAt} brand={data} onSaved={(b) => void mutate(b, { revalidate: false })} />
+        <Editor key={data.id} brand={data} onSaved={(b) => void mutate(b, { revalidate: false })} onRefreshed={() => void mutate()} />
       )}
     </div>
   );

@@ -158,3 +158,18 @@ export function OfferBuyBar({ runId, offer, line }: { runId: string; offer: Live
     </>
   );
 }
+
+/**
+ * The ONE small plans link under a free pack that is selling the $9 unlock: the pack page asks for one thing at a time, and
+ * anyone who wants monthly ads can still find the plans (and Cyber Week's yearly price) on the pricing page.
+ */
+export function PlansLink({ runId }: { runId: string }) {
+  return (
+    <p className="text-center text-sm text-muted-foreground">
+      Want fresh ads every week?{" "}
+      <Link href="/ads/pricing" className="font-medium text-foreground underline underline-offset-4" onClick={() => postOfferEvent("offer_clicked", { placement: "trial_done", runId, offer: "plans_link" })}>
+        See the monthly plans
+      </Link>
+    </p>
+  );
+}

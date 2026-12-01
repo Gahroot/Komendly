@@ -1,16 +1,25 @@
 // Plain-language copy for /ads (shared by client components; no server imports).
+import { UNLOCK_PACK } from "./billing-config";
 import type { AdGoalValue, Awareness } from "./contracts";
 
 export const AWARENESS_INFO: Record<Awareness, { label: string; explain: string }> = {
-  unaware: { label: "Unaware", explain: "Doesn't know they have the problem yet. Lead with a story or surprising truth." },
-  problem_aware: { label: "Problem aware", explain: "Feels the pain but doesn't know solutions exist. Name the pain in their words." },
-  solution_aware: { label: "Solution aware", explain: "Knows solutions exist, not that yours is best. Show why your approach wins." },
-  product_aware: { label: "Product aware", explain: "Knows you, isn't convinced. Answer objections with proof." },
-  most_aware: { label: "Most aware", explain: "Ready to buy. Give them the offer and a reason to act now." },
+  unaware: { label: "Catches attention", explain: "For people who aren't thinking about this yet. Starts with a story or a surprising fact." },
+  problem_aware: { label: "Names the problem", explain: "For people who feel the problem but don't know there's a fix. Says it in their words." },
+  solution_aware: { label: "Shows why you're better", explain: "For people comparing options. Shows why your way works best." },
+  product_aware: { label: "Answers doubts", explain: "For people who know you but aren't sure yet. Answers their worries with proof." },
+  most_aware: { label: "Ready to buy", explain: "For people who are ready to buy. Gives the offer and a reason to act." },
 };
 
+/** Ad sizes in plain words (keys are the internal ratios). */
+export const RATIO_LABELS: Record<string, string> = { "4:5": "Feed", "1:1": "Square", "9:16": "Stories" };
+export const ratioLabel = (r: string): string => (RATIO_LABELS[r] ? `${RATIO_LABELS[r]} (${r})` : r);
+
+/** The one label for the $9 unlock, on every surface of the pack page (card, button, locked tiles). */
+export const UNLOCK_PRICE_LABEL = `$${UNLOCK_PACK.priceCents / 100}`;
+export const UNLOCK_BUTTON_LABEL = `Unlock for ${UNLOCK_PRICE_LABEL}`;
+
 export const GOAL_LABELS: Record<AdGoalValue, string> = {
-  auto: "Let the agent decide",
+  auto: "Let Ozzy choose",
   leads: "Leads",
   sales: "Sales",
   awareness: "Awareness",

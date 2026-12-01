@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AWARENESS_LEVELS, CREDIT_COST, RATIOS, type Awareness, type Ratio } from "@/lib/ads/contracts";
 import { AdsApiError, postJson } from "@/lib/ads/run-client";
-import { AWARENESS_INFO } from "@/lib/ads/run-labels";
+import { AWARENESS_INFO, ratioLabel } from "@/lib/ads/run-labels";
 
 function toggle<T>(list: T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
@@ -48,7 +48,7 @@ export function GenerateMoreForm({ url, brandProfileId }: { url: string; brandPr
     <Card id="generate-more" className="scroll-mt-24 bg-card/70 backdrop-blur">
       <CardHeader>
         <CardTitle>Generate more</CardTitle>
-        <CardDescription>Uses your saved brand profile, so there&apos;s no review step.</CardDescription>
+        <CardDescription>Uses what we already know about your business, so there&apos;s nothing to check first.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="max-w-40 space-y-2">
@@ -56,7 +56,7 @@ export function GenerateMoreForm({ url, brandProfileId }: { url: string; brandPr
           <Input id="count" type="number" min={1} max={50} value={count} onChange={(e) => setCount(Math.max(0, Math.min(50, Number(e.target.value) || 0)))} />
         </div>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Awareness levels</legend>
+          <legend className="text-sm font-medium">What the ads should say</legend>
           <div className="grid gap-2 md:grid-cols-2">
             {AWARENESS_LEVELS.map((l) => (
               <label key={l} className="flex cursor-pointer gap-3 rounded-lg border p-3 text-sm has-[:checked]:border-primary">
@@ -70,11 +70,11 @@ export function GenerateMoreForm({ url, brandProfileId }: { url: string; brandPr
           </div>
         </fieldset>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Ratios</legend>
+          <legend className="text-sm font-medium">Sizes</legend>
           <div className="flex flex-wrap gap-2">
             {RATIOS.map((r) => (
               <Button key={r} type="button" size="sm" variant={ratios.includes(r) ? "default" : "outline"} aria-pressed={ratios.includes(r)} onClick={() => setRatios(toggle(ratios, r))}>
-                {r}
+                {ratioLabel(r)}
               </Button>
             ))}
           </div>
@@ -86,7 +86,7 @@ export function GenerateMoreForm({ url, brandProfileId }: { url: string; brandPr
       </CardContent>
       <CardFooter className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {count} ads × {ratios.length} {ratios.length === 1 ? "ratio" : "ratios"}{motion ? " + animated" : ""} = <span className="font-medium text-foreground">{cost} credits</span>
+          {count} ads × {ratios.length} {ratios.length === 1 ? "size" : "sizes"}{motion ? " + animated" : ""} = <span className="font-medium text-foreground">{cost} credits</span>
         </p>
         <div className="flex gap-2">
           {needCredits && <Button asChild variant="outline"><Link href="/ads/billing">Top up</Link></Button>}

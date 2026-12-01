@@ -15,9 +15,14 @@ import { User, Mail, Loader2, Check, AlertCircle } from "lucide-react";
 import { useUser } from "@/hooks/useUser";
 import { PageHeader } from "@/components/page-header";
 import { FIRST_VIDEO_OFFER } from "@/lib/first-video-offer";
+import { useAdsWorkspace } from "@/hooks/useAdsWorkspace";
+import { getPlan, planDisplayName, usageMeter } from "@/lib/ads/billing-config";
+import { billingHomeHref } from "@/lib/ads/plan-checkout";
+import Link from "next/link";
 
 export default function SettingsPage() {
   const { user, isLoading: userLoading, refresh } = useUser();
+  const { data: ads, error: adsError } = useAdsWorkspace();
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -57,6 +62,11 @@ export default function SettingsPage() {
       setSaving(false);
     }
   };
+
+  // Testimonial fields only for people who really have a testimonial plan or bought testimonial videos; an ads-only customer never sees "Plan: None".
+  const testimonialPlan = ["starter", "pro", "enterprise"].includes(user?.plan ?? "");
+  const showTestimonials = (user?.subscriptionStatus === "active" && testimonialPlan) || (user?.bonusMinutes ?? 0) > 0;
+  const billingHref = billingHomeHref({ paidOzzyPlan: Boolean(ads?.isPaid), legacyTestimonialPlan: showTestimonials && testimonialPlan, testimonialMinutes: user?.bonusMinutes ?? 0 });
 
   if (userLoading) {
     return (
@@ -151,27 +161,33 @@ export default function SettingsPage() {
       <Card >
         <CardHeader>
           <CardTitle className="text-foreground">Account Information</CardTitle>
-          <CardDescription>Your account details</CardDescription>
+          <CardDescription>Your plan and credits</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex justify-between items-center">
-            <span className="text-muted-foreground">Plan</span>
-            <span className="text-foreground font-semibold capitalize">
-              {user?.subscriptionStatus === "active" ? user.plan : (user?.bonusMinutes ?? 0) > 0 ? FIRST_VIDEO_OFFER.name : "None"}
-            </span>
+          <div className="flex justify-between items-center gap-4">
+            <span className="text-muted-foreground">Ozzy plan</span>
+            <span className="text-foreground font-semibold text-right">{ads ? (ads.isPaid ? (getPlan(ads.plan) ? planDisplayName(getPlan(ads.plan)!) : "Paid plan") : "Free trial") : adsError ? "Open Billing to see it" : "…"}</span>
           </div>
-          <div className="flex justify-between items-center">
-            <span className="text-muted-foreground">Account Status</span>
-            <span
-              className={`font-semibold ${
-                user?.subscriptionStatus === "active"
-                  ? "text-[var(--success)]"
-                  : "text-muted-foreground"
-              }`}
-            >
-              {user?.subscriptionStatus || "Inactive"}
-            </span>
+          <div className="flex justify-between items-center gap-4">
+            <span className="text-muted-foreground">{ads && usageMeter(ads.plan, ads.balance) ? "Usage this month" : "Credits left"}</span>
+            <span className="text-foreground font-semibold tabular-nums text-right">{ads ? (usageMeter(ads.plan, ads.balance)?.label ?? ads.balance) : "…"}</span>
           </div>
+          {showTestimonials && (
+            <>
+              <div className="flex justify-between items-center gap-4">
+                <span className="text-muted-foreground">Testimonial videos plan</span>
+                <span className="text-foreground font-semibold capitalize text-right">
+                  {user?.subscriptionStatus === "active" && testimonialPlan ? user.plan : FIRST_VIDEO_OFFER.name}
+                </span>
+              </div>
+              <div className="flex justify-between items-center gap-4">
+                <span className="text-muted-foreground">Testimonial videos status</span>
+                <span className={`font-semibold ${user?.subscriptionStatus === "active" ? "text-[var(--success)]" : "text-muted-foreground"}`}>
+                  {user?.subscriptionStatus === "active" && testimonialPlan ? "Active" : "One-time purchase"}
+                </span>
+              </div>
+            </>
+          )}
           <div className="flex justify-between items-center">
             <span className="text-muted-foreground">Member Since</span>
             <span className="text-foreground">
@@ -184,6 +200,9 @@ export default function SettingsPage() {
                 : "-"}
             </span>
           </div>
+          <Link href={billingHref} className="inline-flex h-11 items-center text-sm font-medium text-[var(--studio-gold)] underline-offset-4 hover:underline">
+            See your plan and billing
+          </Link>
         </CardContent>
       </Card>
     </div>

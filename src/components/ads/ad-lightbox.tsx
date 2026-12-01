@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Ratio } from "@/lib/ads/contracts";
 import type { AdView } from "@/lib/ads/run-types";
 import { notifyAdDownloaded } from "@/lib/ads/offer-session";
+import { ratioLabel } from "@/lib/ads/run-labels";
 import { AdMedia } from "./ad-media";
 import { useDownloadGate } from "./download-gate";
 import { AwarenessBadge } from "./awareness-badge";
@@ -30,7 +31,7 @@ export function AdLightbox({ ad, initialRatio, open, onOpenChange, onEdit }: { a
           <AwarenessBadge level={ad.awareness} />
           {!isMotion && ratios.length > 1 && (
             <Tabs value={ratio} onValueChange={(v) => setRatio(v as Ratio)}>
-              <TabsList>{ratios.map((r) => <TabsTrigger key={r} value={r}>{r}</TabsTrigger>)}</TabsList>
+              <TabsList>{ratios.map((r) => <TabsTrigger key={r} value={r}>{ratioLabel(r)}</TabsTrigger>)}</TabsList>
             </Tabs>
           )}
         </div>
@@ -47,7 +48,7 @@ export function AdLightbox({ ad, initialRatio, open, onOpenChange, onEdit }: { a
                 return gate.open();
               }
               notifyAdDownloaded(undefined);
-            }}><Download /> Download {isMotion ? "MP4" : asset.ratio}</a>
+            }}><Download /> Download {isMotion ? "video" : ratioLabel(asset.ratio)}</a>
           </Button>
         )}
         {onEdit && !isMotion && (

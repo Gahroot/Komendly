@@ -75,6 +75,14 @@ export function trialOfferStage(args: { trialUnpaid: boolean; readyAds: number; 
   return args.bonusLocked && args.unlockAvailable ? "unlock_pack" : "none";
 }
 
+/**
+ * One ask at a time on a finished free pack: while the $9 unlock is on sale it is THE offer (beside the locked ads); plans shrink to
+ * one small link and no sales modal or fixed buy bar opens. Right after buying it, only the thank-you shows.
+ */
+export function singleOfferMode(a: { trialUnpaid: boolean; done: boolean; unlockNow: boolean; justUnlocked: boolean }): boolean {
+  return a.trialUnpaid && a.done && a.unlockNow && !a.justUnlocked;
+}
+
 /** What a freelancer would conservatively charge per ad, in USD (the /free-ads page cites $15-60 per static; motion costs most). */
 export const FREELANCER_PRICE_USD = { static: 35, motion: 150 } as const;
 

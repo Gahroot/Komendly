@@ -55,3 +55,15 @@ export function isHex(value: string): boolean {
 export function editedKeys(b: BrandDetail): Set<string> {
   return new Set(Object.keys(b.userEdited as Obj));
 }
+
+/**
+ * The saved profile changed under an open editor (a refresh from the website landed): take the new saved value for every part the
+ * person has not touched, and keep what they have typed. Without this their unsaved edit would be saved over the refreshed part.
+ */
+export function rebaseDraft(prevSaved: BrandForm, draft: BrandForm, nextSaved: BrandForm): BrandForm {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(draft) as (keyof BrandForm)[]) {
+    out[key] = JSON.stringify(draft[key]) === JSON.stringify(prevSaved[key]) ? nextSaved[key] : draft[key];
+  }
+  return out as unknown as BrandForm;
+}
