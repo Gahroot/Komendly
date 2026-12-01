@@ -3,7 +3,7 @@ title: "Best AI Ad Generator (2026): Picks & Free Trial"
 slug: "best-ai-ad-generator-small-business"
 description: "Compare AI ad generators for small businesses by format, budget and editing time. Try Komendly: 10 static ads + 1 animated ad, no card required."
 date: 2026-11-09
-updated: 2026-11-27
+updated: 2026-12-01
 author: "Nolan Grout"
 type: "listicle"
 tags:
@@ -46,7 +46,7 @@ faq:
   - q: "How should I calculate cost per usable ad?"
     a: "Add subscription costs, extra generation charges and the value of your editing time, then divide by the number of distinct creatives you approve. Track size variations separately so resizing one concept does not inflate your count."
   - q: "Does Komendly publish ads to Meta?"
-    a: "Komendly offers Meta publishing set up with you on Growth Autopilot. Its ad sizes are 4:5, 1:1 and 9:16. See [pricing](/pricing) for plan details."
+    a: "Komendly makes the ads, and you post them yourself in Meta Ads Manager. Its ad sizes are 4:5, 1:1 and 9:16. See [pricing](/pricing) for plan details."
 sources:
   - id: 1
     title: "AdCreative.ai: Product Features, Pricing and Credit FAQ"
@@ -228,7 +228,7 @@ Add the criterion scores for a total out of 16. Use that total as a decision aid
 
 Komendly turns a website URL into on-brand, ready-to-run ad creatives through Ozzy, its AI ad wizard. It supports 4:5, 1:1, and 9:16, with ads for all 5 awareness stages: unaware, problem aware, solution aware, product aware, and most aware.
 
-**Pro:** The website-to-ad workflow matches this specific production job. **Con:** Meta publishing set up with you requires Growth Autopilot, so account for that when choosing a plan.
+**Pro:** The website-to-ad workflow matches this specific production job. **Con:** Komendly doesn't publish to Meta for you: you post the ads yourself in Meta Ads Manager.
 
 See [Komendly pricing](/pricing) for current plans and pricing. Compare the plan cost with the distinct creatives you approve in your own test, and choose according to the work you need to produce next.
 

@@ -3,7 +3,7 @@ title: "Icon Alternatives: AI Ad Software or Done-for-You UGC?"
 slug: "icon-alternatives"
 description: "Compare Icon alternatives for website-based ads, AI avatar videos, and human UGC. Find the right production workflow, pricing, and free trial."
 date: 2026-11-15
-updated: 2026-11-15
+updated: 2026-12-01
 author: "Nolan Grout"
 type: "alternatives"
 tags:
@@ -182,7 +182,7 @@ Choose Komendly when your starting asset is a website and your immediate goal is
 
 **Pros:** Website-based static and animated creation matches a clear small-business brief. You can try 10 static ads + 1 animated ad, no card required.
 
-**Cons:** Meta publishing set up with you requires Growth Autopilot. If that is essential to your workflow, include the appropriate plan in your decision.
+**Cons:** Komendly doesn't publish to Meta for you: you post the ads yourself in Meta Ads Manager. If direct publishing is essential to your workflow, weigh that before choosing.
 
 **Best-for verdict:** My first recommendation for a founder who has a website, a clear offer, and a need for static and animated ads. For a commissioned shoot, I would choose a human-production service instead.
 

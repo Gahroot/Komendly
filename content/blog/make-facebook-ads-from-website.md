@@ -3,7 +3,7 @@ title: "How to Make Facebook Ads From Website URLs"
 slug: "make-facebook-ads-from-website"
 description: "Learn how to make facebook ads from website content: choose an offer, extract copy and visuals, and create ads manually or with an AI URL generator."
 date: 2026-11-10
-updated: 2026-11-10
+updated: 2026-12-01
 author: "Nolan Grout"
 type: "question"
 tags:
@@ -36,7 +36,7 @@ faq:
   - q: "Can I make Facebook ad creatives from my website for free?"
     a: "Komendly offers 10 static ads + 1 animated ad, no card required. One trial per website/device/network."
   - q: "Does generating an ad mean it has been published?"
-    a: "Treat creative generation and campaign publication as separate steps. Review your creative and campaign settings before launch. Komendly offers Meta publishing set up with you on Growth Autopilot."
+    a: "Treat creative generation and campaign publication as separate steps. Review your creative and campaign settings before launch. Komendly makes the ads, and you post them yourself in Meta Ads Manager."
 sources:
   - id: 1
     title: "Getting started with Meta Ads Manager"
@@ -156,7 +156,7 @@ For AI-generated imagery, keep a record of the original assets and review how th
 
 Use Meta Ads Manager for campaign setup and reporting.[^1] Before launch, decide what result you want, who the offer is for and what budget you are prepared to spend. Keep those decisions alongside your creative brief.
 
-Komendly offers Meta publishing set up with you on Growth Autopilot; see [pricing](/pricing) when choosing a plan.
+Komendly makes the ads, and you post them yourself in Meta Ads Manager; see [pricing](/pricing) when choosing a plan.
 
 If you run a local trade, browse [ad examples by industry](/ad-examples), such as [plumbing ad examples](/ad-examples/plumbers) and [HVAC ad examples](/ad-examples/hvac), to see what to put in your first ad.
 
