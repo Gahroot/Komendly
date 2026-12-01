@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { markDeliveredAssets, unbrandedFree } from "./viral-branding";
+import { brandingFor, markDeliveredAssets, unbrandedFree } from "./viral-branding";
 
 describe("viral branding health", () => {
   it("counts delivered free statics that should carry the mark but don't", () => {
@@ -62,5 +62,12 @@ describe("mark after QC", () => {
     f.setBrief({ branding: { required: false, applied: false, code: "ab12cd34" } });
     expect(await markDeliveredAssets(f.db, f.storage, "ad1")).toBe(0);
     expect(f.puts()).toBe(0);
+  });
+});
+
+describe("brandingFor", () => {
+  it("never requires the mark, for any workspace (no watermarks)", async () => {
+    const db = { adsWorkspace: { findUnique: async () => { throw new Error("no lookup needed"); } } } as never;
+    expect(await brandingFor(db, { id: "cmabcdEFGH12345678", workspaceId: "w1" })).toEqual({ required: false, code: "12345678" });
   });
 });

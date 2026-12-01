@@ -13,7 +13,6 @@ import { adsErrorResponse, AdsHttpError, requireWorkspaceMember } from "@/lib/ad
 import { systemEnabled } from "@/lib/growth/systems";
 import { agencyEnabled, isAgencyWorkspace } from "@/lib/customer-intel/agency-server";
 import { exportFileName, weekKey } from "@/lib/customer-intel/agency";
-import { MADE_WITH_CTA, madeWithCtaUrl, shouldBrand, VIRAL_KEY } from "@/lib/growth/viral-branding";
 
 /** Browsers (the "Download all" link, the email) get the pack page back instead of a raw JSON error. */
 function wantsHtml(request: Request): boolean {
@@ -66,15 +65,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       throw new AdsHttpError(404, "no_assets", "No finished ads to download yet.");
     }
     const signal = request.signal;
-    // viral_branding: free downloads carry the share CTA (paid workspaces don't, unless they kept the mark).
-    const removeBranding = (await prisma.adsBrandingSetting.findUnique({ where: { workspaceId: workspace.id }, select: { removeBranding: true } }).catch(() => null))?.removeBranding ?? null;
-    const madeWith = shouldBrand({ systemOn: await systemEnabled(prisma, VIRAL_KEY), workspace, removeBranding })
-      ? `Made with Komendly.\n${MADE_WITH_CTA}: ${madeWithCtaUrl("download", id)}\n`
-      : null;
     async function* entries() {
       const brand = (run.extraction as { brandName?: string } | null)?.brandName ?? domainOf(run.url);
       yield { name: "ad-text.txt", input: adTextFile(brand, perAd.map((p) => ({ files: p.files.map((f) => f.name), headline: p.ad.headline, body: p.ad.body, cta: p.ad.cta }))) };
-      if (madeWith) yield { name: "made-with-komendly.txt", input: madeWith };
       const missing: Array<(typeof files)[number] & { error: unknown }> = [];
       for (const file of files) {
         let input: ReadableStream<Uint8Array> | null = null;

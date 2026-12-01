@@ -48,7 +48,7 @@ export const FREE_TOOLS: readonly FreeTool[] = [
     slug: "ad-maker", name: "Free ad maker", group: "make", ai: false,
     description: "Paste your website and get 10 ready-to-run image ads plus an animated ad for Facebook and Instagram, made from your own brand, photos and offers. Free, no watermark, no card.",
     blurb: "Paste your website, get 10 finished image ads and an animated one, free and without watermark.",
-    faq: [{ q: "Do I need design skills?", a: "No. Paste a link; the layouts, sizes and text are done for you, and you can edit before you download." }],
+    faq: [{ q: "Do I need design skills?", a: "No. Paste a link; the layouts, sizes and text are done for you." }],
   },
   {
     slug: "ad-copy-generator", name: "Ad copy generator", group: "write", ai: true,

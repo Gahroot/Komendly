@@ -35,7 +35,7 @@ const COMMON_FAQ = {
 };
 
 const agencyPlan = `The Agency plan is ${AGENCY_PRICE}/month: it covers your client brands, includes weekly fresh ads and 4 gift packs a month to pitch new clients.`;
-const markLine = "On a paid workspace the \"Made with Komendly\" mark is off by default, so client files go out without it. (There is no custom-logo or full white-label option yet.)";
+const markLine = "Client files go out clean: no Komendly watermark or mark on any ad. (There is no custom-logo or full white-label option yet.)";
 const partnerLine = `The partner program is separate and by application: ${PARTNER_TERMS.commissionPct}% of what referred clients pay for ${PARTNER_TERMS.commissionMonths} months, paid after the ${PARTNER_TERMS.refundWindowDays}-day refund window.`;
 
 export const AUDIENCES: Audience[] = [

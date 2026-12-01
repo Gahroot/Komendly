@@ -51,13 +51,12 @@ export function isPaidForBranding(ws: BrandingDecisionInput["workspace"], now: D
 }
 
 /**
- * Should new output get the "Made with Komendly" mark? Free/trial (and gift/nurture runs of free workspaces): always.
- * Paid: never by default; only if they explicitly set removeBranding = false (opted to keep it).
+ * Should new output get the "Made with Komendly" mark? NEVER (owner decision 1 Dec 2026: no watermarks on any ad,
+ * free or paid; the free-ad pages already promise "no watermark"). Kept as a function so every caller stays one-line
+ * simple and a test pins the rule; the mark short link (/m/<code>) stays alive for images already out in the wild.
  */
-export function shouldBrand(i: BrandingDecisionInput, now: Date = new Date()): boolean {
-  if (!i.systemOn) return false;
-  if (!isPaidForBranding(i.workspace, now)) return true;
-  return i.removeBranding === false;
+export function shouldBrand(_i: BrandingDecisionInput, _now: Date = new Date()): boolean {
+  return false;
 }
 
 /** Referrer is another site (or none) = a visit brought in by a share, not internal navigation. */

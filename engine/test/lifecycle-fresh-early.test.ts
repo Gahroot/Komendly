@@ -43,7 +43,7 @@ describe("early fresh ad email (fresh_m1)", () => {
 
   it("the new ad leads the email (the copy says it is above the text)", async () => {
     const { d, mails } = deps("2026-12-02T18:00:00Z");
-    d.db.adAsset.findFirst = async () => ({ id: "p1", expiresAt: null });
+    (d.db.adAsset as { findFirst: unknown }).findFirst = async () => ({ id: "p1", expiresAt: null });
     await sendLifecycleEmail(d, cand, "fresh_m1", { dryRun: false, nurture });
     const html = mails[0]!.html;
     expect(html.indexOf("/api/ads/email-img/")).toBeGreaterThan(-1);

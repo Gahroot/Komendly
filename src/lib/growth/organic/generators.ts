@@ -93,10 +93,10 @@ export const GENERATORS: readonly GeneratorPage[] = [
     steps: ["Paste your homepage link.", "Check the brand card. Fix any color later in the app.", "Copy a draft, or sign up free for the 10 finished ads."],
     faq: [
       { q: "Is there a free ad maker with no sign-up?", a: "The preview is. You see your brand and 3 drafts with no account. To download the 10 finished ads you make a free account. We say that up front." },
-      { q: "Do I need design skills?", a: "No. You paste a link. Ozzy picks the layout, sizes and words. You can edit any ad before you download it." },
+      { q: "Do I need design skills?", a: "No. You paste a link. Ozzy picks the layout, sizes and words. Ozzy picks the layout, sizes and words for you." },
       { q: "What if the tool reads my site wrong?", a: "Try your homepage. If a color or the logo is off, you can change it in the app before Ozzy makes the ads." },
       { q: "What does it cost after the free ads?", a: "Nothing, unless you pick a plan. You keep your 10 ads either way." },
-      { q: "Is there a watermark on the free ads?", a: "Not today. The 10 free ads download clean. If we ever add a small \"Made with Komendly\" tag to free ads, it goes in a corner, and paid plans never have it." },
+      { q: "Is there a watermark on the free ads?", a: "No. The 10 free ads download clean, with no watermark and no Komendly mark, and paid ads are clean too." },
     ],
     howMade: "We wrote this page by hand. The tool reads one page of your site and asks our AI for 3 drafts. If the AI is busy, it builds drafts from your own words. A person checked the copy on this page.",
     related: ["facebook-ad-generator", "website-to-ads", "ad-templates"],

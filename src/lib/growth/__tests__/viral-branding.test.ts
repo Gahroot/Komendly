@@ -6,17 +6,12 @@ const paid = { adsPlan: "starter", subscriptionStatus: "active" };
 const now = new Date("2026-11-18T12:00:00Z");
 
 describe("viral branding decision", () => {
-  it("brands free output, never when the kill switch is off", () => {
-    expect(shouldBrand({ systemOn: true, workspace: free, removeBranding: null }, now)).toBe(true);
-    expect(shouldBrand({ systemOn: true, workspace: free, removeBranding: true }, now)).toBe(true);
-    expect(shouldBrand({ systemOn: false, workspace: free, removeBranding: null }, now)).toBe(false);
-  });
-  it("paid workspaces get no mark unless they opt to keep it", () => {
-    expect(shouldBrand({ systemOn: true, workspace: paid, removeBranding: null }, now)).toBe(false);
-    expect(shouldBrand({ systemOn: true, workspace: paid, removeBranding: true }, now)).toBe(false);
-    expect(shouldBrand({ systemOn: true, workspace: paid, removeBranding: false }, now)).toBe(true);
-    expect(shouldBrand({ systemOn: true, workspace: { ...paid, suspendedAt: now }, removeBranding: null }, now)).toBe(true);
-    expect(shouldBrand({ systemOn: true, workspace: { ...free, unlimitedUntil: new Date("2026-11-20") }, removeBranding: null }, now)).toBe(false);
+  it("never marks any output (owner decision 1 Dec 2026: no watermarks, free or paid)", () => {
+    for (const workspace of [free, paid, { ...paid, suspendedAt: now }, { ...free, unlimitedUntil: new Date("2026-11-20") }]) {
+      for (const removeBranding of [null, true, false]) {
+        for (const systemOn of [true, false]) expect(shouldBrand({ systemOn, workspace, removeBranding }, now)).toBe(false);
+      }
+    }
   });
 });
 

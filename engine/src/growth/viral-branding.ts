@@ -1,6 +1,6 @@
 // System #4 viral_branding (engine side): per-render mark decision + hourly health/attribution loop.
 import { recordSystemRun, systemEnabled } from "../../../src/lib/growth/systems";
-import { markCode, shouldBrand, VIRAL_KEY } from "../../../src/lib/growth/viral-branding";
+import { markCode, VIRAL_KEY } from "../../../src/lib/growth/viral-branding";
 import type { Db } from "../db";
 import type { Prisma } from "@prisma/client";
 import { errMsg, log } from "../log";
@@ -40,17 +40,9 @@ export async function markDeliveredAssets(db: MarkDb, storage: MarkStorage, adId
 
 export interface BrandingPlan { required: boolean; code: string }
 
-/** Decide whether a new static render of this run gets the "Made with Komendly" mark. Fails safe to "mark" for free workspaces. */
-export async function brandingFor(db: Db, run: { id: string; workspaceId: string }, now: Date = new Date()): Promise<BrandingPlan> {
-  const code = markCode(run.id);
-  const systemOn = await systemEnabled(db, VIRAL_KEY);
-  if (!systemOn) return { required: false, code };
-  const [ws, setting] = await Promise.all([
-    db.adsWorkspace.findUnique({ where: { id: run.workspaceId }, select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true, unlimitedUntil: true } }),
-    db.adsBrandingSetting.findUnique({ where: { workspaceId: run.workspaceId }, select: { removeBranding: true } }).catch(() => null),
-  ]);
-  if (!ws) return { required: false, code };
-  return { required: shouldBrand({ systemOn, workspace: ws, removeBranding: setting?.removeBranding ?? null }, now), code };
+/** Static renders never get the "Made with Komendly" mark (owner decision 1 Dec 2026). The code stays so old rows read the same. */
+export async function brandingFor(_db: Db, run: { id: string; workspaceId: string }, _now: Date = new Date()): Promise<BrandingPlan> {
+  return { required: false, code: markCode(run.id) };
 }
 
 type BriefBranding = { required?: boolean; applied?: boolean } | undefined;
