@@ -28,14 +28,10 @@ const same = (a: string | null | undefined, b: string | null | undefined) => (a 
 
 export type PatchResult = { ok: true; patch: AdEditPatch } | { ok: false; error: string } | { ok: "empty" };
 
-/** Only what differs from the ad as it is now. `empty` = nothing to apply yet; `ok:false` = something to fix first (plain words). */
-export function patchFromForm(o: Pick<EditOptionsView, "spec">, f: EditForm): PatchResult {
+/** Everything that differs from the ad as it is now (no limit checks). Shared by the patch and the tab dots so they can't disagree. */
+function diffOf(o: Pick<EditOptionsView, "spec">, f: EditForm): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   const headline = f.headline.trim();
-  if (!headline) return { ok: false, error: "Add a headline. It can't be empty." };
-  if (headline.length > EDIT_LIMITS.headline) return { ok: false, error: `Shorten the headline to ${EDIT_LIMITS.headline} characters or fewer.` };
-  if (f.body.trim().length > EDIT_LIMITS.body) return { ok: false, error: `Shorten the body text to ${EDIT_LIMITS.body} characters or fewer.` };
-  if (f.cta.trim().length > EDIT_LIMITS.cta) return { ok: false, error: `Shorten the button text to ${EDIT_LIMITS.cta} characters or fewer.` };
   if (!same(headline, o.spec.headline)) patch.headline = headline;
   if (!same(f.body, o.spec.body)) patch.body = f.body.trim() || null;
   if (!same(f.cta, o.spec.cta)) patch.cta = f.cta.trim() || null;
@@ -46,9 +42,38 @@ export function patchFromForm(o: Pick<EditOptionsView, "spec">, f: EditForm): Pa
   const hadPhoto = o.spec.imageKeys.length > 0;
   if (f.photo.mode === "pick" && !(o.spec.imageKeys.length === 1 && o.spec.imageKeys[0] === f.photo.key)) patch.imageKey = f.photo.key;
   if (f.photo.mode === "none" && hadPhoto) patch.imageKey = null;
+  return patch;
+}
+
+/** Only what differs from the ad as it is now. `empty` = nothing to apply yet; `ok:false` = something to fix first (plain words). */
+export function patchFromForm(o: Pick<EditOptionsView, "spec">, f: EditForm): PatchResult {
+  const headline = f.headline.trim();
+  if (!headline) return { ok: false, error: "Add a headline. It can't be empty." };
+  if (headline.length > EDIT_LIMITS.headline) return { ok: false, error: `Shorten the headline to ${EDIT_LIMITS.headline} characters or fewer.` };
+  if (f.body.trim().length > EDIT_LIMITS.body) return { ok: false, error: `Shorten the body text to ${EDIT_LIMITS.body} characters or fewer.` };
+  if (f.cta.trim().length > EDIT_LIMITS.cta) return { ok: false, error: `Shorten the button text to ${EDIT_LIMITS.cta} characters or fewer.` };
+  const patch = diffOf(o, f);
   if (Object.keys(patch).length === 0) return { ok: "empty" };
   const parsed = AdEditPatchSchema.safeParse(patch);
   return parsed.success ? { ok: true, patch: parsed.data } : { ok: false, error: "Check your changes and try again." };
+}
+
+/** The four groups of controls, in the order the panel shows them. Plain words, no jargon. */
+export const EDIT_TABS = [
+  { id: "words", label: "Words" },
+  { id: "look", label: "Look" },
+  { id: "photo", label: "Photo & logo" },
+  { id: "ask", label: "Ask Ozzy" },
+] as const;
+export type EditTab = (typeof EDIT_TABS)[number]["id"];
+
+const TAB_OF_FIELD: Record<string, EditTab> = { headline: "words", body: "words", cta: "words", layout: "look", accent: "look", theme: "look", imageKey: "photo", logo: "photo" };
+
+/** Which tabs hold an unsaved change (drives the small dot on a tab). "Ask Ozzy" has no controls of its own, so it never has one. */
+export function touchedTabs(o: Pick<EditOptionsView, "spec">, f: EditForm): Record<EditTab, boolean> {
+  const out: Record<EditTab, boolean> = { words: false, look: false, photo: false, ask: false };
+  for (const key of Object.keys(diffOf(o, f))) out[TAB_OF_FIELD[key] ?? "words"] = true;
+  return out;
 }
 
 /** Fill the form from a patch (a chat proposal). Fields the patch doesn't mention keep what the customer already typed. */

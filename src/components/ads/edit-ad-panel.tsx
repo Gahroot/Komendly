@@ -1,18 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import useSWR from "swr";
-import { Check, Download, Loader2, RotateCcw, Undo2 } from "lucide-react";
+import { Check, Download, Loader2, Lock, RotateCcw, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Ratio } from "@/lib/ads/contracts";
 import { AdsApiError } from "@/lib/ads/run-client";
 import type { AdView, AdAssetView } from "@/lib/ads/run-types";
 import { EDIT_ERROR_TEXT, type AdEditPatch } from "@/lib/ads/edit-contract";
 import { editOptionsUrl, fetchEditJob, fetchEditOptions, refreshRunViews, startEdit, startUndo, uploadEditPhoto } from "@/lib/ads/edit-client";
-import { applyPatchToForm, formFromOptions, patchFromForm, POLL_INTERVAL_MS, pollDecision, precheckUpload, summaryOf, type EditForm } from "@/lib/ads/edit-panel-logic";
+import { applyPatchToForm, EDIT_TABS, formFromOptions, patchFromForm, POLL_INTERVAL_MS, pollDecision, precheckUpload, summaryOf, touchedTabs, type EditForm, type EditTab } from "@/lib/ads/edit-panel-logic";
 import { EDIT_IMAGE_LIMITS, type EditAssetView, type EditJobStatusView, type EditOptionsView } from "@/lib/ads/edit-view";
 import { AdMedia } from "./ad-media";
 import { ColourFields, LayoutPicker, LogoField, PhotoPicker, WordsFields, type UploadedPhoto } from "./edit-ad-fields";
@@ -62,6 +63,7 @@ export function LockedBanner({ workspaceId, adId }: { workspaceId: string; adId:
 export function EditAdPanel({ ad, ratio, open, onOpenChange }: { ad: AdView; ratio: Ratio; open: boolean; onOpenChange: (open: boolean) => void }) {
   const dirtyRef = useRef(false);
   const busyRef = useRef(false);
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   const guard = (next: boolean) => {
     if (!next && dirtyRef.current && !busyRef.current && !window.confirm("Close without saving your changes?")) return;
     onOpenChange(next);
@@ -71,17 +73,20 @@ export function EditAdPanel({ ad, ratio, open, onOpenChange }: { ad: AdView; rat
       <DialogContent
         className="top-0 left-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[92dvh] sm:w-full sm:max-w-5xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl"
       >
-        <div className="border-b px-5 py-4 pr-12">
-          <DialogTitle>Edit this ad</DialogTitle>
-          <DialogDescription className="mt-1 line-clamp-1">{ad.headline}</DialogDescription>
+        <div className="flex items-start justify-between gap-2 border-b px-5 py-3 pr-12 sm:py-4">
+          <div className="min-w-0">
+            <DialogTitle>Edit this ad</DialogTitle>
+            <DialogDescription className="mt-0.5 line-clamp-1">{ad.headline}</DialogDescription>
+          </div>
+          <div ref={setActionsSlot} className="flex shrink-0 items-center gap-1" />
         </div>
-        <PanelBody ad={ad} initialRatio={ratio} dirtyRef={dirtyRef} busyRef={busyRef} onClose={() => onOpenChange(false)} />
+        <PanelBody ad={ad} initialRatio={ratio} dirtyRef={dirtyRef} busyRef={busyRef} actionsSlot={actionsSlot} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function PanelBody({ ad, initialRatio, dirtyRef, busyRef, onClose }: { ad: AdView; initialRatio: Ratio; dirtyRef: React.RefObject<boolean>; busyRef: React.RefObject<boolean>; onClose: () => void }) {
+function PanelBody({ ad, initialRatio, dirtyRef, busyRef, actionsSlot, onClose }: { ad: AdView; initialRatio: Ratio; dirtyRef: React.RefObject<boolean>; busyRef: React.RefObject<boolean>; actionsSlot: HTMLElement | null; onClose: () => void }) {
   const { data: options, error: loadError, mutate: reload } = useSWR<EditOptionsView>(editOptionsUrl(ad.id), () => fetchEditOptions(ad.id), { revalidateOnFocus: false, shouldRetryOnError: false });
   // Only what the customer touched; everything else reads from the ad as it is now. Cleared after a change lands.
   const [overlay, setOverlay] = useState<Partial<EditForm>>({});
@@ -92,6 +97,7 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, onClose }: { ad: AdVie
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [fallbackAd, setFallbackAd] = useState<EditJobStatusView["ad"] | null>(null);
+  const [tab, setTab] = useState<EditTab>("words");
   const alive = useRef(true);
   const watching = useRef(0);
   const objectUrls = useRef<string[]>([]);
@@ -213,7 +219,7 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, onClose }: { ad: AdVie
   const ratios = [...new Set(images.map((a) => a.ratio))];
   const asset = (images.find((a) => a.ratio === ratio) ?? images[0]) as AdAssetView | undefined;
   const preview = asset ? (
-    <div className="relative mx-auto w-full" style={{ maxWidth: `calc(58dvh * ${asset.width} / ${asset.height})` }}>
+    <div className="relative mx-auto w-full max-w-[calc(30dvh*var(--ad-ratio))] md:max-w-[calc(58dvh*var(--ad-ratio))]" style={{ "--ad-ratio": asset.width / asset.height } as React.CSSProperties}>
       <AdMedia asset={asset} alt={ad.headline} className="rounded-xl border" />
       {working && (
         <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-xl bg-background/70 text-sm font-medium backdrop-blur-[2px]">
@@ -254,51 +260,90 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, onClose }: { ad: AdVie
   const wantsPhoto = options.layouts.find((l) => l.id === layoutNow)?.photo === true;
   const hasPhoto = form.photo.mode === "pick" || (form.photo.mode === "keep" && options.spec.imageKeys.length > 0);
   const canApply = !locked && !working && result.ok === true;
+  const touched = touchedTabs(options, form);
+  const savedAndClean = phase.kind === "done" && result.ok === "empty" && Boolean(asset);
+  const startOver = () => { setOverlay({}); setProposal(null); setPhase({ kind: "idle" }); };
 
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <div className="grid gap-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          <div className="space-y-3 md:sticky md:top-0 md:self-start">
-            {ratios.length > 1 && (
-              <Tabs value={asset?.ratio ?? ratio} onValueChange={(v) => setRatio(v as Ratio)} className="items-center">
-                <TabsList aria-label="Ad size">{ratios.map((r) => <TabsTrigger key={r} value={r}>{r}</TabsTrigger>)}</TabsList>
-              </Tabs>
-            )}
-            {preview}
-          </div>
-          <div className="space-y-5">
-            {locked && <LockedBanner workspaceId={options.workspaceId} adId={ad.id} />}
-            <EditChatBox
-              adId={ad.id}
-              current={{ headline: form.headline, body: form.body.trim() || null, cta: form.cta.trim() || null, layout: layoutNow ?? "automatic" }}
-              disabled={locked || working}
-              onProposal={onProposal}
-            />
-            <fieldset disabled={locked || working} aria-disabled={locked || working} className={`space-y-5 border-0 p-0 ${locked ? "opacity-60" : ""}`}>
+      {!locked && actionsSlot && createPortal(
+        <>
+          <Button type="button" variant="ghost" size="sm" disabled={working || !options.history.canUndo} title="Undo your last saved change" onClick={() => void begin(() => startUndo(ad.id), "undo")}>
+            <Undo2 aria-hidden /> Undo
+          </Button>
+          <Button type="button" variant="ghost" size="sm" disabled={working || result.ok === "empty"} title="Clear what you've changed and go back to the saved ad" onClick={startOver}>
+            <RotateCcw aria-hidden /> Start over
+          </Button>
+        </>,
+        actionsSlot,
+      )}
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setTab(v as EditTab)}
+        className="min-h-0 flex-1 gap-0 overflow-hidden md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:grid-rows-[minmax(0,1fr)] md:gap-6 md:px-5 md:py-4"
+      >
+        <div className="shrink-0 space-y-2 px-5 pt-3 md:self-start md:p-0">
+          {ratios.length > 1 && (
+            <Tabs value={asset?.ratio ?? ratio} onValueChange={(v) => setRatio(v as Ratio)} className="items-center">
+              <TabsList aria-label="Ad size">{ratios.map((r) => <TabsTrigger key={r} value={r}>{r}</TabsTrigger>)}</TabsList>
+            </Tabs>
+          )}
+          {preview}
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col pt-3 md:pt-0">
+          <TabsList aria-label="What to change" className="mx-5 grid h-auto w-auto grid-cols-4 md:mx-0">
+            {EDIT_TABS.map((t) => (
+              <TabsTrigger key={t.id} value={t.id} className="relative h-10 flex-none px-1 text-[13px] sm:text-sm">
+                {t.label}
+                {(t.id === "ask" ? proposal !== null : touched[t.id]) && (
+                  <>
+                    <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary" />
+                    <span className="sr-only">(has a change)</span>
+                  </>
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pt-4 pb-4 md:px-0 md:pr-1">
+            {locked && <div id="edit-unlock"><LockedBanner workspaceId={options.workspaceId} adId={ad.id} /></div>}
+            <fieldset disabled={locked || working} aria-disabled={locked || working} className={`border-0 p-0 ${locked ? "opacity-60" : ""}`}>
               <legend className="sr-only">Change this ad</legend>
-              <WordsFields form={form} limits={options.limits} onChange={change} />
-              <LayoutPicker layouts={options.layouts} current={options.spec.layout} value={form.layout} onChange={(id) => change({ layout: id })} />
-              {wantsPhoto && !hasPhoto && <p className="-mt-3 text-xs text-muted-foreground">This layout looks best with a photo. Pick or upload one below.</p>}
-              <ColourFields accent={accent} brandColors={options.brand.colors} theme={theme} onAccent={(hex) => change({ accent: hex })} onTheme={(t) => change({ theme: t })} />
-              <LogoField show={showLogo} available={options.brand.hasLogo} onChange={(show) => change({ logo: show ? "show" : "hide" })} />
-              <PhotoPicker
-                photos={options.brand.photos}
-                uploads={uploads}
-                currentKeys={options.spec.imageKeys}
-                choice={form.photo}
-                busy={uploading}
-                error={uploadError}
-                onNone={() => change({ photo: { mode: "none" } })}
-                onPick={(key) => change({ photo: { mode: "pick", key } })}
-                onUpload={(f) => void onUpload(f)}
-              />
+              <TabsContent value="words" forceMount className="space-y-5 data-[state=inactive]:hidden">
+                <WordsFields form={form} limits={options.limits} onChange={change} />
+              </TabsContent>
+              <TabsContent value="look" forceMount className="space-y-6 data-[state=inactive]:hidden">
+                <ColourFields accent={accent} brandColors={options.brand.colors} theme={theme} onAccent={(hex) => change({ accent: hex })} onTheme={(t) => change({ theme: t })} />
+                <LayoutPicker layouts={options.layouts} current={options.spec.layout} value={form.layout} onChange={(id) => change({ layout: id })} />
+                {wantsPhoto && !hasPhoto && <p className="text-xs text-muted-foreground">This style looks best with a photo. Add one on the Photo &amp; logo tab.</p>}
+              </TabsContent>
+              <TabsContent value="photo" forceMount className="space-y-6 data-[state=inactive]:hidden">
+                <LogoField show={showLogo} available={options.brand.hasLogo} onChange={(show) => change({ logo: show ? "show" : "hide" })} />
+                <PhotoPicker
+                  photos={options.brand.photos}
+                  uploads={uploads}
+                  currentKeys={options.spec.imageKeys}
+                  choice={form.photo}
+                  busy={uploading}
+                  error={uploadError}
+                  onNone={() => change({ photo: { mode: "none" } })}
+                  onPick={(key) => change({ photo: { mode: "pick", key } })}
+                  onUpload={(f) => void onUpload(f)}
+                />
+              </TabsContent>
+              <TabsContent value="ask" forceMount className="data-[state=inactive]:hidden">
+                <EditChatBox
+                  adId={ad.id}
+                  current={{ headline: form.headline, body: form.body.trim() || null, cta: form.cta.trim() || null, layout: layoutNow ?? "automatic" }}
+                  disabled={locked || working}
+                  onProposal={onProposal}
+                />
+              </TabsContent>
             </fieldset>
           </div>
         </div>
-      </div>
-      <div className="space-y-2 border-t bg-background/80 px-5 py-3 backdrop-blur">
-        <div aria-live="polite" className="min-h-5 text-sm">
+      </Tabs>
+      <div className="flex flex-col gap-2 border-t bg-background px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div aria-live="polite" className="min-h-5 text-sm sm:min-w-0 sm:flex-1">
           {working && <p className="flex items-center gap-2 text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden /> Updating your ad...</p>}
           {phase.kind === "slow" && (
             <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
@@ -306,29 +351,24 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, onClose }: { ad: AdVie
               <Button size="sm" variant="outline" onClick={() => void watch(phase.jobId, phase.what)}>Check again</Button>
             </p>
           )}
-          {phase.kind === "done" && (
-            <div className="flex flex-wrap items-center gap-3">
-              <p className="flex items-center gap-2 text-foreground"><Check className="size-4 text-primary" aria-hidden /> {phase.what === "undo" ? "Done. Your last change is undone." : "Saved! Your ad is updated."}</p>
-              {asset && <Button asChild size="sm"><a href={asset.downloadUrl}><Download aria-hidden /> Download this ad</a></Button>}
-            </div>
-          )}
+          {phase.kind === "done" && <p className="flex items-center gap-2 text-foreground"><Check className="size-4 shrink-0 text-primary" aria-hidden /> {phase.what === "undo" ? "Done. Your last change is undone." : "Saved! Your ad is updated."}</p>}
           {phase.kind === "error" && <p role="alert" className="text-destructive">{phase.message}</p>}
           {phase.kind === "idle" && result.ok === false && <p role="alert" className="text-destructive">{result.error}</p>}
-          {phase.kind === "idle" && result.ok !== false && summary && <p className="text-muted-foreground"><span className="font-medium text-foreground">{proposal ? "Suggested change: " : "Your change: "}</span>{summary}{proposal ? " Happy with it? Press Save changes." : ""}</p>}
+          {phase.kind === "idle" && result.ok !== false && summary && <p className="line-clamp-3 text-muted-foreground"><span className="font-medium text-foreground">{proposal ? "Suggested change: " : "Your change: "}</span>{summary}{proposal ? " Happy with it? Press Save changes." : ""}</p>}
         </div>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" disabled={locked || working || !options.history.canUndo} onClick={() => void begin(() => startUndo(ad.id), "undo")}>
-              <Undo2 aria-hidden /> Undo last change
-            </Button>
-            <Button type="button" variant="ghost" disabled={working || result.ok === "empty"} onClick={() => { setOverlay({}); setProposal(null); setPhase({ kind: "idle" }); }}>
-              <RotateCcw aria-hidden /> Start over
-            </Button>
-          </div>
-          <Button type="button" disabled={!canApply} onClick={() => result.ok === true && void begin(() => startEdit(ad.id, result.patch, options.history.latestEditId), "edit")}>
+        {locked ? (
+          <Button type="button" className="h-11 w-full sm:h-10 sm:w-auto sm:min-w-44" onClick={() => document.getElementById("edit-unlock-options")?.scrollIntoView({ behavior: "smooth", block: "end" })}>
+            <Lock aria-hidden /> Unlock editing
+          </Button>
+        ) : savedAndClean && asset ? (
+          <Button asChild className="h-11 w-full sm:h-10 sm:w-auto sm:min-w-44">
+            <a href={asset.downloadUrl}><Download aria-hidden /> Download this ad</a>
+          </Button>
+        ) : (
+          <Button type="button" className="h-11 w-full sm:h-10 sm:w-auto sm:min-w-44" disabled={!canApply} onClick={() => result.ok === true && void begin(() => startEdit(ad.id, result.patch, options.history.latestEditId), "edit")}>
             {working ? <Loader2 className="animate-spin" aria-hidden /> : null} Save changes
           </Button>
-        </div>
+        )}
       </div>
     </>
   );

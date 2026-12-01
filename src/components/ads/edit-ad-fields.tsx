@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- presigned bucket URLs and local previews; next/image can't optimise them */
 import { useRef } from "react";
-import { ChevronDown, ImageOff, Loader2, Upload } from "lucide-react";
+import { ImageOff, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { counter, type EditForm } from "@/lib/ads/edit-panel-logic";
 import type { EditBrandPhoto, EditOptionsView, EditTheme } from "@/lib/ads/edit-view";
 
-const CHIP = "flex cursor-pointer items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
+const CHIP = "flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border bg-background px-3 py-2 text-sm font-medium transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
 
 function Counter({ text, limit }: { text: string; limit: number }) {
   const c = counter(text, limit);
@@ -48,16 +48,13 @@ export function WordsFields({ form, limits, onChange }: { form: EditForm; limits
   );
 }
 
-/** Small radio chips with plain layout names. */
+/** Radio chips with plain layout names, always visible (it lives on the Look tab, so it doesn't crowd the other controls). */
 export function LayoutPicker({ layouts, current, value, onChange }: { layouts: EditOptionsView["layouts"]; current: string | null; value: string | null; onChange: (id: string) => void }) {
   const selected = value ?? current;
   return (
-    <details className="group space-y-2 rounded-xl border p-3" open={Boolean(value) && value !== current}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-        <span>Try a different style <span className="font-normal text-muted-foreground">(now: {layouts.find((l) => l.id === current)?.name ?? "automatic"})</span></span>
-        <ChevronDown className="size-4 shrink-0 text-muted-foreground transition group-open:rotate-180" aria-hidden />
-      </summary>
-      <div className="flex flex-wrap gap-1.5 pt-2">
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium">Try a different style <span className="font-normal text-muted-foreground">(now: {layouts.find((l) => l.id === current)?.name ?? "automatic"})</span></legend>
+      <div className="flex flex-wrap gap-2 pt-1">
         {layouts.map((l) => (
           <label key={l.id} className={CHIP}>
             <input type="radio" name="edit-layout" value={l.id} checked={selected === l.id} onChange={() => onChange(l.id)} className="sr-only" />
@@ -68,7 +65,7 @@ export function LayoutPicker({ layouts, current, value, onChange }: { layouts: E
         ))}
       </div>
       {!selected && <p className="text-xs text-muted-foreground">This ad uses an automatic style. Pick one to change it.</p>}
-    </details>
+    </fieldset>
   );
 }
 
@@ -91,13 +88,13 @@ export function ColourFields({ accent, brandColors, theme, onAccent, onTheme }: 
       <div className="space-y-2">
         <Label htmlFor="edit-accent">Main colour</Label>
         <div className="flex flex-wrap items-center gap-2">
-          <input id="edit-accent" type="color" value={accent.toLowerCase()} onChange={(e) => onAccent(e.target.value.toUpperCase())} className="h-9 w-12 cursor-pointer rounded-md border bg-transparent p-1 disabled:cursor-not-allowed" />
+          <input id="edit-accent" type="color" value={accent.toLowerCase()} onChange={(e) => onAccent(e.target.value.toUpperCase())} className="h-10 w-14 cursor-pointer rounded-md border bg-transparent p-1 disabled:cursor-not-allowed" />
           <span className="text-xs tabular-nums text-muted-foreground">{accent.toUpperCase()}</span>
           {brandColors.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Your brand colours">
               {brandColors.map((c) => (
                 <button key={c.hex} type="button" onClick={() => onAccent(c.hex)} aria-label={`Use brand colour ${c.hex}`} aria-pressed={c.hex === accent.toUpperCase()} title={`${c.role} ${c.hex}`}
-                  className={`size-7 rounded-full border ring-offset-background transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed ${c.hex === accent.toUpperCase() ? "ring-2 ring-primary ring-offset-2" : ""}`}
+                  className={`size-9 rounded-full border ring-offset-background transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed ${c.hex === accent.toUpperCase() ? "ring-2 ring-primary ring-offset-2" : ""}`}
                   style={{ backgroundColor: c.hex }} />
               ))}
             </div>
@@ -150,7 +147,7 @@ export function PhotoPicker({ photos, uploads, currentKeys, choice, busy, error,
   const selectedKey = choice.mode === "pick" ? choice.key : choice.mode === "keep" ? (currentKeys[0] ?? null) : null;
   const noPhoto = choice.mode === "none" || (choice.mode === "keep" && currentKeys.length === 0);
   const tiles = [...uploads.map((u) => ({ key: u.key, url: u.url, label: "Your photo" })), ...photos.filter((p) => !uploads.some((u) => u.key === p.key)).map((p, i) => ({ key: p.key, url: p.url, label: `Brand photo ${i + 1}` }))];
-  const TILE = "relative flex size-16 cursor-pointer items-center justify-center overflow-hidden rounded-lg border bg-muted transition hover:border-primary/60 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
+  const TILE = "relative flex size-20 cursor-pointer items-center justify-center overflow-hidden rounded-lg border bg-muted transition hover:border-primary/60 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">Photo</legend>

@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AdEditPatchSchema } from "../edit-contract";
 import { EDIT_LIMITS, type EditOptionsView } from "../edit-view";
-import { POLL_INTERVAL_MS, POLL_MAX_MS, applyPatchToForm, counter, formFromOptions, patchFromForm, pollDecision, precheckUpload, showEditButton, summaryOf } from "../edit-panel-logic";
+import { EDIT_TABS, POLL_INTERVAL_MS, POLL_MAX_MS, applyPatchToForm, counter, formFromOptions, patchFromForm, pollDecision, precheckUpload, showEditButton, summaryOf, touchedTabs } from "../edit-panel-logic";
 
 const opts = (over: Partial<EditOptionsView["spec"]> = {}): Pick<EditOptionsView, "spec"> => ({
   spec: { headline: "Fresh bread daily", body: "Baked at 5am.", cta: "Order now", layout: "minimal_type", layoutName: "Plain words", imageKeys: [], overrides: { accent: null, theme: null, logo: null }, ...over },
@@ -115,5 +115,41 @@ describe("the flat-ad explainer's link target exists", () => {
     const anchor = /\/ads\/runs\/\$\{runId\}#([a-z-]+)/.exec(panel)?.[1];
     expect(anchor).toBe("generate-more");
     expect(card).toContain(`id="${anchor}"`);
+  });
+});
+
+describe("edit tabs", () => {
+  it("are four, in plain words, Words first", () => {
+    expect(EDIT_TABS.map((t) => t.label)).toEqual(["Words", "Look", "Photo & logo", "Ask Ozzy"]);
+    expect(EDIT_TABS[0].id).toBe("words");
+  });
+  it("show no dot while nothing changed", () => {
+    const o = opts();
+    expect(touchedTabs(o, formFromOptions(o))).toEqual({ words: false, look: false, photo: false, ask: false });
+  });
+  it("put a dot on the tab that holds each change", () => {
+    const o = opts();
+    const f = formFromOptions(o);
+    expect(touchedTabs(o, { ...f, headline: "Fresh bread, every day" })).toMatchObject({ words: true, look: false, photo: false });
+    expect(touchedTabs(o, { ...f, cta: "" })).toMatchObject({ words: true });
+    expect(touchedTabs(o, { ...f, accent: "#112233" })).toMatchObject({ words: false, look: true, photo: false });
+    expect(touchedTabs(o, { ...f, theme: "dark" })).toMatchObject({ look: true });
+    expect(touchedTabs(o, { ...f, layout: "big_quote_x" })).toMatchObject({ look: true });
+    expect(touchedTabs(o, { ...f, logo: "hide" })).toMatchObject({ photo: true, look: false });
+    expect(touchedTabs(o, { ...f, photo: { mode: "pick", key: "k1" } })).toMatchObject({ photo: true, words: false });
+  });
+  it("a value typed back to what it was is not a change", () => {
+    const o = opts();
+    const f = formFromOptions(o);
+    expect(touchedTabs(o, { ...f, headline: "  Fresh bread daily  " }).words).toBe(false);
+    expect(touchedTabs(o, { ...f, photo: { mode: "none" } }).photo).toBe(false); // no photo on the ad, none chosen
+  });
+  it("the dots and the saved patch always agree", () => {
+    const o = opts({ imageKeys: ["k0"] });
+    const f = { ...formFromOptions(o), body: "New body", photo: { mode: "none" } as const };
+    const r = patchFromForm(o, f);
+    expect(r.ok).toBe(true);
+    const t = touchedTabs(o, f);
+    expect(t).toMatchObject({ words: true, photo: true, look: false });
   });
 });

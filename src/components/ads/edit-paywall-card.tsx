@@ -35,7 +35,7 @@ export function EditPaywallCard({ workspaceId, adId, passForSale }: { workspaceI
         <h3 className="flex items-center gap-2 text-sm font-semibold"><Lock className="size-4 text-primary" aria-hidden /> Unlock editing for this ad</h3>
         <p className="text-sm text-muted-foreground">Change the words, the colours, the style and the photo of any ad. You can look around below; nothing is saved until you unlock it.</p>
       </div>
-      <div className={forSale ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
+      <div id="edit-unlock-options" className={forSale ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
         <div className="flex flex-col justify-between gap-3 rounded-xl border bg-background/60 p-3" data-testid="edit-option-plan">
           <div className="space-y-1">
             <p className="text-sm font-semibold">{AD_DEPARTMENT_DISPLAY_NAME}</p>
