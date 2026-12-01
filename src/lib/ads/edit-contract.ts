@@ -101,6 +101,43 @@ export function editModeOf(ad: { kind: string; status: string; visualBrief: unkn
   return vb.render?.path === "template" ? "live" : "redo";
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Style previews (job `style_previews`): small pictures of THIS ad in every other layout it can use, so the Look tab can show
+// real thumbnails instead of just names. Same engine renderer as an edit, no AI, and nothing about the ad is changed.
+
+export const STYLE_PREVIEW_JOB_TYPE = "style_previews" as const;
+/** Below paid renders and restores: a nice-to-have must never wait in front of, or delay, anything a customer is paying for. */
+export const STYLE_PREVIEW_JOB_PRIORITY = 90;
+/** A preview job older than this no longer blocks asking again (a lost worker must not stall the picker for good). */
+export const STYLE_PREVIEW_INFLIGHT_WINDOW_MS = 10 * 60 * 1000;
+/** Width in px of each stored thumbnail (JPEG, height follows the ad's ratio). */
+export const STYLE_PREVIEW_WIDTH = 360;
+
+export const StylePreviewPayloadSchema = z.object({
+  adId: z.string().min(1),
+  previewId: z.string().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/, "letters and digits only"),
+  requestedBy: z.string().min(1),
+});
+export type StylePreviewPayload = z.infer<typeof StylePreviewPayloadSchema>;
+export function buildStylePreviewPayload(i: { adId: string; previewId: string; requestedBy: string }): StylePreviewPayload {
+  return StylePreviewPayloadSchema.parse(i);
+}
+export function parseStylePreviewPayload(raw: unknown): StylePreviewPayload {
+  return StylePreviewPayloadSchema.parse(raw);
+}
+
+export const STYLE_PREVIEW_ERROR_TEXT = {
+  not_editable: "This ad can't be previewed in other styles.",
+  render_failed: "We couldn't make the previews this time.",
+} as const;
+
+/** AdJob.result of a finished `style_previews` job. `version` = the ad's editVersion the pictures were made from; `layouts[].key` = storage key of the JPEG. */
+export const StylePreviewResultSchema = z.union([
+  z.object({ ok: z.literal(true), previewId: z.string(), version: z.number().int(), ratio: z.string(), layouts: z.array(z.object({ id: z.string(), key: z.string() })) }),
+  z.object({ ok: z.literal(false), previewId: z.string(), code: z.enum(["not_editable", "render_failed"]), message: z.string() }),
+]);
+export type StylePreviewResult = z.infer<typeof StylePreviewResultSchema>;
+
 /** Plain-words summary of a patch for the "here's what I'll change" confirm line. Deterministic (no model text reaches the customer). */
 export function describePatch(patch: AdEditPatch, before?: { headline?: string; body?: string | null; cta?: string | null }): string {
   const parts: string[] = [];

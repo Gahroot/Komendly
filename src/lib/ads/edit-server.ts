@@ -4,9 +4,10 @@ import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { rateLimit } from "./abuse";
-import { buildEditJobPayload, EDIT_ERROR_TEXT, EDIT_JOB_TYPE, EditJobResultSchema, editModeOf, type AdEditPatch, type EditMode } from "./edit-contract";
+import { buildEditJobPayload, buildStylePreviewPayload, EDIT_ERROR_TEXT, EDIT_JOB_TYPE, EditJobResultSchema, editModeOf, STYLE_PREVIEW_INFLIGHT_WINDOW_MS, STYLE_PREVIEW_JOB_PRIORITY, STYLE_PREVIEW_JOB_TYPE, StylePreviewResultSchema, type AdEditPatch, type EditMode } from "./edit-contract";
 import { canEditAds } from "./edit-access";
-import { currentSpecFields, versionQuery, type EditAdSnapshot, type EditJobStatusView } from "./edit-view";
+import { currentSpecFields, versionQuery, type EditAdSnapshot, type EditJobStatusView, type StylePreviewsView } from "./edit-view";
+import { presignGet } from "./storage";
 import { PREVIEW_RATIO } from "./bonus-access";
 import { AdsHttpError, requireUser, requireWorkspaceMember } from "./workspace";
 
@@ -168,4 +169,79 @@ export function mapEditJob(job: JobRow): Pick<EditJobStatusView, "state" | "resu
   if (job.status === "running") return { state: "running" };
   if (job.status === "failed" && job.attempts < job.maxAttempts) return { state: "running" }; // waiting for an engine retry
   return { state: "failed", error: EDIT_ERROR_TEXT.render_failed };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Style previews (engine job `style_previews`): thumbnails of the ad in other layouts for the Look tab.
+
+/** Preview jobs per workspace per hour (each one is ~15 free renders on our engine, so this only stops a runaway client). */
+export const STYLE_PREVIEW_RATE = { limit: 24, windowSeconds: 3600 } as const;
+/** How long the pictures' signed links last (the panel re-asks while it is open). */
+const STYLE_PREVIEW_URL_SECONDS = 900;
+
+/** The ad's edit version (the engine bumps it on every edit and undo); previews are only shown for the version they were made from. */
+export function editVersionOf(visualBrief: unknown): number {
+  const v = (visualBrief as { editVersion?: unknown } | null)?.editVersion;
+  return typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+}
+
+type PreviewDb = Pick<Prisma.TransactionClient, "adJob">;
+
+/** The newest preview jobs of this ad (newest first), judged only by what the picker needs: version-matched pictures, or one still being made. */
+async function previewState(db: PreviewDb, ad: { id: string; visualBrief: unknown }, now = Date.now()): Promise<{ view: StylePreviewsView; keys: Array<{ layout: string; key: string }> }> {
+  const version = editVersionOf(ad.visualBrief);
+  const jobs = await db.adJob.findMany({
+    where: { adId: ad.id, type: STYLE_PREVIEW_JOB_TYPE },
+    orderBy: { createdAt: "desc" },
+    take: 6,
+    select: { id: true, status: true, attempts: true, maxAttempts: true, result: true, createdAt: true },
+  });
+  for (const j of jobs) {
+    const parsed = StylePreviewResultSchema.safeParse(j.result);
+    if (parsed.success && parsed.data.ok && parsed.data.version === version) {
+      return { view: { state: "ready", ratio: parsed.data.ratio, tiles: [] }, keys: parsed.data.layouts.map((l) => ({ layout: l.id, key: l.key })) };
+    }
+  }
+  const recent = (j: { createdAt: Date }) => now - j.createdAt.getTime() < STYLE_PREVIEW_INFLIGHT_WINDOW_MS;
+  const inFlight = jobs.find((j) => recent(j) && (j.status === "queued" || j.status === "running" || (j.status === "failed" && !StylePreviewResultSchema.safeParse(j.result).success && j.attempts < j.maxAttempts)));
+  if (inFlight) return { view: { state: "pending", tiles: [] }, keys: [] };
+  // The newest attempt ended badly a moment ago: don't hammer the engine, the picker keeps its plain names.
+  const newest = jobs[0];
+  const newestParsed = newest ? StylePreviewResultSchema.safeParse(newest.result) : null;
+  if (newest && recent(newest) && (newest.status === "failed" || (newestParsed?.success && !newestParsed.data.ok))) return { view: { state: "failed", tiles: [] }, keys: [] };
+  return { view: { state: "none", tiles: [] }, keys: [] };
+}
+
+async function withUrls(state: Awaited<ReturnType<typeof previewState>>): Promise<StylePreviewsView> {
+  if (state.view.state !== "ready") return state.view;
+  const tiles = await Promise.all(state.keys.map(async (k) => ({ layout: k.layout, url: await presignGet(k.key, { seconds: STYLE_PREVIEW_URL_SECONDS }) })));
+  return { ...state.view, tiles };
+}
+
+/** Where the previews stand for this ad as it is now. Never queues anything. */
+export async function stylePreviewsView(ad: { id: string; visualBrief: unknown }): Promise<StylePreviewsView> {
+  return withUrls(await previewState(prisma, ad));
+}
+
+/**
+ * The previews for this ad as it is now: ready ones come straight back; otherwise one job is queued (one in flight per ad,
+ * checked and inserted under an advisory lock, so two quick calls can't both queue) and `pending` comes back. Call again to follow it.
+ */
+export async function ensureStylePreviews(input: { ad: Pick<EditableAdRow, "id" | "runId" | "workspaceId" | "visualBrief">; userId: string }): Promise<StylePreviewsView> {
+  const { ad, userId } = input;
+  const first = await previewState(prisma, ad);
+  if (first.view.state !== "none") return withUrls(first);
+  if (!(await rateLimit(`ad_style_previews:${ad.workspaceId}`, STYLE_PREVIEW_RATE.limit, STYLE_PREVIEW_RATE.windowSeconds))) {
+    throw new AdsHttpError(429, "rate_limited", "That's a lot of previews in a short time. Try again in a little while.");
+  }
+  const payload = buildStylePreviewPayload({ adId: ad.id, previewId: newEditId(), requestedBy: userId });
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"style_previews:" + ad.id}))`;
+    const again = await previewState(tx, ad);
+    if (again.view.state !== "none") return;
+    await tx.adJob.create({
+      data: { type: STYLE_PREVIEW_JOB_TYPE, runId: ad.runId, adId: ad.id, workspaceId: ad.workspaceId, payload: payload as unknown as Prisma.InputJsonValue, priority: STYLE_PREVIEW_JOB_PRIORITY, maxAttempts: 2 },
+    });
+  });
+  return withUrls(await previewState(prisma, ad));
 }

@@ -29,8 +29,9 @@ import { TEAM_PAUSE_JOB } from "../../src/lib/ads/team/contracts";
 import { qcJob } from "./jobs/qc";
 import { renderJob } from "./jobs/render";
 import { editStaticJob } from "./jobs/edit";
-import { EDIT_JOB_TYPE } from "../../src/lib/ads/edit-contract";
+import { EDIT_JOB_TYPE, STYLE_PREVIEW_JOB_TYPE } from "../../src/lib/ads/edit-contract";
 import { convertFlatJob } from "./jobs/convert-flat";
+import { stylePreviewsJob } from "./jobs/style-previews";
 import { CONVERT_JOB_TYPE } from "../../src/lib/ads/convert-contract";
 import { bonusJob, onBonusTerminal } from "./jobs/bonus";
 import { bonusGenerateJob } from "./bonuses/job";
@@ -55,6 +56,7 @@ export const HANDLERS: Record<string, JobHandler> = {
   qc: qcJob,
   [EDIT_JOB_TYPE]: editStaticJob,
   [CONVERT_JOB_TYPE]: convertFlatJob,
+  [STYLE_PREVIEW_JOB_TYPE]: stylePreviewsJob,
   bonus: bonusJob,
   [BONUS_JOB_TYPE]: bonusGenerateJob,
   cleanup: cleanupJob,
@@ -78,7 +80,7 @@ export const HANDLERS: Record<string, JobHandler> = {
 export const AI_TYPES = ["extract", "plan", "render_static", "render_motion", "qc", "bonus", BONUS_JOB_TYPE, STUDIO_TURN_JOB_TYPE, COACH_JOB_TYPE, CONVERT_JOB_TYPE];
 // Testimonial jobs degrade to the free template without Codex, so they never wait on provider health.
 // edit_static re-renders from a stored layout spec with no AI call (like cleanup/publish it must run while the provider is down).
-export const NON_AI_TYPES = ["cleanup", EDIT_JOB_TYPE, "publish_meta", "activate_meta", "publish_google", "activate_google", "sync_google", TEAM_PAUSE_JOB, TESTIMONIAL_JOB_TYPE, TESTIMONIAL_RECOMMEND_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_INGEST_JOB_TYPE, STUDIO_CAPTURE_JOB_TYPE, REVIEW_QUOTE_JOB_TYPE];
+export const NON_AI_TYPES = ["cleanup", EDIT_JOB_TYPE, STYLE_PREVIEW_JOB_TYPE, "publish_meta", "activate_meta", "publish_google", "activate_google", "sync_google", TEAM_PAUSE_JOB, TESTIMONIAL_JOB_TYPE, TESTIMONIAL_RECOMMEND_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_INGEST_JOB_TYPE, STUDIO_CAPTURE_JOB_TYPE, REVIEW_QUOTE_JOB_TYPE];
 const START_TYPES = new Set(DEFAULT_FAIRNESS.start);
 
 export interface RunnerDeps {

@@ -12,9 +12,10 @@ import type { Ratio } from "@/lib/ads/contracts";
 import { AdsApiError } from "@/lib/ads/run-client";
 import type { AdView, AdAssetView } from "@/lib/ads/run-types";
 import { EDIT_ERROR_TEXT, type AdEditPatch } from "@/lib/ads/edit-contract";
-import { editOptionsUrl, fetchEditJob, fetchEditOptions, refreshRunViews, startEdit, startUndo, uploadEditPhoto } from "@/lib/ads/edit-client";
+import { editOptionsUrl, ensureStylePreviews, fetchEditJob, fetchEditOptions, refreshRunViews, startEdit, startUndo, uploadEditPhoto } from "@/lib/ads/edit-client";
+import { sendEditEvent } from "@/lib/ads/edit-events";
 import { applyPatchToForm, EDIT_TABS, formFromOptions, patchFromForm, POLL_INTERVAL_MS, pollDecision, precheckUpload, summaryOf, touchedTabs, type EditForm, type EditTab } from "@/lib/ads/edit-panel-logic";
-import { EDIT_IMAGE_LIMITS, type EditAssetView, type EditJobStatusView, type EditOptionsView } from "@/lib/ads/edit-view";
+import { EDIT_IMAGE_LIMITS, type EditAssetView, type EditJobStatusView, type EditOptionsView, type StylePreviewsView } from "@/lib/ads/edit-view";
 import { AdMedia } from "./ad-media";
 import { ColourFields, LayoutPicker, LogoField, PhotoPicker, WordsFields, type UploadedPhoto } from "./edit-ad-fields";
 import { EditChatBox } from "./edit-chat-box";
@@ -60,7 +61,7 @@ export function LockedBanner({ workspaceId, adId }: { workspaceId: string; adId:
 }
 
 /** Edit panel for one ad: full-screen sheet on phones, wide dialog on desktop. */
-export function EditAdPanel({ ad, ratio, open, onOpenChange }: { ad: AdView; ratio: Ratio; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function EditAdPanel({ ad, ratio, open, onOpenChange, source = "button" }: { ad: AdView; ratio: Ratio; open: boolean; onOpenChange: (open: boolean) => void; /** How it was opened (analytics only). */ source?: "button" | "purchase" }) {
   const dirtyRef = useRef(false);
   const busyRef = useRef(false);
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
@@ -80,13 +81,13 @@ export function EditAdPanel({ ad, ratio, open, onOpenChange }: { ad: AdView; rat
           </div>
           <div ref={setActionsSlot} className="flex shrink-0 items-center gap-1" />
         </div>
-        <PanelBody ad={ad} initialRatio={ratio} dirtyRef={dirtyRef} busyRef={busyRef} actionsSlot={actionsSlot} onClose={() => onOpenChange(false)} />
+        <PanelBody ad={ad} initialRatio={ratio} source={source} dirtyRef={dirtyRef} busyRef={busyRef} actionsSlot={actionsSlot} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function PanelBody({ ad, initialRatio, dirtyRef, busyRef, actionsSlot, onClose }: { ad: AdView; initialRatio: Ratio; dirtyRef: React.RefObject<boolean>; busyRef: React.RefObject<boolean>; actionsSlot: HTMLElement | null; onClose: () => void }) {
+function PanelBody({ ad, initialRatio, source, dirtyRef, busyRef, actionsSlot, onClose }: { ad: AdView; initialRatio: Ratio; source: "button" | "purchase"; dirtyRef: React.RefObject<boolean>; busyRef: React.RefObject<boolean>; actionsSlot: HTMLElement | null; onClose: () => void }) {
   const { data: options, error: loadError, mutate: reload } = useSWR<EditOptionsView>(editOptionsUrl(ad.id), () => fetchEditOptions(ad.id), { revalidateOnFocus: false, shouldRetryOnError: false });
   // Only what the customer touched; everything else reads from the ad as it is now. Cleared after a change lands.
   const [overlay, setOverlay] = useState<Partial<EditForm>>({});
@@ -98,6 +99,7 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, actionsSlot, onClose }
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [fallbackAd, setFallbackAd] = useState<EditJobStatusView["ad"] | null>(null);
   const [tab, setTab] = useState<EditTab>("words");
+  const sent = useRef<Set<string>>(new Set());
   const alive = useRef(true);
   const watching = useRef(0);
   const objectUrls = useRef<string[]>([]);
@@ -106,11 +108,42 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, actionsSlot, onClose }
   const result = options && form ? patchFromForm(options, form) : null;
   const working = phase.kind === "working";
   const locked = options ? !options.access.allowed : false;
+  // Pictures of this ad in the other styles (engine job, free render). Asked once the panel knows the customer can edit; asked
+  // again after every saved change or undo (the ad changed, so the old pictures no longer match). Followed every 2.5 s while being made.
+  const previewKey = options && !locked && options.editMode === "live" ? (["style-previews", ad.id, options.history.count, options.history.latestEditId ?? ""] as const) : null;
+  const previewPolls = useRef(0);
+  const previewKeyText = previewKey ? previewKey.join(":") : "";
+  useEffect(() => { previewPolls.current = 0; }, [previewKeyText]);
+  const { data: previews } = useSWR<StylePreviewsView>(previewKey, () => (++previewPolls.current > 48 ? Promise.resolve({ state: "failed", tiles: [] } as StylePreviewsView) : ensureStylePreviews(ad.id)), {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+    refreshInterval: (d) => (d?.state === "pending" ? 2500 : 0),
+  });
 
   useEffect(() => {
     dirtyRef.current = result !== null && result.ok !== "empty";
     busyRef.current = working;
   });
+  // Funnel beacons (once per panel open each): opened (we know by now if it is locked), and the first unsaved change.
+  useEffect(() => {
+    if (!options || sent.current.has("opened")) return;
+    sent.current.add("opened");
+    sendEditEvent(ad.id, { event: "edit_panel_opened", locked: !options.access.allowed, source });
+  }, [options, ad.id, source]);
+  useEffect(() => {
+    if (!options || !form || locked || sent.current.has("changed")) return;
+    const first = EDIT_TABS.find((t) => touchedTabs(options, form)[t.id]);
+    if (!first) return;
+    sent.current.add("changed");
+    sendEditEvent(ad.id, { event: "edit_changed", tab: first.id });
+  }, [options, form, locked, ad.id]);
+  const openTab = (next: EditTab) => {
+    setTab(next);
+    if (!sent.current.has(`tab:${next}`)) {
+      sent.current.add(`tab:${next}`);
+      sendEditEvent(ad.id, { event: "edit_tab_viewed", tab: next, ...(options ? { locked: !options.access.allowed } : {}) });
+    }
+  };
   useEffect(() => {
     alive.current = true;
     const urls = objectUrls.current;
@@ -279,7 +312,7 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, actionsSlot, onClose }
       )}
       <Tabs
         value={tab}
-        onValueChange={(v) => setTab(v as EditTab)}
+        onValueChange={(v) => openTab(v as EditTab)}
         className="min-h-0 flex-1 gap-0 overflow-hidden md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:grid-rows-[minmax(0,1fr)] md:gap-6 md:px-5 md:py-4"
       >
         <div className="shrink-0 space-y-2 px-5 pt-3 md:self-start md:p-0">
@@ -313,7 +346,13 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, actionsSlot, onClose }
               </TabsContent>
               <TabsContent value="look" forceMount className="space-y-6 data-[state=inactive]:hidden">
                 <ColourFields accent={accent} brandColors={options.brand.colors} theme={theme} onAccent={(hex) => change({ accent: hex })} onTheme={(t) => change({ theme: t })} />
-                <LayoutPicker layouts={options.layouts} current={options.spec.layout} value={form.layout} onChange={(id) => change({ layout: id })} />
+                <LayoutPicker
+                  layouts={options.layouts}
+                  current={options.spec.layout}
+                  value={form.layout}
+                  onChange={(id) => change({ layout: id })}
+                  {...(previewKey && previews?.state !== "failed" ? { previews: { ratio: previews?.ratio ?? "4:5", urls: previews?.state === "ready" ? Object.fromEntries(previews.tiles.map((t) => [t.layout, t.url])) : {}, currentUrl: previews?.state === "ready" && asset && asset.ratio === previews.ratio ? asset.previewUrl : null, pending: previews?.state !== "ready" } } : {})}
+                />
                 {wantsPhoto && !hasPhoto && <p className="text-xs text-muted-foreground">This style looks best with a photo. Add one on the Photo &amp; logo tab.</p>}
               </TabsContent>
               <TabsContent value="photo" forceMount className="space-y-6 data-[state=inactive]:hidden">
@@ -357,7 +396,7 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, actionsSlot, onClose }
           {phase.kind === "idle" && result.ok !== false && summary && <p className="line-clamp-3 text-muted-foreground"><span className="font-medium text-foreground">{proposal ? "Suggested change: " : "Your change: "}</span>{summary}{proposal ? " Happy with it? Press Save changes." : ""}</p>}
         </div>
         {locked ? (
-          <Button type="button" className="h-11 w-full sm:h-10 sm:w-auto sm:min-w-44" onClick={() => document.getElementById("edit-unlock-options")?.scrollIntoView({ behavior: "smooth", block: "end" })}>
+          <Button type="button" className="h-11 w-full sm:h-10 sm:w-auto sm:min-w-44" onClick={() => { sendEditEvent(ad.id, { event: "edit_unlock_clicked", where: "footer" }); document.getElementById("edit-unlock-options")?.scrollIntoView({ behavior: "smooth", block: "end" }); }}>
             <Lock aria-hidden /> Unlock editing
           </Button>
         ) : savedAndClean && asset ? (

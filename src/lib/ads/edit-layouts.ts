@@ -55,7 +55,7 @@ const NAMES: Record<Exclude<EditLayoutId, (typeof HIDDEN_LAYOUT_IDS)[number]>, s
   before_after: "Before and after",
   ui_card: "App screen card",
   pain_list: "Checklist",
-  testimonial: "Customer review",
+  testimonial: "Quote from your site",
   offer_card: "Offer card",
   problem_scene: "Scene",
   stat_card: "Big number",

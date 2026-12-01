@@ -45,7 +45,7 @@ const UNDO_OPS_KEPT = 40;
 export interface EditRenderOut {
   files: RenderedFile[];
   template?: string;
-  reports?: Array<{ field?: unknown; bodyShown?: unknown }>;
+  reports?: Array<{ field?: unknown; bodyShown?: unknown; template?: unknown }>;
 }
 export interface EditDeps {
   /** Renders the spec. Default: the pooled render browser + renderStaticAdWith. Tests inject a fake. */
@@ -64,7 +64,7 @@ export class EditFail extends Error {
 }
 
 /** Provider handed to the renderer: an edit makes no AI call, so any attempt is a bug and must fail loudly. */
-function noAiProvider(name: AIProvider["name"]): AIProvider {
+export function noAiProvider(name: AIProvider["name"]): AIProvider {
   const refuse = async (): Promise<never> => {
     throw new Error("edit_static makes no AI calls");
   };
@@ -103,7 +103,7 @@ export function historyOf(vb: Json): EditHistoryEntry[] {
 }
 
 const isRatio = (r: string): r is Ratio => (RATIOS as readonly string[]).includes(r);
-const isImageMime = (m: string) => m === "image/png" || m === "image/jpeg";
+export const isImageMime = (m: string) => m === "image/png" || m === "image/jpeg";
 /** The rows an edit replaces: the png/jpeg of every ratio, and the blurred "preview" (posters and the like stay). */
 const isEditRow = (r: { ratio: string; mime: string }) => (isRatio(r.ratio) && isImageMime(r.mime)) || r.ratio === "preview";
 
@@ -161,7 +161,7 @@ export async function getOrNull(ctx: JobContext, key: string): Promise<Buffer | 
  * Brand assets the profile does not list but the ad uses: the customer's uploads (also from earlier edits) and a plate image.
  * The patch's own imageKey is validated (own workspace, readable, short side >= 400); keys of earlier edits that vanished are skipped.
  */
-async function loadExtraAssets(ctx: JobContext, workspaceId: string, workDir: string, brand: BrandKit, keys: string[], patchKey: string | null): Promise<BrandKit["assets"]> {
+export async function loadExtraAssets(ctx: JobContext, workspaceId: string, workDir: string, brand: BrandKit, keys: string[], patchKey: string | null): Promise<BrandKit["assets"]> {
   const out: BrandKit["assets"] = [];
   const known = new Set(brand.assets.map((a) => a.key));
   const dir = path.join(workDir, "extra");
@@ -192,7 +192,7 @@ async function loadExtraAssets(ctx: JobContext, workspaceId: string, workDir: st
   return out;
 }
 
-async function defaultRender(ctx: JobContext, input: StaticRenderInput): Promise<EditRenderOut> {
+export async function defaultRender(ctx: JobContext, input: StaticRenderInput): Promise<EditRenderOut> {
   const m = await loadStaticModule();
   if (!m.ok) throw new Error(m.error);
   const withB = m.mod.renderStaticAdWith;

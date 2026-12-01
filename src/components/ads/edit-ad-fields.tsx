@@ -48,22 +48,71 @@ export function WordsFields({ form, limits, onChange }: { form: EditForm; limits
   );
 }
 
-/** Radio chips with plain layout names, always visible (it lives on the Look tab, so it doesn't crowd the other controls). */
-export function LayoutPicker({ layouts, current, value, onChange }: { layouts: EditOptionsView["layouts"]; current: string | null; value: string | null; onChange: (id: string) => void }) {
+/** Real small pictures of this ad in other styles (made by the engine job `style_previews`). Without them the picker is plain name chips. */
+export interface StylePreviewProps {
+  /** Ratio of the pictures, like "4:5". */
+  ratio: string;
+  /** Picture URL per layout id. */
+  urls: Record<string, string>;
+  /** The ad as it looks now, used for the "now" tile (same ratio as the pictures), or null. */
+  currentUrl: string | null;
+  /** Still being made. */
+  pending: boolean;
+}
+
+const aspectOf = (ratio: string): string => {
+  const [w, h] = ratio.split(":").map(Number);
+  return w && h ? `${w} / ${h}` : "4 / 5";
+};
+
+/**
+ * Layout choice, always visible (it lives on the Look tab). With previews: a swipe row of pictures on phones and a grid on
+ * wider screens, the style in use first; styles without a picture (they need a photo, or don't suit this ad) stay as name chips.
+ * Without previews (still being made, locked, failed): name chips only.
+ */
+export function LayoutPicker({ layouts, current, value, onChange, previews }: { layouts: EditOptionsView["layouts"]; current: string | null; value: string | null; onChange: (id: string) => void; previews?: StylePreviewProps }) {
   const selected = value ?? current;
+  const hasPicture = (l: EditOptionsView["layouts"][number]) => Boolean(previews && (previews.urls[l.id] || (l.id === current && previews.currentUrl)));
+  const withPicture = layouts.filter(hasPicture).sort((x, y) => Number(y.id === current) - Number(x.id === current));
+  const plain = layouts.filter((l) => !hasPicture(l));
+  const aspectRatio = aspectOf(previews?.ratio ?? "4:5");
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">Try a different style <span className="font-normal text-muted-foreground">(now: {layouts.find((l) => l.id === current)?.name ?? "automatic"})</span></legend>
-      <div className="flex flex-wrap gap-2 pt-1">
-        {layouts.map((l) => (
-          <label key={l.id} className={CHIP}>
-            <input type="radio" name="edit-layout" value={l.id} checked={selected === l.id} onChange={() => onChange(l.id)} className="sr-only" />
-            <span>{l.name}</span>
-            {l.photo && <span className="text-[10px] font-normal text-muted-foreground">needs a photo</span>}
-            {l.id === current && <span className="text-[10px] font-normal text-muted-foreground">(now)</span>}
-          </label>
-        ))}
-      </div>
+      {withPicture.length > 0 && previews && (
+        <>
+          <div className="-mx-5 flex snap-x gap-3 overflow-x-auto px-5 pt-1 pb-2 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0" data-testid="style-previews">
+            {withPicture.map((l) => (
+              <label key={l.id} className="group flex w-28 shrink-0 cursor-pointer snap-start flex-col gap-1 sm:w-auto has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                <input type="radio" name="edit-layout" value={l.id} checked={selected === l.id} onChange={() => onChange(l.id)} className="peer sr-only" />
+                <span className="block overflow-hidden rounded-lg border-2 border-transparent bg-muted/40 transition-colors group-hover:border-primary/40 peer-checked:border-primary peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50" style={{ aspectRatio }}>
+                  <img src={l.id === current && previews.currentUrl ? previews.currentUrl : previews.urls[l.id]} alt="" loading="lazy" className="size-full object-cover" />
+                </span>
+                <span className="text-xs leading-tight font-medium">{l.name}{l.id === current ? <span className="font-normal text-muted-foreground"> (now)</span> : null}</span>
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">Previews show your ad as last saved.</p>
+        </>
+      )}
+      {withPicture.length === 0 && previews?.pending && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status"><Loader2 className="size-3 animate-spin" aria-hidden /> Making little previews of your ad…</p>
+      )}
+      {plain.length > 0 && (
+        <>
+          {withPicture.length > 0 && <p className="pt-1 text-xs text-muted-foreground">More styles</p>}
+          <div className="flex flex-wrap gap-2 pt-1">
+            {plain.map((l) => (
+              <label key={l.id} className={CHIP}>
+                <input type="radio" name="edit-layout" value={l.id} checked={selected === l.id} onChange={() => onChange(l.id)} className="sr-only" />
+                <span>{l.name}</span>
+                {l.photo && <span className="text-[10px] font-normal text-muted-foreground">needs a photo</span>}
+                {l.id === current && <span className="text-[10px] font-normal text-muted-foreground">(now)</span>}
+              </label>
+            ))}
+          </div>
+        </>
+      )}
       {!selected && <p className="text-xs text-muted-foreground">This ad uses an automatic style. Pick one to change it.</p>}
     </fieldset>
   );

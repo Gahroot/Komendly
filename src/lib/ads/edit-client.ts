@@ -1,7 +1,7 @@
 // Browser-side calls of the Edit panel (no server imports).
 import { adsFetcher, AdsApiError, postJson } from "./run-client";
 import type { AdEditPatch } from "./edit-contract";
-import type { EditEnqueuedView, EditJobStatusView, EditOptionsView } from "./edit-view";
+import type { EditEnqueuedView, EditJobStatusView, EditOptionsView, StylePreviewsView } from "./edit-view";
 
 export const editOptionsUrl = (adId: string) => `/api/ads/ads/${adId}/edit-options`;
 
@@ -9,6 +9,9 @@ export const fetchEditOptions = (adId: string) => adsFetcher<EditOptionsView>(ed
 export const startEdit = (adId: string, patch: AdEditPatch, baseEditId: string | null) => postJson<EditEnqueuedView>(`/api/ads/ads/${adId}/edit`, { patch, baseEditId });
 export const startUndo = (adId: string) => postJson<EditEnqueuedView>(`/api/ads/ads/${adId}/edit/undo`, {});
 export const fetchEditJob = (adId: string, jobId: string) => adsFetcher<EditJobStatusView>(`/api/ads/ads/${adId}/edit-jobs/${jobId}`);
+
+/** Ask for (and follow) the style previews of this ad: ready ones come back, otherwise one is queued and `pending` comes back. */
+export const ensureStylePreviews = (adId: string) => postJson<StylePreviewsView>(`/api/ads/ads/${adId}/style-previews`, {});
 
 /** Upload the customer's own photo; resolves to the storage key to send as the edit's imageKey. */
 export async function uploadEditPhoto(adId: string, file: File): Promise<string> {

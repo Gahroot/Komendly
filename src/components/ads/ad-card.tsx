@@ -75,7 +75,7 @@ const ACTION = "size-8 rounded-full border bg-background/85 shadow-sm backdrop-b
 export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView; ratio: Ratio; runId?: string; /** Open the Edit panel once on arrival (the buyer of the editor pass lands on the ad they were editing). */ autoOpenEdit?: boolean }) {
   const [open, setOpen] = useState(false);
   // Edit panel: opened from the card or from the full-size view (which closes first); remembers the size the customer was looking at.
-  const [edit, setEdit] = useState<{ ratio: Ratio } | null>(autoOpenEdit && ad.editMode ? { ratio } : null);
+  const [edit, setEdit] = useState<{ ratio: Ratio; source: "button" | "purchase" } | null>(autoOpenEdit && ad.editMode ? { ratio, source: "purchase" } : null);
   const gate = useDownloadGate();
   // Lost files being re-rendered (e.g. a pack unlocked after its files expired) read as "re-creating", never as empty.
   if (ad.restoring) return <AdSkeletonCard ratio={ratio} label="Re-creating…" />;
@@ -130,7 +130,7 @@ export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView;
           <CopyTextButton
             ad={ad}
             extra={canEdit && (
-              <button type="button" onClick={() => setEdit({ ratio })} className="inline-flex items-center gap-1 rounded px-0.5 text-xs font-medium text-primary hover:underline" aria-label={`Edit ${ad.headline}`}>
+              <button type="button" onClick={() => setEdit({ ratio, source: "button" })} className="inline-flex items-center gap-1 rounded px-0.5 text-xs font-medium text-primary hover:underline" aria-label={`Edit ${ad.headline}`}>
                 <Pencil className="size-3.5" aria-hidden /> Edit words &amp; colours
               </button>
             )}
@@ -139,9 +139,9 @@ export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView;
         {!ad.locked && <StudioBridgeAction adId={ad.id} motion={isMotion} placement="ad_card" className="-ml-0.5" />}
       </figcaption>
       {!isMotion && open && (
-        <AdLightbox ad={view} initialRatio={ratio} open={open} onOpenChange={setOpen} onEdit={canEdit ? (r) => { setOpen(false); setEdit({ ratio: r }); } : undefined} />
+        <AdLightbox ad={view} initialRatio={ratio} open={open} onOpenChange={setOpen} onEdit={canEdit ? (r) => { setOpen(false); setEdit({ ratio: r, source: "button" }); } : undefined} />
       )}
-      {canEdit && edit && <EditAdPanel ad={ad} ratio={edit.ratio} open onOpenChange={(o) => { if (!o) setEdit(null); }} />}
+      {canEdit && edit && <EditAdPanel ad={ad} ratio={edit.ratio} source={edit.source} open onOpenChange={(o) => { if (!o) setEdit(null); }} />}
     </figure>
   );
 }

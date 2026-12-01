@@ -130,6 +130,15 @@ export interface EditJobStatusView {
   ad?: EditAdSnapshot;
 }
 
+/** What the Look tab's style picker gets: small pictures of this ad in other layouts (or why it has none yet). */
+export interface StylePreviewsView {
+  /** none = nothing asked yet for the ad as it is now; pending = being made; ready = `tiles` are the pictures; failed = could not be made (plain names stay). */
+  state: "none" | "pending" | "ready" | "failed";
+  /** Ratio of the pictures, like "4:5". */
+  ratio?: string;
+  tiles: Array<{ layout: string; url: string }>;
+}
+
 export interface EditEnqueuedView {
   jobId: string;
   editId: string;

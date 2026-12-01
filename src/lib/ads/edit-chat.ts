@@ -82,6 +82,8 @@ export function resolveLayout(raw: unknown): string | null {
   for (const l of EDIT_LAYOUTS) {
     if (key === l.id.replace(/_/g, " ") || key === l.name.toLowerCase()) return l.id;
   }
+  // Older wording people still say (the picker now calls it "Quote from your site").
+  if (key === "customer review") return "testimonial";
   return null;
 }
 

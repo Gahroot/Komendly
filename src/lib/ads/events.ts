@@ -130,7 +130,12 @@ export type AdsEventName =
   // Founding setup (before Meta App Review): owner says they added Komendly's Business as a partner (props.businessId)
   | "partner_access_requested"
   // Trade landing pages (/free-ads/roofers): one per workspace, props.trade + props.via (signup | run_start). Read by workspaceTrade().
-  | "trade_tagged";
+  | "trade_tagged"
+  // Edit panel funnel (props.adId, locked, tab, source). Saves/undos are AdJob rows (edit_static); downloads are export_downloaded; the pass click is checkout_started placement editor_paywall.
+  | "edit_panel_opened"
+  | "edit_tab_viewed"
+  | "edit_changed"
+  | "edit_unlock_clicked";
 
 /** Fire-and-forget funnel event. Never throws. */
 export async function trackAdsEvent(

@@ -25,6 +25,7 @@ WORKDIR /app
 COPY prisma/schema.prisma prisma/schema.prisma
 COPY src/lib/ads/contracts.ts src/lib/ads/contracts.ts
 COPY src/lib/ads/edit-contract.ts src/lib/ads/edit-contract.ts
+COPY src/lib/ads/edit-layouts.ts src/lib/ads/edit-layouts.ts
 COPY src/lib/ads/convert-contract.ts src/lib/ads/convert-contract.ts
 COPY src/lib/writing-style.ts src/lib/writing-style.ts
 COPY src/lib/ads/meta/core/ src/lib/ads/meta/core/
