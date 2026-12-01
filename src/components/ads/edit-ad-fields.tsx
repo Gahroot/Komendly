@@ -52,27 +52,29 @@ export function WordsFields({ form, limits, onChange }: { form: EditForm; limits
 export function LayoutPicker({ layouts, current, value, onChange }: { layouts: EditOptionsView["layouts"]; current: string | null; value: string | null; onChange: (id: string) => void }) {
   const selected = value ?? current;
   return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">Layout</legend>
-      <div className="flex flex-wrap gap-1.5">
+    <details className="group space-y-2 rounded-xl border p-3" open={Boolean(value) && value !== current}>
+      <summary className="cursor-pointer list-none text-sm font-medium [&::-webkit-details-marker]:hidden">
+        Try a different style <span className="font-normal text-muted-foreground">(now: {layouts.find((l) => l.id === current)?.name ?? "automatic"})</span>
+      </summary>
+      <div className="flex flex-wrap gap-1.5 pt-2">
         {layouts.map((l) => (
           <label key={l.id} className={CHIP}>
             <input type="radio" name="edit-layout" value={l.id} checked={selected === l.id} onChange={() => onChange(l.id)} className="sr-only" />
             <span>{l.name}</span>
-            {l.photo && <span className="text-[10px] font-normal text-muted-foreground">photo</span>}
+            {l.photo && <span className="text-[10px] font-normal text-muted-foreground">needs a photo</span>}
             {l.id === current && <span className="text-[10px] font-normal text-muted-foreground">(now)</span>}
           </label>
         ))}
       </div>
-      {!selected && <p className="text-xs text-muted-foreground">This ad uses an automatic layout. Pick one to change it.</p>}
-    </fieldset>
+      {!selected && <p className="text-xs text-muted-foreground">This ad uses an automatic style. Pick one to change it.</p>}
+    </details>
   );
 }
 
 const THEMES: { id: EditTheme; label: string }[] = [
   { id: "page", label: "Light" },
   { id: "dark", label: "Dark" },
-  { id: "accent", label: "Accent colour" },
+  { id: "accent", label: "Colour" },
 ];
 
 /** Accent colour (native picker + brand swatches) and the three background choices. */
@@ -86,7 +88,7 @@ export function ColourFields({ accent, brandColors, theme, onAccent, onTheme }: 
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="edit-accent">Accent colour</Label>
+        <Label htmlFor="edit-accent">Main colour</Label>
         <div className="flex flex-wrap items-center gap-2">
           <input id="edit-accent" type="color" value={accent.toLowerCase()} onChange={(e) => onAccent(e.target.value.toUpperCase())} className="h-9 w-12 cursor-pointer rounded-md border bg-transparent p-1 disabled:cursor-not-allowed" />
           <span className="text-xs tabular-nums text-muted-foreground">{accent.toUpperCase()}</span>

@@ -39,8 +39,8 @@ export function EditPaywallCard({ workspaceId, adId, passForSale }: { workspaceI
   return (
     <section className="space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:p-5" aria-label="Editing is locked" data-workspace={workspaceId}>
       <div className="space-y-1">
-        <h3 className="flex items-center gap-2 text-sm font-semibold"><Lock className="size-4 text-primary" aria-hidden /> Editing is part of a paid plan</h3>
-        <p className="text-sm text-muted-foreground">You can change the words, the colours, the layout and the photo of any ad that is ready.</p>
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><Lock className="size-4 text-primary" aria-hidden /> Unlock editing for this ad</h3>
+        <p className="text-sm text-muted-foreground">Change the words, the colours, the style and the photo of any ad. You can look around below; nothing is saved until you unlock it.</p>
         <p className="text-sm font-medium">{paywallLine(forSale)}</p>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row">

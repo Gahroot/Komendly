@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
-import { Check, Loader2, Lock, RotateCcw, Undo2 } from "lucide-react";
+import { Check, Download, Loader2, RotateCcw, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -50,9 +50,7 @@ export function RedoExplainer({ runId, preview, onNavigate }: { runId: string | 
 /** Shown above a greyed editor when this workspace can't edit yet. */
 export function LockedBanner({ workspaceId, adId }: { workspaceId: string; adId: string }) {
   return (
-    <div role="region" aria-label="Editing is locked" className="space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-4" data-testid="edit-locked">
-      <p className="flex items-center gap-2 text-sm font-semibold"><Lock className="size-4 text-primary" aria-hidden /> Editing is part of a paid plan or the one-time editor pass</p>
-      <p className="text-sm text-muted-foreground">You can look around the editor below. Changes unlock when you get either one.</p>
+    <div data-testid="edit-locked">
       <EditPaywallCard workspaceId={workspaceId} adId={adId} />
     </div>
   );
@@ -63,7 +61,7 @@ export function EditAdPanel({ ad, ratio, open, onOpenChange }: { ad: AdView; rat
   const dirtyRef = useRef(false);
   const busyRef = useRef(false);
   const guard = (next: boolean) => {
-    if (!next && dirtyRef.current && !busyRef.current && !window.confirm("Close without applying your changes?")) return;
+    if (!next && dirtyRef.current && !busyRef.current && !window.confirm("Close without saving your changes?")) return;
     onOpenChange(next);
   };
   return (
@@ -300,7 +298,12 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, onClose }: { ad: AdVie
               <Button size="sm" variant="outline" onClick={() => void watch(phase.jobId, phase.what)}>Check again</Button>
             </p>
           )}
-          {phase.kind === "done" && <p className="flex items-center gap-2 text-foreground"><Check className="size-4 text-primary" aria-hidden /> {phase.what === "undo" ? "Your last change is undone." : "Your ad is updated."}</p>}
+          {phase.kind === "done" && (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="flex items-center gap-2 text-foreground"><Check className="size-4 text-primary" aria-hidden /> {phase.what === "undo" ? "Done. Your last change is undone." : "Saved! Your ad is updated."}</p>
+              {asset && <Button asChild size="sm"><a href={asset.downloadUrl}><Download aria-hidden /> Download this ad</a></Button>}
+            </div>
+          )}
           {phase.kind === "error" && <p role="alert" className="text-destructive">{phase.message}</p>}
           {phase.kind === "idle" && result.ok === false && <p role="alert" className="text-destructive">{result.error}</p>}
           {phase.kind === "idle" && result.ok !== false && summary && <p className="text-muted-foreground"><span className="font-medium text-foreground">{proposal ? "Suggested change: " : "Your change: "}</span>{summary}{proposal ? " Check the fields above, then press Apply changes." : ""}</p>}
@@ -311,11 +314,11 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, onClose }: { ad: AdVie
               <Undo2 aria-hidden /> Undo last change
             </Button>
             <Button type="button" variant="ghost" disabled={working || result.ok === "empty"} onClick={() => { setOverlay({}); setProposal(null); setPhase({ kind: "idle" }); }}>
-              <RotateCcw aria-hidden /> Discard my changes
+              <RotateCcw aria-hidden /> Start over
             </Button>
           </div>
           <Button type="button" disabled={!canApply} onClick={() => result.ok === true && void begin(() => startEdit(ad.id, result.patch, options.history.latestEditId), "edit")}>
-            {working ? <Loader2 className="animate-spin" aria-hidden /> : null} Apply changes
+            {working ? <Loader2 className="animate-spin" aria-hidden /> : null} Save changes
           </Button>
         </div>
       </div>

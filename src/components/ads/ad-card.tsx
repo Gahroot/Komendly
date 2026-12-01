@@ -131,7 +131,7 @@ export function AdCard({ ad, ratio, runId }: { ad: AdView; ratio: Ratio; runId?:
             ad={ad}
             extra={canEdit && (
               <button type="button" onClick={() => setEdit({ ratio })} className="inline-flex items-center gap-1 rounded px-0.5 text-xs font-medium text-primary hover:underline" aria-label={`Edit ${ad.headline}`}>
-                <Pencil className="size-3.5" aria-hidden /> Edit
+                <Pencil className="size-3.5" aria-hidden /> Edit words &amp; colours
               </button>
             )}
           />
