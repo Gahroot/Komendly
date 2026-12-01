@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- presigned bucket URLs and local previews; next/image can't optimise them */
 import { useRef } from "react";
-import { ImageOff, Loader2, Upload } from "lucide-react";
+import { ChevronDown, ImageOff, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,8 +53,9 @@ export function LayoutPicker({ layouts, current, value, onChange }: { layouts: E
   const selected = value ?? current;
   return (
     <details className="group space-y-2 rounded-xl border p-3" open={Boolean(value) && value !== current}>
-      <summary className="cursor-pointer list-none text-sm font-medium [&::-webkit-details-marker]:hidden">
-        Try a different style <span className="font-normal text-muted-foreground">(now: {layouts.find((l) => l.id === current)?.name ?? "automatic"})</span>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <span>Try a different style <span className="font-normal text-muted-foreground">(now: {layouts.find((l) => l.id === current)?.name ?? "automatic"})</span></span>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground transition group-open:rotate-180" aria-hidden />
       </summary>
       <div className="flex flex-wrap gap-1.5 pt-2">
         {layouts.map((l) => (

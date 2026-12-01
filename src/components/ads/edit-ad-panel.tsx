@@ -306,7 +306,7 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, onClose }: { ad: AdVie
           )}
           {phase.kind === "error" && <p role="alert" className="text-destructive">{phase.message}</p>}
           {phase.kind === "idle" && result.ok === false && <p role="alert" className="text-destructive">{result.error}</p>}
-          {phase.kind === "idle" && result.ok !== false && summary && <p className="text-muted-foreground"><span className="font-medium text-foreground">{proposal ? "Suggested change: " : "Your change: "}</span>{summary}{proposal ? " Check the fields above, then press Apply changes." : ""}</p>}
+          {phase.kind === "idle" && result.ok !== false && summary && <p className="text-muted-foreground"><span className="font-medium text-foreground">{proposal ? "Suggested change: " : "Your change: "}</span>{summary}{proposal ? " Happy with it? Press Save changes." : ""}</p>}
         </div>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap gap-2">
