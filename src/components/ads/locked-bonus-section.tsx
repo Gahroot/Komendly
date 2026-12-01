@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Film, Lock, Smartphone } from "lucide-react";
+import { Film, Lock, Smartphone, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { LAUNCH_QUARTER, UNLOCK_PACK } from "@/lib/ads/billing-config";
@@ -18,6 +18,7 @@ import { PreviewImage } from "@/components/ads/ad-media";
 /** One locked bonus tile: only the blurred preview poster, with a lock overlay. */
 function LockedBonusCard({ ad, offerOpen, unlockPack }: { ad: AdView; offerOpen: boolean; unlockPack: boolean }) {
   const isStory = ad.bonusKind === "story";
+  const isFresh = ad.bonusKind === "fresh"; // a still ad made from their current website: never labelled "Animated" / "Bonus video"
   // Name only what can be bought now: the $97 first month while its window is open, else the $9 unlock or any plan.
   const label = ad.bonusKind === "fresh" ? (unlockPack ? `Unlock for $${UNLOCK_PACK.priceCents / 100}` : "Unlock with any plan") : offerOpen ? `Unlock with ${LAUNCH_QUARTER.name}` : unlockPack ? `Unlock for $${UNLOCK_PACK.priceCents / 100}` : "Unlock with any plan";
   return (
@@ -29,10 +30,10 @@ function LockedBonusCard({ ad, offerOpen, unlockPack }: { ad: AdView; offerOpen:
           <span className="text-sm font-medium">{label}</span>
         </div>
         <span className="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-1 rounded-full border bg-background/85 px-2 py-0.5 text-xs font-medium backdrop-blur">
-          {isStory ? <><Smartphone className="size-3" /> Stories 9:16</> : <><Film className="size-3" /> Animated</>}
+          {isStory ? <><Smartphone className="size-3" /> Stories 9:16</> : isFresh ? <><Sparkles className="size-3" /> New ad</> : <><Film className="size-3" /> Animated</>}
         </span>
       </div>
-      <figcaption className="px-1 text-sm font-medium leading-snug text-muted-foreground">{isStory ? "Stories/Reels version" : "Bonus video"}</figcaption>
+      <figcaption className="px-1 text-sm font-medium leading-snug text-muted-foreground">{isStory ? "Stories/Reels version" : isFresh ? "New ad from your website" : "Bonus video"}</figcaption>
     </figure>
   );
 }

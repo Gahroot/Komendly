@@ -63,7 +63,7 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
           </div>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <FirstAdTimer confirmedAt={run.confirmedAt} firstAdAt={run.firstAdAt} />
+          {!freshOnly && <FirstAdTimer confirmedAt={run.confirmedAt} firstAdAt={run.firstAdAt} />}
           {ratios.length > 1 && (
             <Tabs value={ratio} onValueChange={(v) => setRatio(v as Ratio)}>
               <TabsList>
