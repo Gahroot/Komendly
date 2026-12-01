@@ -4,6 +4,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   CONVERT_DAILY_LIMIT_PER_WORKSPACE,
+  CONVERT_PASS_LIMIT,
+  CONVERT_PASS_PERIOD_DAYS,
   CONVERT_ERROR_TEXT,
   CONVERT_INFLIGHT_WINDOW_MS,
   CONVERT_JOB_PRIORITY,
@@ -61,11 +63,16 @@ export async function convertsToday(db: Db, workspaceId: string, now = Date.now(
   return db.adJob.count({ where: { type: CONVERT_JOB_TYPE, workspaceId, createdAt: { gte: new Date(now - DAY_MS) } } });
 }
 
+/** Conversions this workspace started since `sinceMs` (each one costs us an image edit). */
+export async function convertsSince(db: Db, workspaceId: string, sinceMs: number): Promise<number> {
+  return db.adJob.count({ where: { type: CONVERT_JOB_TYPE, workspaceId, createdAt: { gte: new Date(sinceMs) } } });
+}
+
 /**
  * Queue one conversion. One in flight per ad and the daily limit are checked and the row inserted under an advisory lock, so two
  * quick taps can't both pass: 409 `busy` (with the running jobId) or 429 `daily_limit`. No credits are charged.
  */
-export async function enqueueConvert(input: { ad: Pick<EditableAdRow, "id" | "runId" | "workspaceId">; userId: string }): Promise<{ jobId: string; convertId: string }> {
+export async function enqueueConvert(input: { ad: Pick<EditableAdRow, "id" | "runId" | "workspaceId">; userId: string; /** Why this workspace may edit (canEditAds). "pass" = editor pass only, no plan: also capped over the pass period. */ access?: "subscription" | "pass" | "unlimited" | "none" }): Promise<{ jobId: string; convertId: string }> {
   const { ad, userId } = input;
   const convertId = newEditId();
   const payload = buildConvertJobPayload({ adId: ad.id, convertId, requestedBy: userId });
@@ -74,6 +81,7 @@ export async function enqueueConvert(input: { ad: Pick<EditableAdRow, "id" | "ru
     const pending = await findPendingConvertJob(tx, ad.id);
     if (pending) throw new AdsHttpError(409, "busy", CONVERT_ERROR_TEXT.busy, { jobId: pending.id });
     if ((await convertsToday(tx, ad.workspaceId)) >= CONVERT_DAILY_LIMIT_PER_WORKSPACE) throw new AdsHttpError(429, "daily_limit", CONVERT_ERROR_TEXT.daily_limit);
+    if (input.access === "pass" && (await convertsSince(tx, ad.workspaceId, Date.now() - CONVERT_PASS_PERIOD_DAYS * DAY_MS)) >= CONVERT_PASS_LIMIT) throw new AdsHttpError(429, "pass_limit", CONVERT_ERROR_TEXT.pass_limit);
     return tx.adJob.create({
       data: { type: CONVERT_JOB_TYPE, runId: ad.runId, adId: ad.id, workspaceId: ad.workspaceId, payload: payload as unknown as Prisma.InputJsonValue, priority: CONVERT_JOB_PRIORITY, maxAttempts: 2 },
       select: { id: true },

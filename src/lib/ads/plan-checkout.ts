@@ -33,7 +33,7 @@ export function checkoutReturnUrls(i: { base: string; kind: string; key: string;
   const editPass = i.kind === "topup" && i.key === EDITOR_PASS.key;
   if (editPass && i.editReturn) {
     const page = `${i.base}/ads/runs/${i.editReturn.runId}`;
-    const ad = i.editReturn.adId ? `&ad=${encodeURIComponent(i.editReturn.adId)}` : "";
+    const ad = i.editReturn.adId ? `&ad=${encodeURIComponent(i.editReturn.adId)}` : ""; // no ad (came from the "pack unlocked" card): back to the pack page
     return { success_url: `${page}?checkout=success&bought=${EDITOR_PASS.key}${ad}&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${page}?checkout=canceled${ad}` };
   }
   const path = hiresTeam(i.kind, i.kind === "offer" ? i.offerPlan : i.key) ? "/ads/team" : unlock && i.unlockRunId ? `/ads/runs/${i.unlockRunId}` : "/ads/billing";

@@ -1,5 +1,6 @@
 "use client";
 
+import { EditPassOption } from "./edit-pass-option";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Lock, Sparkles, X } from "lucide-react";
@@ -56,7 +57,7 @@ export function UnlockPackCard({ runId, bonus, bfcmActive }: { runId: string; bo
 }
 
 /** Success view after the $9 unlock: the next step is Starter with the $9 taken off the first month. */
-export function UnlockPackNext({ couponReady, adsLink = true }: { couponReady: boolean; adsLink?: boolean }) {
+export function UnlockPackNext({ couponReady, adsLink = true, runId }: { couponReady: boolean; adsLink?: boolean; runId?: string }) {
   const starter = getPlan("starter");
   useEffect(() => {
     if (!firstInSession("unlock_pack_next_shown")) return;
@@ -78,9 +79,12 @@ export function UnlockPackNext({ couponReady, adsLink = true }: { couponReady: b
         </p>
         <p className="text-xs">{ADS_GUARANTEE}</p>
       </CardContent>
-      <CardFooter className="flex flex-col gap-2 sm:flex-row">
-        <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: starter.key, placement: "unlock_pack_next" }} label={`Start ${starter.name} for ${usd(first)}`} />
-        {adsLink && <Button asChild variant="outline"><Link href="/ads/app">See my unlocked ads</Link></Button>}
+      <CardFooter className="flex flex-col items-stretch gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: starter.key, placement: "unlock_pack_next" }} label={`Start ${starter.name} for ${usd(first)}`} />
+          {adsLink && <Button asChild variant="outline"><Link href="/ads/app">See my unlocked ads</Link></Button>}
+        </div>
+        <EditPassOption runId={runId} placement="unlock_pack_next" />
       </CardFooter>
     </Card>
   );

@@ -60,9 +60,10 @@ export function assertLiveEditable(ad: Pick<EditableAdRow, "kind" | "status" | "
   if (ad.status !== "ready") throw new AdsHttpError(409, "not_ready", "This ad isn't ready yet. Try again when it has finished.");
 }
 
-export async function assertEntitled(workspaceId: string): Promise<void> {
+export async function assertEntitled(workspaceId: string): Promise<"subscription" | "pass" | "unlimited" | "none"> {
   const access = await canEditAds(workspaceId);
   if (!access.allowed) throw new AdsHttpError(402, "edit_locked", EDIT_LOCKED_MESSAGE, { reason: access.reason, upgradeUrl: "/ads/pricing" });
+  return access.reason;
 }
 
 /**

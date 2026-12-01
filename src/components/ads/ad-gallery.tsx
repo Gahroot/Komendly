@@ -24,7 +24,7 @@ import { GooglePublishDialog } from "./google-publish-dialog";
 import { GoogleRunPanel } from "./google-publish-status";
 import { leftOutLine, packShortfall } from "@/lib/ads/pack-shortfall";
 
-export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPack = false, offerReady = true, unlockAvailable = false, lockedUpsell = true }: { run: RunView; offerOpen?: boolean; remainingMs?: number | null; unlockPack?: boolean; offerReady?: boolean; unlockAvailable?: boolean; lockedUpsell?: boolean }) {
+export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPack = false, offerReady = true, unlockAvailable = false, lockedUpsell = true, openEditAdId = null }: { run: RunView; offerOpen?: boolean; remainingMs?: number | null; unlockPack?: boolean; offerReady?: boolean; unlockAvailable?: boolean; lockedUpsell?: boolean; openEditAdId?: string | null }) {
   const ratios = RATIOS.filter((r) => run.ratios.includes(r));
   const gate = useDownloadGate();
   const [ratio, setRatio] = useState<Ratio>(ratios.includes("4:5") ? "4:5" : (ratios[0] ?? "4:5"));
@@ -103,7 +103,7 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
         <div key={level} className="space-y-4">
           <AwarenessGroupHeader level={level} count={ads.length} />
           <div className="grid items-start gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
-            {ads.map((ad) => <AdCard key={ad.id} ad={ad} ratio={ratio} runId={run.id} />)}
+            {ads.map((ad) => <AdCard key={ad.id} ad={ad} ratio={ratio} runId={run.id} autoOpenEdit={ad.id === openEditAdId} />)}
           </div>
         </div>
       ))}

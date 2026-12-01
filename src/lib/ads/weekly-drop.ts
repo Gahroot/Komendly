@@ -125,6 +125,7 @@ export function weeklyDropEmailCopy(o: { firstName: string | null; brandName: st
       ...(focus ? [`This week's focus: ${focus}`] : []),
       ...(o.videoReady ? ["Your Monday video is waiting in Ozzy Studio. Ask him for changes any time."] : []),
       "Your 5-minute Monday swap: upload last week's Ads Manager results to Ozzy Ad Coach and he'll tell you which ads to turn off. Then add 2 or 3 of these new ones to the same ad set.",
+      "Want to change a word or a colour on any ad? Open it and tap \"Edit words & colours\".",
       "Want a different focus next week? Change it on your dashboard in one sentence.",
     ],
     ctaLabel: "See this week's ads",

@@ -2,7 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ColourFields, LayoutPicker } from "../edit-ad-fields";
-import { paywallLine } from "../edit-paywall-card";
 
 const layouts = [
   { id: "quote_thought", name: "Big quote", photo: false },
@@ -29,10 +28,5 @@ describe("editor wording for people who are not technical", () => {
     expect(h).toContain("Light");
     expect(h).toContain("Dark");
     expect(h).not.toMatch(/accent colour/i);
-  });
-  it("the paywall line is honest with and without the one-time pass", () => {
-    expect(paywallLine(false)).toBe("Included with any plan.");
-    expect(paywallLine(true)).toMatch(/^Included with any plan, or \$\d+ one time for 30 days of editing\.$/);
-    expect(`${paywallLine(true)}${paywallLine(false)}`.toLowerCase()).not.toContain("unlimited");
   });
 });

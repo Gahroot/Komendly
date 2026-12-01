@@ -13,9 +13,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     const { id } = await params;
     const { user, workspace, ad } = await requireAdMember(id);
     await assertMakeEditableOn();
-    await assertEntitled(workspace.id);
+    const access = await assertEntitled(workspace.id);
     assertConvertible(ad);
-    const queued = await enqueueConvert({ ad, userId: user.id });
+    const queued = await enqueueConvert({ ad, userId: user.id, access });
     return NextResponse.json(queued);
   } catch (error) {
     return adsErrorResponse(error);

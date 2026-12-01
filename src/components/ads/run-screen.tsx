@@ -79,6 +79,9 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
   // The $9 unlock lands back here with ?bought=unlock_pack.
   const query = useSyncExternalStore(noopSubscribe, readQuery, () => "");
   const justUnlocked = new URLSearchParams(query).get("bought") === "unlock_pack";
+  // Back from buying the editor pass for one ad: open that ad's editor straight away (it is unlocked by now: this page synced the checkout).
+  const qs = new URLSearchParams(query);
+  const openEditAdId = qs.get("bought") === "editor_pass" ? qs.get("ad") : null;
   // Roofer workspaces lead with Growth Autopilot; "No thanks" hands over to the usual order (src/lib/ads/roofer-offer.ts).
   // While it is paused (AUTOPILOT_SELLING false) offer.autopilot/autopilotLaunch are always false (useLaunchOffer), so
   // roofers get the Ad Department launch offer first, then the $9 unlock.
@@ -127,7 +130,7 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
         <CardFooter><Button asChild variant="ghost"><Link href="/ads/app">Back to home</Link></Button></CardFooter>
       </Card>
     );
-  } else body = <AdGallery run={run} offerOpen={offerOpen} remainingMs={offer.remainingMs} unlockPack={stage === "unlock_pack"} offerReady={offerReady} unlockAvailable={trialUnpaid && unlockNow} lockedUpsell={stage !== "autopilot"} />;
+  } else body = <AdGallery run={run} offerOpen={offerOpen} remainingMs={offer.remainingMs} unlockPack={stage === "unlock_pack"} offerReady={offerReady} unlockAvailable={trialUnpaid && unlockNow} lockedUpsell={stage !== "autopilot"} openEditAdId={openEditAdId} />;
   // Black Friday to Cyber Monday (server state, real deadline): the $9 unlock + bonus is the first step once the pack is
   // done, then annual prepay. While its $9 is on screen the older $9 card steps aside; the plan cards stay.
   const bfcm = offerReady && done && trialUnpaid && stage !== "autopilot" ? offer.bfcm : null;
@@ -166,7 +169,7 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
         {bfcm && <BfcmOffer state={bfcm} placement="bfcm_run" />}
         {offerReady && stage === "autopilot" && <AutopilotOfferCard runId={run.id} spotsLeft={offer.spotsLeft} launch={Boolean(offer.autopilotLaunch)} onDecline={declineAutopilot} />}
         {showEarlyOffer && <OfferNudge runId={run.id} ready={readyMain} bonus={run.bonus ?? null} remainingMs={offer.remainingMs} onDismiss={dismissNudge} valueLine={valueLine} />}
-        {offerReady && done && trialUnpaid && justUnlocked && <UnlockPackNext couponReady={unlockCredit} adsLink={false} />}
+        {offerReady && done && trialUnpaid && justUnlocked && <UnlockPackNext couponReady={unlockCredit} adsLink={false} runId={run.id} />}
         {offerReady && stage === "unlock_pack" && run.bonus && !bfcmUnlock && <UnlockPackCard runId={run.id} bonus={run.bonus} bfcmActive={bfcmActive} />}
         {!offer.open && apLaunchCard}
         {plansOn && <TrialUpsell runId={run.id} bonus={run.bonus ?? null} offerOpen={offer.open} remainingMs={offer.remainingMs} onDecline={dismissLaunch} valueLine={valueLine} />}

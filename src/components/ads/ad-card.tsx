@@ -72,10 +72,10 @@ function CopyTextButton({ ad, extra }: { ad: Pick<AdView, "headline" | "body">; 
 const ACTION = "size-8 rounded-full border bg-background/85 shadow-sm backdrop-blur hover:bg-background";
 
 /** Creative-first tile: the ad dominates, actions appear on hover (always visible on touch). */
-export function AdCard({ ad, ratio, runId }: { ad: AdView; ratio: Ratio; runId?: string }) {
+export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView; ratio: Ratio; runId?: string; /** Open the Edit panel once on arrival (the buyer of the editor pass lands on the ad they were editing). */ autoOpenEdit?: boolean }) {
   const [open, setOpen] = useState(false);
   // Edit panel: opened from the card or from the full-size view (which closes first); remembers the size the customer was looking at.
-  const [edit, setEdit] = useState<{ ratio: Ratio } | null>(null);
+  const [edit, setEdit] = useState<{ ratio: Ratio } | null>(autoOpenEdit && ad.editMode ? { ratio } : null);
   const gate = useDownloadGate();
   // Lost files being re-rendered (e.g. a pack unlocked after its files expired) read as "re-creating", never as empty.
   if (ad.restoring) return <AdSkeletonCard ratio={ratio} label="Re-creating…" />;

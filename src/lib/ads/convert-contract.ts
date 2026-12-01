@@ -15,12 +15,16 @@ export const MAKE_EDITABLE_FLAG = "make_editable" as const;
 
 /** Conversions per workspace per rolling 24 h (each one costs an image edit). Web checks it before queueing, the job re-checks. */
 export const CONVERT_DAILY_LIMIT_PER_WORKSPACE = 10;
+/** A workspace editing on the one-time editor pass (no plan) gets this many conversions over the pass period (about $2 of image cost at worst). Plans keep the daily cap only. */
+export const CONVERT_PASS_LIMIT = 20;
+/** Length of that period: the same 30 days as the pass itself (EDIT_PASS_DAYS). */
+export const CONVERT_PASS_PERIOD_DAYS = 30;
 /** The customer is watching a spinner: same lane as an edit (above paid renders). */
 export const CONVERT_JOB_PRIORITY = 150;
 /** A conversion older than this no longer blocks the next one (a lost worker must not lock an ad for good). */
 export const CONVERT_INFLIGHT_WINDOW_MS = 15 * 60 * 1000;
 
-export const CONVERT_ERROR_CODES = ["not_flat", "not_ready", "erase_failed", "text_left", "busy", "daily_limit", "render_failed"] as const;
+export const CONVERT_ERROR_CODES = ["not_flat", "not_ready", "erase_failed", "text_left", "busy", "daily_limit", "pass_limit", "render_failed"] as const;
 export type ConvertErrorCode = (typeof CONVERT_ERROR_CODES)[number];
 
 /** Plain-words message for each code (shown to the customer as-is). Every "failed" one says nothing was changed. */
@@ -31,6 +35,7 @@ export const CONVERT_ERROR_TEXT: Record<ConvertErrorCode, string> = {
   text_left: "We couldn't clear all the words off this picture, so we left the ad as it was. Nothing was changed.",
   busy: "This ad is being changed right now. Wait for it to finish, then try again.",
   daily_limit: "You've reached today's limit for making ads editable. Try again tomorrow.",
+  pass_limit: `You've made ${CONVERT_PASS_LIMIT} ads editable with this editor pass, which is all it includes. Ads you've already made editable stay editable.`,
   render_failed: "We couldn't put the words back as text this time. Nothing was changed. Try again in a minute.",
 };
 

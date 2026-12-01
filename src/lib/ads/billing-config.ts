@@ -97,6 +97,7 @@ type StackLine = { label: string; detail: string; valueUsd: number; bonus?: bool
 export const AD_DEPARTMENT_STACK: readonly StackLine[] = [
   { label: "Fresh ads every week", detail: "Ozzy makes new ads (and a short video) from your website every Monday, ready for you to post", valueUsd: 300 },
   { label: "Ozzy Ad Coach", detail: "Ask him about any ad and he says what to keep, what to drop, and makes more like the winners", valueUsd: 100, bonus: true },
+  { label: "Edit any ad", detail: "Change the words, colours, style and photo of any of your ads while you're a member", valueUsd: 19 },
   { label: "Website check-up", detail: "Ozzy checks the page your ads send people to", valueUsd: 300, bonus: true },
   { label: "30-day ad plan", detail: "What to post, when, and what to test, day by day", valueUsd: 250, bonus: true },
   { label: "Hook & caption library", detail: "Proven openers and captions written for your brand", valueUsd: 150, bonus: true },
@@ -160,6 +161,7 @@ export const ADS_PLANS: readonly AdsPlanTier[] = [
     highlights: [
       "Fresh ads made from your website every week (and a short video), ready for you to post",
       "Ozzy Ad Coach tells you what's working, what to drop and makes more like the winners",
+      "Edit any ad: change the words, colours, style and photo",
       "You post them yourself: every size, with the text to paste",
       `Bonuses: website check-up, 30-day ad plan, hook & caption library, ${AD_DEPARTMENT_USAGE_MULTIPLE}x Starter usage for your own ads and videos`,
       "Post Ozzy's ads for 30 days. Not happy? One click, full refund.",

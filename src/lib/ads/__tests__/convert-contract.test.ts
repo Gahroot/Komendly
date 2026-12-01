@@ -3,6 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CONVERT_DAILY_LIMIT_PER_WORKSPACE,
+  CONVERT_PASS_LIMIT,
+  CONVERT_PASS_PERIOD_DAYS,
   CONVERT_ERROR_CODES,
   CONVERT_ERROR_TEXT,
   CONVERT_JOB_TYPE,
@@ -26,6 +28,12 @@ describe("constants", () => {
     expect(CONVERT_JOB_TYPE).toBe("convert_flat");
     expect(MAKE_EDITABLE_FLAG).toBe("make_editable");
     expect(CONVERT_DAILY_LIMIT_PER_WORKSPACE).toBe(10);
+  });
+  it("the editor pass allows 20 conversions over its 30 days (about $2 of image cost), and says so in plain words", () => {
+    expect(CONVERT_PASS_LIMIT).toBe(20);
+    expect(CONVERT_PASS_PERIOD_DAYS).toBe(30);
+    expect(CONVERT_ERROR_TEXT.pass_limit).toContain("20 ads");
+    expect(CONVERT_ERROR_TEXT.pass_limit).not.toMatch(/unlimited|no such limit/i);
   });
   it("every error code has a plain-words message: no jargon, no promises, nothing 'unlimited'", () => {
     expect(Object.keys(CONVERT_ERROR_TEXT).sort()).toEqual([...CONVERT_ERROR_CODES].sort());

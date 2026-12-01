@@ -98,6 +98,10 @@ export async function POST(request: NextRequest) {
       }
       const ad = parsed.data.returnAdId ? await prisma.ad.findFirst({ where: { id: parsed.data.returnAdId, workspaceId: ws.id }, select: { id: true, runId: true } }) : null;
       if (ad) editReturn = { runId: ad.runId, adId: ad.id };
+      else if (parsed.data.returnRunId) {
+        const run = await prisma.adRun.findFirst({ where: { id: parsed.data.returnRunId, workspaceId: ws.id }, select: { id: true } });
+        if (run) editReturn = { runId: run.id, adId: "" };
+      }
     }
     const autopilotLaunch = kind === "offer" && key === AUTOPILOT_LAUNCH.key;
     // Growth Autopilot first month: server-enforced (finished free pack, 7 days, once per workspace).

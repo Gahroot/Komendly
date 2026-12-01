@@ -48,7 +48,7 @@ vi.mock("@/lib/prisma", () => {
   return { prisma };
 });
 
-import { CONVERT_DAILY_LIMIT_PER_WORKSPACE, CONVERT_ERROR_TEXT, CONVERT_JOB_PRIORITY, CONVERT_JOB_TYPE, buildConvertJobPayload, convertFail, convertOk, parseConvertJobPayload } from "@/lib/ads/convert-contract";
+import { CONVERT_DAILY_LIMIT_PER_WORKSPACE, CONVERT_ERROR_TEXT, CONVERT_PASS_LIMIT, CONVERT_JOB_PRIORITY, CONVERT_JOB_TYPE, buildConvertJobPayload, convertFail, convertOk, parseConvertJobPayload } from "@/lib/ads/convert-contract";
 import { EDIT_LOCKED_MESSAGE } from "@/lib/ads/edit-server";
 import { GET as availableGet, POST as makeEditablePost } from "../make-editable/route";
 import { GET as jobGet } from "../convert-jobs/[jobId]/route";
@@ -158,6 +158,24 @@ describe("POST /api/ads/ads/[id]/make-editable", () => {
       job({ id: "old", adId: "oldad", status: "succeeded", createdAt: new Date(Date.now() - 25 * 3_600_000) }),
     ];
     expect((await post()).status).toBe(200); // 9 of ours in the window: one more is allowed
+  });
+
+  it("editor pass only (no plan): 20 conversions over its 30 days, then 429 pass_limit; a plan is not held to that", async () => {
+    const days = (n: number) => new Date(Date.now() - n * 24 * 3_600_000);
+    const mk = (n: number) => Array.from({ length: n }, (_, i) => job({ id: `p${i}`, adId: `other${i}`, status: "succeeded", createdAt: days(2 + (i % 20)) }));
+    h.access = { allowed: true, reason: "pass" };
+    h.jobs = mk(CONVERT_PASS_LIMIT);
+    const res = await post();
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ code: "pass_limit", error: CONVERT_ERROR_TEXT.pass_limit });
+    expect(h.jobs).toHaveLength(CONVERT_PASS_LIMIT);
+    h.jobs = mk(CONVERT_PASS_LIMIT - 1);
+    expect((await post()).status).toBe(200); // 19 used: one more is allowed
+    h.jobs = [...mk(CONVERT_PASS_LIMIT), ...[]].map((j) => ({ ...j, createdAt: days(31) })); // all older than the 30-day period
+    expect((await post()).status).toBe(200);
+    h.access = { allowed: true, reason: "subscription" };
+    h.jobs = mk(CONVERT_PASS_LIMIT);
+    expect((await post()).status).toBe(200); // plans keep only the daily cap
   });
 
   it("happy path: queues one convert_flat job at high priority and the payload is exactly what the contract builder makes", async () => {

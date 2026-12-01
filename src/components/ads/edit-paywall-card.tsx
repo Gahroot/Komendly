@@ -5,17 +5,10 @@ import Link from "next/link";
 import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
-import { EDITOR_PASS, EDITOR_PASS_PRICE_CENTS } from "@/lib/ads/billing-config";
+import { AD_DEPARTMENT_DISPLAY_NAME, EDITOR_PASS, EDITOR_PASS_PRICE_CENTS } from "@/lib/ads/billing-config";
 import { EDIT_PASS_DAYS } from "@/lib/ads/edit-contract";
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
-
-/** Honest, plain line under the heading (exported so a test pins the wording). */
-export function paywallLine(passForSale: boolean): string {
-  return passForSale
-    ? `Included with any plan, or ${usd(EDITOR_PASS_PRICE_CENTS)} one time for ${EDIT_PASS_DAYS} days of editing.`
-    : "Included with any plan.";
-}
 
 /**
  * Shown instead of the editor when the workspace can't edit (free trial, or only the one-time $9 unlock). Lists what can
@@ -41,11 +34,23 @@ export function EditPaywallCard({ workspaceId, adId, passForSale }: { workspaceI
       <div className="space-y-1">
         <h3 className="flex items-center gap-2 text-sm font-semibold"><Lock className="size-4 text-primary" aria-hidden /> Unlock editing for this ad</h3>
         <p className="text-sm text-muted-foreground">Change the words, the colours, the style and the photo of any ad. You can look around below; nothing is saved until you unlock it.</p>
-        <p className="text-sm font-medium">{paywallLine(forSale)}</p>
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className={forSale ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
+        <div className="flex flex-col justify-between gap-3 rounded-xl border bg-background/60 p-3" data-testid="edit-option-plan">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">{AD_DEPARTMENT_DISPLAY_NAME}</p>
+            <p className="text-sm text-muted-foreground">Fresh ads every week, a coach, and editing on every ad. Included with any plan.</p>
+          </div>
+          <Button asChild variant={forSale ? "outline" : "default"}>
+            <Link href="/ads/billing">See the plans</Link>
+          </Button>
+        </div>
         {forSale && (
-          <div className="sm:w-64">
+          <div className="flex flex-col justify-between gap-3 rounded-xl border bg-background/60 p-3" data-testid="edit-option-pass">
+            <div className="space-y-1">
+              <p className="text-sm font-semibold">Just editing</p>
+              <p className="text-sm text-muted-foreground">Edit any of your ads for {EDIT_PASS_DAYS} days. One payment, no subscription.</p>
+            </div>
             <BillingActionButton
               endpoint="/api/ads-billing/checkout"
               body={{ kind: "topup", key: EDITOR_PASS.key, placement: "editor_paywall", ...(adId ? { returnAdId: adId } : {}) }}
@@ -53,9 +58,6 @@ export function EditPaywallCard({ workspaceId, adId, passForSale }: { workspaceI
             />
           </div>
         )}
-        <Button asChild variant={forSale ? "outline" : "default"} className="sm:w-40">
-          <Link href="/ads/billing">See plans</Link>
-        </Button>
       </div>
     </section>
   );
