@@ -1,4 +1,4 @@
-import { ADS_GUARANTEE, ADS_TOPUPS, FOUNDING_TERMS, PLANS_FOR_SALE, planUsageLine } from '@/lib/ads/billing-config'
+import { ADS_GUARANTEE, ADS_TOPUPS, PLAN_TERMS, PLANS_FOR_SALE, planUsageLine } from '@/lib/ads/billing-config'
 import { DIY_INCLUDES, DIY_PLAN, DIY_PRICE_LINE, FOUNDING_SPOTS_LINE, FREE_PACK_LINE, HERO_INCLUDES, HERO_OUTCOME, HERO_PLAN, HERO_PRICE_LINE, PUBLIC_OFFER, UNLOCK_LINE } from '@/lib/ads/public-offer'
 import { CATEGORIES, type BlogPostMeta } from '@/lib/blog'
 import { stripFootnotes } from '@/lib/blog-content'
@@ -21,7 +21,7 @@ export function productFacts(): string[] {
     `Other monthly plans: ${PLANS_FOR_SALE.filter((p) => p.key !== HERO_PLAN.key && p.key !== DIY_PLAN.key).map((p) => `${p.name} ${usd(p.priceCents)}/month (${p.usageMultiple ? `${planUsageLine(p)}; 6 fresh ads every Monday; Ozzy Ad Coach${p.key === 'agency' ? '; 3 testimonial videos a month' : ''}` : `${p.monthlyCredits} credits`})`).join(', ')}.`,
     'Ad sizes: 4:5, 1:1 and 9:16. Ads cover all 5 awareness stages.',
     '1 credit = 1 static ad in one size; an animated ad costs 5 credits.',
-    `${FOUNDING_TERMS}`,
+    `${PLAN_TERMS}`,
     `One-time credit top-ups: ${ADS_TOPUPS.map((t) => `${t.credits} credits ${usd(t.priceCents)}`).join(', ')}.`,
     ADS_GUARANTEE,
     `Ozzy Studio (${SITE_URL}/ozzy-studio): chat with Ozzy to make video ads, motion graphics and animations, or edit your own footage with captions. 1 free video (no watermark), no card. A new video costs ${STUDIO_PRICE.newShort} credits (${STUDIO_PRICE.newLong} over ${STUDIO_PRICE.longOverSeconds}s); ${STUDIO_PRICE.includedRevisions} revisions included, then ${STUDIO_PRICE.revision} credit each. Videos up to ${STUDIO_MAX_SECONDS.free}s free, ${STUDIO_MAX_SECONDS.paid}s on paid plans. Credits are shared with ad packs.`,

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/legal/legal-page";
-import { UNLIMITED_WEEK, UNLIMITED_WEEK_DAYS, ADS_PLANS, ADS_TOPUPS, FOUNDING_PRICE_LOCK, FOUNDING_TERMS, LAUNCH_QUARTER, offerFirstPaymentCents } from "@/lib/ads/billing-config";
+import { UNLIMITED_WEEK, UNLIMITED_WEEK_DAYS, ADS_PLANS, ADS_TOPUPS, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerFirstPaymentCents } from "@/lib/ads/billing-config";
 import { FIRST_VIDEO_OFFER, formatUsd } from "@/lib/first-video-offer";
 
 // Static on purpose (no session read) so it is publicly cacheable per next.config.ts headers.
@@ -52,7 +52,7 @@ const SECTIONS: readonly LegalSection[] = [
     title: "Subscriptions, renewal and cancellation",
     body: (
       <ul>
-        <li>Komendly Ads plans: {plans}. Launch offer: within {LAUNCH_QUARTER.windowHours} hours of your free ads, the first month of the Ozzy Ad Department plan is {formatUsd(offerFirstPaymentCents(LAUNCH_QUARTER))}; it then renews at {formatUsd(LAUNCH_QUARTER.priceCents)}/month. {FOUNDING_TERMS} {FOUNDING_PRICE_LOCK} Growth Autopilot founding members keep their founding price for as long as they stay subscribed; founding spots are limited. Existing Launch Quarter subscribers keep their terms.</li>
+        <li>Komendly Ads plans: {plans}. Launch offer: within {LAUNCH_QUARTER.windowHours} hours of your free ads, the first month of the Ozzy Ad Department plan is {formatUsd(offerFirstPaymentCents(LAUNCH_QUARTER))}; it then renews at {formatUsd(LAUNCH_QUARTER.priceCents)}/month. {PLAN_TERMS} {PLAN_PRICE_LOCK} Growth Autopilot founding members keep their founding price for as long as they stay subscribed; founding spots are limited. Existing Launch Quarter subscribers keep their terms.</li>
         <li>{UNLIMITED_WEEK.name} (add-on for paid plans): {formatUsd(UNLIMITED_WEEK.priceCents)} one-time for {UNLIMITED_WEEK_DAYS} days of Ad Packs and Ozzy Studio videos at no credit cost, one in progress at a time, for your own business (up to 10 brands on Agency). It does not renew. We may stop selling it at any time; a week you have already bought runs to its end. A refunded week ends when the refund is issued.</li>
         <li>Subscriptions renew automatically at the end of each period and Stripe charges the card on file until you cancel. Prices are in US dollars, plus any tax shown at checkout.</li>
         <li>You can cancel any time from your billing page. Cancelling stops future renewals; you keep access until the end of the period you have paid for. Apart from the guarantees below, we do not refund part-used periods.</li>

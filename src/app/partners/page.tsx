@@ -50,7 +50,7 @@ const SAMPLES = [
 const FAQ = [
   { q: "How and when do I get paid?", a: `Monthly, by PayPal or Wise. A commission is yours once the payment clears our ${T.refundWindowDays}-day refund window. We pay out when your balance reaches ${MIN}. Anything under ${MIN} rolls over to next month.` },
   { q: "What counts as a referral?", a: `Anyone who signs up within ${T.attributionDays} days of clicking your link. If they clicked another partner's link first, that partner wins.` },
-  { q: "What do I earn on?", a: `Every subscription payment (including founding first months) and every credit pack your referral buys, for ${T.commissionMonths} months from their sign-up. Refunded payments earn no commission.` },
+  { q: "What do I earn on?", a: `Every subscription payment (including discounted first months) and every credit pack your referral buys, for ${T.commissionMonths} months from their sign-up. Refunded payments earn no commission.` },
   { q: "Can I refer myself or my own business?", a: "No. You can't refer yourself or your own company. Your partner account gets its own free pack instead." },
   { q: "What are demo packs?", a: `Each month you make ${T.demoGiftsPerMonth} free packs of 3 ads from any client's website. You send each client a private link. They see their own brand in real ads before they sign up.` },
   { q: "Do I need to manage my clients' accounts?", a: "No. Clients run their own studio. Help them if you like. You get paid either way." },

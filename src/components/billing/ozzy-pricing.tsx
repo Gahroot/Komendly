@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { Check, Clapperboard, Clock, Gem, Megaphone, ShieldCheck, Sparkles, Wallet, Wand2 } from "lucide-react";
 import type { ReactNode } from "react";
-import { ADS_GUARANTEE, ADS_TOPUPS, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_PRICE_LOCK, PLAN_USAGE_NOTE, FOUNDING_PRICE_LOCK, FOUNDING_TERMS, PLANS_FOR_SALE, stackTotalUsd, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualCredits, annualPriceCents, type AdsPlanKey, type AdsPlanTier, planDisplayName, planUsageLine } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, ADS_TOPUPS, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_PRICE_LOCK, PLAN_USAGE_NOTE, PLAN_PRICE_LOCK, PLAN_TERMS, PLANS_FOR_SALE, stackTotalUsd, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualCredits, annualPriceCents, type AdsPlanKey, type AdsPlanTier, planDisplayName, planUsageLine } from "@/lib/ads/billing-config";
 import { formatCents } from "@/lib/ads/billing-format";
 import { FIRST_VIDEO_OFFER, perVideoUsd, VIDEO_PACK_OFFER } from "@/lib/first-video-offer";
 import { ATTRACTION, planAppsSummary, TESTIMONIALS_PER_MONTH } from "@/lib/hub/money-model";
@@ -56,7 +56,7 @@ const FAQ = [
   { q: "What is a founding spot?", a: `${FOUNDING_SPOTS_LINE} Founding members pay ${PUBLIC_OFFER.heroPrice}/month instead of the regular ${PUBLIC_OFFER.heroRegularPrice}/month. The price stays locked while they stay subscribed. When the spots are gone, there's a waitlist.` },
   { q: "How is Ozzy Ad Department different?", a: `${PUBLIC_OFFER.diyName} is the do-it-yourself plan: ${DIY_INCLUDES}. ${PUBLIC_OFFER.heroPlanName} is done for you: Ozzy's team also launches and runs your Facebook and Instagram lead ads.` },
   { q: "Who is it not for (yet)?", a: "Businesses whose ads Meta treats as a special category (housing, loans and credit, jobs, politics). You can still get free ads and make your own. The team won't run those campaigns." },
-  { q: "What does 20x Starter mean?", a: `${PLAN_USAGE_NOTE} ${FOUNDING_TERMS} ${FOUNDING_PRICE_LOCK}` },
+  { q: "What does 20x Starter mean?", a: `${PLAN_USAGE_NOTE} ${PLAN_TERMS} ${PLAN_PRICE_LOCK}` },
   { q: "What is an Ozzy credit?", a: `One wallet for Ad Packs and Ozzy Studio. A static ad costs 1 credit, an animated ad 5. A new Studio video costs ${STUDIO_PRICE.newShort} credits (${STUDIO_PRICE.newLong} if longer than ${STUDIO_PRICE.longOverSeconds}s) and includes ${STUDIO_PRICE.includedRevisions} revisions. After that, each revision costs ${STUDIO_PRICE.revision} credit.` },
   { q: "Why are testimonial videos only on Agency?", a: "Each AI testimonial video takes real presenter rendering time. It costs us far more than an ad. So we keep them scarce: 3 a month on Agency, plus one-off packs. Unused plan testimonials don't roll over." },
   { q: "Is there a free video?", a: `Yes. Everyone gets ${ATTRACTION.studio}. Invite a friend and they get ${STUDIO_INVITE.friendFreeVideos} free videos. You get ${STUDIO_INVITE.senderRewardVideos} more when they join.` },

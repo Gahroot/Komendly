@@ -56,7 +56,7 @@ describe("no unlimited plans; Nx Starter usage", () => {
   });
   it("sales copy never promises unlimited and never shows the multiple plans' credit counts", async () => {
     const cfg = await import("../billing-config");
-    const copy = [cfg.PLAN_USAGE_NOTE, cfg.FOUNDING_TERMS, ...cfg.AD_DEPARTMENT_STACK.map((i) => `${i.label} ${i.detail}`), ...ADS_PLANS.flatMap((p) => p.highlights)].join(" ");
+    const copy = [cfg.PLAN_USAGE_NOTE, cfg.PLAN_TERMS, ...cfg.AD_DEPARTMENT_STACK.map((i) => `${i.label} ${i.detail}`), ...ADS_PLANS.flatMap((p) => p.highlights)].join(" ");
     expect(copy).not.toMatch(/unlimited/i);
     for (const p of [hero, agency]) {
       expect(copy).not.toContain(String(p.monthlyCredits));

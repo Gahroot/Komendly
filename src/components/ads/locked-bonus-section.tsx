@@ -18,7 +18,7 @@ import { PreviewImage } from "@/components/ads/ad-media";
 /** One locked bonus tile: only the blurred preview poster, with a lock overlay. */
 function LockedBonusCard({ ad, offerOpen, unlockPack }: { ad: AdView; offerOpen: boolean; unlockPack: boolean }) {
   const isStory = ad.bonusKind === "story";
-  // Name only what can be bought now: the Founding first month while its window is open, else the $9 unlock or any plan.
+  // Name only what can be bought now: the $97 first month while its window is open, else the $9 unlock or any plan.
   const label = ad.bonusKind === "fresh" ? "Unlock with any plan" : offerOpen ? `Unlock with ${LAUNCH_QUARTER.name}` : unlockPack ? `Unlock for $${UNLOCK_PACK.priceCents / 100}` : "Unlock with any plan";
   return (
     <figure className="space-y-2.5">

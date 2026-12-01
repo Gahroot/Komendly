@@ -98,7 +98,7 @@ export function shouldAwaitBonus(args: {
 
 // ---- Free pack limit (autopilot plan, funnel fix 1) ----
 // A free trial pack shows its first FREE_TRIAL_ADS live ads (the whole 10-ad trial pack); any main ad past that stays locked until the workspace pays
-// (any plan, the Founding first month, or the $9 "Unlock this pack"). Like bonus ads, derived at read time, never stored.
+// (any plan, the $97 first month, or the $9 "Unlock this pack"). Like bonus ads, derived at read time, never stored.
 
 export const FREE_TRIAL_ADS = 10;
 /** Referred friends (Give 10, get 10) keep their whole 20-ad pack free: the referral hook. Matches referrals.ts REFERRED_TRIAL_STATIC. */

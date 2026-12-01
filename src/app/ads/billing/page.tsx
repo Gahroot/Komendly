@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getCurrentUser } from "@/lib/auth";
-import { AD_DEPARTMENT_STACK, AUTOPILOT_STACK, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_REGULAR_PRICE_CENTS, ADS_GUARANTEE, ADS_PLANS, ADS_TOPUPS, PLAN_USAGE_NOTE, FOUNDING_PRICE_LOCK, FOUNDING_TERMS, LAUNCH_QUARTER, offerCouponId, offerFirstPaymentCents, stackTotalUsd, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualCredits, annualPriceCents, annualPriceIdFor, getPlan, priceIdFor, UNLOCK_PACK, unlockPackCouponId, planUsageLine } from "@/lib/ads/billing-config";
+import { AD_DEPARTMENT_STACK, AUTOPILOT_STACK, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_REGULAR_PRICE_CENTS, ADS_GUARANTEE, ADS_PLANS, ADS_TOPUPS, PLAN_USAGE_NOTE, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerCouponId, offerFirstPaymentCents, stackTotalUsd, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualCredits, annualPriceCents, annualPriceIdFor, getPlan, priceIdFor, UNLOCK_PACK, unlockPackCouponId, planUsageLine } from "@/lib/ads/billing-config";
 import { UsageBar } from "@/components/ads/usage-bar";
 import { canBuyUnlimitedWeek, UNLIMITED_WEEK, UNLIMITED_WEEK_LINE, unlimitedPassActive, usageMeter } from "@/lib/ads/billing-config";
 import { isBonusUnlocked } from "@/lib/ads/bonus-unlock";
@@ -212,7 +212,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <ul className="space-y-2">{(plan.key === "autopilot" ? AUTOPILOT_STACK : AD_DEPARTMENT_STACK).map((i) => <li key={i.label} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" /><span><span className="font-medium">{i.bonus ? "Bonus: " : ""}{i.label}</span> · {i.detail}</span></li>)}</ul>
-              {plan.usageMultiple && plan.key !== "autopilot" && <p className="text-muted-foreground">{PLAN_USAGE_NOTE} {FOUNDING_TERMS} {FOUNDING_PRICE_LOCK}</p>}
+              {plan.usageMultiple && plan.key !== "autopilot" && <p className="text-muted-foreground">{PLAN_USAGE_NOTE} {PLAN_TERMS} {PLAN_PRICE_LOCK}</p>}
             </CardContent>
           </Card>
         )}

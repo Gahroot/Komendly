@@ -16,11 +16,11 @@ describe("launch offer terms in Stripe", () => {
   it("puts the plain price line first, guarantee kept", async () => {
     const { launchOfferTerms } = await import("../ads/plan-checkout");
     const { LAUNCH_QUARTER, ADS_GUARANTEE } = await import("../ads/billing-config");
-    const m = komendlyCheckoutText("founding", { terms: launchOfferTerms(LAUNCH_QUARTER) }).custom_text.submit.message;
+    const m = komendlyCheckoutText("department", { terms: launchOfferTerms(LAUNCH_QUARTER) }).custom_text.submit.message;
     expect(m).toMatch(/^\$97 today, then \$197\/month/);
     expect(m).toContain(ADS_GUARANTEE);
     expect(m.length).toBeLessThanOrEqual(1200);
-    expect(komendlyCheckoutText("founding").custom_text.submit.message).not.toMatch(/today, then/);
+    expect(komendlyCheckoutText("department").custom_text.submit.message).not.toMatch(/today, then/);
   });
 });
 
@@ -29,7 +29,7 @@ describe("checkout text per plan (Agency got the Ad Department founding text, 20
     const { checkoutTextKind } = await import("../checkout-branding");
     expect(checkoutTextKind("agency", true)).toBe("agency");
     expect(checkoutTextKind("autopilot", true)).toBe("autopilot");
-    expect(checkoutTextKind("ad_department", true)).toBe("founding");
+    expect(checkoutTextKind("ad_department", true)).toBe("department");
     expect(checkoutTextKind("starter", true)).toBe("plan");
     expect(checkoutTextKind("growth", true)).toBe("plan");
     expect(checkoutTextKind(null, false)).toBe("pack");
@@ -37,5 +37,7 @@ describe("checkout text per plan (Agency got the Ad Department founding text, 20
     expect(agency).toMatch(/^Ozzy Agency/);
     expect(agency).not.toMatch(/founding member|first 100 members|unlimited/i);
     expect(komendlyCheckoutText("autopilot").custom_text.submit.message).not.toMatch(/founding member/);
+    // "Founding" means only the 10 Growth Autopilot spots: the do-it-yourself plan never says it.
+    expect(komendlyCheckoutText("department").custom_text.submit.message).not.toMatch(/founding|first 100/i);
   });
 });

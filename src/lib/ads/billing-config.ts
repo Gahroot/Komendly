@@ -59,8 +59,9 @@ export const AGENCY_USAGE_MULTIPLE = 50;
 export const FOUNDING_OFFER_ACTIVE = true;
 /** One plain line on what the hero plan's usage means (no credit count). */
 export const PLAN_USAGE_NOTE = `${AD_DEPARTMENT_USAGE_MULTIPLE}x the usage of Starter: far more ads and Studio videos than most businesses ever make.`;
-export const FOUNDING_TERMS = "Founding offer for the first 100 members or until we end it. Cancel anytime in one click.";
-export const FOUNDING_PRICE_LOCK = "Founding members keep their price for as long as they stay subscribed.";
+/** Ozzy Ad Department terms. "Founding" is reserved for the 10 Growth Autopilot spots, so it never appears here. */
+export const PLAN_TERMS = "Cancel anytime in one click.";
+export const PLAN_PRICE_LOCK = "Your monthly price stays the same for as long as you stay subscribed.";
 
 /** Public name of the DIY weekly-ads plan (ad_department). Founder decision 2026-11-22: the team moved to Growth Autopilot. */
 export const AD_DEPARTMENT_DISPLAY_NAME = "Ozzy Ad Department";
@@ -448,7 +449,7 @@ export interface AdsLaunchOffer {
  */
 export const LAUNCH_QUARTER: AdsLaunchOffer = {
   key: "launch_department",
-  name: "Founding first month",
+  name: "$97 first month",
   priceCents: AD_DEPARTMENT_PRICE_CENTS,
   intervalMonths: 1,
   creditsPerPeriod: 0,

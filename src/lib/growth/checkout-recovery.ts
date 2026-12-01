@@ -83,7 +83,7 @@ export function itemInfo(item: CheckoutItem): ItemInfo | null {
   if (item.kind === "offer") {
     const o = getOffer(item.key);
     if (!o) return null;
-    return { name: `${getPlan(o.plan)?.name ?? "Ozzy"} founding first month`, priceCents: o.priceCents, firstPaymentCents: offerFirstPaymentCents(o), recurring: true, hasOwnCoupon: Boolean(o.couponEnv) };
+    return { name: `${getPlan(o.plan)?.name ?? "Ozzy"} first month`, priceCents: o.priceCents, firstPaymentCents: offerFirstPaymentCents(o), recurring: true, hasOwnCoupon: Boolean(o.couponEnv) };
   }
   if (item.kind === "topup") {
     const t = getTopup(item.key);
