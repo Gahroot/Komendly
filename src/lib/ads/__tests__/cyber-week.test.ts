@@ -10,7 +10,7 @@ const noon = pt("2026-12-04T12:00:00");
 const cand = (o: Partial<LifecycleCandidate> = {}): LifecycleCandidate => ({
   userId: "u1", email: "jane@yahoo.com", name: "Jane Roe", workspaceId: "w1", adsSignup: true,
   signedUpAt: new Date("2026-10-20T00:00:00Z"), emailVerifiedAt: new Date("2026-10-20T00:10:00Z"), paid: false, subscribed: false, unsubscribed: false,
-  trialRunId: "r1", trialCompletedAt: new Date("2026-10-20T01:00:00Z"), readyAdCount: 3, startedRun: true, sent: [], ...o,
+  trialRunId: "r1", trialCompletedAt: new Date("2026-10-20T01:00:00Z"), readyAdCount: 3, startedRun: true, downloaded: false, sent: [], ...o, // downloaded:false keeps the early fresh-ad email (fresh-early.test.ts) out of these checks
 });
 const due = (c: LifecycleCandidate, now = pt("2026-12-04T13:00:00")) => dueEmail(c, now, START)?.kind;
 

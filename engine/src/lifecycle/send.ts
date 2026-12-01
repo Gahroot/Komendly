@@ -224,6 +224,10 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
       ...(runId && !packExpired ? [{ text: "Like one of your ads? Ask us to feature it from your results page.", linkLabel: "Feature my ad", href: link(`/ads/runs/${runId}`) }] : []),
     ] });
   }
+  // fresh_m1: one tap on "why not" (signed link; the page records the answer, nothing is bought or changed).
+  if (kind === "fresh_m1" && fresh && secret) {
+    blocks.push({ title: "Not for you right now?", items: [{ text: "Tell me why in one tap. I read every answer.", linkLabel: "Tell me why", href: `${base}/api/ads/email-reason?t=${signEmailToken({ p: "reason", u: c.userId }, secret)}` }] });
+  }
   if (kind === "day30_checkin" && !brand.agencyLike) blocks.push({ title: "Know businesses that need ads?", items: [{ text: "Partners earn 30% of what the businesses they refer pay, for 12 months.", linkLabel: "Partner program", href: link("/partners") }] });
   let hero: LifecycleEmailInput["hero"];
   if (fresh && secret) {
@@ -232,7 +236,7 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
     const pv = await deps.db.adAsset.findFirst({ where: { adId: fresh.adId, ratio: "preview" }, orderBy: { createdAt: "desc" }, select: { id: true, expiresAt: true } });
     if (pv && (!pv.expiresAt || pv.expiresAt > now)) {
       const e = Math.floor(now.getTime() / 1000) + IMG_TOKEN_TTL_DAYS * 86_400;
-      hero = { src: `${base}/api/ads/email-img/${signEmailToken({ p: "img", a: pv.id, e: pv.expiresAt ? Math.min(e, Math.floor(pv.expiresAt.getTime() / 1000)) : e }, secret)}`, alt: fresh.headline, href: link(path), caption: "Locked: unlocks with any plan or credit pack" };
+      hero = { src: `${base}/api/ads/email-img/${signEmailToken({ p: "img", a: pv.id, e: pv.expiresAt ? Math.min(e, Math.floor(pv.expiresAt.getTime() / 1000)) : e }, secret)}`, alt: fresh.headline, href: link(path), caption: kind === "fresh_m1" ? "Locked: opens with the one-time unlock" : "Locked: unlocks with any plan or credit pack" };
     }
   }
   const expSec = Math.floor(now.getTime() / 1000) + IMG_TOKEN_TTL_DAYS * 86_400;
@@ -392,6 +396,11 @@ async function sendCyberWeekEmail(deps: LifecycleDeps, c: LifecycleCandidate, o:
 }
 
 /** One loop tick. Does nothing unless the lifecycle_email flag is on. LIFECYCLE_DRY_RUN=1 logs instead of sending. */
+/** The early fresh-ad email is only worth sending with the ad in it: without one it is a plain pitch, which isn't read. */
+export function skipEarlyFresh(kind: string, nurture: Pick<NurtureState, "state"> | undefined): boolean {
+  return kind === "fresh_m1" && nurture?.state === "failed";
+}
+
 export async function lifecycleTick(deps: LifecycleDeps): Promise<SendResult[]> {
   const env = deps.env ?? process.env;
   const flag = await deps.db.adsFeatureFlag.findUnique({ where: { key: LIFECYCLE_FLAG } });
@@ -418,6 +427,7 @@ export async function lifecycleTick(deps: LifecycleDeps): Promise<SendResult[]> 
       nurture = await nurtureState(deps.db, c.workspaceId, kind, now);
       if (nurture.state === "none" && !dryRun) nurture = await startNurtureRun(deps.db, c, kind);
       if (nurture.state === "pending" || (nurture.state === "none" && !dryRun)) continue;
+      if (skipEarlyFresh(kind, nurture)) continue;
     }
     out.push(await sendLifecycleEmail(deps, c, kind, { dryRun, nurture, studioLive }));
   }

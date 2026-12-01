@@ -37,7 +37,8 @@ function simulate(c: LifecycleCandidate, from: Date, days: number): Array<{ kind
 describe("long tail schedule", () => {
   it("has a [from, until) window for every new kind, in order, 6 monthly fresh emails then nothing", () => {
     const s = scheduleFor(cand(), START);
-    const want: Array<[string, number, number]> = [["day10_free_ads", 10, 12], ["day14_tip", 14, 16], ["day21_examples", 21, 23], ["day30_checkin", 30, 32], ...FRESH_KINDS.map((k, i): [string, number, number] => [k, 60 + 30 * i, 63 + 30 * i])];
+    // fresh_m1 moved to day 12 on 1 Dec 2026 (people who opened their free ads); day14_tip and day21_examples left the schedule.
+    const want: Array<[string, number, number]> = [["day10_free_ads", 10, 12], ["fresh_m1", 12, 15], ["day30_checkin", 30, 32], ...FRESH_KINDS.slice(1).map((k, i): [string, number, number] => [k, 90 + 30 * i, 93 + 30 * i])];
     for (const [kind, from, until] of want) {
       const e = s.find((x) => x.kind === kind);
       expect(e, kind).toBeDefined();
@@ -45,7 +46,8 @@ describe("long tail schedule", () => {
       expect(e?.until.getTime()).toBe(T0.getTime() + until * D);
       expect(dueEmail(cand(), new Date(T0.getTime() + from * D - 1), START)?.kind).not.toBe(kind);
       expect(dueEmail(cand(), new Date(T0.getTime() + from * D + H), START)?.kind).toBe(kind);
-      expect(dueEmail(cand(), new Date(T0.getTime() + until * D), START)).toBeNull();
+      // day10_free_ads closes exactly when the early fresh ad opens (day 12).
+      expect(dueEmail(cand(), new Date(T0.getTime() + until * D), START)?.kind ?? null).toBe(kind === "day10_free_ads" ? "fresh_m1" : null);
     }
     expect(FRESH_KINDS).toHaveLength(6);
     expect(Math.max(...LONG_TAIL.map((l) => l.day))).toBe(210);
@@ -57,7 +59,7 @@ describe("long tail schedule", () => {
     const kinds = sent.map((s) => s.kind);
     expect(new Set(kinds).size).toBe(kinds.length);
     // T0 = 1 Dec 2026, so the one-off Cyber Week email (Fri 4 Dec) lands between last_chance and day7.
-    expect(kinds).toEqual(["ads_ready", "founder_note", "how_to_run", "offer_24h", "last_chance", "cyber_week_last_day", "day7_downsell", "day10_free_ads", "day14_tip", "day21_examples", "day30_checkin", ...FRESH_KINDS]);
+    expect(kinds).toEqual(["ads_ready", "founder_note", "how_to_run", "offer_24h", "last_chance", "cyber_week_last_day", "day7_downsell", "day10_free_ads", "fresh_m1", "day30_checkin", ...FRESH_KINDS.slice(1)]);
     for (let i = 1; i < sent.length; i++) {
       const cur = sent[i];
       const prev = sent[i - 1];
@@ -68,10 +70,10 @@ describe("long tail schedule", () => {
   });
 
   it("respects MIN_GAP for long-tail kinds", () => {
-    const c = cand({ sent: [{ kind: "gift_ready", runId: null, at: at(T0, 14 * 24 - 1) }] });
-    expect(dueEmail(c, at(T0, 14 * 24 + 1), START)).toBeNull();
-    expect(dueEmail(c, at(T0, 14 * 24 + 22), START)).toBeNull();
-    expect(dueEmail(c, at(T0, 14 * 24 + 23), START)?.kind).toBe("day14_tip");
+    const c = cand({ sent: [{ kind: "gift_ready", runId: null, at: at(T0, 12 * 24 - 1) }] });
+    expect(dueEmail(c, at(T0, 12 * 24 + 1), START)).toBeNull();
+    expect(dueEmail(c, at(T0, 12 * 24 + 22), START)).toBeNull();
+    expect(dueEmail(c, at(T0, 12 * 24 + 23), START)?.kind).toBe("fresh_m1");
   });
 
   it("paid, unsubscribed and test users get no long-tail or nurture email", () => {
@@ -170,9 +172,10 @@ describe("production-like candidate set at deploy", () => {
   });
 
   it("scheduleStatus lists every kind with a status", () => {
-    const rows = scheduleStatus(cand(), at(T0, 15 * 24), START);
+    const rows = scheduleStatus(cand(), at(T0, 13 * 24), START);
     expect(rows.find((r) => r.kind === "day10_free_ads")?.status).toBe("missed");
-    expect(rows.find((r) => r.kind === "day14_tip")?.status).toBe("due");
+    expect(rows.find((r) => r.kind === "fresh_m1")?.status).toBe("due");
+    expect(rows.find((r) => r.kind === "day14_tip")).toBeUndefined();
     expect(rows.find((r) => r.kind === "fresh_m6")?.status).toBe("upcoming");
   });
 });

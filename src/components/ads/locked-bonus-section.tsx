@@ -19,7 +19,7 @@ import { PreviewImage } from "@/components/ads/ad-media";
 function LockedBonusCard({ ad, offerOpen, unlockPack }: { ad: AdView; offerOpen: boolean; unlockPack: boolean }) {
   const isStory = ad.bonusKind === "story";
   // Name only what can be bought now: the $97 first month while its window is open, else the $9 unlock or any plan.
-  const label = ad.bonusKind === "fresh" ? "Unlock with any plan" : offerOpen ? `Unlock with ${LAUNCH_QUARTER.name}` : unlockPack ? `Unlock for $${UNLOCK_PACK.priceCents / 100}` : "Unlock with any plan";
+  const label = ad.bonusKind === "fresh" ? (unlockPack ? `Unlock for $${UNLOCK_PACK.priceCents / 100}` : "Unlock with any plan") : offerOpen ? `Unlock with ${LAUNCH_QUARTER.name}` : unlockPack ? `Unlock for $${UNLOCK_PACK.priceCents / 100}` : "Unlock with any plan";
   return (
     <figure className="space-y-2.5">
       <div className={`relative overflow-hidden rounded-2xl border bg-muted shadow-sm ${isStory ? "aspect-[9/16]" : "aspect-[4/5]"}`}>
@@ -69,7 +69,7 @@ export function BonusSection({ runId, ads, bonus, ratio, offerOpen, remainingMs,
             {bonus ? `${bonusLabel(bonus)} ${bonus.stories + bonus.videos + (bonus.fresh ?? 0) === 1 ? "is" : "are"} ready for you` : "Your bonus ads are on the way"}
           </h3>
           <p className="text-sm text-muted-foreground">
-            {locked ? (bonus?.fresh ? "Ozzy made it from your current website. Any plan or credit pack unlocks it." : "Made from your site in the sizes and formats your free pack doesn't include.") : "Bonus ads unlocked with your plan."}
+            {locked ? (bonus?.fresh ? (unlockPack ? `Ozzy made it from your current website. The one-time $${UNLOCK_PACK.priceCents / 100} unlock opens it.` : "Ozzy made it from your current website. Any plan or credit pack unlocks it.") : "Made from your site in the sizes and formats your free pack doesn't include.") : "Bonus ads unlocked with your plan."}
           </p>
           {locked && offerOpen && <OfferCountdown remainingMs={remainingMs} className="text-primary" />}
         </div>

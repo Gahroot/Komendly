@@ -21,7 +21,7 @@ export function newVerificationSecrets(): { token: string; code: string } {
 }
 
 /** click: tracked link (user, email kind, app-relative path: never an absolute URL, so no open redirect). */
-export type EmailTokenPayload = { p: "unsub"; u: string } | { p: "img"; a: string; e: number } | { p: "click"; u: string; k: string; l: string };
+export type EmailTokenPayload = { p: "unsub"; u: string } | { p: "reason"; u: string } | { p: "img"; a: string; e: number } | { p: "click"; u: string; k: string; l: string };
 
 /** App-relative path safe to redirect to ("/x", not "//host" or "/\\host"). */
 export function isSafeAppPath(l: string): boolean {
@@ -46,6 +46,7 @@ export function verifyEmailToken(token: string, secret: string, now: Date = new 
   try {
     const p = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Record<string, unknown>;
     if (p.p === "unsub" && typeof p.u === "string") return { p: "unsub", u: p.u };
+    if (p.p === "reason" && typeof p.u === "string") return { p: "reason", u: p.u };
     if (p.p === "click" && typeof p.u === "string" && typeof p.k === "string" && typeof p.l === "string" && isSafeAppPath(p.l)) return { p: "click", u: p.u, k: p.k, l: p.l };
     if (p.p === "img" && typeof p.a === "string" && typeof p.e === "number") {
       return p.e * 1000 > now.getTime() ? { p: "img", a: p.a, e: p.e } : null;

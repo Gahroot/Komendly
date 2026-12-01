@@ -57,6 +57,7 @@ const publicPrefixes = [
   "/api/ads/landed",       // Anonymous landing beacon (visit_landed, deduped per visitor per day)       // First-party device cookie (pre-auth abuse fingerprint)
   "/api/ads/email-img/",   // Signed (HMAC, ~30 days) ad thumbnails in lifecycle emails
   "/api/ads/email-unsubscribe", // Signed one-click unsubscribe from lifecycle emails
+  "/api/ads/email-reason", // Signed "why not" answers from the early fresh-ad email (GET shows buttons, POST records)
   "/api/ads/email-click/", // Signed click-tracking redirect in lifecycle emails (app-relative paths only)
   "/api/inbound/",         // Resend inbound email webhook (Svix-signed)
   "/api/outbound/",       // Cold outbound claim-link redirect + one-click unsubscribe (token-checked)

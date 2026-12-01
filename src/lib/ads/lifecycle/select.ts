@@ -100,12 +100,27 @@ export function isFreshKind(kind: string): kind is FreshKind {
 /** Long-tail windows, in days after the trial finished: [fromDay, fromDay + days). */
 export const LONG_TAIL: ReadonlyArray<{ kind: ScheduledKind; day: number; days: number }> = [
   { kind: "day10_free_ads", day: 10, days: 2 },
-  { kind: "day14_tip", day: 14, days: 2 },
-  { kind: "day21_examples", day: 21, days: 2 },
+  // day14_tip and day21_examples left the schedule 1 Dec 2026 (0 clicks from 32 sends: pitches and tips don't get read;
+  // a new ad made for them does). The kinds stay valid for the emails already sent.
   { kind: "day30_checkin", day: 30, days: 2 },
   // Monthly "Ozzy made you a new ad" (6 of them, then it stops). 3-day windows: the engine first makes the ad.
   ...FRESH_KINDS.map((kind, i) => ({ kind, day: 60 + 30 * i, days: 3 })),
 ];
+
+/**
+ * The first "Ozzy made you a new ad" (fresh_m1) goes out early, at day 12, to users who opened their free ads (owner OK
+ * 1 Dec 2026; it used to be day 60, so nobody had ever got one). People whose day 12 already passed get it once, spread
+ * over `spreadHours` after `start` (the same way free_ads_ways was rolled out). Only trials finished on/after `since`.
+ */
+export const FRESH_EARLY = { day: 12, days: 3, start: new Date("2026-12-02T14:00:00.000Z"), spreadHours: 9, since: new Date("2026-10-01T07:00:00.000Z") };
+
+/** The early window for fresh_m1, or null when this user keeps the regular day-60 slot (never downloaded, or an old trial). */
+export function freshEarlyWindow(c: Pick<LifecycleCandidate, "userId" | "trialCompletedAt" | "downloaded">): { from: Date; until: Date } | null {
+  const t = c.trialCompletedAt;
+  if (!t || t < FRESH_EARLY.since || c.downloaded === false) return null;
+  const from = new Date(Math.max(t.getTime() + FRESH_EARLY.day * D, FRESH_EARLY.start.getTime() + spreadSlot(c.userId, FRESH_EARLY.spreadHours) * H));
+  return { from, until: new Date(from.getTime() + FRESH_EARLY.days * D) };
+}
 
 /**
  * free_ads_ways (one-off): users who signed up before this instant get it once; later sign-ups get day10_free_ads.
@@ -215,7 +230,10 @@ export function scheduleFor(c: LifecycleCandidate, start: Date = freeAdsWaysStar
     out.push({ kind: "offer_24h", from: at(w, close - 24), until: at(w, close - 4) });
     out.push({ kind: "last_chance", from: at(w, close - 2), until: at(w, close) });
     out.push({ kind: "day7_downsell", from: at(t, 7 * 24), until: at(t, 8 * 24) });
-    for (const l of LONG_TAIL) out.push({ kind: l.kind, from: at(t, l.day * 24), until: at(t, (l.day + l.days) * 24) });
+    for (const l of LONG_TAIL) {
+      const early = l.kind === "fresh_m1" ? freshEarlyWindow(c) : null;
+      out.push(early ? { kind: l.kind, ...early } : { kind: l.kind, from: at(t, l.day * 24), until: at(t, (l.day + l.days) * 24) });
+    }
   }
   // $9 buyers who have not subscribed: thanks within ~10 min (next engine tick), then a day-3 and a day-7 follow-up.
   if (c.unlockBoughtAt) {

@@ -2,6 +2,8 @@
 // Pure; shared by engine (writes/sends) and tests.
 import { ADS_GUARANTEE, ADS_PLANS, AUTOPILOT_ON_SALE, ADS_TOPUPS, PLAN_USAGE_NOTE, planDisplayName, planUsageLine, getPlan, LAUNCH_QUARTER, LAUNCH_QUARTER_GUARANTEE, offerFirstPaymentCents, offerSavingsCents, UNLOCK_PACK } from "../billing-config";
 import { FREE_TRIAL_ADS } from "../bonus-access";
+import { BFCM_UNLOCK_BONUS_CREDITS, isBfcmActive } from "../bfcm";
+import { CYBER_WEEK_DEADLINE_WORDS } from "./cyber-week";
 import { WRITING_RULES } from "../../writing-style";
 import { REFERRAL_FACTS } from "./facts";
 import { isFreshKind, isStartKind, type LifecycleKind } from "./select";
@@ -93,10 +95,17 @@ export const PRICE_FACTS = {
   freshLocked: "Ozzy made one new ad for their brand from their current website. It is locked (shown blurred) and unlocks with any paid plan or credit pack.",
   freeTrial: `Free pack: Ozzy reads their website and makes a pack of ads in their brand, usually in a few minutes; ${FREE_TRIAL_ADS} are free to download, the rest unlock with any plan or a one-time unlock. No card needed. They only need their website address.`,
   freshNone: "Ozzy can make fresh ads from their current website any time they come back.",
+  /** fresh_m1: the new ad is the gift, the one-time unlock is the only ask (it opens any locked ad, a tiny first yes). */
+  freshUnlock: `Ozzy made one new ad for their brand from their current website. It is locked (shown blurred). The ${usd(UNLOCK_PACK.priceCents)} one-time "Unlock this pack" opens it and adds ${UNLOCK_PACK.credits} credits for new ads. No subscription. It is the only offer in this email: never mention monthly plans, other packs or the launch offer.`,
   unlockPack: `Unlock this pack: ${usd(UNLOCK_PACK.priceCents)} one time, no subscription. It unlocks every locked ad in their pack and adds ${UNLOCK_PACK.credits} credits for new ads. The button opens their results page. It is the only offer in this email.`,
   topupOnly: topup ? `One-time pack: ${topup.name} for ${usd(topup.priceCents)}, no subscription. It is the only offer in this email.` : "",
   linksBelow: "Their links (invite link, gift page, partner page) are shown as buttons under your text: refer to them, never write URLs.",
 };
+
+/** Real Cyber Week bonus on the $9 unlock (same constants the checkout uses); empty once Cyber Week is over. */
+export function cyberWeekUnlockFact(now: Date): string {
+  return isBfcmActive(now) ? `Cyber Week bonus, real deadline ${CYBER_WEEK_DEADLINE_WORDS}: the ${usd(UNLOCK_PACK.priceCents)} unlock adds ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits instead of ${UNLOCK_PACK.credits}. Say the deadline once, plainly.` : "";
+}
 
 /** Dollar amounts the copy may mention (anything else = invented price). */
 export const ALLOWED_PRICES = new Set(
@@ -123,7 +132,7 @@ const STAGE: Record<LifecycleKind, string> = {
   day14_tip: "Two weeks since their free ads. Goal: one practical, specific tip for running ads for THEIR brand (e.g. which of their ad headlines to test first and why, or matching the ad to the landing page), then a soft mention of the Starter plan or a one-time credit pack.",
   day21_examples: "Three weeks since their free ads. Goal: invite them to see real ads other small businesses made with Komendly (the Ad examples gallery and Ad of the week) and to feature their own ad. No invented stats or testimonials.",
   day30_checkin: "A month since their free ads; this is the last regular check-in. Goal: warm, short: ask if ads are still on their list, mention yearly billing gives 2 months free, then the extra pitch in FACTS (Agency plan or partner program). Say this is the last check-in for a while (we may still send a monthly fresh ad).",
-  fresh_m1: "Monthly fresh ad. FACTS say whether Ozzy made them a new (locked) ad from their website. Goal: get them to look; it unlocks with any plan or credit pack. Short.",
+  fresh_m1: "Their new ad is shown blurred as a big image above your text. FACTS say whether Ozzy made them a new ad from their current website (if it did, lead with that, not the price). They already have their free ads. Goal: get them to look at the new ad; the one-time unlock in FACTS is the only ask. Warm, short, no pressure, no hype. Subject names the brand.",
   fresh_m2: "Monthly fresh ad (see fresh_m1).",
   fresh_m3: "Monthly fresh ad (see fresh_m1).",
   fresh_m4: "Monthly fresh ad (see fresh_m1).",
@@ -179,7 +188,7 @@ export function buildCopyPrompt(ctx: CopyContext, now: Date = new Date()): strin
     ...(ctx.packExpired ? [EXPIRED_FACT] : []),
     ...(ctx.notDownloaded && !ctx.packExpired ? [READY_TO_DOWNLOAD_FACT] : []),
     ...(ctx.tradeTerm ? [`Their business is a ${ctx.tradeTerm}; speak to that trade, lead with the finished outcome (their ads, made from their website) and give ONE next step.`] : []),
-    ...(isFreshKind(ctx.kind) ? [ctx.freshAd ? PRICE_FACTS.freshLocked : PRICE_FACTS.freshNone, PRICE_FACTS.starter, PRICE_FACTS.topup] : []),
+    ...(ctx.kind === "fresh_m1" && ctx.freshAd ? [PRICE_FACTS.freshUnlock, cyberWeekUnlockFact(now)] : isFreshKind(ctx.kind) ? [ctx.freshAd ? PRICE_FACTS.freshLocked : PRICE_FACTS.freshNone, PRICE_FACTS.starter, PRICE_FACTS.topup] : []),
     ...(left !== null && LQ_KINDS.has(ctx.kind) ? [`The launch offer closes in about ${left} hours.`] : []),
     ctx.readyAdCount ? `They have ${ctx.readyAdCount} ready free ads.` : "",
     ctx.lockedLabel ? `Separately, ${ctx.lockedLabel} are ready but locked (unlock with a paid plan); never add them to the free ad count.` : "",
@@ -235,6 +244,16 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
     const fit = brandFit(ctx.brandName, MAX_SUBJECT - make("").length);
     return fit ? make(fit) : plain;
   };
+  if (ctx.kind === "fresh_m1" && ctx.freshAd) {
+    const credits = UNLOCK_PACK.credits;
+    const bonus = isBfcmActive(now) ? ` Until ${CYBER_WEEK_DEADLINE_WORDS} you get ${credits + BFCM_UNLOCK_BONUS_CREDITS} credits instead of ${credits}.` : "";
+    return {
+      subject: sub((b) => `Ozzy made you a new ad for ${b}`, "Ozzy made you a new ad"),
+      preheader: `Unlock it for ${usd(UNLOCK_PACK.priceCents)}, one time. No subscription.`,
+      paragraphs: [hi, `I made a new ad for ${brand} from your current website. It's waiting for you, locked.`, `Unlock it for ${usd(UNLOCK_PACK.priceCents)}, one time, no subscription. That also adds ${credits} credits to make more ads.${bonus}`],
+      ctaLabel: "See my new ad",
+    };
+  }
   if (isFreshKind(ctx.kind)) {
     const last = ctx.kind === "fresh_m6";
     return ctx.freshAd
