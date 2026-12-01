@@ -15,8 +15,9 @@ image:
   alt: "Illustration of boosted post vs Facebook ad choices with photo cards and paths to shop visits, leads, and sales"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "boosted post vs facebook ad"
 secondary_keywords:
   - "boost post vs ads manager"
