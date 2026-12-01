@@ -3,11 +3,15 @@
 // Usage: set -a; . ./.env.local; set +a; npx tsx scripts/ads-stripe-setup.ts [--live] [--api-key sk_...] [--only unlock_pack|unlimited_week|autopilot]
 // --only autopilot: just the Growth Autopilot founding price ($297/month, product "Ozzy Growth Autopilot") (touches nothing else).
 // --only bfcm: just the Black Friday annual prepay prices (Ad Department $1,497/yr, Growth Autopilot $2,497/yr) (touches nothing else).
+// --only editor_pass: just the one-time "Ad editor pass" price (30 days of editing; amount = EDITOR_PASS_PRICE_CENTS) (touches nothing else).
+// --only editor_pass --dry-run: prints the product + price it WOULD create and the env var name; needs no key and calls no Stripe API.
 // --only unlock_pack: just the $9 "Unlock this pack" price + its "$9 off the first Starter month" coupon (touches nothing else).
 import Stripe from "stripe";
-import { ADS_PLANS, ADS_TOPUPS, BFCM_ANNUAL_PRICES, getPlan, annualCredits, annualPriceCents, LAUNCH_FIRST_MONTH_OFF_CENTS, LAUNCH_QUARTER, UNLIMITED_WEEK, UNLOCK_PACK, UNLOCK_PACK_COUPON_ENV } from "../src/lib/ads/billing-config";
+import { ADS_PLANS, ADS_TOPUPS, BFCM_ANNUAL_PRICES, EDITOR_PASS, getPlan, annualCredits, annualPriceCents, LAUNCH_FIRST_MONTH_OFF_CENTS, LAUNCH_QUARTER, UNLIMITED_WEEK, UNLOCK_PACK, UNLOCK_PACK_COUPON_ENV } from "../src/lib/ads/billing-config";
 
 const UNLOCK_COUPON_ID = `ads_unlock_pack_credit_${UNLOCK_PACK.priceCents}`;
+/** The price is looked up by this key, so re-running is a no-op; a new amount (EDITOR_PASS_PRICE_CENTS) gets a new key and a new price. */
+const editorPassLookupKey = () => `ads_${EDITOR_PASS.key}_${EDITOR_PASS.priceCents}`;
 
 function argValue(flag: string): string | undefined {
   const i = process.argv.indexOf(flag);
@@ -74,6 +78,11 @@ async function ensureBfcmAnnual(stripe: Stripe): Promise<string[]> {
 }
 
 async function main() {
+  if (process.argv.includes("--dry-run")) {
+    if (argValue("--only") !== EDITOR_PASS.key) throw new Error("--dry-run is only wired for --only editor_pass.");
+    console.log(JSON.stringify({ dryRun: true, product: { name: `Website2ads ${EDITOR_PASS.name}`, metadata: { product: "ads", credits: "0" } }, price: { currency: "usd", unit_amount: EDITOR_PASS.priceCents, lookup_key: editorPassLookupKey(), recurring: null, metadata: { product: "ads", credits: "0" } }, env: `${EDITOR_PASS.priceEnv}=<the new price id>` }, null, 2));
+    return;
+  }
   const key = argValue("--api-key") ?? process.env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("STRIPE_SECRET_KEY is not set: nothing to do.");
   const live = key.startsWith("sk_live_") || key.startsWith("rk_live_");
@@ -82,6 +91,11 @@ async function main() {
   const lines: string[] = [];
   if (argValue("--only") === "bfcm") {
     console.log(`# Black Friday annual prices (${live ? "LIVE" : "test"} mode). Add to your env:\n${(await ensureBfcmAnnual(stripe)).join("\n")}`);
+    return;
+  }
+  if (argValue("--only") === EDITOR_PASS.key) {
+    const id = await ensurePrice(stripe, { name: EDITOR_PASS.name, priceCents: EDITOR_PASS.priceCents, lookupKey: editorPassLookupKey(), recurring: false, credits: 0 });
+    console.log(`# ${EDITOR_PASS.name} (${live ? "LIVE" : "test"} mode). Add to your env:\n${EDITOR_PASS.priceEnv}=${id}`);
     return;
   }
   const unlockId = await ensurePrice(stripe, { name: UNLOCK_PACK.name, priceCents: UNLOCK_PACK.priceCents, lookupKey: `ads_${UNLOCK_PACK.key}_${UNLOCK_PACK.priceCents}_${UNLOCK_PACK.credits}`, recurring: false, credits: UNLOCK_PACK.credits });

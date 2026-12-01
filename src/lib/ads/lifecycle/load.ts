@@ -1,6 +1,6 @@
 // Loads lifecycle candidates with raw SQL so the same code runs on the web app's and the engine's
 // Prisma clients (structural `RawQueryDb`; no package imports, the engine imports this file).
-import { AUTOPILOT_LAUNCH, launchOfferReadyAt } from "../billing-config";
+import { AUTOPILOT_LAUNCH, EDITOR_PASS, launchOfferReadyAt } from "../billing-config";
 import { FREE_ADS_WAYS, freeAdsWaysStart, LONG_TAIL, type LifecycleCandidate } from "./select";
 
 /** Other customer-email systems (revenue lifecycle, win-back, recovery, nudges): their sends must count toward this lifecycle's 24h gap, as the revenue lifecycle already counts ours. */
@@ -138,7 +138,8 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
       signedUpAt: date(u.createdAt) ?? now,
       emailVerifiedAt: date(u.emailVerifiedAt),
       unlockBoughtAt: unlockAt(mine),
-      subscribed: paidWs || mine.some((e) => e.name === "paid_converted" || (e.name === "purchased" && propKey(e) !== "unlock_pack")),
+      // One-time buys (the $9 unlock, the $19 editor pass) are payments but not a plan: still "paid", never "subscribed".
+      subscribed: paidWs || mine.some((e) => e.name === "paid_converted" || (e.name === "purchased" && propKey(e) !== "unlock_pack" && propKey(e) !== EDITOR_PASS.key)),
       paid: paidWs || mine.some((e) => e.name === "purchased" || e.name === "paid_converted"),
       unsubscribed: mine.some((e) => e.name === "email_unsubscribed" && e.userId === id),
       // Auto-replies / out-of-office (props.auto, inbound route) are not a person talking to us: drips keep going.

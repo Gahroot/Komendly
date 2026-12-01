@@ -24,6 +24,7 @@ import { onBonusTerminal, storyFrame } from "./bonus";
 import { brandingFor } from "../growth/viral-branding";
 import { runTransientBudget, SnoozeJobError, withSnooze } from "./snooze";
 import { isPaidRun } from "./paid";
+import { isEditedBrief, overridesOf } from "../render/static/overrides";
 
 /** A render module that failed to load (bad deploy, missing binary) is waited for (~1.5 h), not a dead ad. */
 const MODULE_WAIT = { counter: "moduleWaits", max: 8, baseMs: 60_000, capMs: 15 * 60_000 } as const;
@@ -199,7 +200,8 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
       renderMeta = { path: "motion", ...(res.meta ?? {}), ...(res.onScreenText ? { onScreenText: res.onScreenText } : {}) };
     } else {
       // Long body copy is shortened up front so every layout shows it (QC fails "intended body missing").
-      if (!bonusKind) {
+      // A customer-edited ad (edit_static) keeps the words they typed: no AI shortening on a later re-render (e.g. restored files).
+      if (!bonusKind && !isEditedBrief(ad.visualBrief)) {
         const fitted = await fitBody(ctx, spec);
         if (fitted !== spec) {
           spec = fitted;
@@ -231,8 +233,9 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
         try {
           const [usedAll, usedFields] = await Promise.all([runTemplatesUsed(db, run.id, ad.id), runFieldsUsed(db, run.id, ad.id)]);
           // Typographic fallback / stories keep their layout (set-variety rotation could move them onto a photo layout).
-          const usedTemplates = fallback === "type" || story ? [] : usedAll;
-          const input = { spec: cur, brand, ratios, workDir, provider: ctx.provider, signal: ctx.signal, qcFeedback, usedTemplates, usedFields };
+          const usedTemplates = fallback === "type" || story || isEditedBrief(ad.visualBrief) ? [] : usedAll;
+          const overrides = overridesOf(ad.visualBrief);
+          const input = { spec: cur, brand, ratios, workDir, provider: ctx.provider, signal: ctx.signal, qcFeedback, usedTemplates, usedFields: isEditedBrief(ad.visualBrief) ? [] : usedFields, ...(overrides ? { overrides } : {}) };
           const withB = m.mod.renderStaticAdWith;
           const res = withB
             ? ctx.shared.withRenderBrowser

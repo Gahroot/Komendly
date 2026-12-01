@@ -16,7 +16,7 @@
 
 export type AdsPlanKey = "starter" | "ad_department" | "autopilot" | "growth" | "scale" | "agency";
 export type BillingInterval = "month" | "year";
-export type AdsTopupKey = "topup_10" | "topup_30" | "unlock_pack" | "unlimited_week";
+export type AdsTopupKey = "topup_10" | "topup_30" | "unlock_pack" | "unlimited_week" | "editor_pass";
 
 export interface AdsPlanTier {
   key: AdsPlanKey;
@@ -397,6 +397,23 @@ export function unlockPackCouponId(env: Record<string, string | undefined> = pro
   return env[UNLOCK_PACK_COUPON_ENV] || null;
 }
 
+/**
+ * Ad editor pass (owner decision 2026-12-01: editing ads is PAID, never free for everyone): one payment = 30 days of editing
+ * across the workspace. A plan already includes editing, so this is for people without one. Like UNLOCK_PACK and the
+ * Unlimited week it is a 0-credit `topup` ledger row (note EDIT_PASS_NOTE, src/lib/ads/edit-contract.ts) and is not listed
+ * with the credit packs. The price is this ONE constant (+ a new Stripe price: `ads-stripe-setup.ts --only editor_pass`).
+ * Not for sale until STRIPE_ADS_EDITOR_PASS_PRICE_ID is set: a missing price id = no checkout, no button (editorPassForSale).
+ */
+export const EDITOR_PASS_PRICE_CENTS = 1900;
+export const EDITOR_PASS: AdsTopupPack = { key: "editor_pass", name: "Ad editor pass", priceCents: EDITOR_PASS_PRICE_CENTS, credits: 0, priceEnv: "STRIPE_ADS_EDITOR_PASS_PRICE_ID" };
+/** CreditLedger note on the 0-credit `refund` row that voids passes bought before a refund (see edit-access.ts). */
+export const EDITOR_PASS_REFUNDED_NOTE = "editor_pass_refunded";
+
+/** The pass can be sold: its Stripe price id is in the environment. Evaluate on the server; pass the boolean to client components. */
+export function editorPassForSale(env: Record<string, string | undefined> = process.env): boolean {
+  return Boolean(env[EDITOR_PASS.priceEnv]);
+}
+
 /** Hormozi-style risk reversal shown next to plans; self-serve refund on the billing page (src/lib/ads/self-refund.ts). */
 export const ADS_GUARANTEE = "Post Ozzy's ads for 30 days. Not happy? One click, full refund.";
 /** Self-serve refund window after the first paid invoice of a workspace's first subscription. */
@@ -412,7 +429,7 @@ export function getPlan(key: string): AdsPlanTier | undefined {
 }
 
 export function getTopup(key: string): AdsTopupPack | undefined {
-  return key === UNLOCK_PACK.key ? UNLOCK_PACK : key === UNLIMITED_WEEK.key ? UNLIMITED_WEEK : ADS_TOPUPS.find((t) => t.key === key);
+  return key === UNLOCK_PACK.key ? UNLOCK_PACK : key === UNLIMITED_WEEK.key ? UNLIMITED_WEEK : key === EDITOR_PASS.key ? EDITOR_PASS : ADS_TOPUPS.find((t) => t.key === key);
 }
 
 export function priceIdFor(item: { priceEnv: string }, env: Record<string, string | undefined> = process.env): string | null {

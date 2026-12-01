@@ -33,7 +33,7 @@ export type LlmExtraction = z.infer<typeof LlmExtractionSchema>;
 const StrategySchema = LlmExtractionSchema.omit({ facts: true, images: true, proof: true });
 const ProofSchema = LlmExtractionSchema.pick({ proof: true });
 const FactsSchema = LlmExtractionSchema.pick({ facts: true });
-const ImagesSchema = LlmExtractionSchema.pick({ images: true });
+export const ImagesSchema = LlmExtractionSchema.pick({ images: true });
 
 /** Max images sent for classification (vision tokens dominate latency). */
 export const MAX_VISION_IMAGES = 8;
@@ -65,7 +65,10 @@ Only what the site says. ${QUOTE_RULE} For testimonials, "quote" is ONLY the cus
 const FACTS_SYSTEM = `You list claims an ad could safely make (offer, price, guarantee, feature, result) from a company's website. ${UNTRUSTED_NOTE}
 Only what the site says. ${QUOTE_RULE}`;
 
-const IMAGES_SYSTEM = `Classify each image by id. hasFace=true if ANY human face is visible (even partial, small or realistic illustration).`;
+/** Exported so the one-off backfill (scripts/reclassify-faces.ts) asks the model the SAME question as a new extraction. */
+export const IMAGES_SYSTEM = `Classify each image by id.
+kind: product = the thing the business sells, shown whole (product photo, packaging, a book or album cover, a device); screenshot = a capture of a screen or app; photo = a real photograph (people, places, work, food, rooms); illustration = drawn or rendered art that is not the product itself (characters, mascots, scenes, patterns); icon = a small logo or symbol; other = anything else.
+hasFace: true ONLY when a real human face is visible in a photograph (even partial or small), or a photorealistic rendering of a person. Cartoon, mascot, drawn or stylised characters, animals, statues, and book or album covers made of artwork are hasFace=false.`;
 
 function pagesList(crawl: CrawlResult): string[] {
   const trimmed = trimPages(crawl.pages.map((p) => ({ url: p.url, text: p.text })));

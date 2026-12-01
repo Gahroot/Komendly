@@ -7,6 +7,9 @@ import type { FontPlan } from "./fonts";
 import { logoHeight, logoReadsOn, type LogoInfo } from "./logo";
 import type { ImageMeta } from "./imagery";
 import { imageBody, imageCss, isImageTemplate } from "./templates-image";
+import { plateBody, plateCss } from "./templates-plate";
+import type { PlateRender } from "./plate";
+import type { StyleOverrides } from "./overrides";
 import { BODY_MIN_PX, HEADLINE_MIN_PX, safeZone, type TemplateId } from "./layout";
 
 export interface Visual {
@@ -45,6 +48,14 @@ export interface TemplateCtx {
   variant?: number;
   /** Field families saturated in this set (accent/dark/page): pick another. */
   fullFields?: string[];
+  /** plate_overlay only: the plate image, its text zone for this ratio and the contrast treatment. */
+  plate?: PlateRender;
+  /** Customer override (ad editing): background family. Wins over per-set field rotation; the palette already carries it. */
+  theme?: StyleOverrides["theme"];
+  /** Background family pinned from the ad's original render (edit re-renders); ignored when `theme` is set. */
+  pinField?: "accent" | "dark" | "page";
+  /** Customer override (ad editing): no logo/wordmark anywhere on the ad. */
+  hideLogo?: boolean;
 }
 
 export function esc(s: string): string {
@@ -80,6 +91,7 @@ export function B(text: string | null, max = 44, extra = "", key = "body"): stri
 }
 
 export function logo(ctx: TemplateCtx, onBg: string, requested = 76, forceChip = false): string {
+  if (ctx.hideLogo) return "";
   const size = ctx.logoUri ? logoHeight(requested, ctx.logoInfo?.aspect) : requested;
   // Very short names (e.g. "3:17") are usually what the mark itself shows: don't repeat them.
   if (ctx.logoUri && ctx.logoInfo?.tiny && ctx.brandName.replace(/[^\p{L}]/gu, "").length >= 4) {
@@ -92,6 +104,11 @@ export function logo(ctx: TemplateCtx, onBg: string, requested = 76, forceChip =
   if (ctx.logoUri && (forceChip || !logoReadsOn(ctx.logoInfo, onBg))) {
     const chip = logoReadsOn(ctx.logoInfo, NEUTRAL_LIGHT) ? NEUTRAL_LIGHT : NEUTRAL_DARK;
     return `<div class="logo chip" data-key="logo" data-chip="${chip}" style="background:${chip}"><img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${Math.round(size * 0.78)}px"/></div>`;
+  }
+  // A plain-text brand name over a photo (forceChip) sits on a neutral chip, like a logo image does: no print-through on busy art.
+  if (forceChip && !ctx.logoUri) {
+    const chip = NEUTRAL_LIGHT;
+    return `<div class="logo chip" data-key="logo" data-chip="${chip}" style="background:${chip}"><span class="wordmark" style="color:${NEUTRAL_DARK};font-size:${Math.round(size * 0.62)}px">${esc(ctx.brandName)}</span></div>`;
   }
   const inner = ctx.logoUri
     ? `<img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${size}px"/>`
@@ -137,6 +154,8 @@ function shortItems(items: string[]): string[] {
 
 /** Rotate away from a saturated field family; page when both brand fields are saturated. */
 function resolveField(ctx: TemplateCtx, want: "accent" | "dark"): "accent" | "dark" | "page" {
+  if (ctx.theme) return ctx.theme; // the customer chose the family: no rotation
+  if (ctx.pinField) return ctx.pinField; // an edit keeps the family the ad was delivered with
   const full = ctx.fullFields ?? [];
   const other = want === "accent" ? "dark" : "accent";
   if (!full.includes(want)) return want;
@@ -145,6 +164,8 @@ function resolveField(ctx: TemplateCtx, want: "accent" | "dark"): "accent" | "da
 }
 
 function quoteVariant(ctx: TemplateCtx): number {
+  const fam = ctx.theme ?? ctx.pinField;
+  if (fam) return fam === "dark" ? 0 : fam === "accent" ? 1 : 2; // the variant whose field is the chosen family
   const v = Math.abs(ctx.variant ?? ctx.headline.length) % 4;
   return v >= 2 && (ctx.fullFields ?? []).includes("page") ? v - 2 : v;
 }
@@ -158,14 +179,19 @@ function bleedOk(ctx: TemplateCtx): boolean {
   return r >= 0.75 && r <= 1 / 0.75;
 }
 
-/** Background field family an ad uses, for per-set rotation. */
+/** Background field family an ad uses, for per-set rotation (a customer theme override replaces any non-photo family). */
 export function fieldOf(ctx: TemplateCtx): string {
+  const f = baseFieldOf(ctx);
+  return ctx.theme && f !== "photo" ? ctx.theme : f;
+}
+
+function baseFieldOf(ctx: TemplateCtx): string {
   switch (ctx.id) {
     case "pain_list": case "ui_card": case "stat_card": return resolveField(ctx, "accent");
     case "offer_card": return "accent";
     case "testimonial": return resolveField(ctx, "dark");
     case "quote_thought": { const v = quoteVariant(ctx); return v === 0 ? resolveField(ctx, "dark") : v === 1 ? resolveField(ctx, "accent") : "page"; }
-    case "problem_scene": case "notification": return "photo";
+    case "problem_scene": case "notification": case "plate_overlay": return "photo";
     case "hero_product": return ctx.visual && !ctx.visual.hasFace && ctx.headline.length % 2 === 1 && bleedOk(ctx) ? "photo" : "page";
     default: return isImageTemplate(ctx.id) ? "photo" : "page";
   }
@@ -179,6 +205,12 @@ function field(ctx: TemplateCtx, want: "accent" | "dark"): { bg: string; ink: st
   const bg = kind === "accent" ? p.accent : mix(p.accent, NEUTRAL_DARK, 0.82);
   const ink = kind === "accent" ? pickTextColor(bg, [p.accentText, NEUTRAL_LIGHT, NEUTRAL_DARK], 7) : pickTextColor(bg, [NEUTRAL_LIGHT, p.text]);
   return { bg, ink, muted: mix(ink, bg, 0.28), hi: kind === "accent" ? ink : pickTextColor(bg, [p.accent, ink], 3) };
+}
+
+/** An accent-coloured shape and its text; flipped when the page itself is the accent (theme "accent"), where a same-colour shape would vanish. */
+function accentShape(ctx: TemplateCtx): { bg: string; fg: string } {
+  const p = ctx.palette;
+  return ctx.theme === "accent" ? { bg: p.accentText, fg: p.accent } : { bg: p.accent, fg: p.accentText };
 }
 
 /** Real screenshot/product in a browser frame (faces: contain, never cropped). */
@@ -248,16 +280,17 @@ function body(ctx: TemplateCtx): string {
     case "before_after": {
       const before = ctx.hook !== ctx.headline ? ctx.hook : (ctx.body ?? ctx.hook);
       const bt = pickTextColor(p.surface, [p.text]);
+      const as = accentShape(ctx);
       return `<div class="safe" style="gap:28px">
         ${logo(ctx, p.bg)}
         <div class="pane grow" data-box style="background:${p.surface};color:${bt}">
           <div class="tag" style="color:${mix(bt, p.surface, 0.3)}">Before</div>
           <p class="b" data-key="before" ${fitAttrs("body", 54, BODY_MIN_PX)}>${esc(before)}</p>
         </div>
-        <div class="pane grow" data-box style="background:${p.accent};color:${p.accentText}">
-          <div class="tag" style="color:${mix(p.accentText, p.accent, 0.2)}">After</div>
+        <div class="pane grow" data-box style="background:${as.bg};color:${as.fg}">
+          <div class="tag" style="color:${mix(as.fg, as.bg, 0.2)}">After</div>
           ${H(ctx, ctx.headline, 88)}
-          ${cta(ctx, p.accentText, p.accent)}
+          ${cta(ctx, as.fg, as.bg)}
         </div>
       </div>`;
     }
@@ -279,10 +312,11 @@ function body(ctx: TemplateCtx): string {
     case "chat_moment": {
       const bubbleIn = p.dark ? mix(p.bg, NEUTRAL_LIGHT, 0.14) : "#ECEEF2";
       const inText = pickTextColor(bubbleIn, [p.text]);
+      const as = accentShape(ctx);
       return `<div class="safe">
         ${logo(ctx, p.bg)}
         <div class="chat grow" data-box ${fitAttrs("body", 46, BODY_MIN_PX)} data-key="chat">
-          <div class="bubble out" style="background:${p.accent};color:${p.accentText}">${esc(ctx.hook)}</div>
+          <div class="bubble out" style="background:${as.bg};color:${as.fg}">${esc(ctx.hook)}</div>
           ${ctx.body ? `<div class="bubble in" style="background:${bubbleIn};color:${inText}">${esc(ctx.body)}</div>` : `<div class="bubble in typing" style="background:${bubbleIn};color:${inText}">•••</div>`}
         </div>
         ${H(ctx, ctx.headline, 96)}
@@ -298,7 +332,7 @@ function body(ctx: TemplateCtx): string {
         : `<div class="full" style="background:linear-gradient(160deg, ${mix(p.accent, NEUTRAL_DARK, 0.45)}, ${mix(p.accent, NEUTRAL_DARK, 0.82)})"></div>`;
       const notif = ctx.id === "notification"
         ? `<div class="notif" data-key="notification">
-            <div class="notif-head"><span class="app" style="background:${p.accent};color:${p.accentText}">${ctx.logoUri ? `<img src="${ctx.logoUri}" alt=""/>` : esc(ctx.brandName.slice(0, 1))}</span><b>${esc(ctx.brandName)}</b><span class="now">now</span></div>
+            <div class="notif-head"><span class="app" style="background:${p.accent};color:${p.accentText}">${ctx.logoUri && !ctx.hideLogo ? `<img src="${ctx.logoUri}" alt=""/>` : esc(ctx.brandName.slice(0, 1))}</span><b>${esc(ctx.brandName)}</b><span class="now">now</span></div>
             <p ${fitAttrs("body", 44, BODY_MIN_PX)}>${esc(ctx.hook)}</p>
           </div>`
         : "";
@@ -342,17 +376,22 @@ function body(ctx: TemplateCtx): string {
         ${cta(ctx)}
       </div>`;
     }
-    case "offer_card":
-      return `<div class="full" style="background:${p.accent}"></div>
-      <div class="orb" style="background:${mix(p.accent, p.accentText, 0.1)}"></div>
-      <div class="safe" style="color:${p.accentText}">
-        ${logo(ctx, p.accent)}
+    case "offer_card": {
+      // The offer is an accent field; a customer theme of dark/light recolours it (same layout, field() ink).
+      const f = ctx.theme && ctx.theme !== "accent" ? field(ctx, "accent") : null;
+      const ob = f?.bg ?? p.accent;
+      const oi = f?.ink ?? p.accentText;
+      return `<div class="full" style="background:${ob}"></div>
+      <div class="orb" style="background:${mix(ob, oi, 0.1)}"></div>
+      <div class="safe" style="color:${oi}">
+        ${logo(ctx, ob)}
         <div class="grow"></div>
         ${H(ctx, ctx.headline, 132, "tight")}
         ${B(shortBody(ctx.body), 44)}
-        ${cta(ctx, p.accentText, p.accent, "big")}
+        ${cta(ctx, oi, ob, "big")}
         <div class="grow"></div>
       </div>`;
+    }
     case "stat_card":
       return `<div class="full" style="background:${field(ctx, "accent").bg}"></div>
       <div class="safe" style="color:${field(ctx, "accent").ink}">
@@ -367,7 +406,7 @@ function body(ctx: TemplateCtx): string {
       </div>`;
     case "founder_note": {
       // Letter as the ad: full paper field, big serif-free headline, short note, mark as signature.
-      const paper = p.dark ? mix(p.accent, NEUTRAL_DARK, 0.85) : "#FBF8F1";
+      const paper = ctx.theme ? p.bg : p.dark ? mix(p.accent, NEUTRAL_DARK, 0.85) : "#FBF8F1";
       const ink = pickTextColor(paper, [p.text, NEUTRAL_DARK, NEUTRAL_LIGHT]);
       return `<div class="full" style="background:${paper}"></div>
       <div class="edge" style="background:${p.accent}"></div>
@@ -377,7 +416,7 @@ function body(ctx: TemplateCtx): string {
         ${H(ctx, ctx.headline, 128, "tight")}
         ${B(shortBody(ctx.body, 160), 42).replace('class="b ', `style="color:${mix(ink, paper, 0.25)}" class="b `)}
         <div class="grow"></div>
-        <div class="sign" style="border-color:${mix(ink, paper, 0.8)}">${logo(ctx, paper, 64)}</div>
+        ${ctx.hideLogo ? "" : `<div class="sign" style="border-color:${mix(ink, paper, 0.8)}">${logo(ctx, paper, 64)}</div>`}
         ${cta(ctx)}
       </div>`;
     }
@@ -488,6 +527,6 @@ html,body{width:${width}px;height:${height}px;overflow:hidden;background:${p.bg}
 .edge{position:absolute;left:0;top:0;bottom:0;width:24px}
 .bar{width:140px;height:14px;border-radius:8px;flex:none}
 .link{font-size:44px;font-weight:700;border-bottom:4px solid;align-self:flex-start;padding-bottom:8px;flex:none}
-${isImageTemplate(ctx.id) ? imageCss(ctx) : ""}
-</style></head><body><div class="ad t-${ctx.id} r-${ctx.ratio.replace(":", "x")}" data-template="${ctx.id}">${isImageTemplate(ctx.id) ? imageBody(ctx) : body(ctx)}</div></body></html>`;
+${isImageTemplate(ctx.id) ? imageCss(ctx) : ""}${ctx.id === "plate_overlay" ? plateCss(ctx) : ""}
+</style></head><body><div class="ad t-${ctx.id} r-${ctx.ratio.replace(":", "x")}" data-template="${ctx.id}">${isImageTemplate(ctx.id) ? imageBody(ctx) : ctx.id === "plate_overlay" ? plateBody(ctx) : body(ctx)}</div></body></html>`;
 }

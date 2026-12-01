@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -14,7 +14,7 @@ import { AwarenessBadge } from "./awareness-badge";
 import { StudioBridgeAction } from "./studio-bridge";
 
 /** Full-size view of one ad, with ratio tabs when it has several. */
-export function AdLightbox({ ad, initialRatio, open, onOpenChange }: { ad: AdView; initialRatio: Ratio; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function AdLightbox({ ad, initialRatio, open, onOpenChange, onEdit }: { ad: AdView; initialRatio: Ratio; open: boolean; onOpenChange: (o: boolean) => void; onEdit?: (ratio: Ratio) => void }) {
   const [ratio, setRatio] = useState<Ratio>(initialRatio);
   const gate = useDownloadGate();
   const images = ad.assets.filter((a) => a.mime.startsWith("image/"));
@@ -48,6 +48,11 @@ export function AdLightbox({ ad, initialRatio, open, onOpenChange }: { ad: AdVie
               }
               notifyAdDownloaded(undefined);
             }}><Download /> Download {isMotion ? "MP4" : asset.ratio}</a>
+          </Button>
+        )}
+        {onEdit && !isMotion && (
+          <Button type="button" variant="outline" onClick={() => onEdit(asset?.ratio ?? ratio)}>
+            <Pencil aria-hidden /> Edit this ad
           </Button>
         )}
         <StudioBridgeAction adId={ad.id} motion={isMotion} placement="ad_lightbox" className="mx-auto" />

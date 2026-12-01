@@ -45,7 +45,7 @@ export function GenerateMoreForm({ url, brandProfileId }: { url: string; brandPr
   }
 
   return (
-    <Card className="bg-card/70 backdrop-blur">
+    <Card id="generate-more" className="scroll-mt-24 bg-card/70 backdrop-blur">
       <CardHeader>
         <CardTitle>Generate more</CardTitle>
         <CardDescription>Uses your saved brand profile, so there&apos;s no review step.</CardDescription>

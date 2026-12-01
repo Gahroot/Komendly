@@ -28,6 +28,8 @@ import { handleTeamPause } from "./jobs/team-ops";
 import { TEAM_PAUSE_JOB } from "../../src/lib/ads/team/contracts";
 import { qcJob } from "./jobs/qc";
 import { renderJob } from "./jobs/render";
+import { editStaticJob } from "./jobs/edit";
+import { EDIT_JOB_TYPE } from "../../src/lib/ads/edit-contract";
 import { bonusJob, onBonusTerminal } from "./jobs/bonus";
 import { bonusGenerateJob } from "./bonuses/job";
 import { BONUS_JOB_TYPE } from "../../src/lib/ads/bonuses/contracts";
@@ -49,6 +51,7 @@ export const HANDLERS: Record<string, JobHandler> = {
   render_static: renderJob,
   render_motion: renderJob,
   qc: qcJob,
+  [EDIT_JOB_TYPE]: editStaticJob,
   bonus: bonusJob,
   [BONUS_JOB_TYPE]: bonusGenerateJob,
   cleanup: cleanupJob,
@@ -70,7 +73,8 @@ export const HANDLERS: Record<string, JobHandler> = {
 /** Job types that need the AI provider. */
 export const AI_TYPES = ["extract", "plan", "render_static", "render_motion", "qc", "bonus", BONUS_JOB_TYPE, STUDIO_TURN_JOB_TYPE, COACH_JOB_TYPE];
 // Testimonial jobs degrade to the free template without Codex, so they never wait on provider health.
-export const NON_AI_TYPES = ["cleanup", "publish_meta", "activate_meta", "publish_google", "activate_google", "sync_google", TEAM_PAUSE_JOB, TESTIMONIAL_JOB_TYPE, TESTIMONIAL_RECOMMEND_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_INGEST_JOB_TYPE, STUDIO_CAPTURE_JOB_TYPE, REVIEW_QUOTE_JOB_TYPE];
+// edit_static re-renders from a stored layout spec with no AI call (like cleanup/publish it must run while the provider is down).
+export const NON_AI_TYPES = ["cleanup", EDIT_JOB_TYPE, "publish_meta", "activate_meta", "publish_google", "activate_google", "sync_google", TEAM_PAUSE_JOB, TESTIMONIAL_JOB_TYPE, TESTIMONIAL_RECOMMEND_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_INGEST_JOB_TYPE, STUDIO_CAPTURE_JOB_TYPE, REVIEW_QUOTE_JOB_TYPE];
 const START_TYPES = new Set(DEFAULT_FAIRNESS.start);
 
 export interface RunnerDeps {

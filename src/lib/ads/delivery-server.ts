@@ -3,6 +3,7 @@
 // visible in admin instead of swallowed. Written directly (not trackAdsEvent): these are ops signals, never Meta CAPI.
 import { prisma } from "@/lib/prisma";
 import { adsNeedingRestore, RESTORE_PRIORITY, RESTORE_REASON, restoreAllowed, type RestoreCandidate } from "./delivery";
+import { EDIT_PASS_NOTE } from "./edit-contract";
 
 export type DeliveryIssue =
   | "delivery_restore_queued" // ads moved back to planned + a render AdJob (props.adIds, props.source)
@@ -25,10 +26,12 @@ export async function recordDeliveryIssue(name: DeliveryIssue, data: { workspace
 /**
  * Same rule as the engine's paidWorkspaceIds / cleanup keptAdWhere: bought a pack (the $9 unlock is one) or had a plan
  * grant, ever; or is on a live plan now however it was granted (then not for free gift/nurture runs, see restoreAllowed).
+ * The $19 editor pass is a 0-credit topup row: the engine's rule (no delta filter) already counts it, so it is named here
+ * too, or a pass buyer's ads would be kept by the engine but never restored by the web.
  */
 export async function workspaceEverPaid(workspaceId: string, runId?: string): Promise<boolean> {
   const [row, workspace, run] = await Promise.all([
-    prisma.creditLedger.findFirst({ where: { workspaceId, reason: { in: ["topup", "subscription_grant"] }, delta: { gt: 0 } }, select: { id: true } }),
+    prisma.creditLedger.findFirst({ where: { workspaceId, reason: { in: ["topup", "subscription_grant"] }, OR: [{ delta: { gt: 0 } }, { note: EDIT_PASS_NOTE }] }, select: { id: true } }),
     prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true, unlimitedUntil: true } }),
     runId ? prisma.adRun.findUnique({ where: { id: runId }, select: { kind: true } }) : Promise.resolve(null),
   ]);

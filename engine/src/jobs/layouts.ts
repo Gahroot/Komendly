@@ -78,8 +78,46 @@ export interface LayoutContext {
   maxImagery?: number;
 }
 
-function usable(a: Asset): boolean {
+/** What layout feasibility reads of an asset (structural, so brand-kit and extraction assets both fit). */
+export interface LayoutAsset { key: string; kind: string; hasFace: boolean; width: number; height: number }
+
+function usable(a: LayoutAsset): boolean {
   return a.kind !== "icon" && a.width >= 300 && a.height >= 200;
+}
+
+interface AssetPools<A extends LayoutAsset> { assets: A[]; noFace: A[]; screenshots: A[]; products: A[]; photos: A[] }
+
+function assetPools<A extends LayoutAsset>(all: A[]): AssetPools<A> {
+  const assets = all.filter(usable);
+  const noFace = assets.filter((a) => !a.hasFace);
+  return {
+    assets,
+    noFace,
+    screenshots: noFace.filter((a) => a.kind === "screenshot"),
+    products: assets.filter((a) => a.kind === "product"),
+    photos: assets.filter((a) => a.kind === "photo" || a.kind === "product" || a.kind === "illustration" || a.kind === "other"),
+  };
+}
+
+/** The assets template `t` can draw on, or null when it cannot be made from them ([] = needs no asset). */
+function assetsFor<A extends LayoutAsset>(t: string, { assets, noFace, screenshots, products, photos }: AssetPools<A>, imageSet: ReadonlySet<string>): A[] | null {
+  if (t === "ui_card" || t === "screenshot_device") return screenshots.length ? screenshots : null;
+  if (t === "product_spotlight") return products.length ? products : null;
+  if (t === "hero_product") return products.length || screenshots.length ? [...products, ...screenshots] : noFace.length ? noFace : null;
+  if (t === "photo_collage") return assets.length >= 3 ? assets : null;
+  if (imageSet.has(t)) return (photos.length ? photos : assets).length ? (photos.length ? photos : assets) : null;
+  return [];
+}
+
+/**
+ * Pure: can `layout` be built from these brand assets? Same rules assignLayouts uses to pick layouts (usable assets only:
+ * no icons, >= 300x200), so an edit can only choose a layout the planner would also have allowed.
+ * photo_before_after (not in the planner's list) needs two photo-like assets.
+ */
+export function layoutFeasible(layout: string, assets: readonly LayoutAsset[], imageTemplates: readonly string[] = IMAGE_LED): boolean {
+  const pools = assetPools([...assets]);
+  if (layout === "photo_before_after") return pools.photos.length >= 2;
+  return assetsFor(layout, pools, new Set(imageTemplates)) !== null;
 }
 
 const BY_AWARENESS: Record<AdSpec["awareness"], Template[]> = {
@@ -100,25 +138,15 @@ export function testimonialFor(s: AdSpec, proof: Proof[]): Proof | null {
 
 export function assignLayouts(specs: AdSpec[], ctx: LayoutContext): AdSpec[] {
   const known = (ctx.templates?.length ? [...ctx.templates] : [...TEMPLATES]).filter((t) => !FAKE_UI_LAYOUTS.has(t));
-  const assets = ctx.assets.filter(usable);
-  const noFace = assets.filter((a) => !a.hasFace);
-  const screenshots = noFace.filter((a) => a.kind === "screenshot");
-  const products = assets.filter((a) => a.kind === "product");
-  const photos = assets.filter((a) => a.kind === "photo" || a.kind === "product" || a.kind === "illustration" || a.kind === "other");
+  const pools = assetPools(ctx.assets);
+  const { assets, noFace } = pools;
   const imageSet = new Set(
     (ctx.imageTemplates?.length ? ctx.imageTemplates : IMAGE_LED).filter((t) => known.includes(t)),
   );
   const statics = specs.filter((s) => s.kind === "static");
   const maxImagery = ctx.maxImagery ?? 2;
 
-  const needs = (t: Template): Asset[] | null => {
-    if (t === "ui_card" || t === "screenshot_device") return screenshots.length ? screenshots : null;
-    if (t === "product_spotlight") return products.length ? products : null;
-    if (t === "hero_product") return products.length || screenshots.length ? [...products, ...screenshots] : noFace.length ? noFace : null;
-    if (t === "photo_collage") return assets.length >= 3 ? assets : null;
-    if (imageSet.has(t)) return (photos.length ? photos : assets).length ? (photos.length ? photos : assets) : null;
-    return [];
-  };
+  const needs = (t: Template): Asset[] | null => assetsFor(t, pools, imageSet);
   const counts = new Map<Template, number>();
   const okFor = (s: AdSpec, t: Template) => {
     if (!known.includes(t)) return false;

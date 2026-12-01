@@ -1,5 +1,7 @@
 import type { AdSpec, Extraction, Ratio } from "../../../../src/lib/ads/contracts";
 import type { AIProvider, UsageMeter } from "../../providers/types";
+import type { StyleOverrides } from "./overrides";
+import type { PlateMeta } from "./plate";
 
 export interface BrandKit {
   brandName: string;
@@ -9,6 +11,8 @@ export interface BrandKit {
   assets: Array<Extraction["assets"][number] & { path: string }>; // local files
   /** Additive (engine-core): downloaded brand font files, when the site served them. */
   fontFiles?: Array<{ family: string; role: string; path: string }>;
+  /** Additive (plate pipeline): asset keys in `assets` that are text-free AI plates -> where their calm text zone is (plate_overlay). */
+  plates?: Record<string, PlateMeta>;
 }
 
 export interface StaticRenderInput {
@@ -24,6 +28,10 @@ export interface StaticRenderInput {
   usedTemplates?: string[];
   /** Background field families (accent/dark/page) of earlier ads in the set; at most 3 share one. */
   usedFields?: string[];
+  /** Per-ad customer style overrides (accent colour, background family, logo hide). Absent = the renderer's own choices, byte-identical output. */
+  overrides?: StyleOverrides;
+  /** Re-render of a delivered ad: keep the background family (accent/dark/page) it was originally rendered with, no set-variety rotation. A customer theme override wins. */
+  pinField?: "accent" | "dark" | "page";
 }
 
 export interface RenderedFile {

@@ -11,7 +11,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { getCurrentUser } from "@/lib/auth";
 import { AD_DEPARTMENT_STACK, AUTOPILOT_ON_SALE, AUTOPILOT_STACK, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_REGULAR_PRICE_CENTS, ADS_GUARANTEE, ADS_PLANS, ADS_TOPUPS, PLAN_USAGE_NOTE, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerCouponId, offerFirstPaymentCents, stackTotalUsd, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualCredits, annualPriceCents, annualPriceIdFor, getPlan, priceIdFor, UNLOCK_PACK, unlockPackCouponId, planUsageLine } from "@/lib/ads/billing-config";
 import { UsageBar } from "@/components/ads/usage-bar";
-import { canBuyUnlimitedWeek, UNLIMITED_WEEK, UNLIMITED_WEEK_LINE, unlimitedPassActive, usageMeter } from "@/lib/ads/billing-config";
+import { canBuyUnlimitedWeek, EDITOR_PASS_REFUNDED_NOTE, UNLIMITED_WEEK, UNLIMITED_WEEK_LINE, unlimitedPassActive, usageMeter } from "@/lib/ads/billing-config";
+import { EDIT_PASS_NOTE } from "@/lib/ads/edit-contract";
 import { isBonusUnlocked } from "@/lib/ads/bonus-unlock";
 import { UnlockPackNext } from "@/components/ads/unlock-pack-offer";
 import Link from "next/link";
@@ -130,7 +131,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
             <Button asChild size="sm"><Link href={joinedHref}>{joinedHref === "/ads/app" ? "Go to your ads" : "See this week's ads"}</Link></Button>
           </div>
         )}
-        {returnState && !joined && <Notice tone={returnState === "paid" ? "ok" : returnState === "failed" ? "warn" : "muted"}>{checkoutReturnMessage(returnState, false)}</Notice>}
+        {returnState && !joined && <Notice tone={returnState === "paid" ? "ok" : returnState === "failed" ? "warn" : "muted"}>{checkoutReturnMessage(returnState, false, bought)}</Notice>}
         {joined && <LaunchGuideCard defaultOpen />}
         {ws.subscriptionStatus === "past_due" && ws.stripeCustomerId && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 p-4 text-sm">
@@ -310,7 +311,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
                   {ledger.map((l) => (
                     <TableRow key={l.id}>
                       <TableCell className="text-muted-foreground">{formatDate(l.createdAt)}</TableCell>
-                      <TableCell>{l.reason === "offer_bonus" && l.note?.startsWith(BOOST_NOTE) ? "Bonus boost (expires)" : l.reason === "expire" && l.note?.startsWith(BOOST_NOTE) ? "Unused bonus boost expired" : REASON_LABELS[l.reason] ?? l.reason}</TableCell>
+                      <TableCell>{l.reason === "topup" && l.note === EDIT_PASS_NOTE ? "Ad editor pass" : l.reason === "refund" && l.note === EDITOR_PASS_REFUNDED_NOTE ? "Ad editor pass refunded" : l.reason === "offer_bonus" && l.note?.startsWith(BOOST_NOTE) ? "Bonus boost (expires)" : l.reason === "expire" && l.note?.startsWith(BOOST_NOTE) ? "Unused bonus boost expired" : REASON_LABELS[l.reason] ?? l.reason}</TableCell>
                       <TableCell className="text-right tabular-nums">{l.delta > 0 ? `+${l.delta}` : l.delta}</TableCell>
                       <TableCell className="text-right tabular-nums">{l.balanceAfter}</TableCell>
                     </TableRow>

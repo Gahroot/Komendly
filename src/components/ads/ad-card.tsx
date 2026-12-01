@@ -1,15 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Download, Film, Maximize2 } from "lucide-react";
+import { Check, Copy, Download, Film, Maximize2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Ratio } from "@/lib/ads/contracts";
 import type { AdView } from "@/lib/ads/run-types";
 import { adCopyText } from "@/lib/ads/launch-guide";
 import { notifyAdDownloaded } from "@/lib/ads/offer-session";
+import { showEditButton } from "@/lib/ads/edit-panel-logic";
 import { AdLightbox } from "./ad-lightbox";
 import { useDownloadGate } from "./download-gate";
 import { AdMedia } from "./ad-media";
+import { EditAdPanel } from "./edit-ad-panel";
 import { AdSkeletonCard } from "./ad-skeleton-card";
 import { FeatureAdButton, FeaturedBadge } from "./feature-ad";
 import { StudioBridgeAction } from "./studio-bridge";
@@ -40,7 +42,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 /** "Copy text": primary text + headline, ready to paste into Meta from a phone. If copying fails, shows the text to select by hand. */
-function CopyTextButton({ ad }: { ad: Pick<AdView, "headline" | "body"> }) {
+function CopyTextButton({ ad, extra }: { ad: Pick<AdView, "headline" | "body">; extra?: React.ReactNode }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const text = adCopyText(ad);
   const copy = async () => {
@@ -50,10 +52,13 @@ function CopyTextButton({ ad }: { ad: Pick<AdView, "headline" | "body"> }) {
   };
   return (
     <div className="space-y-1">
-      <button type="button" onClick={() => void copy()} className="-ml-0.5 inline-flex items-center gap-1 rounded px-0.5 text-xs font-medium text-primary hover:underline" aria-live="polite">
-        {state === "copied" ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-        {state === "copied" ? "Copied" : "Copy text"}
-      </button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button type="button" onClick={() => void copy()} className="-ml-0.5 inline-flex items-center gap-1 rounded px-0.5 text-xs font-medium text-primary hover:underline" aria-live="polite">
+          {state === "copied" ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+          {state === "copied" ? "Copied" : "Copy text"}
+        </button>
+        {extra}
+      </div>
       {state === "failed" && (
         <>
           <p className="text-xs text-muted-foreground">Couldn&apos;t copy. Press and hold the text to select it.</p>
@@ -69,6 +74,8 @@ const ACTION = "size-8 rounded-full border bg-background/85 shadow-sm backdrop-b
 /** Creative-first tile: the ad dominates, actions appear on hover (always visible on touch). */
 export function AdCard({ ad, ratio, runId }: { ad: AdView; ratio: Ratio; runId?: string }) {
   const [open, setOpen] = useState(false);
+  // Edit panel: opened from the card or from the full-size view (which closes first); remembers the size the customer was looking at.
+  const [edit, setEdit] = useState<{ ratio: Ratio } | null>(null);
   const gate = useDownloadGate();
   // Lost files being re-rendered (e.g. a pack unlocked after its files expired) read as "re-creating", never as empty.
   if (ad.restoring) return <AdSkeletonCard ratio={ratio} label="Re-creating…" />;
@@ -79,6 +86,7 @@ export function AdCard({ ad, ratio, runId }: { ad: AdView; ratio: Ratio; runId?:
   if (!asset) return <AdSkeletonCard ratio={ratio} label="Preparing…" />;
   const poster = isMotion ? ad.assets.find((a) => a.mime.startsWith("image/"))?.previewUrl : undefined;
   const view = { ...ad, angle: cleanAngle(ad.angle) };
+  const canEdit = showEditButton(ad);
   return (
     <figure className="group space-y-2.5">
       <div className="relative overflow-hidden rounded-2xl border bg-muted shadow-sm transition duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-md">
@@ -118,10 +126,22 @@ export function AdCard({ ad, ratio, runId }: { ad: AdView; ratio: Ratio; runId?:
       <figcaption className="space-y-0.5 px-1">
         <p className="line-clamp-2 text-sm font-medium leading-snug">{ad.headline}</p>
         <p className="line-clamp-1 text-xs text-muted-foreground">{view.angle}</p>
-        {!ad.locked && <CopyTextButton ad={ad} />}
+        {!ad.locked && (
+          <CopyTextButton
+            ad={ad}
+            extra={canEdit && (
+              <button type="button" onClick={() => setEdit({ ratio })} className="inline-flex items-center gap-1 rounded px-0.5 text-xs font-medium text-primary hover:underline" aria-label={`Edit ${ad.headline}`}>
+                <Pencil className="size-3.5" aria-hidden /> Edit
+              </button>
+            )}
+          />
+        )}
         {!ad.locked && <StudioBridgeAction adId={ad.id} motion={isMotion} placement="ad_card" className="-ml-0.5" />}
       </figcaption>
-      {!isMotion && open && <AdLightbox ad={view} initialRatio={ratio} open={open} onOpenChange={setOpen} />}
+      {!isMotion && open && (
+        <AdLightbox ad={view} initialRatio={ratio} open={open} onOpenChange={setOpen} onEdit={canEdit ? (r) => { setOpen(false); setEdit({ ratio: r }); } : undefined} />
+      )}
+      {canEdit && edit && <EditAdPanel ad={ad} ratio={edit.ratio} open onOpenChange={(o) => { if (!o) setEdit(null); }} />}
     </figure>
   );
 }

@@ -6,10 +6,12 @@ import type { AdSpec, Ratio } from "../../../../src/lib/ads/contracts";
 import { RATIO_PIXELS } from "../../../../src/lib/ads/contracts";
 import type { UsageMeter } from "../../providers/types";
 import { buildPalette, type Palette } from "./color";
+import { applyOverrides, ctxFlags } from "./overrides";
 import { buildFontPlan } from "./fonts";
 import { analyzeLogo } from "./logo";
 import { inPageFit, type FitReport } from "./fit";
-import { extractNumber, isImageTemplateId, matchTemplate, requestedTemplate, resolveTemplate, type TemplateId } from "./layout";
+import { PLATE_TEMPLATE_ID, extractNumber, isImageTemplateId, matchTemplate, requestedTemplate, resolveTemplate, type TemplateId } from "./layout";
+import { ensurePlateContrast, preparePlate, type PlateRender } from "./plate";
 import { ensureImageContrast, type ContrastReport } from "./contrast-check";
 import { chooseImages } from "./image-select";
 import { imageLayoutsFor, loadImageMeta, regionDataUri, trimmedDataUri, type ImageMeta } from "./imagery";
@@ -196,10 +198,12 @@ export async function generatedVisual(
 export async function renderStaticAdWith(browser: Browser, input: StaticRenderInput): Promise<DetailedStaticRenderResult> {
   const { spec, brand, ratios, workDir, provider, signal } = input;
   const logoInfo = brand.logoPath ? await analyzeLogo(brand.logoPath) : null;
-  const palette = buildPalette(brand.colors, logoInfo?.vivid ?? null);
+  const palette = applyOverrides(buildPalette(brand.colors, logoInfo?.vivid ?? null), input.overrides);
   const fonts = buildFontPlan(brand.fonts);
   const usage: UsageMeter[] = [];
   const { real, scene } = await pickVisuals(spec, brand);
+  // plate_overlay: the text-free AI background named by spec.visual.assetKeys (registered in brand.plates by the plate pipeline).
+  const plateAsset = spec.visual.assetKeys.map((k) => (brand.plates?.[k] ? brand.assets.find((a) => a.key === k) : undefined)).find((a) => a !== undefined);
 
   const { generated, imageError } = await generatedVisual(provider, spec, palette, ratios, usage, signal);
 
@@ -216,12 +220,14 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
     hasQuote: quoteFrom(spec) !== null,
     hasVisual: anyVisual !== null,
     hasSceneVisual: sceneVisual !== null,
+    hasPlate: plateAsset !== undefined,
   };
   const pick = (id: TemplateId) => (isImageTemplateId(id) ? id : resolveTemplate(id, caps));
   const used = input.usedTemplates ?? [];
   // Split-photo layouts read as one composition: count the family together.
   const fam = (id: string) => (id === "photo_split" || id === "photo_before_after" ? "split" : id);
-  const full = (id: TemplateId) => used.filter((u) => fam(u) === fam(id)).length >= 2;
+  // plate_overlay is exempt from the per-set cap: every plate ad uses it and the plate image itself provides the variety.
+  const full = (id: TemplateId) => id !== PLATE_TEMPLATE_ID && used.filter((u) => fam(u) === fam(id)).length >= 2;
   // Least-used text template (ties rotate by ad index) so fallbacks spread instead of flooding one layout.
   const textFallback = (): TemplateId => {
     const alts = [...new Set(TEXT_ALTS.map((id) => resolveTemplate(id, caps)))];
@@ -270,10 +276,16 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
       if (isImageTemplateId(rid) && images.length < choice.assets.length) rid = images.length ? "photo_split" : "quote_thought";
       if (!isImageTemplateId(rid)) rid = resolveTemplate(rid, caps);
     }
+    let plate: PlateRender | undefined;
+    if (rid === PLATE_TEMPLATE_ID && plateAsset) {
+      plate = await preparePlate({ path: plateAsset.path, width: plateAsset.width, height: plateAsset.height, plate: brand.plates?.[plateAsset.key] }, { width, height }, { palette, hasBody: Boolean(spec.body) });
+    }
     const ctx: TemplateCtx = {
       id: rid, images, domain, variant: spec.index, fullFields: fullFields(input.usedFields ?? []), ratio, palette, fonts, brandName: brand.brandName, logoUri, logoInfo,
       headline: spec.headline, hook: spec.hook, body: spec.body ?? null, cta: spec.cta ?? null,
-      bullets: toBullets(spec.body), quote: quoteFrom(spec), stat: statFrom(spec), visual,
+      bullets: toBullets(spec.body), quote: quoteFrom(spec), stat: statFrom(spec), visual, ...(plate ? { plate } : {}),
+      ...ctxFlags(input.overrides),
+      ...(input.pinField ? { pinField: input.pinField } : {}),
     };
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
     try {
@@ -286,11 +298,11 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
         reports.push({ ratio, template: rid, fit });
         throw new StaticRenderError("text_overflow", `Ad ${spec.index} (${rid}, ${ratio}) overflows at minimum font size: ${fit.overflow.join(", ")}`, { ratio, template: rid, overflow: fit.overflow });
       }
-      const contrast = (await ensureImageContrast(page, width, height)) ?? undefined;
+      const contrast = (plate ? await ensurePlateContrast(page, width, height, plate.zone, plate.treatment.scrim.strength) : await ensureImageContrast(page, width, height)) ?? undefined;
       const probe = bodyProbe(spec.body);
       const pageText = probe ? String(await page.evaluate("document.body.innerText")) : "";
       const bodyShown = probe ? pageText.toLowerCase().replace(/[^a-z0-9]+/g, " ").includes(probe) : null;
-      reports.push({ ratio, template: rid, fit, contrast, assetKeys: images.map((m) => m.key), field: fieldOf(ctx), bodyShown });
+      reports.push({ ratio, template: rid, fit, contrast, assetKeys: plate && plateAsset ? [plateAsset.key] : images.map((m) => m.key), field: fieldOf(ctx), bodyShown });
       if (contrast && !contrast.ok) {
         throw new StaticRenderError("low_contrast", `Ad ${spec.index} (${rid}, ${ratio}) text over image below AA even at full scrim: ${JSON.stringify(contrast.contrast)}`, { ratio, template: rid });
       }

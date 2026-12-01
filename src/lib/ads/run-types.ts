@@ -32,6 +32,8 @@ export interface AdView {
   lockedPreviewUrl?: string | null;
   /** Files were lost (e.g. expired before a payment) and the ad is being re-rendered: show "re-creating", never "no assets". */
   restoring?: boolean;
+  /** Ready still ad that can be opened in the Edit panel: "live" = words/colours/layout/photo can change, "redo" = one flat picture (explainer only). Absent for motion, bonus, locked or unfinished ads. */
+  editMode?: "live" | "redo";
 }
 
 export interface RunBonusView {

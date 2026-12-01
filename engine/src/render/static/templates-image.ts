@@ -41,6 +41,7 @@ export function wrapLines(text: string, widthPx: number, fontPx: number): number
 }
 
 function floatLogo(ctx: TemplateCtx, top: number, left: number): string {
+  if (ctx.hideLogo) return "";
   return `<div class="float-logo" style="top:${top}px;left:${left}px">${logo(ctx, "#808080", 64, true)}</div>`;
 }
 
@@ -49,7 +50,8 @@ interface Panel { bg: string; text: string; muted: string; ctaBg: string; ctaFg:
 /** Solid brand panel: dark brands keep their background (accent CTA); light brands use the accent. */
 function panel(ctx: TemplateCtx): Panel {
   const p = ctx.palette;
-  if (p.dark) return { bg: p.bg, text: p.text, muted: p.muted, ctaBg: p.accent, ctaFg: p.accentText };
+  // A customer's light-page theme keeps the page colour like a dark brand does (the palette's bg already is the chosen family).
+  if (p.dark || ctx.theme === "page") return { bg: p.bg, text: p.text, muted: p.muted, ctaBg: p.accent, ctaFg: p.accentText };
   const t = p.accentText;
   const muted = mix(t, p.accent, 0.12);
   return { bg: p.accent, text: t, muted: pickTextColor(p.accent, [muted, t]), ctaBg: t, ctaFg: pickTextColor(t, [p.accent, p.bg]) };
@@ -94,7 +96,7 @@ export function imageBody(ctx: TemplateCtx): string {
     }
     case "photo_caption": {
       if (!a) return "";
-      const card = p.dark ? p.bg : NEUTRAL_LIGHT;
+      const card = ctx.theme || p.dark ? p.bg : NEUTRAL_LIGHT;
       const ink = pickTextColor(card, [p.text, NEUTRAL_DARK]);
       return `${img(a, W, Hh, [0, 0.45])}
       <div class="full" style="background:linear-gradient(to top, rgb(0 0 0 / .35), rgb(0 0 0 / 0) 45%)"></div>

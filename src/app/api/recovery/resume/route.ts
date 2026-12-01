@@ -3,7 +3,8 @@
 // while its 72h window is open) and redirects to it. Anything invalid lands on the pricing/billing page instead.
 import { NextRequest, NextResponse } from "next/server";
 import { checkoutTextKind, komendlyCheckoutText } from "@/lib/checkout-branding";
-import { annualPriceIdFor, canBuyUnlimitedWeek, getOffer, getPlan, getTopup, isPlanForSale, offerCouponId, priceIdFor, UNLIMITED_WEEK } from "@/lib/ads/billing-config";
+import { annualPriceIdFor, canBuyUnlimitedWeek, EDITOR_PASS, getOffer, getPlan, getTopup, isPlanForSale, offerCouponId, priceIdFor, UNLIMITED_WEEK } from "@/lib/ads/billing-config";
+import { canEditAds } from "@/lib/ads/edit-access";
 import { appUrl, getAdsStripe } from "@/lib/ads/billing-stripe";
 import { prisma } from "@/lib/prisma";
 import { stripe as testimonialsStripe } from "@/lib/stripe";
@@ -76,6 +77,8 @@ async function resumeAds(p: ResumePayload, discount: boolean) {
   const priceId = plan ? (annual ? annualPriceIdFor(plan) : priceIdFor(plan)) : offer ? priceIdFor(offer) : topup ? priceIdFor(topup) : null;
   if (!priceId) return go("/ads/pricing", p.st);
   if (topup?.key === UNLIMITED_WEEK.key && !canBuyUnlimitedWeek(ws)) return go("/ads/billing", p.st);
+  // Editor pass: a workspace that can already edit (plan, or a running pass) is never charged for it again.
+  if (topup?.key === EDITOR_PASS.key && (await canEditAds(ws.id)).allowed) return go("/ads/billing", p.st);
   const recurring = kind !== "topup";
   if (recurring && ws.stripeSubscriptionId && PAID.includes(ws.subscriptionStatus)) return go("/ads/billing", p.st);
   const launchCoupon = offer ? offerCouponId(offer) : null;

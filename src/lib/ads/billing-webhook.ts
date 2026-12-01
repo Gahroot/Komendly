@@ -2,8 +2,8 @@
 import type Stripe from "stripe";
 import { recordOfferConversions } from "@/lib/offer-intel/server";
 import { prisma } from "@/lib/prisma";
-import { annualCredits, intervalFromPriceId, getOffer, getPlan, getTopup, offerCreditsFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, UNLIMITED_WEEK, offerFromPriceId, planFromPriceId, TEAM_PLAN_KEYS, type AdsLaunchOffer } from "./billing-config";
-import { applyCreditMutation, endUnlimitedWeek, grantSubscriptionCredits, grantTopup, grantUnlimitedWeek, refundCredits, upgradeTopUpCredits } from "./credits";
+import { annualCredits, EDITOR_PASS, intervalFromPriceId, getOffer, getPlan, getTopup, offerCreditsFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, UNLIMITED_WEEK, offerFromPriceId, planFromPriceId, TEAM_PLAN_KEYS, type AdsLaunchOffer } from "./billing-config";
+import { applyCreditMutation, endUnlimitedWeek, grantEditorPass, grantSubscriptionCredits, grantTopup, grantUnlimitedWeek, refundCredits, upgradeTopUpCredits, voidEditorPass } from "./credits";
 import { trackAdsEvent } from "./events";
 import { adsPaymentAlert } from "./payment-alert";
 import { getAdsStripe } from "./billing-stripe";
@@ -84,6 +84,8 @@ export async function fulfilCheckoutSession(s: Stripe.Checkout.Session) {
     // unlock_pack is a topup row too, so bonus-unlock opens the locked bonus ads; its note marks it for the Starter coupon.
     // Unlimited week: no credits, unlimitedUntil +7 days (checkout success may run it too: both idempotent per session).
     if (pack?.key === UNLIMITED_WEEK.key) await grantUnlimitedWeek(ws.id, `checkout:${s.id}`);
+    // Editor pass: a 0-credit ledger row (note EDIT_PASS_NOTE) is the whole entitlement; the unique stripeRef makes a replay a no-op.
+    else if (pack?.key === EDITOR_PASS.key) await grantEditorPass(ws.id, `checkout:${s.id}`);
     // BFCM $9 unlock (metadata promo=bfcm): the stacked bonus credits ride on the same row, so a replay grants nothing.
     else if (pack) await grantTopup(ws.id, `checkout:${s.id}`, topupCreditsFor(pack, s.metadata), pack.key === UNLOCK_PACK.key ? UNLOCK_PACK_NOTE : undefined);
   }
@@ -261,6 +263,8 @@ async function onChargeRefunded(ch: Stripe.Charge) {
   // Ozzy's team: a full refund of a subscription payment (Stripe dashboard, admin or self-refund) pauses the campaign now.
   if (ch.refunded && ch.metadata?.kind !== "topup") await stopTeamFor(ws.id, { status: "stopped", reason: "refund", summary: "Your payment was refunded, so the team paused your ads." });
   const refundIds = (ch.refunds?.data ?? []).map((r) => r.id);
+  // A refunded editor pass stops working, whoever issued the refund (admin refunds return below, so this runs first; idempotent per refund).
+  if (ch.metadata?.kind === "topup" && ch.metadata.topup === EDITOR_PASS.key && ch.amount_refunded > 0) await voidEditorPass(ws.id, refundIds[0] ?? `${ch.id}:${ch.amount_refunded}`, ch.created ? new Date(ch.created * 1000) : undefined);
   const known = await prisma.adsRefund.findFirst({ where: { stripeRefundId: { in: refundIds } } });
   if (known) return; // issued from admin: credits already handled
   const ref = refundIds[0] ?? `${ch.id}:${ch.amount_refunded}`;

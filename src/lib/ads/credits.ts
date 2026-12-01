@@ -254,6 +254,31 @@ export async function endUnlimitedWeek(workspaceId: string, refundKey: string, n
 }
 
 /**
+ * Editor pass purchase (one-time, 30 days of editing): a 0-credit `topup` ledger row with note EDIT_PASS_NOTE. The unique
+ * stripeRef (`checkout:<session>`) makes the success-page sync and the webhook idempotent, exactly like every other topup.
+ * No credits change; `canEditAds` (edit-access.ts) reads the row.
+ */
+export async function grantEditorPass(workspaceId: string, stripeRef: string): Promise<MutationResult> {
+  const { EDIT_PASS_NOTE } = await import("./edit-contract");
+  return applyCreditMutation({ workspaceId, reason: "topup", delta: 0, stripeRef, note: EDIT_PASS_NOTE });
+}
+
+/**
+ * Refunded editor pass: a 0-credit `refund` row that ends any pass bought before it (idempotent per refund key).
+ * `chargeCreatedAt` = when the refunded charge was made. A pass can't be bought while one runs, so a newer pass row
+ * created EDIT_PASS_DAYS or more after that charge belongs to a LATER purchase: the refunded pass is long over, and a
+ * late refund of it (Stripe allows months) must not end the new one. Nothing is written then.
+ */
+export async function voidEditorPass(workspaceId: string, refundKey: string, chargeCreatedAt?: Date): Promise<MutationResult> {
+  const [{ EDITOR_PASS_REFUNDED_NOTE }, { EDIT_PASS_DAYS, EDIT_PASS_NOTE }] = await Promise.all([import("./billing-config"), import("./edit-contract")]);
+  if (chargeCreatedAt) {
+    const newest = await prisma.creditLedger.findFirst({ where: { workspaceId, note: EDIT_PASS_NOTE }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    if (newest && newest.createdAt.getTime() - chargeCreatedAt.getTime() >= EDIT_PASS_DAYS * 86_400_000) return { applied: false, delta: 0, balance: await getBalance(workspaceId) };
+  }
+  return applyCreditMutation({ workspaceId, reason: "refund", delta: 0, stripeRef: `refund:editor_pass:${refundKey}`, note: EDITOR_PASS_REFUNDED_NOTE });
+}
+
+/**
  * Subscriber Success usage boost: bonus credits that expire (CreditLedger offer_bonus + expiresAt, stripeRef
  * `ssboost:<ws>:<key>`). Idempotent per ref. The unused remainder is removed by expireBoostCredits after expiresAt.
  */

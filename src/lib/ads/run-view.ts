@@ -9,9 +9,12 @@ import { isBonusUnlockedById, isReferredWorkspace, trialBonusEnabled } from "./b
 import { studioBridgeEnabled } from "@/lib/studio/bridge-server";
 import { queueRestore, restoringAdIds } from "./delivery-server";
 import { describeRunError } from "./run-error";
+import { editModeOf } from "./edit-contract";
+import { versionQuery } from "./edit-view";
 
-function assetUrls(id: string) {
-  return { previewUrl: `/api/ads/assets/${id}/preview`, downloadUrl: `/api/ads/assets/${id}/download` };
+/** `version` ("?v=<edit id>") only on ads that were edited: the preview redirect is browser-cached for 5 minutes, so an edited ad needs a new URL. */
+function assetUrls(id: string, version = "") {
+  return { previewUrl: `/api/ads/assets/${id}/preview${version}`, downloadUrl: `/api/ads/assets/${id}/download` };
 }
 
 function adView(ad: Ad & { assets: AdAsset[] }, unlocked: boolean, packLocked = false, restoring = false): AdView {
@@ -20,6 +23,8 @@ function adView(ad: Ad & { assets: AdAsset[] }, unlocked: boolean, packLocked = 
   const preview = ad.assets.find((a) => a.ratio === PREVIEW_RATIO);
   // Main ads past the free limit: a blurred thumbnail of their 4:5 (or first) still image, served by the preview route.
   const still = packLocked && !bonus ? (ad.assets.find((a) => a.ratio === "4:5" && a.mime.startsWith("image/")) ?? ad.assets.find((a) => a.ratio !== PREVIEW_RATIO && a.mime.startsWith("image/"))) : undefined;
+  const editMode = !bonus && !locked && ad.status === "ready" ? editModeOf(ad) : "none";
+  const version = versionQuery(ad.visualBrief);
   return {
     id: ad.id,
     index: ad.index,
@@ -31,13 +36,14 @@ function adView(ad: Ad & { assets: AdAsset[] }, unlocked: boolean, packLocked = 
     cta: ad.cta,
     status: ad.status,
     ...(restoring ? { restoring: true } : {}),
+    ...(editMode !== "none" ? { editMode } : {}),
     ...(bonus ? { bonusKind: bonus.bonusKind, locked, lockedPreviewUrl: locked && preview ? assetUrls(preview.id).previewUrl : null } : {}),
     ...(packLocked && !bonus ? { locked: true, lockedPreviewUrl: still ? `${assetUrls(still.id).previewUrl}?blur=1` : null } : {}),
     // Locked bonus ads expose no full-res asset URLs at all (the asset routes refuse them too).
     assets: (locked ? [] : ad.assets.filter((a) => a.ratio !== PREVIEW_RATIO))
       .slice()
       .sort((a, b) => a.ratio.localeCompare(b.ratio))
-      .map((a) => ({ id: a.id, ratio: a.ratio as Ratio, mime: a.mime, width: a.width, height: a.height, ...assetUrls(a.id) })),
+      .map((a) => ({ id: a.id, ratio: a.ratio as Ratio, mime: a.mime, width: a.width, height: a.height, ...assetUrls(a.id, version) })),
   };
 }
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkoutTextKind, komendlyCheckoutText } from "@/lib/checkout-branding";
 import { z } from "zod";
-import { annualPriceIdFor, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, canBuyUnlimitedWeek, UNLIMITED_WEEK, getOffer, getPlan, isPlanForSale, LAUNCH_QUARTER, offerCouponId, getTopup, priceIdFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, unlockPackCouponId } from "@/lib/ads/billing-config";
+import { annualPriceIdFor, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, canBuyUnlimitedWeek, EDITOR_PASS, editorPassForSale, UNLIMITED_WEEK, getOffer, getPlan, isPlanForSale, LAUNCH_QUARTER, offerCouponId, getTopup, priceIdFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, unlockPackCouponId } from "@/lib/ads/billing-config";
 import { getLaunchOfferState } from "@/lib/ads/launch-offer";
 import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
 import { appUrl, getAdsStripe } from "@/lib/ads/billing-stripe";
@@ -18,6 +18,7 @@ import { workspaceTrade } from "@/lib/ads/trade-server";
 import { BFCM_ENDED_LINE, BFCM_PROMO, isBfcmActive } from "@/lib/ads/bfcm";
 import { bfcmAnnualFor } from "@/lib/ads/billing-config";
 import { checkoutReturnUrls, launchOfferTerms, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
+import { canEditAds } from "@/lib/ads/edit-access";
 
 /** Shown when a stale page asks for Growth Autopilot while it is not for sale. */
 const AUTOPILOT_NOT_FOR_SALE_MESSAGE = "That plan isn't available right now. Ozzy Ad Department is: see the pricing page.";
@@ -36,6 +37,8 @@ const Body = z.preprocess(
     offer: z.literal(STUDIO_LAUNCH_OFFER.key).optional(),
     /** Grandfathered testimonial subscriber switching to an Ozzy plan: the webhook cancels the old plan at period end. */
     switchFromLegacy: z.boolean().optional(),
+    /** Editor pass: the ad the buyer was editing (must be this workspace's ad); they come back to its run page. */
+    returnAdId: z.string().max(40).optional(),
     /** Black Friday to Cyber Monday: the $9 unlock with bonus credits, or a BFCM annual price. Server-checked deadline. */
     promo: z.literal(BFCM_PROMO).optional(),
   }),
@@ -72,6 +75,8 @@ export async function POST(request: NextRequest) {
     if (bfcm && !(bfcmAnnual || (kind === "topup" && key === UNLOCK_PACK.key))) return NextResponse.json({ error: "That option isn't part of the Cyber Week offer.", code: "invalid" }, { status: 400 });
     if (bfcm && !isBfcmActive()) return NextResponse.json({ error: BFCM_ENDED_LINE, code: "offer_expired" }, { status: 410 });
     const freeMonth = kind === FREE_MONTH_KIND;
+    // Editor pass: never sold without its Stripe price id (priceIdFor below is then null; this makes the reason explicit).
+    if (kind === "topup" && key === EDITOR_PASS.key && !editorPassForSale()) return NextResponse.json({ error: "The editor pass isn't available right now. Plans include editing: see the plans page.", code: "unknown_price" }, { status: 400 });
     const item = kind === "plan" || freeMonth ? getPlan(freeMonth ? "starter" : key) : kind === "offer" ? getOffer(key) : getTopup(key);
     const plan = kind === "plan" ? getPlan(key) : undefined;
     const priceId = bfcmAnnual ? process.env[bfcmAnnual.priceEnv] || null : annual ? (plan ? annualPriceIdFor(plan) : null) : item ? priceIdFor(item) : null;
@@ -82,6 +87,17 @@ export async function POST(request: NextRequest) {
     // Unlimited week: an add-on for active paid plans only (and only while it is for sale).
     if (kind === "topup" && key === UNLIMITED_WEEK.key && !canBuyUnlimitedWeek(ws)) {
       return NextResponse.json({ error: "Unlimited week is an add-on for paid plans. Pick a plan first.", code: "needs_plan" }, { status: 409 });
+    }
+    // Editor pass: not for a workspace that already edits (a plan includes it; a running pass is not stacked or paid twice).
+    let editReturn: { runId: string; adId: string } | null = null;
+    if (kind === "topup" && key === EDITOR_PASS.key) {
+      const access = await canEditAds(ws.id);
+      if (access.allowed) {
+        const message = access.reason === "pass" ? "Your editor pass is still running." : "Your plan already includes editing.";
+        return NextResponse.json({ error: message, code: "already_can_edit", reason: access.reason }, { status: 409 });
+      }
+      const ad = parsed.data.returnAdId ? await prisma.ad.findFirst({ where: { id: parsed.data.returnAdId, workspaceId: ws.id }, select: { id: true, runId: true } }) : null;
+      if (ad) editReturn = { runId: ad.runId, adId: ad.id };
     }
     const autopilotLaunch = kind === "offer" && key === AUTOPILOT_LAUNCH.key;
     // Growth Autopilot first month: server-enforced (finished free pack, 7 days, once per workspace).
@@ -142,7 +158,7 @@ export async function POST(request: NextRequest) {
       ...savedCardOptions(),
       ...(launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : unlockCredit && couponId ? { discounts: [{ coupon: couponId }] } : {}),
       ...(freeMonth ? { payment_method_collection: freeMonthCheckoutParams().payment_method_collection } : {}),
-      ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth }),
+      ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn }),
     });
     const trade = await workspaceTrade(ws.id);
     await trackAdsEvent("checkout_started", { workspaceId: ws.id, userId: user.id, props: { kind, key, sessionId: session.id, ...(trade ? { trade } : {}), ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key, app: "studio", amountCents: item.priceCents, currency: "USD" } : {}), ...(annual ? { interval: "year" } : {}), ...(bfcm ? { promo: BFCM_PROMO } : {}), ...(placement ? { placement } : {}), ...(unlockCredit ? { coupon: "unlock_pack_credit" } : {}) } });

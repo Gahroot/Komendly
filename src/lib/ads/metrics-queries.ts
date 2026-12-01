@@ -1,7 +1,8 @@
 // DB loaders for the admin overview; all maths lives in metrics.ts.
 import { loadInternalIds } from "@/lib/internal-accounts";
 import { prisma } from "@/lib/prisma";
-import { ADS_TOPUPS } from "./billing-config";
+import { ADS_TOPUPS, EDITOR_PASS_PRICE_CENTS } from "./billing-config";
+import { EDIT_PASS_NOTE } from "./edit-contract";
 import {
   averageCostPerAdUsd, churnRate, computeMrr, failureRate, grossMargin, percentile,
   qcPassRate, runsPerDay, timeToFirstAdSeconds, trialConversionByCohort,
@@ -18,7 +19,7 @@ export async function loadAdsOverview(now: Date = new Date()) {
   const since30 = new Date(now.getTime() - 30 * DAY_MS);
   const since90 = new Date(now.getTime() - 90 * DAY_MS);
   const ws = { notIn: (await loadInternalIds()).workspaceIds };
-  const [subs, churned30, events, runs, ads, topups] = await Promise.all([
+  const [subs, churned30, events, runs, ads, topups, editorPasses] = await Promise.all([
     prisma.adsWorkspace.findMany({ where: { id: ws }, select: { adsPlan: true, subscriptionStatus: true } }),
     prisma.adsEvent.count({ where: { name: "churned", createdAt: { gte: since30 }, workspaceId: ws } }),
     prisma.adsEvent.findMany({
@@ -31,13 +32,15 @@ export async function loadAdsOverview(now: Date = new Date()) {
     }),
     prisma.ad.findMany({ where: { createdAt: { gte: since30 }, workspaceId: ws }, select: { status: true, costMicros: true } }),
     prisma.creditLedger.aggregate({ where: { reason: "topup", createdAt: { gte: since30 }, workspaceId: ws }, _sum: { delta: true } }),
+    // The editor pass adds no credits (a 0-credit topup row), so credits x price misses it: count its rows at the list price.
+    prisma.creditLedger.count({ where: { reason: "topup", note: EDIT_PASS_NOTE, createdAt: { gte: since30 }, workspaceId: ws } }),
   ]);
 
   const mrr = computeMrr(subs);
   const ttfa = timeToFirstAdSeconds(runs);
   const costs = ads.filter((a) => a.costMicros > BigInt(0)).map((a) => Number(a.costMicros));
   const totalCost = costs.reduce((s, c) => s + c, 0);
-  const revenue30 = mrr.mrrCents + Math.round((topups._sum.delta ?? 0) * TOPUP_CENTS_PER_CREDIT);
+  const revenue30 = mrr.mrrCents + Math.round((topups._sum.delta ?? 0) * TOPUP_CENTS_PER_CREDIT) + editorPasses * EDITOR_PASS_PRICE_CENTS;
   const conversion = trialConversionByCohort(events, now, 30);
 
   return {

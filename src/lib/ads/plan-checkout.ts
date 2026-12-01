@@ -1,6 +1,7 @@
 // Pricing-page "Choose <plan>" -> billing page that opens Stripe for that plan (no second plan pick), plus the pieces
 // every ads Checkout shares (return URLs, saved-card options, launch-offer terms, the billing launch-offer slot). Pure.
-import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, getPlan, isPlanForSale, LAUNCH_QUARTER, offerFirstPaymentCents, UNLOCK_PACK, type AdsLaunchOffer } from "./billing-config";
+import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, EDITOR_PASS, getPlan, isPlanForSale, LAUNCH_QUARTER, offerFirstPaymentCents, UNLOCK_PACK, type AdsLaunchOffer } from "./billing-config";
+import { EDIT_PASS_DAYS } from "./edit-contract";
 import { checkoutTerms } from "./public-offer";
 import { hiresTeam } from "./team/rules";
 
@@ -26,11 +27,18 @@ export function signedOutBillingRedirect(plan: string | undefined, yearly: boole
  * Success: hiring Ozzy's team (Growth Autopilot / Agency) lands on the team page, the $9 unlock on the pack it unlocked,
  * everything else (Ad Department too) on billing. Cancel: billing with `declined=<key>` so it can show the open offer.
  */
-export function checkoutReturnUrls(i: { base: string; kind: string; key: string; offerPlan?: string | null; unlockRunId?: string | null; freeMonth?: boolean }): { success_url: string; cancel_url: string } {
+export function checkoutReturnUrls(i: { base: string; kind: string; key: string; offerPlan?: string | null; unlockRunId?: string | null; freeMonth?: boolean; editReturn?: { runId: string; adId?: string | null } | null }): { success_url: string; cancel_url: string } {
   const unlock = i.kind === "topup" && i.key === UNLOCK_PACK.key;
+  // Editor pass: back to the run page the buyer came from (the ad they were editing), else billing.
+  const editPass = i.kind === "topup" && i.key === EDITOR_PASS.key;
+  if (editPass && i.editReturn) {
+    const page = `${i.base}/ads/runs/${i.editReturn.runId}`;
+    const ad = i.editReturn.adId ? `&ad=${encodeURIComponent(i.editReturn.adId)}` : "";
+    return { success_url: `${page}?checkout=success&bought=${EDITOR_PASS.key}${ad}&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${page}?checkout=canceled${ad}` };
+  }
   const path = hiresTeam(i.kind, i.kind === "offer" ? i.offerPlan : i.key) ? "/ads/team" : unlock && i.unlockRunId ? `/ads/runs/${i.unlockRunId}` : "/ads/billing";
   return {
-    success_url: `${i.base}${path}?checkout=success${unlock ? `&bought=${UNLOCK_PACK.key}` : ""}&session_id={CHECKOUT_SESSION_ID}`,
+    success_url: `${i.base}${path}?checkout=success${unlock ? `&bought=${UNLOCK_PACK.key}` : editPass ? `&bought=${EDITOR_PASS.key}` : ""}&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${i.base}/ads/billing?checkout=canceled${i.kind === "topup" || i.freeMonth ? "" : `&declined=${encodeURIComponent(i.key)}`}`,
   };
 }
@@ -100,7 +108,8 @@ export function checkoutReturnState(sync: "fulfilled" | "unpaid" | "skipped" | "
 export const JOINED_LINE = "You're in. Ozzy is making this week's ads now.";
 
 /** Billing notice after Stripe returns with checkout=success. `weeklyDrop` = the buyer is now on a weekly-drop plan. */
-export function checkoutReturnMessage(state: CheckoutReturnState, weeklyDrop: boolean): string {
+export function checkoutReturnMessage(state: CheckoutReturnState, weeklyDrop: boolean, bought?: string): string {
+  if (state === "paid" && bought === EDITOR_PASS.key) return `Payment received. Your editor pass is on: you can edit your ads for the next ${EDIT_PASS_DAYS} days.`;
   if (state === "paid") return weeklyDrop ? JOINED_LINE : "Payment received. Your credits are in your account.";
   if (state === "pending") return "Stripe is still confirming your payment. Your plan and credits show here once it clears.";
   return "We couldn't confirm your payment yet. If Stripe charged you, your plan shows here within a few minutes. Still missing? Email nolan@komendly.com.";

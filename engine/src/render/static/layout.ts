@@ -35,7 +35,13 @@ export const IMAGE_TEMPLATE_IDS = [
   "photo_before_after",
 ] as const satisfies ReadonlyArray<(typeof TEMPLATE_IDS)[number]>;
 export type ImageTemplateId = (typeof IMAGE_TEMPLATE_IDS)[number];
-export type TemplateId = (typeof TEMPLATE_IDS)[number];
+/**
+ * AI background + live text (needs a plate image: spec.visual.assetKeys + visualBrief.plate). Deliberately NOT in TEMPLATE_IDS:
+ * that list is the planner's catalogue (jobs/modules.ts loadLayoutCatalog), and a plate only exists for ads the plate pipeline made.
+ * matchTemplate() still resolves it by name, so an edit job re-renders such an ad from its stored spec.
+ */
+export const PLATE_TEMPLATE_ID = "plate_overlay" as const;
+export type TemplateId = (typeof TEMPLATE_IDS)[number] | typeof PLATE_TEMPLATE_ID;
 
 export interface SafeZone {
   top: number;
@@ -90,12 +96,15 @@ export interface TemplateCapabilities {
   hasQuote: boolean;
   hasVisual: boolean; // real asset or generated imagery
   hasSceneVisual: boolean; // full-bleed-safe visual (no faces)
+  /** A plate image named by spec.visual.assetKeys is available (plate_overlay needs it). */
+  hasPlate?: boolean;
 }
 
 /** Template named (or aliased) by spec.visual.layout, or null when it names none. */
 export function matchTemplate(spec: AdSpec): TemplateId | null {
   const key = spec.visual.layout.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (key === "chat_moment" || key === "notification") return "quote_thought";
+  if (key === PLATE_TEMPLATE_ID) return PLATE_TEMPLATE_ID;
   const exact = TEMPLATE_IDS.find((t) => t === key);
   if (exact) return exact;
   for (const [re, id] of ALIASES) if (re.test(key)) return id;
@@ -115,6 +124,8 @@ export function requestedTemplate(spec: AdSpec): TemplateId {
 
 /** Downgrade a template whose required material is missing (never invent numbers, quotes or images). */
 export function resolveTemplate(id: TemplateId, cap: TemplateCapabilities): TemplateId {
+  // No plate image to draw on: text on the brand field instead (same copy, still editable), or the real asset when there is one.
+  if (id === PLATE_TEMPLATE_ID && !cap.hasPlate) return cap.hasVisual ? "hero_product" : "minimal_type";
   if (id === "stat_card" && !cap.hasNumber) return "minimal_type";
   if (id === "testimonial" && !cap.hasQuote) return "quote_thought";
   if (id === "problem_scene" && !cap.hasSceneVisual) return cap.hasVisual ? "hero_product" : "quote_thought";
