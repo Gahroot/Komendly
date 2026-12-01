@@ -63,6 +63,18 @@ export async function applyInbound(d: InboundDeps, mailbox: MailboxEnv | null, m
   return handleReply({ ...d, mailbox }, { lead, sendId, mailboxId, c, inboundMessageId });
 }
 
+/**
+ * What to read on this poll. Only a mailbox that was never polled (no lastPolledAt) starts from "now" and skips its
+ * history. imapLastUid 0 alone is NOT "never polled": an empty new mailbox stays at 0, and treating every poll of it as
+ * a first run silently skipped the first message it ever received (opt-outs and bounces went unread, Dec 2026).
+ */
+export function pollPlan(row: { imapLastUid: number; lastPolledAt: Date | null }, uidNext: number | null): { fetchFrom: number | null; baseline: number } {
+  const last = Math.max(0, uidNext === null ? row.imapLastUid : uidNext - 1);
+  if (row.imapLastUid === 0 && !row.lastPolledAt) return { fetchFrom: null, baseline: last };
+  if (uidNext !== null && uidNext - 1 <= row.imapLastUid) return { fetchFrom: null, baseline: row.imapLastUid };
+  return { fetchFrom: row.imapLastUid + 1, baseline: row.imapLastUid };
+}
+
 /** Poll one mailbox for new messages since imapLastUid. */
 export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen: number; actions: string[] }> {
   const { db } = d;
@@ -76,12 +88,11 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
   try {
     const lock = await client.getMailboxLock("INBOX");
     try {
-      // First run: start from now (don't process the whole history).
-      if (row.imapLastUid === 0) {
-        const status = await client.status("INBOX", { uidNext: true });
-        maxUid = status ? Math.max(0, (status.uidNext ?? 1) - 1) : 0;
-      } else {
-        for await (const msg of client.fetch(`${row.imapLastUid + 1}:*`, { uid: true, source: true }, { uid: true })) {
+      const status = await client.status("INBOX", { uidNext: true });
+      const plan = pollPlan(row, status?.uidNext ?? null);
+      maxUid = plan.baseline;
+      if (plan.fetchFrom !== null) {
+        for await (const msg of client.fetch(`${plan.fetchFrom}:*`, { uid: true, source: true }, { uid: true })) {
           if (msg.uid <= row.imapLastUid) continue;
           maxUid = Math.max(maxUid, msg.uid);
           seen++;
