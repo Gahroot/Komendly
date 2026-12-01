@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { RATIO_PIXELS, type Ratio } from "../../../../src/lib/ads/contracts";
 import { loadPrices, textCostMicros } from "../../providers/cost";
 import { ffmpegPath, run } from "./runtime";
+import { writeAgentSettings } from "./agent-settings";
 import { bundleMusic, renderQuality } from "./quality-render";
 import { analyzeMotion, freezeReview, type MotionReport } from "./motion-checks";
 import { checkSafeZones, motionRules, type SafeZoneReport, safeZoneReview } from "./safezone";
@@ -141,6 +142,7 @@ export async function runMotionAgent(input: MotionRenderInput, ratios: Ratio[], 
   const project = join(root, "project");
   await mkdir(join(home, ".ezcoder"), { recursive: true });
   await mkdir(join(project, "brand"), { recursive: true });
+  await writeAgentSettings(home);
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, EZCODER_NO_UPDATE_CHECK: "1", HYPERFRAMES_NO_TELEMETRY: "1", HYPERFRAMES_NO_UPDATE_CHECK: "1" };
   let leased: Awaited<ReturnType<NonNullable<typeof creds>["lease"]>> | null = null;
   if (creds) {

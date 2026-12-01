@@ -57,6 +57,7 @@ import { finalizeDelivery, posterFrame, probeMedia, ratioOf } from "./media";
 import { changedComposition, packProject, pickDelivered, unpackProject, videoFiles } from "./project";
 import { livePublisher } from "./live";
 import { linkBrowserCache } from "./browser-cache";
+import { writeAgentSettings } from "../modules/ezmotion/agent-settings";
 import { type TurnTimer, turnTimer } from "./timing";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -313,6 +314,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
 
     tm.phase("login");
     // 3. Login for the child (leased; a refreshed pair is adopted back after the run).
+    await writeAgentSettings(home);
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, EZCODER_NO_UPDATE_CHECK: "1", HYPERFRAMES_NO_TELEMETRY: "1", HYPERFRAMES_NO_UPDATE_CHECK: "1" };
     delete env.DATABASE_URL; delete env.POSTGRES_URL_NON_POOLING; delete env.S3_SECRET_ACCESS_KEY; delete env.STRIPE_SECRET_KEY; delete env.CODEX_AUTH_FILE;
     const browser = studioBrowserPath(process.env, await access(OPT_SHELL).then(() => true, () => false));
