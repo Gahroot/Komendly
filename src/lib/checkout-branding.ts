@@ -13,14 +13,15 @@ function brandingSettings() {
  * `terms`: one plain price line for discounted first months (launch offers), shown first, e.g.
  * "$97 today, then $197/month, renews monthly." Build it with launchOfferTerms (src/lib/ads/plan-checkout.ts).
  */
-export type CheckoutTextKind = "plan" | "pack" | "testimonials" | "department" | "autopilot" | "agency";
+export type CheckoutTextKind = "plan" | "pack" | "testimonials" | "department" | "autopilot" | "agency" | "editor_pass";
 
 /**
  * Which checkout text an ads purchase gets, from the plan it buys (a plan key, or an offer's plan): Growth Autopilot and
  * Agency have their own text; Ozzy Ad Department gets the do-it-yourself text (the word founding means only the 10 Growth Autopilot spots;
  * Agency used to get this text because it also has a usage multiple). One-time packs get the pack text.
  */
-export function checkoutTextKind(planKey: string | null | undefined, recurring: boolean): CheckoutTextKind {
+export function checkoutTextKind(planKey: string | null | undefined, recurring: boolean, topupKey?: string | null): CheckoutTextKind {
+  if (!recurring && topupKey === "editor_pass") return "editor_pass"; // no credits: its own text, never "credits land in your account"
   if (!recurring) return "pack";
   if (planKey === "autopilot") return "autopilot";
   if (planKey === "agency") return "agency";
@@ -36,6 +37,8 @@ export function komendlyCheckoutText(kind: CheckoutTextKind = "plan", opts: { te
       ? `${AUTOPILOT_DISPLAY_NAME} (${AUTOPILOT_PLAN_NAME}). ${AUTOPILOT_PRICE_LOCK} ${AUTOPILOT_FOUNDING_LINE} Ad spend is paid by you directly to Meta and never goes over your monthly limit. ${ADS_GUARANTEE}`
       : kind === "department"
       ? `Ozzy Ad Department: fresh ads every week, you post them yourself. ${PLAN_USAGE_NOTE} ${PLAN_TERMS} ${PLAN_PRICE_LOCK} ${ADS_GUARANTEE}`
+      : kind === "editor_pass"
+      ? "Komendly ad editor pass: edit the words, colours, style and photo of any of your ads for 30 days. One payment, no subscription, nothing renews. Your ads stay yours to keep."
       : kind === "pack"
       ? "Komendly: Ozzy makes your ads and videos. Credits land in your account right after payment and never expire."
       : kind === "testimonials"

@@ -47,3 +47,17 @@ describe("where the money model puts editing", () => {
     expect(c.paragraphs.join(" ")).toContain('tap "Edit words & colours"');
   });
 });
+
+describe("what the buyer reads on the $19 checkout", () => {
+  it("the editor pass has its own text: no credits, no renewal, never 'credits land in your account'", async () => {
+    const { checkoutTextKind, komendlyCheckoutText } = await import("@/lib/checkout-branding");
+    expect(checkoutTextKind(null, false, "editor_pass")).toBe("editor_pass");
+    expect(checkoutTextKind(null, false, "unlock_pack")).toBe("pack");
+    expect(checkoutTextKind(null, false)).toBe("pack");
+    const msg = komendlyCheckoutText("editor_pass").custom_text.submit.message;
+    expect(msg).toContain("30 days");
+    expect(msg).toContain("nothing renews");
+    expect(msg.toLowerCase()).not.toMatch(/credits|unlimited|guarantee|more sales|results/);
+    expect(komendlyCheckoutText("pack").custom_text.submit.message).toContain("Credits land in your account");
+  });
+});

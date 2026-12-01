@@ -154,7 +154,7 @@ export async function POST(request: NextRequest) {
       line_items: [{ price: priceId, quantity: 1 }],
       metadata,
       // Launch offers say the real first charge and renewal ("$97 today, then $197/month") above the pay button.
-      ...komendlyCheckoutText(checkoutTextKind(offer ? offer.plan : freeMonth ? "starter" : kind === "plan" ? key : null, recurring), { terms: launchCoupon ? (offer ? launchOfferTerms(offer) : launchOfferTerms(LAUNCH_QUARTER, item.priceCents)) : null }),
+      ...komendlyCheckoutText(checkoutTextKind(offer ? offer.plan : freeMonth ? "starter" : kind === "plan" ? key : null, recurring, kind === "topup" ? key : null), { terms: launchCoupon ? (offer ? launchOfferTerms(offer) : launchOfferTerms(LAUNCH_QUARTER, item.priceCents)) : null }),
       ...(recurring
         ? { subscription_data: { metadata, ...(freeMonth ? { trial_period_days: freeMonthCheckoutParams().trialDays } : {}) } }
         : { payment_intent_data: oneTimePaymentIntentData(metadata) }),

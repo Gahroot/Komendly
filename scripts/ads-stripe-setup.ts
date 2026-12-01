@@ -1,4 +1,4 @@
-// Creates Website2ads products + prices in Stripe (TEST mode by default) and prints the env vars.
+// Creates Komendly (ads) products + prices in Stripe (TEST mode by default) and prints the env vars.
 // Idempotent: reuses prices found by lookup_key. Refuses live keys unless --live is passed.
 // Usage: set -a; . ./.env.local; set +a; npx tsx scripts/ads-stripe-setup.ts [--live] [--api-key sk_...] [--only unlock_pack|unlimited_week|autopilot]
 // --only autopilot: just the Growth Autopilot founding price ($297/month, product "Ozzy Growth Autopilot") (touches nothing else).
@@ -45,7 +45,7 @@ async function ensurePrice(stripe: Stripe, item: { name: string; priceCents: num
   const existing = await stripe.prices.list({ lookup_keys: [item.lookupKey], active: true, limit: 1 });
   if (existing.data[0]) return existing.data[0].id;
   const product = await stripe.products.create({
-    name: item.productName ?? `Website2ads ${item.name}`,
+    name: item.productName ?? `Komendly ${item.name}`, // customers see this on checkout and receipts: the brand is Komendly
     metadata: { product: "ads", credits: String(item.credits), ...(item.plan ? { plan: item.plan } : {}) },
   });
   const price = await stripe.prices.create({
@@ -71,7 +71,7 @@ async function ensureBfcmAnnual(stripe: Stripe): Promise<string[]> {
   const out: string[] = [];
   for (const b of BFCM_ANNUAL_PRICES) {
     const p = getPlan(b.plan)!;
-    const id = await ensurePrice(stripe, { name: `${p.name} (yearly, Black Friday 2026)`, productName: b.plan === "autopilot" ? "Ozzy Growth Autopilot (yearly, Black Friday 2026)" : `Website2ads ${p.name} (yearly, Black Friday 2026)`, priceCents: b.priceCents, lookupKey: `ads_${b.plan}_bfcm2026_annual_${b.priceCents}`, recurring: true, intervalCount: 12, credits: annualCredits(p), plan: b.plan });
+    const id = await ensurePrice(stripe, { name: `${p.name} (yearly, Black Friday 2026)`, productName: b.plan === "autopilot" ? "Ozzy Growth Autopilot (yearly, Black Friday 2026)" : `Komendly ${p.name} (yearly, Black Friday 2026)`, priceCents: b.priceCents, lookupKey: `ads_${b.plan}_bfcm2026_annual_${b.priceCents}`, recurring: true, intervalCount: 12, credits: annualCredits(p), plan: b.plan });
     out.push(`${b.priceEnv}=${id}`);
   }
   return out;
@@ -80,7 +80,7 @@ async function ensureBfcmAnnual(stripe: Stripe): Promise<string[]> {
 async function main() {
   if (process.argv.includes("--dry-run")) {
     if (argValue("--only") !== EDITOR_PASS.key) throw new Error("--dry-run is only wired for --only editor_pass.");
-    console.log(JSON.stringify({ dryRun: true, product: { name: `Website2ads ${EDITOR_PASS.name}`, metadata: { product: "ads", credits: "0" } }, price: { currency: "usd", unit_amount: EDITOR_PASS.priceCents, lookup_key: editorPassLookupKey(), recurring: null, metadata: { product: "ads", credits: "0" } }, env: `${EDITOR_PASS.priceEnv}=<the new price id>` }, null, 2));
+    console.log(JSON.stringify({ dryRun: true, product: { name: `Komendly ${EDITOR_PASS.name}`, metadata: { product: "ads", credits: "0" } }, price: { currency: "usd", unit_amount: EDITOR_PASS.priceCents, lookup_key: editorPassLookupKey(), recurring: null, metadata: { product: "ads", credits: "0" } }, env: `${EDITOR_PASS.priceEnv}=<the new price id>` }, null, 2));
     return;
   }
   const key = argValue("--api-key") ?? process.env.STRIPE_SECRET_KEY;
@@ -132,7 +132,7 @@ async function main() {
   // Post-trial launch offer = the hero plan's monthly price + a once coupon (no separate price).
   // The legacy Launch Quarter price (STRIPE_ADS_LAUNCH_QUARTER_PRICE_ID) stays for existing subscribers; never archive it.
   if (LAUNCH_QUARTER.couponEnv) lines.push(`${LAUNCH_QUARTER.couponEnv}=${await ensureFirstMonthCoupon(stripe)}`);
-  console.log(`# Website2ads Stripe prices (${live ? "LIVE" : "test"} mode). Add to your env:`);
+  console.log(`# Komendly Stripe prices (${live ? "LIVE" : "test"} mode). Add to your env:`);
   console.log(lines.join("\n"));
   console.log("# Also create a webhook endpoint -> /api/ads-billing/webhook (checkout.session.completed, invoice.paid,");
   console.log("# customer.subscription.updated, customer.subscription.deleted, charge.refunded) and set STRIPE_ADS_WEBHOOK_SECRET.");
