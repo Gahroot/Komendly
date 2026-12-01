@@ -89,7 +89,7 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
     const lock = await client.getMailboxLock("INBOX");
     try {
       const status = await client.status("INBOX", { uidNext: true });
-      const plan = pollPlan(row, status?.uidNext ?? null);
+      const plan = pollPlan(row, status ? (status.uidNext ?? null) : null);
       maxUid = plan.baseline;
       if (plan.fetchFrom !== null) {
         for await (const msg of client.fetch(`${plan.fetchFrom}:*`, { uid: true, source: true }, { uid: true })) {
