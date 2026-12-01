@@ -50,7 +50,10 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
   const domain = run.extraction?.domain ?? new URL(run.url).hostname;
   const done = ["completed", "partial"].includes(run.status);
   const trialUnpaid = run.isTrial && ws !== undefined && !ws.isPaid;
-  const offer = useLaunchOffer(trialUnpaid);
+  // The monthly "Ozzy made you a new ad" page (a nurture run: only locked fresh ads). Its email asks for the $9 unlock, so the
+  // $9 is the one offer here (the trial-only offer logic below never runs for it: the run is not a trial).
+  const freshUnpaid = !run.isTrial && run.ads.length > 0 && run.ads.every((a) => a.bonusKind === "fresh") && ws !== undefined && !ws.isPaid;
+  const offer = useLaunchOffer(trialUnpaid || freshUnpaid);
   const readyMain = run.ads.filter((a) => a.status === "ready" && !a.bonusKind).length;
   // The Launch Quarter window opens server-side at the 3rd ready ad: re-check eligibility as ads land.
   const refreshOffer = offer.refresh;
@@ -89,12 +92,12 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
   }, [apKey]);
   // Stage: Launch Quarter while open (and TrialUpsell not declined), then the $9 unlock while ads are locked. Plan cards stay either way.
   const stageArgs = { trialUnpaid, readyAds: readyMain, minReady: LAUNCH_OFFER_MIN_READY, launchOpen: offer.open, launchDismissed: lqDismissedStored || lqDismissedLocal, bonusLocked: Boolean(run.bonus?.locked) || (run.lockedAds ?? 0) > 0, unlockAvailable: offer.unlockPack };
-  const stage = roofer ? rooferOfferStage({ ...stageArgs, autopilotAvailable: offer.autopilot, autopilotDeclined: apDeclinedStored || apDeclinedLocal }) : trialOfferStage(stageArgs);
+  const stage = freshUnpaid ? (run.ads.some((a) => a.locked) && offer.unlockPack ? ("unlock_pack" as const) : ("none" as const)) : roofer ? rooferOfferStage({ ...stageArgs, autopilotAvailable: offer.autopilot, autopilotDeclined: apDeclinedStored || apDeclinedLocal }) : trialOfferStage(stageArgs);
   // Roofers see the $9 unlock only as the last step.
   const unlockNow = offer.unlockPack && (!roofer || stage === "unlock_pack");
   const offerOpen = stage === "launch_quarter";
   // Wait for the server's offer state before any offer UI renders or logs "shown" (else it reads closed on first paint).
-  const offerReady = offerStateSettled({ isTrial: run.isTrial, workspaceLoaded: ws !== undefined, isPaid: Boolean(ws?.isPaid), offerSettled: offer.settled });
+  const offerReady = freshUnpaid ? offer.settled : offerStateSettled({ isTrial: run.isTrial, workspaceLoaded: ws !== undefined, isPaid: Boolean(ws?.isPaid), offerSettled: offer.settled });
   // Ozzy Studio bridge: only once the ads are ready, rendered below the gallery and the upsell (flag studio_bridge).
   // Anchor above the offer: what their ready (viewable) ads would cost from a freelancer.
   const viewable = run.ads.filter((a) => a.status === "ready" && !a.locked);

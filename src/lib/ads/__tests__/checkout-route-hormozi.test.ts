@@ -56,6 +56,15 @@ describe("$9 unlock", () => {
     expect(p.success_url).toContain("/ads/runs/run_9");
     expect(p.success_url).toContain("bought=unlock_pack");
   });
+
+  it("returnRunId (the new-ad page): comes back to that run when it is this workspace's, else the latest free pack", async () => {
+    db.adRun.findFirst.mockImplementation(async (q: { where: { id?: string } }) => (q.where.id === "nurture_1" ? { id: "nurture_1" } : q.where.id ? null : { id: "run_9" }));
+    await post({ kind: "topup", key: "unlock_pack", placement: "unlock_pack", returnRunId: "nurture_1" });
+    expect(stripe.checkout.sessions.create.mock.calls[0][0].success_url).toContain("/ads/runs/nurture_1?checkout=success&bought=unlock_pack");
+    await post({ kind: "topup", key: "unlock_pack", placement: "unlock_pack", returnRunId: "someone_elses_run" });
+    expect(stripe.checkout.sessions.create.mock.calls[1][0].success_url).toContain("/ads/runs/run_9?");
+    expect(db.adRun.findFirst.mock.calls.some((c) => c[0].where.id === "someone_elses_run" && c[0].where.workspaceId === "w1")).toBe(true);
+  });
 });
 
 describe("Growth Autopilot first month (autopilot_launch)", () => {

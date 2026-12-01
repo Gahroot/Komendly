@@ -78,7 +78,7 @@ export function BonusSection({ runId, ads, bonus, ratio, offerOpen, remainingMs,
             {offerOpen ? (
               <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "offer", key: LAUNCH_QUARTER.key, placement: "locked_bonus" }} label={`Unlock with ${LAUNCH_QUARTER.name}`} />
             ) : unlockPack ? (
-              <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "topup", key: UNLOCK_PACK.key, placement: "unlock_pack" }} label={`Unlock this pack for $${UNLOCK_PACK.priceCents / 100}`} />
+              <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "topup", key: UNLOCK_PACK.key, placement: "unlock_pack", returnRunId: runId }} label={`Unlock this pack for $${UNLOCK_PACK.priceCents / 100}`} />
             ) : (
               <Button asChild className="w-full"><Link href="/ads/billing">Unlock with any plan</Link></Button>
             )}

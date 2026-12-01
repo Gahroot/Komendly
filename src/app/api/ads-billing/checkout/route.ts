@@ -30,6 +30,8 @@ const Body = z.preprocess(
     kind: z.enum(["plan", "topup", "offer", FREE_MONTH_KIND]),
     key: z.string().max(40),
     placement: z.string().max(40).optional(),
+    /** $9 unlock: the run page to come back to (must be this workspace's run; default = the latest free pack). */
+    returnRunId: z.string().max(40).optional(),
     interval: z.enum(["month", "year"]).optional(),
     offer: z.literal(STUDIO_LAUNCH_OFFER.key).optional(),
     /** Grandfathered testimonial subscriber switching to an Ozzy plan: the webhook cancels the old plan at period end. */
@@ -123,7 +125,8 @@ export async function POST(request: NextRequest) {
     const metadata = { product: "ads", workspaceId: ws.id, kind, ...(visitorId ? { kmdVid: visitorId } : {}), ...(kind === "plan" || freeMonth ? { plan: freeMonth ? "starter" : key, interval: annual ? "year" : "month", ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key } : {}), ...(legacySwitch ? { legacySwitch } : {}) } : offer ? { plan: offer.plan, offer: offer.key } : { topup: key }), ...(bfcm ? { promo: BFCM_PROMO } : {}) };
     // The $9 unlock returns to the pack that was just unlocked (it used to land on billing and buyers couldn't find their ads).
     const unlockRunId = kind === "topup" && key === UNLOCK_PACK.key
-      ? (await prisma.adRun.findFirst({ where: { workspaceId: ws.id, isTrial: true }, orderBy: { createdAt: "desc" }, select: { id: true } }))?.id ?? null
+      ? (parsed.data.returnRunId ? (await prisma.adRun.findFirst({ where: { id: parsed.data.returnRunId, workspaceId: ws.id }, select: { id: true } }))?.id : undefined) ??
+        (await prisma.adRun.findFirst({ where: { workspaceId: ws.id, isTrial: true }, orderBy: { createdAt: "desc" }, select: { id: true } }))?.id ?? null
       : null;
     const session = await stripe.checkout.sessions.create({
       mode: recurring ? "subscription" : "payment",

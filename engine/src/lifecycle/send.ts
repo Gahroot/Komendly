@@ -236,7 +236,7 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
     const pv = await deps.db.adAsset.findFirst({ where: { adId: fresh.adId, ratio: "preview" }, orderBy: { createdAt: "desc" }, select: { id: true, expiresAt: true } });
     if (pv && (!pv.expiresAt || pv.expiresAt > now)) {
       const e = Math.floor(now.getTime() / 1000) + IMG_TOKEN_TTL_DAYS * 86_400;
-      hero = { src: `${base}/api/ads/email-img/${signEmailToken({ p: "img", a: pv.id, e: pv.expiresAt ? Math.min(e, Math.floor(pv.expiresAt.getTime() / 1000)) : e }, secret)}`, alt: fresh.headline, href: link(path), caption: kind === "fresh_m1" ? "Locked: opens with the one-time unlock" : "Locked: unlocks with any plan or credit pack" };
+      hero = { src: `${base}/api/ads/email-img/${signEmailToken({ p: "img", a: pv.id, e: pv.expiresAt ? Math.min(e, Math.floor(pv.expiresAt.getTime() / 1000)) : e }, secret)}`, alt: fresh.headline, href: link(path), caption: kind === "fresh_m1" ? "Locked: opens with the one-time unlock" : "Locked: unlocks with any plan or credit pack", ...(kind === "fresh_m1" ? { position: "top" as const } : {}) };
     }
   }
   const expSec = Math.floor(now.getTime() / 1000) + IMG_TOKEN_TTL_DAYS * 86_400;
