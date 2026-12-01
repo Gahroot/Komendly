@@ -36,8 +36,8 @@ export function RedoExplainer({ runId, preview, onNavigate, action }: { runId: s
     <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] sm:items-center" data-testid="edit-redo">
       {preview && <div className="mx-auto w-full max-w-xs">{preview}</div>}
       <div className="space-y-3">
-        <h3 className="text-base font-semibold">This ad is one flat picture, so its words can&apos;t be edited here.</h3>
-        <p className="text-sm text-muted-foreground">The words are part of the picture itself. To get something different, make new ads from your pack page.</p>
+        <h3 className="text-base font-semibold">The words on this ad are part of the picture.</h3>
+        <p className="text-sm text-muted-foreground">To get something different, make new ads from your pack page.</p>
         {action}
         {runId && (
           <Button asChild variant="outline">

@@ -46,7 +46,7 @@ export const EDIT_ERROR_CODES = ["not_editable", "text_too_long", "layout_unsupp
 export type EditErrorCode = (typeof EDIT_ERROR_CODES)[number];
 /** Plain-words message for each error code (shown to the customer as-is). */
 export const EDIT_ERROR_TEXT: Record<EditErrorCode, string> = {
-  not_editable: "This ad was made as one flat picture, so its words can't be edited. You can redo it with your change instead.",
+  not_editable: "The words on this ad are part of the picture, so they can't be changed. Make new ads from your pack page to get something different.",
   text_too_long: "That text is too long for this layout. Shorten it, or pick a different layout.",
   layout_unsupported: "This layout can't do that change. Try a different layout.",
   image_missing: "That image is no longer available. Pick or upload another one.",
