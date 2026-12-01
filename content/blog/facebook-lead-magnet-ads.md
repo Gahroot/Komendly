@@ -16,8 +16,9 @@ image:
   alt: "Illustration of Facebook lead magnet ads with a guide, sample sheet, phone and ad cards under a magnifying glass."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook lead magnet ads"
 secondary_keywords:
   - "advertise a lead magnet"
