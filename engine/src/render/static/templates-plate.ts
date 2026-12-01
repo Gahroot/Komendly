@@ -2,9 +2,10 @@
 // set in the brand fonts inside the plate's reserved calm zone, over a brand-tinted scrim whose strength comes from the
 // plate's own luminance there (plate.ts) and is re-verified on the rendered pixels (ensurePlateContrast).
 import { RATIO_PIXELS } from "../../../../src/lib/ads/contracts";
-import { NEUTRAL_DARK, NEUTRAL_LIGHT, normalizeHex, pickTextColor } from "./color";
+import { NEUTRAL_DARK, NEUTRAL_LIGHT, contrastRatio, mix, normalizeHex } from "./color";
 import { safeZone } from "./layout";
-import { B, H, cta, esc, shortBody, type TemplateCtx } from "./templates";
+import { logoHeight, logoLegibility } from "./logo";
+import { B, H, esc, shortBody, type TemplateCtx } from "./templates";
 
 /** Body copy shown on a plate ad: up to this many chars (the composed path rendered up to 90). */
 export const PLATE_BODY_MAX = 120;
@@ -19,15 +20,52 @@ function mark(html: string, color: string, min: number): string {
   return html.replace(/^<(h1|p|div) /, `<$1 data-contrast="${color}" data-cmin="${min}" `);
 }
 
-/** Brand mark on a neutral chip (it sits on a photo, so never recoloured); no logo file -> the brand name in the brand font. */
-function plateLogo(ctx: TemplateCtx): string {
+/** A logo must reach this legibility (share of its ink at 3:1) on its chip, or it is left off rather than shown as a dark square. */
+const LOGO_READS = 0.6;
+
+/**
+ * Brand mark on a neutral chip (it sits on a photo, so never recoloured). The chip is chosen by what the logo itself reads on
+ * (light logo -> dark chip, dark logo -> light chip); a self-contained tile needs none; a logo that reads on neither is left
+ * out. No logo file -> the brand name in the brand font on a light chip.
+ */
+export function plateLogo(ctx: TemplateCtx): string {
   if (ctx.hideLogo) return "";
-  const chip = ctx.palette.dark ? NEUTRAL_DARK : NEUTRAL_LIGHT;
-  if (ctx.logoUri) {
-    const h = ctx.logoInfo?.aspect && ctx.logoInfo.aspect > 1.6 ? Math.round(160 / ctx.logoInfo.aspect) : 56;
-    return `<div class="logo chip" data-key="logo" style="background:${chip}"><img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${Math.max(48, h)}px"/></div>`;
+  if (!ctx.logoUri) {
+    return `<div class="logo chip" data-key="logo" style="background:${NEUTRAL_LIGHT}"><span class="wordmark" style="color:${NEUTRAL_DARK};font-size:42px">${esc(ctx.brandName)}</span></div>`;
   }
-  return `<div class="logo chip" data-key="logo" style="background:${chip}"><span class="wordmark" style="color:${pickTextColor(chip, [ctx.palette.text, NEUTRAL_DARK, NEUTRAL_LIGHT])};font-size:38px">${esc(ctx.brandName)}</span></div>`;
+  const info = ctx.logoInfo;
+  const size = logoHeight(88, info?.aspect);
+  // Tiny square favicon: a tile plus the brand name (the name is what the mark alone cannot say).
+  if (info?.tiny && ctx.brandName.replace(/[^\p{L}]/gu, "").length >= 4) {
+    return `<div class="logo chip lockup" data-key="logo" style="background:${NEUTRAL_LIGHT}"><img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${Math.round(size * 0.78)}px;border-radius:8px"/><span class="wordmark" style="color:${NEUTRAL_DARK};font-size:40px">${esc(ctx.brandName)}</span></div>`;
+  }
+  // A fully opaque mark carries its own background and reads on anything.
+  if (info?.opaque) {
+    return `<div class="logo tile" data-key="logo"><img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${size}px;border-radius:12px"/></div>`;
+  }
+  const onLight = info ? logoLegibility(info, NEUTRAL_LIGHT) : 1;
+  const onDark = info ? logoLegibility(info, NEUTRAL_DARK) : 1;
+  if (info && Math.max(onLight, onDark) < LOGO_READS) return "";
+  const chip = onLight >= onDark ? NEUTRAL_LIGHT : NEUTRAL_DARK;
+  return `<div class="logo chip" data-key="logo" data-chip="${chip}" style="background:${chip}"><img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${Math.round(size * 0.78)}px"/></div>`;
+}
+
+/** Largest headline size the plate template asks for (px at 1080 wide); the fit pass shrinks it to the room. */
+export const PLATE_HEADLINE_MAX = 120;
+const CTA_MAX = 54;
+
+/**
+ * The CTA as a clear, readable link: large bold text with a thick underline in the brand accent (or the ink colour when the
+ * accent would not show on this picture). Deliberately not a filled button: ads must not draw fake UI (Meta policy, QC rule).
+ */
+function plateCta(ctx: TemplateCtx): string {
+  const pr = ctx.plate;
+  if (!ctx.cta || !pr) return "";
+  const ink = pr.treatment.ink;
+  const bg = pr.zoneAvg ? mix(pr.zoneAvg, pr.treatment.scrim.color, pr.treatment.scrim.strength) : ink === "#FFFFFF" ? NEUTRAL_DARK : NEUTRAL_LIGHT;
+  const under = contrastRatio(ctx.palette.accent, bg) >= 2.5 ? ctx.palette.accent : ink;
+  const max = ctx.ratio === "1:1" ? CTA_MAX - 6 : CTA_MAX;
+  return `<div class="cta pcta" data-contrast="${ink}" data-cmin="3" data-key="cta" data-fit="body" data-max="${max}" data-min="30" style="color:${ink};--u:${under}">${esc(ctx.cta)}<span class="arrow">→</span></div>`;
 }
 
 export function plateBody(ctx: TemplateCtx): string {
@@ -42,9 +80,9 @@ export function plateBody(ctx: TemplateCtx): string {
   const dir = pr.zone === "bottom" ? "to top" : pr.zone === "top" ? "to bottom" : "to right";
   const scrim = `linear-gradient(${dir}, ${sc} 0%, ${sc} var(--tz), ${clear} calc(var(--tz) + 24%))`;
   const body = shortBody(ctx.body, PLATE_BODY_MAX);
-  const headline = mark(H(ctx, ctx.headline, 120, "tight"), ink, 3);
+  const headline = mark(H(ctx, ctx.headline, Math.max(PLATE_HEADLINE_MAX, pr.hpx ?? 0), "tight"), ink, 3);
   const bodyHtml = body ? mark(B(body, 44), ink, 4.5) : "";
-  const ctaHtml = ctx.cta ? mark(cta(ctx, ink), ink, 3) : "";
+  const ctaHtml = plateCta(ctx);
   const bar = `<div class="bar" style="background:${ctx.palette.accent}"></div>`;
   // Reserved zone on the frame (px) -> room for the text block inside the safe area, minus a breathing margin.
   const zr = pr.zoneRect;
@@ -84,5 +122,8 @@ img.full.plate{position:absolute;inset:0;width:100%;height:100%}
 .tz{display:flex;flex-direction:column;gap:28px;min-height:0;overflow:hidden}
 .tz .bar{width:110px;height:12px}
 .logo.chip .wordmark{line-height:1}
+.logo.chip.lockup{gap:16px;padding:10px 20px 10px 12px}
+.pcta{border-bottom:8px solid var(--u,currentColor);padding-bottom:14px;font-weight:800;letter-spacing:-0.015em}
+.measuring .pcta{border-bottom-color:transparent!important}
 `;
 }

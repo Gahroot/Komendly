@@ -52,12 +52,12 @@ export interface EditDeps {
   render?: (input: StaticRenderInput) => Promise<EditRenderOut>;
 }
 
-type Row = { adId: string; ratio: string; storageKey: string; mime: string; width: number; height: number; bytes: number; expiresAt: Date };
+export type Row = { adId: string; ratio: string; storageKey: string; mime: string; width: number; height: number; bytes: number; expiresAt: Date };
 type HistAsset = EditHistoryEntry["before"]["assets"][number];
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
 /** Internal control flow: a user-fixable problem that becomes an ok:false result. */
-class EditFail extends Error {
+export class EditFail extends Error {
   constructor(readonly code: EditErrorCode) {
     super(code);
   }
@@ -94,7 +94,7 @@ export async function runEditStatic(ctx: JobContext, job: ClaimedJob = ctx.job, 
 // ---------------------------------------------------------------------------------------------------------------------
 // helpers (pure unless noted)
 
-function historyOf(vb: Json): EditHistoryEntry[] {
+export function historyOf(vb: Json): EditHistoryEntry[] {
   const raw = Array.isArray(vb.edits) ? (vb.edits as unknown[]) : [];
   return raw.flatMap((e) => {
     const p = EditHistoryEntrySchema.safeParse(e);
@@ -113,11 +113,11 @@ export function pinFieldOf(vb: Json | null): { pinField?: "accent" | "dark" | "p
   return f === "accent" || f === "dark" || f === "page" ? { pinField: f } : {};
 }
 
-function ratiosOf(rows: Array<{ ratio: string; mime: string }>): Ratio[] {
+export function ratiosOf(rows: Array<{ ratio: string; mime: string }>): Ratio[] {
   return RATIOS.filter((r) => rows.some((x) => x.ratio === r && isImageMime(x.mime)));
 }
 
-function versionOf(vb: Json): number {
+export function versionOf(vb: Json): number {
   return typeof vb.editVersion === "number" && Number.isFinite(vb.editVersion) ? Math.max(0, Math.floor(vb.editVersion)) : 0;
 }
 
@@ -148,7 +148,7 @@ async function probeImage(buf: Buffer): Promise<{ width: number; height: number;
 }
 
 /** Fetches a storage object, mapping "not there" to null and rethrowing anything else (transient errors retry the job). */
-async function getOrNull(ctx: JobContext, key: string): Promise<Buffer | null> {
+export async function getOrNull(ctx: JobContext, key: string): Promise<Buffer | null> {
   try {
     return await ctx.storage.get(key);
   } catch (e) {
@@ -264,7 +264,7 @@ function stateSig(vb: Json, rows: Array<{ storageKey: string }>, status: string)
   return JSON.stringify({ spec: vb.spec ?? null, overrides: vb.overrides ?? null, newest: hist.length ? hist[hist.length - 1]!.id : null, n: hist.length, v: versionOf(vb), keys: rows.map((r) => r.storageKey).sort(), status });
 }
 
-interface CommitPlan {
+export interface CommitPlan {
   mode: "apply" | "undo";
   editId: string;
   by: string;
@@ -275,6 +275,12 @@ interface CommitPlan {
   rows: Row[];
   /** Merged into visualBrief.render (template/field/bodyShown of the new render). */
   renderMeta?: Json;
+  /** Replaces visualBrief.render outright (a conversion changes the render path, so a merge would keep the old one). */
+  renderReplace?: Json;
+  /** Merged into visualBrief (e.g. a conversion's plate meta + `converted` marker). */
+  extra?: Json;
+  /** Undo of a "Make this ad editable" conversion: put the flat ad's render meta back and drop the plate bookkeeping. */
+  undoConvert?: { render: Json | null; plateKey: string | null };
   /** The state this plan was computed from. */
   baseVb: Json;
   baseSpec: Json;
@@ -282,7 +288,7 @@ interface CommitPlan {
   baseStatus: string;
 }
 
-async function commit(ctx: JobContext, adId: string, plan: CommitPlan): Promise<{ version: number; hist: EditHistoryEntry[]; dropped: EditHistoryEntry[]; replaced: HistAsset[] } | "stale"> {
+export async function commit(ctx: JobContext, adId: string, plan: CommitPlan): Promise<{ version: number; hist: EditHistoryEntry[]; dropped: EditHistoryEntry[]; replaced: HistAsset[] } | "stale"> {
   const now = ctx.now();
   return ctx.db.$transaction(async (tx) => {
     // Same lock as render commits: one writer per ad, so an edit never interleaves with a re-render or another edit.
@@ -319,7 +325,14 @@ async function commit(ctx: JobContext, adId: string, plan: CommitPlan): Promise<
     const next: Json = { ...freshVb, ...plan.spec.visual, spec: plan.spec, edits: hist, editVersion: version };
     if (plan.overrides) next.overrides = plan.overrides;
     else delete next.overrides;
-    if (plan.renderMeta) next.render = { ...((freshVb.render as Json | undefined) ?? {}), ...plan.renderMeta };
+    if (plan.renderReplace) next.render = plan.renderReplace;
+    else if (plan.renderMeta) next.render = { ...((freshVb.render as Json | undefined) ?? {}), ...plan.renderMeta };
+    if (plan.extra) Object.assign(next, plan.extra);
+    if (plan.undoConvert) {
+      if (plan.undoConvert.render) next.render = plan.undoConvert.render;
+      delete next.plate;
+      delete next.converted;
+    }
     // Delivered images never carry the "Made with Komendly" mark: make sure no later pass thinks one is owed.
     const branding = freshVb.branding as Json | undefined;
     if (branding && branding.required === true) next.branding = { ...branding, required: false };
@@ -336,7 +349,7 @@ async function commit(ctx: JobContext, adId: string, plan: CommitPlan): Promise<
 }
 
 /** Best-effort delete of objects nothing refers to any more: never a key a remaining history entry or a live row still uses. */
-async function sweepObjects(ctx: JobContext, candidates: string[], keep: { hist: EditHistoryEntry[]; liveKeys: string[] }): Promise<void> {
+export async function sweepObjects(ctx: JobContext, candidates: string[], keep: { hist: EditHistoryEntry[]; liveKeys: string[] }): Promise<void> {
   const referenced = new Set<string>(keep.liveKeys);
   for (const e of keep.hist) for (const a of e.before.assets) referenced.add(a.storageKey);
   const doomed = [...new Set(candidates)].filter((k) => !referenced.has(k));
@@ -382,7 +395,7 @@ async function editAd(ctx: JobContext, job: ClaimedJob, payload: EditJobPayload,
     }
     const liveKeys = plan.rows.map((r) => r.storageKey);
     // Apply: entries that fell off the history lose their objects. Undo: the undone edit's own images are no longer referenced.
-    await sweepObjects(ctx, plan.mode === "apply" ? committed.dropped.flatMap((e) => e.before.assets.map((a) => a.storageKey)) : committed.replaced.map((a) => a.storageKey), { hist: committed.hist, liveKeys });
+    await sweepObjects(ctx, plan.mode === "apply" ? committed.dropped.flatMap((e) => e.before.assets.map((a) => a.storageKey)) : [...committed.replaced.map((a) => a.storageKey), ...(plan.undoConvert?.plateKey ? [plan.undoConvert.plateKey] : [])], { hist: committed.hist, liveKeys });
     return { ok: true, editId: payload.editId, version: committed.version, ratios: ratiosOf(plan.rows) };
   };
 
@@ -395,9 +408,15 @@ async function editAd(ctx: JobContext, job: ClaimedJob, payload: EditJobPayload,
     const stored = newest.before.assets;
     let present = true;
     if (ctx.storage.exists) for (const a of stored) if (!(await ctx.storage.exists(a.storageKey))) present = false;
+    // Undoing "Make this ad editable": the flat original comes back exactly as it was (its stored files), never a re-render.
+    const conv = (vb.converted ?? null) as { convertId?: unknown; plateKey?: unknown; from?: { render?: unknown } } | null;
+    const undoConvert = conv && conv.convertId === newest.id
+      ? { render: conv.from?.render && typeof conv.from.render === "object" ? (conv.from.render as Json) : null, plateKey: typeof conv.plateKey === "string" ? conv.plateKey : null }
+      : undefined;
+    if (undoConvert && (!present || !stored.length)) throw new EditFail("render_failed");
     if (present && stored.length) {
       const rows: Row[] = stored.map((a) => ({ adId: ad.id, ...a, expiresAt }));
-      return finish({ mode: "undo", editId: payload.editId, by: payload.requestedBy, spec: prev.data, overrides: prevOverrides, rows, ...base });
+      return finish({ mode: "undo", editId: payload.editId, by: payload.requestedBy, spec: prev.data, overrides: prevOverrides, rows, ...(undoConvert ? { undoConvert } : {}), ...base });
     }
     const rows = await renderToRows(ctx, job, deps, ad, prev.data, prevOverrides, null, null, stored.length ? stored : baseRows, payload.editId, expiresAt);
     return finish({ mode: "undo", editId: payload.editId, by: payload.requestedBy, spec: rows.spec, overrides: prevOverrides, rows: rows.rows, renderMeta: rows.renderMeta, ...base });
@@ -412,7 +431,7 @@ async function editAd(ctx: JobContext, job: ClaimedJob, payload: EditJobPayload,
  * Builds the brand kit (+ the customer's upload), applies the patch (when given), renders every ratio the ad has and uploads
  * the new files. With no patch it just re-renders `spec` (undo whose stored images are gone).
  */
-async function renderToRows(
+export async function renderToRows(
   ctx: JobContext,
   job: ClaimedJob,
   deps: EditDeps,

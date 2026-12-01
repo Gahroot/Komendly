@@ -17,6 +17,7 @@ import { EDIT_IMAGE_LIMITS, type EditAssetView, type EditJobStatusView, type Edi
 import { AdMedia } from "./ad-media";
 import { ColourFields, LayoutPicker, LogoField, PhotoPicker, WordsFields, type UploadedPhoto } from "./edit-ad-fields";
 import { EditChatBox } from "./edit-chat-box";
+import { MakeEditableCard } from "./make-editable-card";
 import { EditPaywallCard } from "./edit-paywall-card";
 
 type Phase =
@@ -30,13 +31,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const FALLBACK_ACCENT = "#1A73E8";
 
 /** Ads that are one flat picture: an honest explainer, no controls. */
-export function RedoExplainer({ runId, preview, onNavigate }: { runId: string | null; preview?: React.ReactNode; onNavigate?: () => void }) {
+export function RedoExplainer({ runId, preview, onNavigate, action }: { runId: string | null; preview?: React.ReactNode; onNavigate?: () => void; action?: React.ReactNode }) {
   return (
     <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] sm:items-center" data-testid="edit-redo">
       {preview && <div className="mx-auto w-full max-w-xs">{preview}</div>}
       <div className="space-y-3">
         <h3 className="text-base font-semibold">This ad is one flat picture, so its words can&apos;t be edited here.</h3>
         <p className="text-sm text-muted-foreground">The words are part of the picture itself. To get something different, make new ads from your pack page.</p>
+        {action}
         {runId && (
           <Button asChild variant="outline">
             <Link href={`/ads/runs/${runId}#generate-more`} onClick={onNavigate}>Go to your pack to make new ads</Link>
@@ -233,7 +235,13 @@ function PanelBody({ ad, initialRatio, dirtyRef, busyRef, onClose }: { ad: AdVie
   if (!options || !form || !result) {
     return <div role="status" className="flex items-center gap-2 p-5 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden /> Opening the editor...</div>;
   }
-  if (options.editMode === "redo") return <div className="overflow-y-auto p-5"><RedoExplainer runId={options.runId} preview={preview} onNavigate={onClose} /></div>;
+  if (options.editMode === "redo") {
+    // A flat AI picture: paying customers get one tap to make it editable (the card draws nothing while the feature is off); everyone else sees the unlock card.
+    const action = locked
+      ? <EditPaywallCard workspaceId={options.workspaceId} adId={ad.id} />
+      : <MakeEditableCard adId={ad.id} runId={options.runId ?? ""} disabled={working} onDone={() => { void reload(); void refreshRunViews(); }} />;
+    return <div className="overflow-y-auto p-5"><RedoExplainer runId={options.runId} preview={preview} onNavigate={onClose} action={action} /></div>;
+  }
   if (options.editMode === "none" || options.status !== "ready") {
     return <p className="p-5 text-sm text-muted-foreground" data-testid="edit-unavailable">This ad can&apos;t be edited right now. Only finished still ads can be changed here.</p>;
   }

@@ -15,6 +15,8 @@ export interface PlateMeta {
   zone: PlateZone;
   /** Share of the frame height (top|bottom) or width (left) that is the reserved calm zone, 0..1. */
   frac: number;
+  /** Retrofit only: the original flat ad's headline size in px at the 1080 px frame width. The live headline starts at the larger of this and the template default (it still shrinks to fit). */
+  hpx?: number;
 }
 
 /** WCAG-ish minimums: body 4.5, large headline/CTA 3. The treatment aims for 4.5 on everything and only settles for the floor. */
@@ -26,6 +28,10 @@ export function zoneFraction(zone: PlateZone, hasBody: boolean): number {
   return hasBody ? 0.42 : 0.34;
 }
 
+/** Bounds of a stored headline-size hint (px at 1080 wide). */
+export const HEADLINE_PX_MIN = 48;
+export const HEADLINE_PX_MAX = 176;
+
 export function isPlateZone(v: unknown): v is PlateZone {
   return typeof v === "string" && (PLATE_ZONES as readonly string[]).includes(v);
 }
@@ -35,7 +41,8 @@ export function parsePlateMeta(v: unknown): PlateMeta | null {
   const o = (v ?? null) as { zone?: unknown; frac?: unknown } | null;
   if (!o || !isPlateZone(o.zone)) return null;
   const frac = typeof o.frac === "number" && Number.isFinite(o.frac) ? Math.min(0.7, Math.max(0.2, o.frac)) : zoneFraction(o.zone, true);
-  return { zone: o.zone, frac };
+  const h = (v as { hpx?: unknown }).hpx;
+  return { zone: o.zone, frac, ...(typeof h === "number" && Number.isFinite(h) ? { hpx: Math.round(Math.min(HEADLINE_PX_MAX, Math.max(HEADLINE_PX_MIN, h))) } : {}) };
 }
 
 /** object-position that keeps the zone side of the plate in frame when the frame's aspect differs (cover crop). */
@@ -194,6 +201,10 @@ export interface PlateRender {
   treatment: Treatment;
   width: number;
   height: number;
+  /** Headline size hint of a retrofitted ad (PlateMeta.hpx). */
+  hpx?: number;
+  /** Mean colour of the text zone as the frame shows it (hex), for choosing decor (CTA underline) that is visible on it. */
+  zoneAvg?: string;
 }
 
 export interface PlateInput { path: string; width?: number; height?: number; plate?: PlateMeta }
@@ -220,7 +231,9 @@ export async function preparePlate(a: PlateInput, frame: { width: number; height
   }
   const treatment = chooseTreatment(px, { accent: i.palette.accent, text: i.palette.text, hasBody: i.hasBody });
   const mime = meta.format === "jpeg" ? "image/jpeg" : meta.format === "webp" ? "image/webp" : "image/png";
-  return { uri: `data:${mime};base64,${buf.toString("base64")}`, position: `${pos.x * 100}% ${pos.y * 100}%`, zone: pm.zone, frac: pm.frac, zoneRect: zr, treatment, width: pw, height: ph };
+  const mean = [0, 1, 2].map((c) => Math.round(px.reduce((s, p) => s + p[c]!, 0) / Math.max(1, px.length)));
+  const zoneAvg = `#${mean.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+  return { uri: `data:${mime};base64,${buf.toString("base64")}`, position: `${pos.x * 100}% ${pos.y * 100}%`, zone: pm.zone, frac: pm.frac, zoneRect: zr, treatment, width: pw, height: ph, ...(pm.hpx ? { hpx: pm.hpx } : {}), zoneAvg };
 }
 
 /**

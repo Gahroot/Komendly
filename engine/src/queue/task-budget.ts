@@ -30,7 +30,7 @@ export function budgetLevel(b: TaskBudget | null): BudgetLevel {
 
 /** Job types that launch Chrome, HyperFrames or ffmpeg (each costs tens to hundreds of tasks). */
 export function isHeavyType(type: string): boolean {
-  return /render|studio|extract|capture|ingest|testimonial|review_quote|reel|adlib|edit_static/.test(type);
+  return /render|studio|extract|capture|ingest|testimonial|review_quote|reel|adlib|edit_static|convert_flat/.test(type);
 }
 
 /** Types the runner may claim at this budget level. */
