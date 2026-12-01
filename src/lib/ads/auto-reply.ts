@@ -1,6 +1,6 @@
 // Inbound auto-responder, pure part (unit-tested): loop prevention, classification rules, guardrails, reply builder.
 // Server side (DB, AI, send): ./auto-reply-server.ts. Never imports Next/Prisma.
-import { AD_SPEND_LINE, DIY_PRICE_LINE, FREE_PACK_LINE, HERO_PRICE_LINE, NO_GUARANTEE_LINE } from "./public-offer";
+import { AD_SPEND_LINE, AUTOPILOT_SELLING, DIY_INCLUDES, DIY_PRICE_LINE, FREE_PACK_LINE, HERO_PRICE_LINE, LAUNCH_PRICE_NOTE, NO_GUARANTEE_LINE, UNLOCK_LINE } from "./public-offer";
 import { GUARANTEE_DAYS } from "./billing-config";
 
 export const REPLY_CATEGORIES = ["support_problem", "refund_request", "how_to", "interested", "objection", "not_interested", "unsubscribe", "spam", "out_of_office", "billing", "angry_legal", "other"] as const;
@@ -108,7 +108,17 @@ export interface ReplyContext {
 }
 
 /** Facts the AI answer may use (only public-offer facts). */
-export const ANSWER_FACTS = [FREE_PACK_LINE, DIY_PRICE_LINE, HERO_PRICE_LINE, AD_SPEND_LINE, NO_GUARANTEE_LINE, `30-day refund guarantee on the first payment (${GUARANTEE_DAYS} days).`].join("\n");
+// Growth Autopilot (done for you) only while it's for sale (paused for new buyers 1 Dec 2026, AUTOPILOT_SELLING false).
+export const ANSWER_FACTS = [
+  FREE_PACK_LINE,
+  DIY_PRICE_LINE,
+  ...(AUTOPILOT_SELLING
+    ? [HERO_PRICE_LINE]
+    : [LAUNCH_PRICE_NOTE, `Ozzy Ad Department includes ${DIY_INCLUDES}. Price stays the same while subscribed; cancel anytime.`, UNLOCK_LINE, "We do not run or launch ads for new customers right now: never offer that."]),
+  AD_SPEND_LINE,
+  NO_GUARANTEE_LINE,
+  `30-day refund guarantee on the first payment (${GUARANTEE_DAYS} days).`,
+].join("\n");
 
 const FOOTER = "(Reply \"unsubscribe\" any time and I'll stop emailing you.)";
 

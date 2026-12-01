@@ -7,7 +7,14 @@
 // bad items; precheck + AI reviewer caught 97-100% and blocked 0-8% of good ones (~7-12s each). So: gate AI-written or
 // data-filled items before they go out; review fixed templates once per version, not per send.
 // `style` (styleNotes from src/lib/writing-style.ts) is ADVISORY only: logged with the decision, never a reason to reject.
+import { AUTOPILOT_ON_SALE } from "../ads/billing-config";
 import { styleNotes } from "../writing-style";
+
+// Growth Autopilot (done for you) is paused for new buyers (1 Dec 2026, AUTOPILOT_ON_SALE false): while paused the
+// reviewer treats any offer of done-for-you / "we run your ads" as a wrong offer fact. Flip the switch to restore.
+const AUTOPILOT_RULE = AUTOPILOT_ON_SALE
+  ? "Growth Autopilot is $297/month founding price, locked while subscribed (regular $497), 10 founding spots, and runs the customer's Meta lead ads"
+  : "Growth Autopilot (Ozzy's AI Marketing Team, done for you) is NOT for sale: anything offering it, its price or founding spots, or saying Komendly will run/launch the reader's ads, is a wrong offer fact";
 
 /** Komendly hard rules (autopilot plan s5) + the true public offer. The reviewer rejects any breach. */
 export const HARD_RULES: readonly string[] = [
@@ -18,7 +25,7 @@ export const HARD_RULES: readonly string[] = [
   "Emails to people who did not opt in must carry a working opt-out and Komendly's postal identity; opted-out people are never contacted.",
   "No shaming a named business publicly: scores/teardowns about a specific business are private (noindex, token link) only.",
   "Community/forum content answers the question first; any Komendly mention is disclosed.",
-  "Offer facts must match exactly: Ozzy Ad Department is $97 the first month then $197/month, cancel anytime (do it yourself: fresh ads weekly + a coach, the customer posts them); Growth Autopilot is $297/month founding price, locked while subscribed (regular $497), 10 founding spots, and runs the customer's Meta lead ads; free pack = 10 ads (20 for referred friends).",
+  `Offer facts must match exactly: Ozzy Ad Department is $97 the first month then $197/month, cancel anytime (do it yourself: fresh ads weekly + a coach, the customer posts them); ${AUTOPILOT_RULE}; free pack = 10 ads (20 for referred friends).`,
   "No claim of Meta partnership, endorsement or affiliation unless the supplied facts say so.",
   "No misleading urgency, fake scarcity or hidden costs.",
 ];
@@ -61,7 +68,10 @@ export const REVIEW_JSON_SCHEMA = {
 export const PRODUCT_FACTS: readonly string[] = [
   "Komendly makes Facebook/Instagram (Meta) ads from a business's website; free remakes of a single ad via /remix are free.",
   "Ozzy Ad Department: $97 the first month, then $197/month, cancel anytime. Free pack: 10 ads. Referred friends get 20.",
-  "Ozzy Ad Department: fresh ads every week ('weekly drop') and Ozzy Ad Coach; the customer posts them. Growth Autopilot (Ozzy's AI Marketing Team, $297/month founding price, 10 founding spots): the team runs the customer's Facebook and Instagram lead ads in their own Meta account; Meta connection set up with the customer on joining.",
+  "Ozzy Ad Department: fresh ads every week ('weekly drop') and Ozzy Ad Coach; the customer posts them." +
+    (AUTOPILOT_ON_SALE
+      ? " Growth Autopilot (Ozzy's AI Marketing Team, $297/month founding price, 10 founding spots): the team runs the customer's Facebook and Instagram lead ads in their own Meta account; Meta connection set up with the customer on joining."
+      : " Growth Autopilot (done for you) is paused: not offered to new customers. One-time option: $9 'Unlock this pack'."),
   "Integrations Komendly ships: ChatGPT/Claude app, Zapier (actions: generate ads from a website, find ad run; triggers: ads ready, new ad run), Jobber (reviews/jobs feed ad ideas), Chrome extension for the Meta Ad Library.",
   "Free tools: Meta Ad Check (scores live Ad Library ads; rubric: an ad running over 45 days is flagged as possibly tired), Competitor ad watch weekly email (opt-in), data report from the public Meta Ad Library (collected Nov 2026).",
   "Komendly's postal address is inserted from configuration (OUTBOUND_POSTAL_ADDRESS) and is correct; never judge the address itself.",

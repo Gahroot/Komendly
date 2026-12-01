@@ -4,7 +4,7 @@
 // each claim against them. Pure TS: engine COPYs src/lib/ops/.
 import { ADS_GUARANTEE, ADS_TOPUPS, GUARANTEE_DAYS, PLANS_FOR_SALE, UNLOCK_PACK, planDisplayName } from "../../ads/billing-config";
 import {
-  AD_SPEND_LINE, AUTOPILOT_GUARANTEE_LINE, DIY_INCLUDES, DIY_PRICE_LINE, FREE_PACK_LINE, HERO_INCLUDES, HERO_PRICE_LINE,
+  AD_SPEND_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_SELLING, DIY_INCLUDES, DIY_PRICE_LINE, FREE_PACK_LINE, HERO_INCLUDES, HERO_PRICE_LINE,
   LAUNCH_PRICE_NOTE, NO_GUARANTEE_LINE, UNLOCK_LINE,
 } from "../../ads/public-offer";
 import { KB } from "../kb";
@@ -17,9 +17,14 @@ const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFracti
 export function productFacts(): Fact[] {
   const f: Fact[] = [];
   const add = (id: string, text: string) => f.push({ id, text });
-  add("offer.hero_price", HERO_PRICE_LINE);
-  add("offer.hero_includes", `Ozzy's AI Marketing Team includes ${HERO_INCLUDES}.`);
-  add("offer.hero_guarantee", AUTOPILOT_GUARANTEE_LINE);
+  // Growth Autopilot (done for you) only while it's for sale (paused for new buyers 1 Dec 2026).
+  if (AUTOPILOT_SELLING) {
+    add("offer.hero_price", HERO_PRICE_LINE);
+    add("offer.hero_includes", `Ozzy's AI Marketing Team includes ${HERO_INCLUDES}.`);
+    add("offer.hero_guarantee", AUTOPILOT_GUARANTEE_LINE);
+  } else {
+    add("offer.autopilot_paused", "Growth Autopilot (Ozzy's AI Marketing Team, the done-for-you plan where we run the ads) is not open to new customers right now. Never offer it or say we can run their ads. Point new buyers to Ozzy Ad Department, where the customer posts the ads themselves, or the one-time Unlock this pack.");
+  }
   add("offer.diy_price", DIY_PRICE_LINE);
   add("offer.diy_includes", `Ozzy Ad Department includes ${DIY_INCLUDES}.`);
   add("offer.diy_not_published", "Ozzy Ad Department, Starter and the $9 unlock are do-it-yourself: Komendly does not publish or run ads on Meta for them. The customer posts the ads.");

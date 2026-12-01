@@ -7,7 +7,7 @@ import Link from "next/link";
 import { CalendarClock, Check, CreditCard, ShieldCheck } from "lucide-react";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { ADS_GUARANTEE, AUTOPILOT_FOUNDING_SPOTS, UNLOCK_PACK } from "@/lib/ads/billing-config";
-import { BFCM_DEADLINE_LINE, BFCM_UNLOCK_LINE, bfcmAnnualViews, CARD_SAVED_LINE, formatBfcmLeft, type BfcmState } from "@/lib/ads/bfcm";
+import { BFCM_DEADLINE_LINE, BFCM_UNLOCK_LINE, bfcmAnnualViewsForSale, CARD_SAVED_LINE, formatBfcmLeft, type BfcmState } from "@/lib/ads/bfcm";
 import { AD_SPEND_LINE, AUTOPILOT_GUARANTEE_LINE, NO_GUARANTEE_LINE } from "@/lib/ads/public-offer";
 
 /** Milliseconds left to `endsAt`, on the server's clock (serverNow - local now = offset). */
@@ -56,7 +56,8 @@ export function BfcmOffer({ state, placement, showAnnual = false }: { state: Bfc
   const left = useBfcmRemaining(state.endsAt, state.serverNow);
   if (left <= 0) return null;
   const unlock = state.unlockAvailable;
-  const annual = bfcmAnnualViews().filter((v) => state.annual.includes(v.plan));
+  // Growth Autopilot's annual price never shows while it is not for sale, even from a stale server state.
+  const annual = bfcmAnnualViewsForSale().filter((v) => state.annual.includes(v.plan));
   const annualOn = annual.length > 0 && (showAnnual || !unlock);
   if (!unlock && !annualOn) return null;
   return (

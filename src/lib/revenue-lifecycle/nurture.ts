@@ -1,8 +1,10 @@
 // Segment-aware nurture for free-pack users who have not paid (system `nurture`). Pure: segmenting, schedule, copy.
 // Max 5 emails over 21 days from the day the free pack finished; stops on purchase / unsubscribe / reply. Each email
 // gives value first and asks ONE question (replies go to the inbound auto-responder). Fixed copy, no AI.
-import { AUTOPILOT_LAUNCH, isLaunchOfferOpen } from "../ads/billing-config";
-import { AD_SPEND_LINE, AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, DIY_PRICE_LINE, HERO_INCLUDES, HERO_PRICE_LINE, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "../ads/public-offer";
+// Growth Autopilot paused for new buyers (1 Dec 2026, AUTOPILOT_SELLING false): the bridge and objection emails pitch
+// Ozzy Ad Department (do it yourself, the owner posts the ads) and never offer to run ads. Flip the switch to restore.
+import { ADS_GUARANTEE, AUTOPILOT_LAUNCH, isLaunchOfferOpen } from "../ads/billing-config";
+import { AD_SPEND_LINE, AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_SELLING, DIY_PRICE_LINE, HERO_INCLUDES, HERO_PRICE_LINE, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "../ads/public-offer";
 import { PLAYBOOKS, type Playbook } from "../growth/trade-playbooks-data";
 import { withSystemUtm } from "../growth/systems";
 import { capBlocks, compose, DAY, suppressedBy, type Note, type SendRecord, type Suppression } from "./core";
@@ -68,7 +70,7 @@ export function objectionOrder(seg: NurtureSegment): Objection[] {
 }
 
 export function autopilotEligible(i: Pick<NurtureInput, "packFinishedAt" | "autopilotUsed">, now: Date): boolean {
-  return !i.autopilotUsed && isLaunchOfferOpen(i.packFinishedAt, now, AUTOPILOT_LAUNCH);
+  return AUTOPILOT_SELLING && !i.autopilotUsed && isLaunchOfferOpen(i.packFinishedAt, now, AUTOPILOT_LAUNCH);
 }
 
 /** The email due right now, or null. Pure; the loop adds claim + kill switch. */
@@ -93,7 +95,9 @@ export function nurtureDue(i: NurtureInput, now: Date): { kind: NurtureKind; obj
   return { kind };
 }
 
-export const BRIDGE_SUBJECTS = { a: "your ads are ready, want us to run them?", b: "what happens after you download your ads" } as const;
+export const BRIDGE_SUBJECTS = AUTOPILOT_SELLING
+  ? ({ a: "your ads are ready, want us to run them?", b: "what happens after you download your ads" } as const)
+  : ({ a: "your ads are ready, want fresh ones every week?", b: "what happens after you download your ads" } as const);
 export type BridgeVariant = keyof typeof BRIDGE_SUBJECTS;
 
 const link = (i: NurtureInput, kind: string, path = "/ads/app") => withSystemUtm(`${i.appUrl}${path}`, NURTURE_SYSTEM, { campaign: kind, medium: "email", content: "cta" });
@@ -114,7 +118,16 @@ function valueNote(i: NurtureInput): Note {
   return { subject: pb ? `what a good ${pb.term} ad needs` : "what a good local ad needs", text: compose({ firstName: i.firstName, paragraphs, link: { label: "Your ads", url: link(i, "n1_value") }, question: "What's the one job or service you'd most like more enquiries for right now?", unsubscribeUrl: i.unsubscribeUrl }) };
 }
 
+/** "Ozzy Ad Department: $197/month. Your price stays the same ... 30-day full refund." The $97 first month is never stated here (its 72h window has closed by day 3). */
+const DIY_MONTHLY_LINE = `${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month. Your price stays the same while you stay subscribed. Cancel anytime online, and you have a 30-day full refund.`;
+/** What Ozzy Ad Department includes, for the paused-Autopilot copy. Never says we launch or run ads. */
+const DIY_WHAT = `${PUBLIC_OFFER.diyName} makes fresh ads from your website every week, plus a short video, and Ozzy Ad Coach tells you what's working. Bonuses: a website check-up, a 30-day ad plan and a hook & caption library. You post the ads yourself.`;
+
 function bridgeNote(i: NurtureInput, now: Date, variant: BridgeVariant): Note {
+  if (!AUTOPILOT_SELLING) {
+    const paragraphs = [`Your ads are ready. Writing them is the easy part: the work that follows is posting them, seeing which ones people respond to, and having fresh ones ready every week.`, DIY_WHAT, DIY_MONTHLY_LINE, `Or unlock the rest of your free pack once for ${PUBLIC_OFFER.unlockPrice}.`, `${AD_SPEND_LINE} ${NO_GUARANTEE_LINE}`];
+    return { subject: BRIDGE_SUBJECTS[variant], text: compose({ firstName: i.firstName, paragraphs, link: { label: "See the plan", url: link(i, "n2_bridge", "/ads/pricing") }, question: "Are you planning to post these yourself this week?", unsubscribeUrl: i.unsubscribeUrl }) };
+  }
   const eligible = autopilotEligible(i, now);
   const paragraphs = [`Your ads are ready. Writing them is the easy part: the work that follows is launching them in Meta, watching which ones waste money, and swapping in new ones every week.`, `That's what our Growth Autopilot does for you: ${HERO_INCLUDES}.`];
   if (eligible) paragraphs.push(`Since your free pack just finished, the first month is ${AUTOPILOT_FIRST_MONTH_LINE}. That first-month price only applies for a limited window after the pack, and only once.`);
@@ -124,7 +137,33 @@ function bridgeNote(i: NurtureInput, now: Date, variant: BridgeVariant): Note {
   return { subject: BRIDGE_SUBJECTS[variant], text: compose({ firstName: i.firstName, paragraphs, link: { label: "See how it works", url: link(i, "n2_bridge", "/ads/team") }, question: "Are you planning to run these yourself, or would you want someone to handle it?", unsubscribeUrl: i.unsubscribeUrl }) };
 }
 
-const OBJECTION_COPY: Record<Objection, (i: NurtureInput) => { subject: string; paragraphs: string[]; question: string }> = {
+type ObjectionCopy = Record<Objection, (i: NurtureInput) => { subject: string; paragraphs: string[]; question: string }>;
+
+/** Objection copy while Growth Autopilot is paused: Ozzy Ad Department and the one-time unlock only. */
+const PAUSED_OBJECTION_COPY: ObjectionCopy = {
+  price: () => ({
+    subject: "what it costs, plainly",
+    paragraphs: [`Here's the full price picture so there are no surprises. ${DIY_MONTHLY_LINE} Or you can unlock the rest of your free pack once for ${PUBLIC_OFFER.unlockPrice} and post it yourself.`, AD_SPEND_LINE],
+    question: "What would this need to cost for it to be an easy yes, or is it not the right time at all?",
+  }),
+  self_post: () => ({
+    subject: "posting the ads yourself is fine",
+    paragraphs: ["You can post these ads yourself, and that's how Komendly works. Posting takes a few minutes, and the in-app guide walks you through it.", `The harder part is having fresh ads ready every week. ${DIY_WHAT}`],
+    question: "Honestly, how many hours a week could you give to your ads?",
+  }),
+  will_it_work: () => ({
+    subject: "will it actually work?",
+    paragraphs: ["Fair question. I can't promise leads or sales: that depends on your offer, your area and your market, and anyone who promises numbers is guessing.", `What I can commit to is our work. ${ADS_GUARANTEE}`, "You post the ads in your own account, so you see every result yourself."],
+    question: "What would you need to see to feel it's worth a try?",
+  }),
+  meta_setup: () => ({
+    subject: "what about the Meta setup?",
+    paragraphs: ["Setup is the part most owners worry about. The in-app guide walks you through posting your ads on Facebook and Instagram, step by step.", "You'll need a Facebook account that can manage your business Page. Your ZIP download includes the text to paste for each ad."],
+    question: "Do you already have a Facebook business Page and an ad account?",
+  }),
+};
+
+const ON_SALE_OBJECTION_COPY: ObjectionCopy = {
   price: () => ({
     subject: "what it costs, plainly",
     paragraphs: [`Here's the full price picture so there are no surprises. ${HERO_PRICE_LINE}. If you want to stay hands-on, there's ${DIY_PRICE_LINE}. Or you can unlock the rest of your free pack once for ${PUBLIC_OFFER.unlockPrice} and post it yourself.`, AD_SPEND_LINE],
@@ -146,6 +185,8 @@ const OBJECTION_COPY: Record<Objection, (i: NurtureInput) => { subject: string; 
     question: "Do you already have a Facebook business Page and an ad account?",
   }),
 };
+
+const OBJECTION_COPY: ObjectionCopy = AUTOPILOT_SELLING ? ON_SALE_OBJECTION_COPY : PAUSED_OBJECTION_COPY;
 
 function objectionNote(i: NurtureInput, o: Objection): Note {
   const c = OBJECTION_COPY[o](i);

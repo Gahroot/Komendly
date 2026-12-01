@@ -2,7 +2,17 @@
 // so a price or guarantee change shows up here. kbAnswer(question) is deterministic (no AI): the auto-responder uses it
 // before asking the model. Never promise leads, sales or results; refunds are described, never granted here.
 import { GUARANTEE_DAYS } from "../ads/billing-config";
-import { AD_SPEND_LINE, FREE_PACK_LINE, HERO_PRICE_LINE, NO_GUARANTEE_LINE, PUBLIC_OFFER, UNLOCK_LINE } from "../ads/public-offer";
+import { AD_SPEND_LINE, AUTOPILOT_SELLING, FREE_PACK_LINE, HERO_PRICE_LINE, LAUNCH_PRICE_NOTE, NO_GUARANTEE_LINE, PUBLIC_OFFER, UNLOCK_LINE } from "../ads/public-offer";
+
+// Growth Autopilot (done for you) is paused for new buyers (1 Dec 2026, AUTOPILOT_SELLING false): answers point to
+// Ozzy Ad Department (do it yourself, the customer posts the ads) and never offer to run ads. Flip the switch to restore.
+const PRICE_ANSWER = AUTOPILOT_SELLING
+  ? `${HERO_PRICE_LINE}. Do-it-yourself: ${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month.`
+  : `${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month: fresh ads from your website every week and a coach that tells you what's working, and you post the ads yourself. ${LAUNCH_PRICE_NOTE} Your price stays the same while you stay subscribed, and you can cancel anytime. Or unlock the rest of one pack for ${PUBLIC_OFFER.unlockPrice} once.`;
+const META_ANSWER = AUTOPILOT_SELLING
+  ? "For the done-for-you plan we set up your Meta connection with you: you give partner access to your Page and ad account from Meta Business Settings, and we never see your password. If you are stuck on a step, reply with a screenshot of where you are and we will walk you through it. Ad spend always stays in your own Meta account."
+  : "You post your ads yourself in your own Facebook and Instagram account, and the guide in your pack walks you through it step by step. We never need your password. If you are stuck on a step, reply with a screenshot of where you are and we will help. Ad spend always stays in your own Meta account.";
+const WORK_GUARANTEE = AUTOPILOT_SELLING ? "fresh ads made from your website, and for the done-for-you plan, ads launched and watched for you" : "fresh ads made from your website";
 
 export interface KbEntry { id: string; title: string; match: RegExp[]; answer: string }
 
@@ -12,17 +22,17 @@ export const KB: readonly KbEntry[] = [
   { id: "locked", title: "Locked ads", match: [/locked/i, /unlock/i, /rest of (the|my) (pack|ads)/i, /blurred|watermark/i],
     answer: `${UNLOCK_LINE}. After that, every ad in that pack is downloadable.` },
   { id: "billing", title: "Charges and billing", match: [/\b(charged|charge|invoice|receipt|billing|billed)\b/i, /how much|pricing|price|cost/i],
-    answer: `${HERO_PRICE_LINE}. Do-it-yourself: ${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month. ${AD_SPEND_LINE} Your receipts are emailed by Stripe and listed under Billing in your account.` },
+    answer: `${PRICE_ANSWER} ${AD_SPEND_LINE} Your receipts are emailed by Stripe and listed under Billing in your account.` },
   { id: "refund", title: "Refunds", match: [/refund/i, /money back/i, /guarantee/i],
     answer: `There is a ${GUARANTEE_DAYS}-day refund guarantee on your first payment: you can use "Refund my first payment" under Billing, or reply and say why it did not work for you. ${NO_GUARANTEE_LINE}` },
   { id: "meta_setup", title: "Connecting Meta", match: [/\bmeta\b/i, /facebook (page|ad account|business)/i, /instagram/i, /ad account/i, /business manager|partner access/i],
-    answer: "For the done-for-you plan we set up your Meta connection with you: you give partner access to your Page and ad account from Meta Business Settings, and we never see your password. If you are stuck on a step, reply with a screenshot of where you are and we will walk you through it. Ad spend always stays in your own Meta account." },
+    answer: META_ANSWER },
   { id: "cancel", title: "Cancelling", match: [/cancel/i, /stop (my|the) (subscription|plan|billing)/i, /unsubscribe from (the )?(plan|subscription)/i],
     answer: "You can cancel any time under Billing in your account; the plan then stays active until the end of the period you paid for. Cancelling does not delete your ads." },
   { id: "free_pack", title: "The free pack", match: [/free (ads?|pack|trial)/i, /how many ads/i, /no card/i],
     answer: `${FREE_PACK_LINE}. Paste your website link on the Komendly home page and the ads are made from your own site.` },
   { id: "results", title: "Results and leads", match: [/will (it|this) (really )?work/i, /guarantee.*(leads|sales|results)/i, /how many (leads|sales|customers)/i],
-    answer: `${NO_GUARANTEE_LINE} What we do guarantee is the work: fresh ads made from your website, and for the done-for-you plan, ads launched and watched for you.` },
+    answer: `${NO_GUARANTEE_LINE} What we do guarantee is the work: ${WORK_GUARANTEE}.` },
 ];
 
 export interface KbHit { id: string; title: string; answer: string; score: number }

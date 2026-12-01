@@ -11,6 +11,7 @@ import { AD_WATCH_OFFER } from "@/lib/growth/ad-watch";
 import { adWatchEnabled } from "@/lib/growth/ad-watch-server";
 import { absoluteUrl } from "@/lib/site";
 import { breadcrumbJsonLd, faqJsonLd, freeToolJsonLd, graph } from "@/lib/seo/jsonld";
+import { AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
 import "@/components/studio/studio.css";
 
 export const revalidate = 300;
@@ -30,7 +31,7 @@ const STEPS = [
 const FAQ = [
   { q: "Where do the ads come from?", a: "From Meta's public Ad Library. It shows every active ad a Facebook Page runs. We look only at the Pages you add." },
   { q: "What if my competitors launch nothing new?", a: "Then we skip that week. You hear from us only when there's something new." },
-  { q: "Does it cost anything?", a: "No. The weekly email is free. Want fresh ads every week? That's the Ozzy Ad Department. Want Komendly to run your ads too? That's Growth Autopilot. Both are optional." },
+  { q: "Does it cost anything?", a: AUTOPILOT_SELLING ? "No. The weekly email is free. Want fresh ads every week? That's the Ozzy Ad Department. Want Komendly to run your ads too? That's Growth Autopilot. Both are optional." : "No. The weekly email is free. Want fresh ads every week? That's the Ozzy Ad Department, and it's optional." },
   { q: "How do I stop it?", a: "Every email has an unsubscribe link at the bottom. Click it once and you're done." },
 ] as const;
 

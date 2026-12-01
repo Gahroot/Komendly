@@ -37,11 +37,29 @@ const priceLines = ({ plans, topups }) => ['## Prices (live, from billing-config
   ...plans.map((p) => `- plan: ${p.name} | price: ${p.price} | credits: ${p.credits}`),
   ...topups.map((t) => `- topup: ${t.name} | price: ${t.price} | credits: ${t.credits}`)].join('\n');
 
-/** Builds the knowledge object; `prices` from billing-config (null = use the file's fallback list). */
-export function buildKnowledge(fileText, prices = null) {
-  const nonPrice = String(fileText).split(/\n## Fallback prices/)[0].trim();
-  const p = prices && prices.plans.length ? prices : parseLines(fileText);
-  return { text: `${nonPrice}\n\n${priceLines(p)}`, plans: p.plans, topups: p.topups, source: prices && prices.plans.length ? 'billing-config.ts (main)' : 'fallback', trial: { staticAds: 10, animatedAds: 1 }, guaranteeDays: 30 };
+/** Growth Autopilot's sale switch (`export const AUTOPILOT_ON_SALE: boolean = false ...` in billing-config.ts); null = not found. */
+export function parseAutopilotOnSale(ts) {
+  const m = String(ts).match(/export const AUTOPILOT_ON_SALE\b[^=]*=\s*(true|false)\b/);
+  return m ? m[1] === 'true' : null;
+}
+
+/** The paused-plan name as billing-config.ts spells it. */
+export const AUTOPILOT_PLAN_NAME = 'Growth Autopilot';
+
+/**
+ * Builds the knowledge object; `prices` from billing-config (null = use the file's fallback list). `autopilotOnSale`
+ * from billing-config (null = the file's "autopilot_on_sale" line). While Growth Autopilot is paused (1 Dec 2026) the
+ * "[autopilot-on]" lines and its price are left out (so $297 fails the price lint) and the "[autopilot-off]" lines kept.
+ */
+export function buildKnowledge(fileText, prices = null, autopilotOnSale = null) {
+  const fileSwitch = String(fileText).match(/^-\s+autopilot_on_sale:\s*(true|false)\s*$/m);
+  const onSale = autopilotOnSale ?? (fileSwitch ? fileSwitch[1] === 'true' : false);
+  const nonPrice = String(fileText).split(/\n## Fallback prices/)[0].trim().split('\n')
+    .filter((l) => !(onSale ? /\[autopilot-off\]/ : /\[autopilot-on\]/).test(l))
+    .map((l) => l.replace(/\[autopilot-(on|off)\]\s*/, '')).join('\n');
+  const raw = prices && prices.plans.length ? prices : parseLines(fileText);
+  const p = { plans: onSale ? raw.plans : raw.plans.filter((x) => x.name !== AUTOPILOT_PLAN_NAME), topups: raw.topups };
+  return { text: `${nonPrice}\n\n${priceLines(p)}`, plans: p.plans, topups: p.topups, source: prices && prices.plans.length ? 'billing-config.ts (main)' : 'fallback', trial: { staticAds: 10, animatedAds: 1 }, guaranteeDays: 30, autopilotOnSale: onSale };
 }
 
 export function loadKnowledge(file = KNOWLEDGE_PATH) { return buildKnowledge(readFileSync(file, 'utf8')); }
@@ -52,7 +70,8 @@ export async function runtimeKnowledge(env = process.env, ghImpl = defaultGh) {
   if (!githubConfigured(env)) return buildKnowledge(file);
   try {
     const f = await ghImpl('GET', `/repos/${repoName(env)}/contents/${BILLING_CONFIG}?ref=main`, null, env);
-    return buildKnowledge(file, parseBillingConfig(Buffer.from(f.content || '', 'base64').toString('utf8')));
+    const ts = Buffer.from(f.content || '', 'base64').toString('utf8');
+    return buildKnowledge(file, parseBillingConfig(ts), parseAutopilotOnSale(ts));
   } catch { return buildKnowledge(file); }
 }
 

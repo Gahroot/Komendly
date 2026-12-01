@@ -10,6 +10,7 @@ import { postOfferEvent } from "@/lib/ads/offer-client";
 import { AD_DOWNLOADED_EVENT, modalShownForRun, modalShowsThisSession, recordModalShown } from "@/lib/ads/offer-session";
 import { adDepartmentOffer, liveCtaLabel, livePriceLine, modalOfferState, shouldShowOfferModal, unlockPackCredits } from "@/lib/ads/offer-value";
 import { isBfcmActive } from "@/lib/ads/bfcm";
+import { AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
 import { LaunchQuarterCard, trackOfferView } from "./launch-quarter-card";
 import { AutopilotOfferCard } from "./autopilot-offer-card";
 
@@ -20,9 +21,12 @@ import { AutopilotOfferCard } from "./autopilot-offer-card";
  * and the caller passes unlockAvailable only once it's the $9 stage. `autopilotLaunch` = the server says the $97 Growth
  * Autopilot month is open: it shows when there is nothing to unlock and the Ad Department window is closed.
  * The once-per-run cap is per offer state, so a purchase (e.g. the $9 unlock) lets the next offer show once.
+ * While Growth Autopilot is paused (AUTOPILOT_SELLING false) both Autopilot props are ignored: the DIY order applies.
  */
-export function OfferDownloadModal({ runId, bonus, offerOpen, remainingMs, lockedAds = 0, unlockAvailable = false, freeAds = null, autopilot = null, autopilotLaunch = null, bfcmActive }: { runId: string; bonus: BonusSummary | null; offerOpen: boolean; remainingMs: number | null; lockedAds?: number; unlockAvailable?: boolean; freeAds?: number | null; autopilot?: { spotsLeft: number | null; launch?: boolean; onDecline: () => void } | null; autopilotLaunch?: { spotsLeft: number | null } | null; bfcmActive?: boolean }) {
+export function OfferDownloadModal({ runId, bonus, offerOpen, remainingMs, lockedAds = 0, unlockAvailable = false, freeAds = null, autopilot: autopilotProp = null, autopilotLaunch: autopilotLaunchProp = null, bfcmActive }: { runId: string; bonus: BonusSummary | null; offerOpen: boolean; remainingMs: number | null; lockedAds?: number; unlockAvailable?: boolean; freeAds?: number | null; autopilot?: { spotsLeft: number | null; launch?: boolean; onDecline: () => void } | null; autopilotLaunch?: { spotsLeft: number | null } | null; bfcmActive?: boolean }) {
   const [open, setOpen] = useState(false);
+  const autopilot = AUTOPILOT_SELLING ? autopilotProp : null;
+  const autopilotLaunch = AUTOPILOT_SELLING ? autopilotLaunchProp : null;
   const state = modalOfferState({ autopilotLead: autopilot !== null, lockedAds, unlockAvailable, launchOpen: offerOpen, autopilotLaunch: autopilotLaunch !== null });
   const autopilotFirst = state === "autopilot";
   const unlockFirst = state === "unlock";

@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { TestiStudio } from "@/components/testimonials/testi-studio";
-import { HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
-import { DREAM_HEADLINE } from "@/lib/ads/dream-copy";
+import { AUTOPILOT_SELLING, HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { DIY_OFFER_LINE, DIY_OUTCOME, DREAM_HEADLINE } from "@/lib/ads/dream-copy";
 
-const DESC = `We run your Facebook and Instagram ads and email you the leads within minutes. ${HERO_PRICE_LINE}. You pay ad spend to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`;
+// Done for you (Growth Autopilot) only while it is on sale; otherwise Ozzy Ad Department (you post the ads).
+const DESC = AUTOPILOT_SELLING
+  ? `We run your Facebook and Instagram ads and email you the leads within minutes. ${HERO_PRICE_LINE}. You pay ad spend to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`
+  : `${DIY_OUTCOME} ${DIY_OFFER_LINE}. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`;
 
 export const metadata: Metadata = {
   title: "Pricing: Facebook ads for local businesses",

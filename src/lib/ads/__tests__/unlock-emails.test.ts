@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+// Growth Autopilot is paused (AUTOPILOT_ON_SALE false); these tests cover the on-sale code paths for when it returns.
+vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "1"; });
 import { autopilotLaunchState } from "@/lib/ads/autopilot-launch";
 import { dueEmail, type LifecycleCandidate } from "@/lib/ads/lifecycle/select";
 import { unlockEmail } from "@/lib/ads/lifecycle/unlock-emails";

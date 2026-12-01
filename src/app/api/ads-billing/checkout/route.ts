@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkoutTextKind, komendlyCheckoutText } from "@/lib/checkout-branding";
 import { z } from "zod";
-import { annualPriceIdFor, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_LAUNCH, canBuyUnlimitedWeek, UNLIMITED_WEEK, getOffer, getPlan, isPlanForSale, LAUNCH_QUARTER, offerCouponId, getTopup, priceIdFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, unlockPackCouponId } from "@/lib/ads/billing-config";
+import { annualPriceIdFor, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, canBuyUnlimitedWeek, UNLIMITED_WEEK, getOffer, getPlan, isPlanForSale, LAUNCH_QUARTER, offerCouponId, getTopup, priceIdFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, unlockPackCouponId } from "@/lib/ads/billing-config";
 import { getLaunchOfferState } from "@/lib/ads/launch-offer";
 import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
 import { appUrl, getAdsStripe } from "@/lib/ads/billing-stripe";
@@ -18,6 +18,9 @@ import { workspaceTrade } from "@/lib/ads/trade-server";
 import { BFCM_ENDED_LINE, BFCM_PROMO, isBfcmActive } from "@/lib/ads/bfcm";
 import { bfcmAnnualFor } from "@/lib/ads/billing-config";
 import { checkoutReturnUrls, launchOfferTerms, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
+
+/** Shown when a stale page asks for Growth Autopilot while it is not for sale. */
+const AUTOPILOT_NOT_FOR_SALE_MESSAGE = "That plan isn't available right now. Ozzy Ad Department is: see the pricing page.";
 
 // Studio launch offer: {plan: "growth", offer: "studio_launch"} (or {kind: "plan", key: "growth", offer: "studio_launch"}):
 // the existing Growth monthly price + bonus credits on the first invoice (webhook), only inside the 72h window.
@@ -49,6 +52,10 @@ export async function POST(request: NextRequest) {
     const studioLaunch = parsed.data.offer === STUDIO_LAUNCH_OFFER.key;
     if (studioLaunch && (kind !== "plan" || key !== STUDIO_LAUNCH_OFFER.plan || parsed.data.interval === "year")) {
       return NextResponse.json({ error: "That offer is only for the monthly Growth plan.", code: "invalid" }, { status: 400 });
+    }
+    // Growth Autopilot paused for new buyers (AUTOPILOT_ON_SALE false): no plan, first month or BFCM annual from a stale page.
+    if (!AUTOPILOT_ON_SALE && ((kind === "plan" && key === "autopilot") || (kind === "offer" && key === AUTOPILOT_LAUNCH.key))) {
+      return NextResponse.json({ error: AUTOPILOT_NOT_FOR_SALE_MESSAGE, code: "plan_unavailable" }, { status: 410 });
     }
     // New subscriptions only on plans for sale (Growth/Scale are hidden during the founding offer; their
     // existing subscribers change plans in the Customer Portal, never here). Only the current launch offer is sold.

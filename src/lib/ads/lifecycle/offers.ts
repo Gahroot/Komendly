@@ -1,7 +1,7 @@
 // First-month offers as the server sees them, for lifecycle emails. Pure + no package imports (the engine imports it):
 // same rules as getAutopilotLaunchState (../autopilot-launch.ts) and getLaunchOfferState (../launch-offer.ts), which
 // need the web Prisma client, fed from the candidate the lifecycle loader built (offer_extended included).
-import { AUTOPILOT_LAUNCH, isLaunchOfferOpen, LAUNCH_QUARTER, launchOfferExpiresAt, withOfferExtension } from "../billing-config";
+import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, isLaunchOfferOpen, LAUNCH_QUARTER, launchOfferExpiresAt, withOfferExtension } from "../billing-config";
 import type { LifecycleCandidate } from "./select";
 
 export interface OfferWindow {
@@ -14,7 +14,8 @@ export function autopilotOfferFor(c: Pick<LifecycleCandidate, "trialCompletedAt"
   const finishedAt = c.trialCompletedAt;
   const base = { open: isLaunchOfferOpen(finishedAt, now, AUTOPILOT_LAUNCH), expiresAt: launchOfferExpiresAt(finishedAt, AUTOPILOT_LAUNCH) };
   const ext = finishedAt ? withOfferExtension(base, c.offerExtendedUntil ?? null, now) : base;
-  return { open: ext.open && !c.autopilotLaunchUsed, expiresAt: ext.expiresAt };
+  // Paused (AUTOPILOT_ON_SALE false, 1 Dec 2026): never open, so no email states the Autopilot first-month price.
+  return { open: AUTOPILOT_ON_SALE && ext.open && !c.autopilotLaunchUsed, expiresAt: ext.expiresAt };
 }
 
 /** Ad Department $97 first month: 72h from the 3rd ready ad (offerReadyAt, else completion), or a founder extension. */

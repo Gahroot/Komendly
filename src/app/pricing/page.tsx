@@ -1,4 +1,5 @@
-// The ONE Ozzy pricing page: leads with "Hire Ozzy's AI Marketing Team" (Growth Autopilot), then Ad Department (DIY), Starter/Agency, Studio and Testimonials. Public and CDN-cached: no session reads on the
+// The ONE Ozzy pricing page: leads with "Hire Ozzy's AI Marketing Team" (Growth Autopilot) while it is on sale (else
+// Ozzy Ad Department, the do-it-yourself plan), then Ad Department (DIY), Starter/Agency, Studio and Testimonials. Public and CDN-cached: no session reads on the
 // server; per-user parts (grandfathered plan notice, Launch Kit claim after registration) are client components.
 import { Suspense } from "react";
 import { ShieldCheck } from "lucide-react";
@@ -11,13 +12,14 @@ import { SiteFooter } from "@/components/site-footer";
 import { PriceSurvey } from "@/components/testimonials/price-survey";
 import { planCheckoutPath } from "@/lib/ads/plan-checkout";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
+import { AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
 import { prisma } from "@/lib/prisma";
 import { LaunchKitActions, LegacyPlanNotice } from "./_components/pricing-client";
 
 export default async function PricingPage({ searchParams }: { searchParams: Promise<{ billing?: string }> }) {
   const yearly = (await searchParams).billing === "year";
   // Founding spots (not per user): a DB count; checkout enforces the real limit if a cached page is stale.
-  const spotsLeft = await foundingSpotsLeft(prisma).catch(() => null);
+  const spotsLeft = AUTOPILOT_SELLING ? await foundingSpotsLeft(prisma).catch(() => null) : null;
   const billingPath = yearly ? "/ads/billing?billing=year" : "/ads/billing";
   return (
     <div className="min-h-screen text-foreground">

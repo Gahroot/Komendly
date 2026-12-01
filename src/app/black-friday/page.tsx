@@ -10,7 +10,7 @@ import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
 import { ADS_GUARANTEE, AUTOPILOT_FOUNDING_SPOTS, UNLOCK_PACK } from "@/lib/ads/billing-config";
-import { BFCM_DEADLINE_LINE, BFCM_ENDS_AT, BFCM_UNLOCK_BONUS_CREDITS, bfcmAnnualViews, isBfcmActive } from "@/lib/ads/bfcm";
+import { bfcmAnnualPlanForSale, BFCM_DEADLINE_LINE, BFCM_ENDS_AT, BFCM_UNLOCK_BONUS_CREDITS, bfcmAnnualViewsForSale, isBfcmActive } from "@/lib/ads/bfcm";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { AD_SPEND_LINE, AUTOPILOT_GUARANTEE_LINE, NO_GUARANTEE_LINE } from "@/lib/ads/public-offer";
@@ -30,8 +30,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function BlackFridayPage() {
   const now = new Date();
   const active = isBfcmActive(now);
-  const spotsLeft = active ? await foundingSpotsLeft(prisma).catch(() => null) : null;
-  const annual = bfcmAnnualViews().filter((v) => v.plan !== "autopilot" || spotsLeft !== 0);
+  // Growth Autopilot's annual price only while it is on sale (bfcm.ts bfcmAnnualPlanForSale).
+  const spotsLeft = active && bfcmAnnualPlanForSale("autopilot") ? await foundingSpotsLeft(prisma).catch(() => null) : null;
+  const annual = bfcmAnnualViewsForSale().filter((v) => v.plan !== "autopilot" || spotsLeft !== 0);
   const unlockCredits = UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS;
   return (
     <StudioRoot className={`${fraunces.variable} min-h-screen bg-[#0c0820]`}>

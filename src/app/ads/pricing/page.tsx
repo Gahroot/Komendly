@@ -9,18 +9,22 @@ import { getCurrentUser } from "@/lib/auth";
 import { planCheckoutPath } from "@/lib/ads/plan-checkout";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { prisma } from "@/lib/prisma";
-import { HERO_HEADLINE, HERO_OUTCOME, HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { AUTOPILOT_SELLING, HERO_HEADLINE, HERO_OUTCOME, HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { DIY_OFFER_LINE, DIY_OUTCOME, DREAM_HEADLINE } from "@/lib/ads/dream-copy";
 
 export const metadata: Metadata = {
   title: "Pricing: Facebook ads for local businesses",
-  description: `${HERO_HEADLINE}. ${HERO_OUTCOME} ${HERO_PRICE_LINE}. You pay ad spend to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`,
+  // Done for you (Growth Autopilot) only while it is on sale; otherwise Ozzy Ad Department (you post the ads).
+  description: AUTOPILOT_SELLING
+    ? `${HERO_HEADLINE}. ${HERO_OUTCOME} ${HERO_PRICE_LINE}. You pay ad spend to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`
+    : `${DREAM_HEADLINE}. ${DIY_OUTCOME} ${DIY_OFFER_LINE}. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`,
   alternates: { canonical: "/pricing" },
 };
 
 /** Ozzy pricing (same as /pricing). Buying happens on /ads/billing (signed in); signed-out visitors sign up first. */
 export default async function AdsPricingPage({ searchParams }: { searchParams: Promise<{ billing?: string }> }) {
   const yearly = (await searchParams).billing === "year";
-  const [user, spotsLeft] = await Promise.all([getCurrentUser(), foundingSpotsLeft(prisma).catch(() => null)]);
+  const [user, spotsLeft] = await Promise.all([getCurrentUser(), AUTOPILOT_SELLING ? foundingSpotsLeft(prisma).catch(() => null) : null]);
   const signedIn = Boolean(user);
   const billingPath = yearly ? "/ads/billing?billing=year" : "/ads/billing";
   return (

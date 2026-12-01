@@ -2,6 +2,7 @@
 // product changes only (PRODUCT_CHANGES), plus a short feedback ask for cancelled subscribers with an optional one-time
 // offer that stays disabled until Nolan fills REACTIVATION_OFFER. Winback (winback.ts) still owns failed-payment and the
 // day-3/14/30 churn steps; this never fires within 14 days of one of those.
+import { AUTOPILOT_SELLING } from "../ads/public-offer";
 import { withSystemUtm } from "../growth/systems";
 import { capBlocks, compose, DAY, suppressedBy, type Note, type SendRecord, type Suppression } from "./core";
 
@@ -14,7 +15,8 @@ export interface ProductChange { date: string; line: string; path: string }
 export const PRODUCT_CHANGES: readonly ProductChange[] = [
   { date: "2026-11-20", line: "Ad ideas and example ads for 45 local trades, free to browse", path: "/ad-examples/ideas" },
   { date: "2026-11-21", line: "A free Meta ad checker: paste an ad and see how it scores", path: "/ad-check" },
-  { date: "2026-11-22", line: "Growth Autopilot: we launch and run your ads in your own Meta account, set up with you", path: "/ads/team" },
+  // Growth Autopilot is only listed while it's for sale (paused for new buyers 1 Dec 2026).
+  ...(AUTOPILOT_SELLING ? [{ date: "2026-11-22", line: "Growth Autopilot: we launch and run your ads in your own Meta account, set up with you", path: "/ads/team" }] : []),
 ];
 
 /** Nolan fills this to enable a one-time honest offer for cancelled subscribers. Disabled by default. */

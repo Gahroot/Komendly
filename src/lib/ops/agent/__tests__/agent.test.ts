@@ -45,7 +45,9 @@ describe("copy lint", () => {
   ])("blocks %s", (text, rule) => expect(rules(text)).toContain(rule));
   it("allows negated claims, facts-pack timelines and prices, own links", () => {
     expect(rules("We can't promise a number of leads or sales.")).toEqual([]);
-    expect(rules("It's $9 once. Your ads are live in your Facebook account within 7 days of you connecting Meta.")).toEqual([]);
+    // Growth Autopilot paused: its "within 7 days" guarantee is not in the facts pack, the Ad Department 72-hour window is.
+    expect(rules("It's $9 once. The $97 first month: start within 72 hours of getting your free ads.")).toEqual([]);
+    expect(rules("Your ads are live in your Facebook account within 7 days of you connecting Meta.")).toContain("timeline");
     expect(rules("Your pack: https://www.komendly.com/ads")).toEqual([]);
   });
 });

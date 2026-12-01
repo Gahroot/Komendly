@@ -57,7 +57,7 @@ describe("launch offer terms", () => {
 
 describe("billing launch-offer slot", () => {
   const now = Date.now();
-  const base = { department: { open: true, expiresAt: new Date(now + 3_600_000) }, autopilot: { open: true, expiresAt: new Date(now + 86_400_000) }, autopilotSpotsLeft: 3, paid: false, suspended: false, configured: true, buyable: () => true };
+  const base = { department: { open: true, expiresAt: new Date(now + 3_600_000) }, autopilot: { open: true, expiresAt: new Date(now + 86_400_000) }, autopilotSpotsLeft: 3, paid: false, suspended: false, configured: true, buyable: () => true, autopilotOnSale: true };
   it("shows open offers, soonest first, the declined one on top", () => {
     expect(billingLaunchOffers(base).map((o) => o.offer.key)).toEqual(["launch_department", "autopilot_launch"]);
     const after = billingLaunchOffers({ ...base, declined: "autopilot_launch" });
@@ -69,6 +69,10 @@ describe("billing launch-offer slot", () => {
     expect(billingLaunchOffers({ ...base, autopilotSpotsLeft: 0 }).map((o) => o.offer.key)).toEqual(["launch_department"]);
     expect(billingLaunchOffers({ ...base, department: { open: false, expiresAt: null } }).map((o) => o.offer.key)).toEqual(["autopilot_launch"]);
     expect(billingLaunchOffers({ ...base, buyable: (o) => o.key !== "launch_department" }).map((o) => o.offer.key)).toEqual(["autopilot_launch"]);
+  });
+  it("never shows the Growth Autopilot first month while it is paused (the default switch)", () => {
+    expect(billingLaunchOffers({ ...base, autopilotOnSale: undefined }).map((o) => o.offer.key)).toEqual(["launch_department"]);
+    expect(billingLaunchOffers({ ...base, autopilotOnSale: false, department: { open: false, expiresAt: null } })).toEqual([]);
   });
 });
 

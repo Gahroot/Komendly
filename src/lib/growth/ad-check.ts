@@ -5,6 +5,7 @@
 // scans (engine/src/growth/adlib-scan.ts) and writes AdJob.result = AdCheckResult -> page polls /api/ad-check/<token>.
 import type { AdlibAd, AdlibPageScan } from "./adlib-scan";
 import { adLibraryPageUrl } from "./adlib-scan";
+import { AUTOPILOT_ON_SALE } from "../ads/billing-config";
 
 export const AD_CHECK_JOB_TYPE = "adlib_scan";
 export const AD_CHECK_TOOL_SLUG = "meta-ad-check";
@@ -146,7 +147,9 @@ export function reportFacts(r: AdCheckReport): string {
     ...r.checks.map((c) => `${c.label}: ${c.points}/${c.max}. ${c.fact}`),
     `Active ads: ${r.liveCount}; oldest ${r.oldestDays ?? "n/a"} days; fatigued (> ${FATIGUE_DAYS} days): ${r.fatigued.length}.`,
     ...r.rivals.map((x, i) => `Rival ${i + 1}: ${x.liveCount} active ads, longest ${x.longestRunDays ?? "n/a"} days.`),
-    "Offer: free pack = 10 ads, no card (20 via a referral link); Ozzy Ad Department $97 the first month then $197/month, cancel anytime; fresh ads every week + Ad Coach, the customer posts them (do it yourself). Growth Autopilot $297/month founding price (10 founding spots): Ozzy's team runs the customer's Meta lead ads.",
+    "Offer: free pack = 10 ads, no card (20 via a referral link); Ozzy Ad Department $97 the first month then $197/month, cancel anytime; fresh ads every week + Ad Coach, the customer posts them (do it yourself)." +
+      // Growth Autopilot paused for new buyers (1 Dec 2026): not an offer fact while AUTOPILOT_ON_SALE is false.
+      (AUTOPILOT_ON_SALE ? " Growth Autopilot $297/month founding price (10 founding spots): Ozzy's team runs the customer's Meta lead ads." : " Komendly does not run ads for new customers right now (done-for-you is paused); never offer it."),
   ].join("\n");
 }
 

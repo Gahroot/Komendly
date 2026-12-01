@@ -2,9 +2,11 @@
 // (tests lint every payload). Control = first variant, no payload = the copy that ships today. Hypotheses use the
 // Hormozi value equation: Value = (Dream Outcome x Perceived Likelihood) / (Time Delay x Effort & Sacrifice).
 // Max 2 running per surface (MAX_RUNNING_PER_SURFACE). Served only while AdsFeatureFlag sys_offer_intel is on.
+import { AUTOPILOT_SELLING } from "../ads/public-offer";
 import { EXPERIMENT_DEFAULTS, type ExperimentDef } from "../revenue/experiments";
 
-export const OFFER_EXPERIMENTS: ExperimentDef[] = [
+/** Every experiment below sells or describes Growth Autopilot (done for you: "we run them", its $97/$297 price, its offer card). */
+const AUTOPILOT_EXPERIMENTS: ExperimentDef[] = [
   {
     key: "home_headline_outcome_vs_free_first", surface: "home_hero", metric: "signed_up", minPerVariant: 300,
     hypothesis: "Dream outcome (customers asking for quotes) converts visitors to sign-up less than the lowest-effort, shortest-delay entry (see your ads free, in minutes): value equation, time delay and effort lever vs dream-outcome lever.",
@@ -54,6 +56,9 @@ export const OFFER_EXPERIMENTS: ExperimentDef[] = [
     ],
   },
 ];
+
+/** Growth Autopilot paused for new buyers (1 Dec 2026, AUTOPILOT_SELLING false): none of them run while it's paused. */
+export const OFFER_EXPERIMENTS: ExperimentDef[] = AUTOPILOT_SELLING ? AUTOPILOT_EXPERIMENTS : [];
 
 /** Idempotent: append the offer experiments to the shared code defaults (DB exp_defined rows still override by key). */
 export function registerOfferExperiments(): void {

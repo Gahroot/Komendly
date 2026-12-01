@@ -9,7 +9,7 @@ import { firstInSession, useShownWhenVisible } from "@/lib/ads/offer-session";
 import { autopilotOffer, liveCtaLabel } from "@/lib/ads/offer-value";
 import { AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_LAUNCH } from "@/lib/ads/billing-config";
 import { AUTOPILOT_PLACEMENT, AUTOPILOT_PLAN_KEY, autopilotOfferCopy } from "@/lib/ads/roofer-offer";
-import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE } from "@/lib/ads/public-offer";
+import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE, AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
 import { track } from "@/lib/analytics/track";
 import { useExperiment } from "@/components/experiments/use-experiment";
 import { trackOfferView } from "./launch-quarter-card";
@@ -19,8 +19,15 @@ import { trackOfferView } from "./launch-quarter-card";
  * are ready, before Ad Department and the $9 unlock. "No thanks" hands over to the downsell.
  * Events (server adds props.trade): upsell_shown / upsell_declined / offer_clicked with offer "autopilot";
  * checkout_started comes from the checkout route with placement "autopilot_offer".
+ * Renders nothing while Growth Autopilot is paused for new buyers (AUTOPILOT_SELLING false).
  */
-export function AutopilotOfferCard({ runId, placement = AUTOPILOT_PLACEMENT, spotsLeft = null, launch = false, onDecline, bare = false, roofer = true }: { runId: string; placement?: OfferPlacement; spotsLeft?: number | null; launch?: boolean; onDecline: () => void; bare?: boolean; roofer?: boolean }) {
+type AutopilotOfferCardProps = { runId: string; placement?: OfferPlacement; spotsLeft?: number | null; launch?: boolean; onDecline: () => void; bare?: boolean; roofer?: boolean };
+
+export function AutopilotOfferCard(props: AutopilotOfferCardProps) {
+  return AUTOPILOT_SELLING ? <AutopilotOfferCardBody {...props} /> : null;
+}
+
+function AutopilotOfferCardBody({ runId, placement = AUTOPILOT_PLACEMENT, spotsLeft = null, launch = false, onDecline, bare = false, roofer = true }: AutopilotOfferCardProps) {
   const c = autopilotOfferCopy(spotsLeft);
   // The price on the card is the price the button charges: $97 only through the autopilot_launch offer (coupon).
   const live = autopilotOffer(launch);

@@ -1,6 +1,6 @@
 // Lifecycle email copy: facts the AI may use, the strict prompt, a validator, and fixed fallbacks.
 // Pure; shared by engine (writes/sends) and tests.
-import { ADS_GUARANTEE, ADS_PLANS, ADS_TOPUPS, PLAN_USAGE_NOTE, planDisplayName, planUsageLine, getPlan, LAUNCH_QUARTER, LAUNCH_QUARTER_GUARANTEE, offerFirstPaymentCents, offerSavingsCents, UNLOCK_PACK } from "../billing-config";
+import { ADS_GUARANTEE, ADS_PLANS, AUTOPILOT_ON_SALE, ADS_TOPUPS, PLAN_USAGE_NOTE, planDisplayName, planUsageLine, getPlan, LAUNCH_QUARTER, LAUNCH_QUARTER_GUARANTEE, offerFirstPaymentCents, offerSavingsCents, UNLOCK_PACK } from "../billing-config";
 import { FREE_TRIAL_ADS } from "../bonus-access";
 import { WRITING_RULES } from "../../writing-style";
 import { REFERRAL_FACTS } from "./facts";
@@ -69,11 +69,12 @@ function brandFit(name: string | null, room: number): string | null {
 
 /** The launch-offer plan's public name ("Ozzy Ad Department": the do-it-yourself plan since 2026-11-22). */
 const TEAM = planDisplayName(getPlan(LAUNCH_QUARTER.plan) ?? { name: "Ozzy Ad Department" });
-const autopilot = getPlan("autopilot");
+/** Growth Autopilot, only while it's for sale (paused for new buyers 1 Dec 2026: AUTOPILOT_ON_SALE false). */
+const autopilot = AUTOPILOT_ON_SALE ? getPlan("autopilot") : undefined;
 
 /** The one-line offer every paid pitch leads with (split 2026-11-22): Ad Department = DIY, Growth Autopilot = done for you. Only real work. */
 export const OFFER_PROMISE =
-  `The launch offer is ${TEAM}, the do-it-yourself plan: fresh ads made from their website every week, and a coach (Ozzy Ad Coach) that tells them what's working; they post the ads themselves. Never say ${TEAM} launches or runs ads.${autopilot ? ` Done for you is a separate plan: ${planDisplayName(autopilot)} (${autopilot.name}), ${usd(autopilot.priceCents)}/month founding price, locked while subscribed, only 10 founding spots: the team runs their Facebook and Instagram lead ads in their own Meta account inside a monthly limit, and we set up the Meta connection with them when they join. Ad spend is paid directly to Meta.` : ""} Never promise a number of leads, sales or results.`;
+  `The launch offer is ${TEAM}, the do-it-yourself plan: fresh ads made from their website every week, and a coach (Ozzy Ad Coach) that tells them what's working; they post the ads themselves. Never say ${TEAM} launches or runs ads.${autopilot ? "" : " We do not offer a plan that runs their ads for them right now: never offer or mention done-for-you ad management."}${autopilot ? ` Done for you is a separate plan: ${planDisplayName(autopilot)} (${autopilot.name}), ${usd(autopilot.priceCents)}/month founding price, locked while subscribed, only 10 founding spots: the team runs their Facebook and Instagram lead ads in their own Meta account inside a monthly limit, and we set up the Meta connection with them when they join. Ad spend is paid directly to Meta.` : ""} Never promise a number of leads, sales or results.`;
 
 export const PRICE_FACTS = {
   launchQuarter: `Launch offer: the first month of ${TEAM} for ${usd(offerFirstPaymentCents(LAUNCH_QUARTER))} instead of ${usd(LAUNCH_QUARTER.priceCents)} (then ${usd(LAUNCH_QUARTER.priceCents)}/month, renews monthly, cancel anytime online), only within ${LAUNCH_QUARTER.windowHours} hours after the free ads were ready. ${OFFER_PROMISE} Also included: Ozzy Ad Coach, a website check-up, a 30-day ad plan, a hook and caption library, and ${PLAN_USAGE_NOTE.charAt(0).toLowerCase()}${PLAN_USAGE_NOTE.slice(1, -1)} (never call it unlimited)`,
@@ -99,7 +100,7 @@ export const PRICE_FACTS = {
 
 /** Dollar amounts the copy may mention (anything else = invented price). */
 export const ALLOWED_PRICES = new Set(
-  [usd(UNLOCK_PACK.priceCents), usd(LAUNCH_QUARTER.priceCents), usd(offerFirstPaymentCents(LAUNCH_QUARTER)), usd(offerSavingsCents(LAUNCH_QUARTER)), ...ADS_PLANS.map((p) => usd(p.priceCents)), ...ADS_TOPUPS.map((t) => usd(t.priceCents))],
+  [usd(UNLOCK_PACK.priceCents), usd(LAUNCH_QUARTER.priceCents), usd(offerFirstPaymentCents(LAUNCH_QUARTER)), usd(offerSavingsCents(LAUNCH_QUARTER)), ...ADS_PLANS.filter((p) => AUTOPILOT_ON_SALE || p.key !== "autopilot").map((p) => usd(p.priceCents)), ...ADS_TOPUPS.map((t) => usd(t.priceCents))],
 );
 
 function hoursLeft(ctx: CopyContext, now: Date): number | null {
@@ -140,8 +141,8 @@ const STAGE: Record<LifecycleKind, string> = {
 /** Kinds that may talk about the Launch Quarter (it is open for 72h after the trial only). */
 const LQ_KINDS: ReadonlySet<LifecycleKind> = new Set(["ads_ready", "how_to_run", "offer_24h", "last_chance"]);
 
-export const COPY_SYSTEM = `You write short, plain, friendly lifecycle emails for Komendly (makes ads from a business's website; Ozzy Ad Department gives fresh ads every week plus a coach and the owner posts them; Growth Autopilot, Ozzy's AI Marketing Team, runs the ads for the owner). The sender voice is Ozzy, Komendly's helpful wizard mascot, but keep it human and low-key.
-When the launch offer is pitched, it is Ozzy Ad Department (do it yourself): never say it launches or runs ads. Only say the team runs ads when naming Growth Autopilot from FACTS. Ad spend is always paid to Meta separately. Never promise a number of leads, sales or results.
+export const COPY_SYSTEM = `You write short, plain, friendly lifecycle emails for Komendly (makes ads from a business's website; Ozzy Ad Department gives fresh ads every week plus a coach and the owner posts them${AUTOPILOT_ON_SALE ? "; Growth Autopilot, Ozzy's AI Marketing Team, runs the ads for the owner" : ""}). The sender voice is Ozzy, Komendly's helpful wizard mascot, but keep it human and low-key.
+When the launch offer is pitched, it is Ozzy Ad Department (do it yourself): never say it launches or runs ads. ${AUTOPILOT_ON_SALE ? "Only say the team runs ads when naming Growth Autopilot from FACTS." : "Never offer to run their ads for them: no done-for-you plan is for sale."} Ad spend is always paid to Meta separately. Never promise a number of leads, sales or results.
 Hard rules:
 - Truthful only. Use ONLY the facts given. Never invent results, stats, testimonials, discounts, deadlines, bonuses or features.
 - Prices: only the exact prices given in FACTS. No percentages, no coupons.

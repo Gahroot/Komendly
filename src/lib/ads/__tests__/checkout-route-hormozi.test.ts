@@ -3,6 +3,8 @@
 // with a finished free pack, inside 7 days, once, and while founding spots remain. No real Stripe call is possible.
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Growth Autopilot is paused (AUTOPILOT_ON_SALE false); these tests cover the on-sale code paths for when it returns.
+vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "1"; });
 
 const db = vi.hoisted(() => ({
   adRun: { findFirst: vi.fn() },

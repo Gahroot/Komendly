@@ -14,6 +14,7 @@ import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
 import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
+import { AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
 
 // Cold-traffic landing page for the Free Ad Pack (Meta ads). Static on purpose: no session read, so it is
 // publicly cacheable (next.config.ts headers) and fast. UTM/fbclid first touch is stored by the middleware;
@@ -61,6 +62,14 @@ const FAQ = [
   { q: "Where can I run the ads?", a: "Anywhere you advertise. They come in the 4:5 feed size. They're yours to use." },
   { q: "What if I upgrade and don't like it?", a: "Paid plans come with a 30-day money-back guarantee on your first payment. Ask and we refund it." },
 ];
+
+// Hero: done for you (Growth Autopilot) only while it is on sale; otherwise the do-it-yourself plan (you post the ads).
+// The headline experiment (free_ads_headline_effort) runs only with the done-for-you copy.
+const HERO = AUTOPILOT_SELLING
+  ? { headline: `Customers asking for quotes, without you running Facebook ads. First, see ${FREE_TRIAL_ADS} free ads.`, sub: "For local businesses. Paste your website. Your ads are ready in minutes, with your own logo and colors. Like them? We run them on Facebook and Instagram and email you the leads." }
+  : { headline: `Fresh ads for your business, made from your website. First, see ${FREE_TRIAL_ADS} free.`, sub: "For local businesses. Paste your website. Your ads are ready in minutes, with your own logo and colors. Like them? Ozzy can make fresh ones every week for you to post." };
+const H1_CLASS = "font-display mt-3 text-balance text-[2.4rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-6xl";
+const SUB_CLASS = "mt-3 max-w-xl text-pretty text-lg text-foreground/90 sm:text-xl";
 
 const TRUST = ["No card needed", "Ready in minutes", "One free pack per business"];
 
@@ -111,13 +120,14 @@ export default function FreeAdsPage() {
           <p className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-1.5 text-sm font-semibold uppercase tracking-[0.1em] text-[var(--studio-gold)]">
             Free Ad Pack · no card needed
           </p>
-          <FreeAdsHeroText
-            h1Id="offer-title"
-            h1ClassName="font-display mt-3 text-balance text-[2.4rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-6xl"
-            headline={`Customers asking for quotes, without you running Facebook ads. First, see ${FREE_TRIAL_ADS} free ads.`}
-            subClassName="mt-3 max-w-xl text-pretty text-lg text-foreground/90 sm:text-xl"
-            sub="For local businesses. Paste your website. Your ads are ready in minutes, with your own logo and colors. Like them? We run them on Facebook and Instagram and email you the leads."
-          />
+          {AUTOPILOT_SELLING ? (
+            <FreeAdsHeroText h1Id="offer-title" h1ClassName={H1_CLASS} headline={HERO.headline} subClassName={SUB_CLASS} sub={HERO.sub} />
+          ) : (
+            <>
+              <h1 id="offer-title" className={H1_CLASS}>{HERO.headline}</h1>
+              <p className={SUB_CLASS}>{HERO.sub}</p>
+            </>
+          )}
           <div id="start" className="mt-5 flex w-full justify-center"><Cta id="hero" /></div>
           <div className="mt-4 flex w-full justify-center sm:mt-8"><MaxQuote /></div>
           <FreeAdsDemo />

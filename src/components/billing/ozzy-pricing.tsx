@@ -1,6 +1,8 @@
 // The ONE Ozzy pricing section: leads with the flagship offer, "Hire Ozzy's AI Marketing Team" (prd.md §1-§4; the
 // autopilot plan, Growth Autopilot, founding price + 10 founding spots), then Ozzy Ad Department (do it yourself),
 // Starter and Agency, and the self-serve apps on one credit wallet.
+// While Growth Autopilot is not for sale (AUTOPILOT_SELLING false) it leads with Ozzy Ad Department instead (DiyOffer,
+// DIY stack and FAQ); the done-for-you version is kept intact for when the switch flips back.
 // Server component (no hooks): used by /pricing and /ads/pricing. Growth and Scale are hidden from new buyers.
 // Next to every checkout button: price, renewal, cancel path, ad spend (checkoutTerms). Copy only states what we deliver.
 import Link from "next/link";
@@ -11,9 +13,10 @@ import { formatCents } from "@/lib/ads/billing-format";
 import { FIRST_VIDEO_OFFER, perVideoUsd, VIDEO_PACK_OFFER } from "@/lib/first-video-offer";
 import { ATTRACTION, planAppsSummary, TESTIMONIALS_PER_MONTH } from "@/lib/hub/money-model";
 import { STUDIO_INVITE, STUDIO_PRICE } from "@/lib/studio/contracts";
-import { AD_SPEND_LINE, checkoutTerms, DIY_INCLUDES, FOUNDING_SPOTS_LINE, HERO_PLAN, AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE, LAUNCH_PRICE_NOTE, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { AD_SPEND_LINE, AUTOPILOT_SELLING, checkoutTerms, DIY_INCLUDES, DIY_PLAN, FOUNDING_SPOTS_LINE, HERO_PLAN, AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE, LAUNCH_PRICE_NOTE, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { TeamOffer } from "./team-offer";
-import { OBJECTION_STACK } from "@/lib/ads/dream-copy";
+import { DiyOffer } from "./diy-offer";
+import { DIY_OFFER_LINE, LEAD_GUARANTEE_LINE, OBJECTION_STACK } from "@/lib/ads/dream-copy";
 import { cn } from "@/lib/utils";
 
 /** Display order for new buyers: Growth Autopilot (hero, done for you), Ozzy Ad Department (DIY), Starter, Scale, Agency; hidden plans are skipped. */
@@ -41,14 +44,23 @@ const APPS = [
   { icon: Clapperboard, name: "Testimonials", line: "Your real reviews, spoken on camera by AI presenters. Agency plan only." },
 ] as const;
 
-const STACK = [
+const DFY_STACK = [
   { icon: Sparkles, title: "What you get", body: "A team that makes your ads and runs them in your own Meta account. It checks them every day and sends you every lead." },
   { icon: ShieldCheck, title: "Why you can trust it", body: "You see 10 free ads from your website before you pay. Spend stays inside your monthly limit. Pause any time." },
   { icon: Clock, title: "How fast", body: "Free ads in a few minutes. When you join, we set up your Meta connection with you. Once you set your limit, the team launches your ads. No more clicks from you." },
   { icon: Wand2, title: "How much effort", body: "Set up Meta with us once. Set a monthly limit. Read the weekly report and call your leads. No ad jargon to learn." },
 ] as const;
 
-const FAQ = [
+const DIY_STACK = [
+  { icon: Sparkles, title: "What you get", body: "Fresh ads and a short video from your website every week. A coach that tells you what to keep and what to drop." },
+  { icon: ShieldCheck, title: "Why you can trust it", body: "You see 10 free ads from your website before you pay. Your price stays the same while you stay subscribed. Cancel anytime." },
+  { icon: Clock, title: "How fast", body: "Free ads in a few minutes. After you join, fresh ones land every Monday." },
+  { icon: Wand2, title: "How much effort", body: "Post the ads you like. Ask the coach what's working. Follow the 30-day ad plan if you want a guide." },
+] as const;
+
+const STACK = AUTOPILOT_SELLING ? DFY_STACK : DIY_STACK;
+
+const DFY_FAQ_LEAD = [
   { q: "What does Ozzy's team do?", a: "Every week it makes fresh ads from your website. It launches them as Facebook and Instagram lead ads in your own Meta account. It checks results every day and pauses ads that waste money. It emails you each new lead within minutes and sends you a plain-English report. Your dashboard shows everything it did." },
   { q: "Who pays for the ads?", a: `${AD_SPEND_LINE} The ${PUBLIC_OFFER.heroPrice}/month pays for the team only. Lower your limit or pause your ads any time.` },
   { q: "How many leads will I get?", a: `${NO_GUARANTEE_LINE} You see every lead and every dollar spent, so you can judge it yourself.` },
@@ -56,14 +68,28 @@ const FAQ = [
   { q: "What is a founding spot?", a: `${FOUNDING_SPOTS_LINE} Founding members pay ${PUBLIC_OFFER.heroPrice}/month instead of the regular ${PUBLIC_OFFER.heroRegularPrice}/month. The price stays locked while they stay subscribed. When the spots are gone, there's a waitlist.` },
   { q: "How is Ozzy Ad Department different?", a: `${PUBLIC_OFFER.diyName} is the do-it-yourself plan: ${DIY_INCLUDES}. ${PUBLIC_OFFER.heroPlanName} is done for you: Ozzy's team also launches and runs your Facebook and Instagram lead ads.` },
   { q: "Who is it not for (yet)?", a: "Businesses whose ads Meta treats as a special category (housing, loans and credit, jobs, politics). You can still get free ads and make your own. The team won't run those campaigns." },
+] as const;
+
+const DIY_FAQ_LEAD = [
+  { q: `What does ${PUBLIC_OFFER.diyName} do?`, a: "Every Monday Ozzy makes fresh ads and a short video from your website, in every size, with the text to paste. Ozzy Ad Coach tells you what to keep and what to drop, and makes more like the winners. You post the ads yourself." },
+  { q: "Who posts the ads?", a: "You do. Download them and post them on Facebook and Instagram, or anywhere you advertise. If you pay to boost them, you pay Meta directly." },
+  { q: "How many leads will I get?", a: `${NO_GUARANTEE_LINE} The coach helps you see what works, so you can judge it yourself.` },
+  { q: "What are the bonuses?", a: "A website check-up of the page your ads send people to. A 30-day ad plan: what to post, when, and what to test. A hook and caption library written for your brand. And 20x the usage of Starter for your own ads and Studio videos." },
+  { q: `How does the ${PUBLIC_OFFER.diyFirstMonth} first month work?`, a: `Make your free ads first. Start within ${PUBLIC_OFFER.launchWindowHours} hours of getting them and your first month is ${PUBLIC_OFFER.diyFirstMonth}. After that it's ${PUBLIC_OFFER.diyPrice}/month. ${PLAN_PRICE_LOCK}` },
+] as const;
+
+const FAQ_COMMON = [
   { q: "What does 20x Starter mean?", a: `${PLAN_USAGE_NOTE} ${PLAN_TERMS} ${PLAN_PRICE_LOCK}` },
   { q: "What is an Ozzy credit?", a: `One wallet for Ad Packs and Ozzy Studio. A static ad costs 1 credit, an animated ad 5. A new Studio video costs ${STUDIO_PRICE.newShort} credits (${STUDIO_PRICE.newLong} if longer than ${STUDIO_PRICE.longOverSeconds}s) and includes ${STUDIO_PRICE.includedRevisions} revisions. After that, each revision costs ${STUDIO_PRICE.revision} credit.` },
   { q: "Why are testimonial videos only on Agency?", a: "Each AI testimonial video takes real presenter rendering time. It costs us far more than an ad. So we keep them scarce: 3 a month on Agency, plus one-off packs. Unused plan testimonials don't roll over." },
   { q: "Is there a free video?", a: `Yes. Everyone gets ${ATTRACTION.studio}. Invite a friend and they get ${STUDIO_INVITE.friendFreeVideos} free videos. You get ${STUDIO_INVITE.senderRewardVideos} more when they join.` },
   { q: "Do credits expire?", a: "Plan credits reset each billing period (yearly plans get all 12 months up front, valid for the year). Top-up credits never expire." },
   { q: "I'm on an old testimonials plan. What happens?", a: "Your plan and price stay as they are. Switch to an Ozzy plan from Billing whenever you want." },
-  { q: "Can I cancel?", a: `Yes, any time online. Use Manage subscription on your billing page. Your plan runs to the end of the period you paid for. Then the team pauses your ads. ${ADS_GUARANTEE}` },
 ] as const;
+
+const FAQ = AUTOPILOT_SELLING
+  ? [...DFY_FAQ_LEAD, ...FAQ_COMMON, { q: "Can I cancel?", a: `Yes, any time online. Use Manage subscription on your billing page. Your plan runs to the end of the period you paid for. Then the team pauses your ads. ${ADS_GUARANTEE}` }]
+  : [...DIY_FAQ_LEAD, ...FAQ_COMMON, { q: "Can I cancel?", a: `Yes, any time online. Use Manage subscription on your billing page. Your plan runs to the end of the period you paid for. ${ADS_GUARANTEE}` }];
 
 function priceOf(p: AdsPlanTier, yearly: boolean) {
   if (p.key === "autopilot") return { price: formatCents(p.priceCents), note: "/ month", sub: `Founding price · regular ${PUBLIC_OFFER.heroRegularPrice}/month${yearly ? " · monthly only" : ""}` };
@@ -78,13 +104,15 @@ export function OzzyPricing({ yearly, basePath, planHref, freeHref, spotsLeft, t
   const toggle = "rounded-lg px-4 py-2 text-sm font-medium transition-colors";
   return (
     <main className="mx-auto max-w-6xl px-4 pb-24 pt-16 sm:px-6 sm:pt-20">
-      <TeamOffer as="h1" hireHref={planHref(HERO_PLAN.key, false)} freeHref={freeHref} spotsLeft={spotsLeft} diyHref={`${basePath}#all-plans`} />
+      {AUTOPILOT_SELLING
+        ? <TeamOffer as="h1" hireHref={planHref(HERO_PLAN.key, false)} freeHref={freeHref} spotsLeft={spotsLeft} diyHref={`${basePath}#all-plans`} />
+        : <DiyOffer as="h1" startHref={planHref(DIY_PLAN.key, false)} freeHref={freeHref} />}
 
       {notice ? <div className="mt-10">{notice}</div> : null}
 
       <div className="mx-auto mt-20 max-w-2xl text-center">
         <h2 id="all-plans" className="font-display text-3xl font-medium tracking-[-0.01em]">All plans</h2>
-        <p className="mt-2 text-sm text-muted-foreground">Want to post ads yourself? {PUBLIC_OFFER.diyName} gives you {DIY_INCLUDES}. Starter gives you ads on credits. Agency is for marketers with client brands.</p>
+        <p className="mt-2 text-sm text-muted-foreground">{AUTOPILOT_SELLING ? <>Want to post ads yourself? {PUBLIC_OFFER.diyName} gives you {DIY_INCLUDES}. </> : null}Starter gives you ads on credits. Agency is for marketers with client brands.</p>
       </div>
 
       <div className="mt-6 flex justify-center">
@@ -102,8 +130,8 @@ export function OzzyPricing({ yearly, basePath, planHref, freeHref, spotsLeft, t
           const pr = priceOf(p, yearly);
           return (
             <section key={p.key} aria-label={p.name} className={cn("glass relative flex flex-col rounded-2xl p-6", featured && "order-first ring-2 ring-[var(--studio-gold)] lg:order-none")}>
-              {featured && <span className="absolute -top-3 left-6 rounded-full bg-[var(--studio-gold)] px-2.5 py-0.5 text-xs font-semibold text-[#2a0f10]">Done for you</span>}
-              {p.key === "ad_department" && <span className="absolute -top-3 left-6 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">Do it yourself</span>}
+              {featured && <span className="absolute -top-3 left-6 rounded-full bg-[var(--studio-gold)] px-2.5 py-0.5 text-xs font-semibold text-[#2a0f10]">{p.key === "autopilot" ? "Done for you" : p.key === "ad_department" ? "Do it yourself" : "Recommended"}</span>}
+              {p.key === "ad_department" && !featured && <span className="absolute -top-3 left-6 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">Do it yourself</span>}
               {TESTIMONIALS_PER_MONTH[p.key] > 0 && !featured && <span className="absolute -top-3 left-6 rounded-full border border-[var(--studio-gold)] bg-background px-2.5 py-0.5 text-xs font-semibold text-[var(--studio-gold)]">Includes testimonials</span>}
               <h3 className="font-display text-xl font-medium">{planDisplayName(p)}</h3>
               {p.displayName && p.displayName !== p.name ? <p className="text-sm text-muted-foreground">{p.name}</p> : null}
@@ -128,7 +156,7 @@ export function OzzyPricing({ yearly, basePath, planHref, freeHref, spotsLeft, t
       </div>
       <p className="mt-6 flex items-center justify-center gap-2 text-center text-sm text-muted-foreground"><ShieldCheck aria-hidden className="size-4 shrink-0 text-[var(--studio-gold)]" />{ADS_GUARANTEE}</p>
 
-      {hero && (
+      {hero && AUTOPILOT_SELLING && (
         <section aria-labelledby="hero-stack-h" className="glass mx-auto mt-12 max-w-3xl rounded-2xl p-6">
           <h2 id="hero-stack-h" className="font-display text-2xl font-medium">What you get and what we do for you</h2>
           <ul className="mt-4 space-y-2.5 text-sm">
@@ -142,9 +170,21 @@ export function OzzyPricing({ yearly, basePath, planHref, freeHref, spotsLeft, t
           <p className="mt-2 text-xs text-muted-foreground">{FOUNDING_SPOTS_LINE}</p>
         </section>
       )}
+      {hero && !AUTOPILOT_SELLING && (
+        <section aria-labelledby="hero-stack-h" className="glass mx-auto mt-12 max-w-3xl rounded-2xl p-6">
+          <h2 id="hero-stack-h" className="font-display text-2xl font-medium">What you get with {planDisplayName(hero)}</h2>
+          <ul className="mt-4 space-y-2.5 text-sm">
+            {OBJECTION_STACK.map((o) => (
+              <li key={o.worry} className="flex gap-2"><Check aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" /><span><span className="font-medium">{o.worry}</span> <span className="text-muted-foreground">{o.answer}</span></span></li>
+            ))}
+          </ul>
+          <p className="mt-4 border-t border-border pt-4 text-sm">{DIY_OFFER_LINE}.</p>
+          <p className="mt-2 flex gap-2 text-xs text-muted-foreground"><ShieldCheck aria-hidden className="mt-0.5 size-3.5 shrink-0 text-[var(--studio-gold)]" />{LEAD_GUARANTEE_LINE}</p>
+        </section>
+      )}
 
       <section aria-labelledby="stack-h" className="mt-20">
-        <h2 id="stack-h" className="font-display text-center text-3xl font-medium tracking-[-0.01em]">Who does the work</h2>
+        <h2 id="stack-h" className="font-display text-center text-3xl font-medium tracking-[-0.01em]">{AUTOPILOT_SELLING ? "Who does the work" : "How it works"}</h2>
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {STACK.map((s) => (
             <div key={s.title} className="glass rounded-2xl p-5">

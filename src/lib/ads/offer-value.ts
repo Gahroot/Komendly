@@ -1,5 +1,5 @@
 // Launch offer value stack: every line is computed from billing-config, nothing invented. Pure.
-import { AD_DEPARTMENT_STACK, type AdsLaunchOffer, AUTOPILOT_LAUNCH, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, offerSavingsCents, stackTotalUsd, UNLOCK_PACK } from "./billing-config";
+import { AD_DEPARTMENT_STACK, type AdsLaunchOffer, AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, offerSavingsCents, stackTotalUsd, UNLOCK_PACK } from "./billing-config";
 import { BFCM_PROMO, topupCreditsFor } from "./bfcm";
 import { bonusLabel, isReplacedAd, parseBonus, trialLockedAdIds, type BonusSummary, type LockCandidate } from "./bonus-access";
 
@@ -152,9 +152,10 @@ export function packHasLockedAds(ads: readonly LockCandidate[], freeAds: number)
 export type ModalOfferState = "autopilot" | "unlock" | "launch" | "autopilot_launch" | "none";
 
 export function modalOfferState(a: { autopilotLead: boolean; lockedAds: number; unlockAvailable: boolean; launchOpen: boolean; autopilotLaunch: boolean }): ModalOfferState {
-  if (a.autopilotLead) return "autopilot";
+  // Growth Autopilot states only while it's for sale (paused for new buyers 1 Dec 2026, AUTOPILOT_ON_SALE false).
+  if (a.autopilotLead && AUTOPILOT_ON_SALE) return "autopilot";
   if (a.lockedAds > 0 && a.unlockAvailable) return "unlock";
   if (a.launchOpen) return "launch";
-  if (a.autopilotLaunch) return "autopilot_launch";
+  if (a.autopilotLaunch && AUTOPILOT_ON_SALE) return "autopilot_launch";
   return "none";
 }

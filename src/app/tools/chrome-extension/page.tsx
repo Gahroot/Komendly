@@ -8,7 +8,7 @@ import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import { CHROME_EXTENSION_NAME, CHROME_EXTENSION_PATH, CHROME_EXTENSION_URL } from "@/lib/growth/chrome-extension";
 import { absoluteUrl } from "@/lib/site";
-import { AUTOPILOT_FIRST_MONTH_LINE, DIY_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_SELLING, DIY_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { breadcrumbJsonLd, faqJsonLd, freeToolJsonLd, graph } from "@/lib/seo/jsonld";
 import "@/components/studio/studio.css";
 
@@ -26,7 +26,7 @@ const STEPS = [
 ] as const;
 
 const FAQ = [
-  { q: "Is it free?", a: `Yes. The extension is free. Making ads on Komendly starts with a free pack of ${PUBLIC_OFFER.freeAds} ads, no card. Want fresh ads every week? ${DIY_PRICE_LINE}. Cancel anytime. Want Komendly to run your ads? That's ${PUBLIC_OFFER.heroPlanName}: ${AUTOPILOT_FIRST_MONTH_LINE} founding price, ${PUBLIC_OFFER.foundingSpots} founding spots.` },
+  { q: "Is it free?", a: `Yes. The extension is free. Making ads on Komendly starts with a free pack of ${PUBLIC_OFFER.freeAds} ads, no card. Want fresh ads every week? ${DIY_PRICE_LINE}. Cancel anytime.${AUTOPILOT_SELLING ? ` Want Komendly to run your ads? That's ${PUBLIC_OFFER.heroPlanName}: ${AUTOPILOT_FIRST_MONTH_LINE} founding price, ${PUBLIC_OFFER.foundingSpots} founding spots.` : ""}` },
   { q: "Which sites does it run on?", a: "Only the Meta Ad Library (facebook.com/ads/library). It stays off every other page, including the rest of Facebook." },
   { q: "Will it copy someone else's ad?", a: "No. Your version keeps the structure and style only. Wording, logos, people and photos come from your own business." },
   { q: "Is it made by Meta?", a: "No. Komendly is not affiliated with, endorsed by or sponsored by Meta." },

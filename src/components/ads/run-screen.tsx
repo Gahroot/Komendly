@@ -77,6 +77,8 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
   const query = useSyncExternalStore(noopSubscribe, readQuery, () => "");
   const justUnlocked = new URLSearchParams(query).get("bought") === "unlock_pack";
   // Roofer workspaces lead with Growth Autopilot; "No thanks" hands over to the usual order (src/lib/ads/roofer-offer.ts).
+  // While it is paused (AUTOPILOT_SELLING false) offer.autopilot/autopilotLaunch are always false (useLaunchOffer), so
+  // roofers get the Ad Department launch offer first, then the $9 unlock.
   const roofer = usesAutopilotOffer(offer.trade);
   const apKey = `autopilot:${run.id}`;
   const apDeclinedStored = useSyncExternalStore(noopSubscribe, () => dismissedInSession(apKey), () => false);

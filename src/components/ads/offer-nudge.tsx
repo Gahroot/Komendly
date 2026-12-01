@@ -5,7 +5,7 @@ import { CalendarClock, Film, ShieldCheck, Smartphone, Sparkles, X } from "lucid
 import { Button } from "@/components/ui/button";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { AUTOPILOT_FOUNDING_LINE, getPlan, LAUNCH_QUARTER, LAUNCH_QUARTER_GUARANTEE, offerFirstPaymentCents } from "@/lib/ads/billing-config";
-import { checkoutTerms } from "@/lib/ads/public-offer";
+import { AUTOPILOT_SELLING, checkoutTerms } from "@/lib/ads/public-offer";
 import type { BonusSummary } from "@/lib/ads/bonus-access";
 import { postOfferEvent } from "@/lib/ads/offer-client";
 import { firstInSession, useShownWhenVisible } from "@/lib/ads/offer-session";
@@ -24,7 +24,8 @@ export function OfferNudge({ runId, ready, bonus, remainingMs, onDismiss, valueL
     postOfferEvent("offer_nudge_shown", { placement: "early_offer", runId, ready, offer: LAUNCH_QUARTER.key });
   });
   const hero = getPlan(LAUNCH_QUARTER.plan);
-  const autopilot = getPlan("autopilot");
+  // Growth Autopilot is mentioned only while it is on sale (AUTOPILOT_SELLING).
+  const autopilot = AUTOPILOT_SELLING ? getPlan("autopilot") : undefined;
   if (!hero) return null;
   const today = usd(offerFirstPaymentCents(LAUNCH_QUARTER));
 
@@ -48,7 +49,7 @@ export function OfferNudge({ runId, ready, bonus, remainingMs, onDismiss, valueL
           </p>
         </div>
         <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">
-          You post them yourself. Rather do nothing? We can run them for you.
+          {autopilot ? "You post them yourself. Rather do nothing? We can run them for you." : "You post them yourself, in every size, with the text to paste."}
         </p>
         <ul className="grid gap-2 text-sm sm:grid-cols-3">
           <li className="flex items-start gap-2"><CalendarClock className="mt-0.5 size-4 shrink-0 text-primary" />6 fresh ads every Monday</li>

@@ -12,7 +12,7 @@ import { withSystemUtm } from "@/lib/growth/systems";
 import { discountActive, recoveryCouponParams, RECOVERY_SYSTEM, verifyResumeToken, type ResumePayload } from "@/lib/growth/checkout-recovery";
 import { ensureRecoveryCoupon } from "@/lib/growth/checkout-recovery-server";
 import { checkoutReturnUrls, launchOfferEndedTerms, launchOfferTerms, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
-import { AUTOPILOT_LAUNCH, LAUNCH_QUARTER, UNLOCK_PACK, type AdsLaunchOffer } from "@/lib/ads/billing-config";
+import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, LAUNCH_QUARTER, UNLOCK_PACK, type AdsLaunchOffer } from "@/lib/ads/billing-config";
 import { getLaunchOfferState } from "@/lib/ads/launch-offer";
 import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
@@ -66,6 +66,8 @@ async function resumeAds(p: ResumePayload, discount: boolean) {
   const offer = kind === "offer" ? getOffer(key) : undefined;
   const topup = kind === "topup" ? getTopup(key) : undefined;
   if (kind === "plan" && !isPlanForSale(key)) return go("/ads/pricing", p.st);
+  // Growth Autopilot paused for new buyers (AUTOPILOT_ON_SALE false): an old recovery link lands on pricing instead.
+  if ((offer?.plan ?? plan?.key) === "autopilot" && !AUTOPILOT_ON_SALE) return go("/ads/pricing", p.st);
   // Growth Autopilot founding spots are a real limit (same rule as the main checkout route).
   if ((offer?.plan ?? plan?.key) === "autopilot" && (await foundingSpotsLeft(prisma)) <= 0) {
     return go("/ads/billing", p.st);

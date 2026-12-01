@@ -1,15 +1,27 @@
 import { Check } from "lucide-react";
+import { AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
+import { DIY_HEADLINE, DIY_HEADLINE_EM } from "@/lib/ads/dream-copy";
 import { StudioParallax } from "./studio-parallax";
 import { StudioSky } from "./studio-sky";
 import { StudioUrlForm } from "./studio-url-form";
 
-const COPY = {
-  control: {
+// Control: done for you (Growth Autopilot) only while it is on sale; otherwise Ozzy Ad Department (you post the ads).
+const CONTROL = AUTOPILOT_SELLING
+  ? {
     title: (
       <>Local businesses: get a steady flow of <em className="not-italic text-[var(--studio-gold)]">customers asking for quotes</em> while we run your Facebook ads</>
     ),
     sub: "For roofers, plumbers, HVAC pros, cleaners and other local businesses. Paste your website and see 10 free ads in your own logo and colors. Then we run them on Facebook and Instagram and email you the leads. You set one budget and read one email a week.",
-  },
+  }
+  : {
+    title: (
+      <>{DIY_HEADLINE.split(DIY_HEADLINE_EM)[0]}<em className="not-italic text-[var(--studio-gold)]">{DIY_HEADLINE_EM}</em>{DIY_HEADLINE.split(DIY_HEADLINE_EM)[1]}</>
+    ),
+    sub: "For roofers, plumbers, HVAC pros, cleaners and other local businesses. Paste your website and see 10 free ads in your own logo and colors. Then Ozzy makes fresh ones and a short video every week. A coach tells you what's working. You post them yourself.",
+  };
+
+const COPY = {
+  control: CONTROL,
   companion: {
     title: (
       <>Meet Ozzy, the wizard who turns your website into <em className="italic text-[var(--studio-gold)]">ads that sell</em></>

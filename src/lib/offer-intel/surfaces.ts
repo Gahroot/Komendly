@@ -1,7 +1,21 @@
 // Pre-approved experiment surfaces: which copy slots a variant payload may fill. Everything else in a payload is
 // dropped; an invalid or unlintable payload renders the control (returns null). Never prices, links, claims.
+import { AUTOPILOT_SELLING } from "../ads/public-offer";
 import { fillTokens } from "./facts";
 import { lintCopy } from "./copy-lint";
+
+// Growth Autopilot paused for new buyers (1 Dec 2026, AUTOPILOT_SELLING false): its offer card is not an experiment
+// surface, and no payload may offer done-for-you ("we run them", "put the ads live") or keep an unfilled token.
+// This also covers DB exp_defined rows written before the pause.
+const DONE_FOR_YOU = /\b(we|us to) (run|launch|manage|put)\b|\brun (them|these|it|your ads) for you\b|put (the|your) ads live|done[- ]for[- ]you|marketing team|growth autopilot|founding (price|spots?)/i;
+/** Why a filled text may not render while Growth Autopilot is paused (null = fine). */
+export function pausedProblem(filled: string): string | null {
+  if (/\{\w+\}/.test(filled)) return "unknown token";
+  if (!AUTOPILOT_SELLING && DONE_FOR_YOU.test(filled)) return "offers done-for-you while Growth Autopilot is paused";
+  return null;
+}
+/** Surfaces open for experiments right now (the Autopilot offer card only while it's for sale). */
+export const surfaceOpen = (s: string): boolean => AUTOPILOT_SELLING || s !== "autopilot_card";
 
 type Slot = { type: "text"; max: number } | { type: "enum"; values: readonly string[] };
 export const SURFACES = {
@@ -17,7 +31,7 @@ export const isSurface = (s: string): s is SurfaceKey => s in SURFACES;
 
 /** Resolve a payload for a surface: known slots only, tokens filled, every text linted. Null = unusable (render control). */
 export function sanitizePayload(surface: string, payload: unknown): Record<string, string> | null {
-  if (!isSurface(surface) || !payload || typeof payload !== "object") return null;
+  if (!isSurface(surface) || !surfaceOpen(surface) || !payload || typeof payload !== "object") return null;
   const slots = SURFACES[surface].slots as Record<string, Slot>;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
@@ -25,7 +39,7 @@ export function sanitizePayload(surface: string, payload: unknown): Record<strin
     if (!slot || typeof v !== "string") continue;
     if (slot.type === "enum") { if (slot.values.includes(v)) out[k] = v; continue; }
     const filled = fillTokens(v).trim();
-    if (!filled || filled.length > slot.max || !lintCopy(v).ok) return null;
+    if (!filled || filled.length > slot.max || !lintCopy(v).ok || pausedProblem(filled)) return null;
     out[k] = filled;
   }
   return Object.keys(out).length ? out : null;
@@ -34,6 +48,7 @@ export function sanitizePayload(surface: string, payload: unknown): Record<strin
 /** Problems with a payload, for validators and owner review (sanitizePayload only says unusable). */
 export function payloadProblems(surface: string, payload: unknown): string[] {
   if (!isSurface(surface)) return [`unknown surface ${surface}`];
+  if (!surfaceOpen(surface)) return [`surface ${surface} is closed while Growth Autopilot is paused`];
   if (!payload || typeof payload !== "object") return ["variant has no payload"];
   const slots = SURFACES[surface].slots as Record<string, Slot>;
   const problems: string[] = [];
@@ -47,6 +62,8 @@ export function payloadProblems(surface: string, payload: unknown): string[] {
     const filled = fillTokens(v);
     if (filled.length > slot.max) problems.push(`slot "${k}" is ${filled.length} chars (max ${slot.max})`);
     for (const p of lintCopy(v).problems) problems.push(`${k}: ${p}`);
+    const paused = pausedProblem(filled);
+    if (paused) problems.push(`${k}: ${paused}`);
   }
   if (!used) problems.push("payload fills no slot");
   return problems;

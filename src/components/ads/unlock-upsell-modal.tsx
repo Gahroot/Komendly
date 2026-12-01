@@ -5,7 +5,7 @@ import { ShieldCheck } from "lucide-react";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE, AD_SPEND_LINE, DIY_STEP_DOWN, HERO_INCLUDES, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE, AUTOPILOT_SELLING, AD_SPEND_LINE, DIY_STEP_DOWN, HERO_INCLUDES, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { postOfferEvent } from "@/lib/ads/offer-client";
 import { dismissedInSession, dismissInSession, firstInSession, noopSubscribe } from "@/lib/ads/offer-session";
 import { convertOffer, useExperiment } from "@/components/experiments/use-experiment";
@@ -20,8 +20,15 @@ const readQuery = (): string => (typeof window === "undefined" ? "" : window.loc
  * "Want us to put these live in your Facebook for you?" with the first-month price + our-work guarantee. "Not now" closes it
  * and, only then, offers the do-it-yourself plan (different terms, you post the ads). The email link (?offer=autopilot)
  * reopens it. Server decides eligibility (useLaunchOffer autopilotLaunch); the parent only mounts this when it is true.
+ * Renders nothing while Growth Autopilot is paused for new buyers (AUTOPILOT_SELLING false).
  */
-export function UnlockUpsellModal({ runId, spotsLeft, stepDownOpen }: { runId: string; spotsLeft: number | null; stepDownOpen: boolean }) {
+type UnlockUpsellModalProps = { runId: string; spotsLeft: number | null; stepDownOpen: boolean };
+
+export function UnlockUpsellModal(props: UnlockUpsellModalProps) {
+  return AUTOPILOT_SELLING ? <UnlockUpsellModalBody {...props} /> : null;
+}
+
+function UnlockUpsellModalBody({ runId, spotsLeft, stepDownOpen }: UnlockUpsellModalProps) {
   const query = useSyncExternalStore(subscribeNone, readQuery, () => "");
   const params = new URLSearchParams(query);
   const fromEmail = params.get("offer") === "autopilot";

@@ -3,7 +3,7 @@
 // finished, once per workspace (a paid "purchased" AdsEvent with key autopilot_launch). Founding spots are checked
 // separately at checkout (founding-spots.ts). Derived, never stored. A founder extension (offer_extended) reopens it.
 import { prisma } from "@/lib/prisma";
-import { AUTOPILOT_LAUNCH, isLaunchOfferOpen, launchOfferExpiresAt, withOfferExtension } from "./billing-config";
+import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, isLaunchOfferOpen, launchOfferExpiresAt, withOfferExtension } from "./billing-config";
 import { getOfferExtensionUntil } from "./launch-offer";
 
 export interface AutopilotLaunchState {
@@ -18,7 +18,8 @@ export function autopilotLaunchState(finishedAt: Date | null, used: boolean, now
   const base = { open: isLaunchOfferOpen(finishedAt, now, AUTOPILOT_LAUNCH), expiresAt: launchOfferExpiresAt(finishedAt, AUTOPILOT_LAUNCH) };
   // An extension never bypasses "finished pack" or "once per workspace".
   const ext = finishedAt ? withOfferExtension(base, extensionUntil, now) : base;
-  return { open: ext.open && !used, expiresAt: ext.expiresAt, used };
+  // Paused (AUTOPILOT_ON_SALE false): never open, so no page, email or checkout can sell the first month.
+  return { open: AUTOPILOT_ON_SALE && ext.open && !used, expiresAt: ext.expiresAt, used };
 }
 
 export async function getAutopilotLaunchState(workspaceId: string, now: Date = new Date()): Promise<AutopilotLaunchState> {

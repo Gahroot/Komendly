@@ -1,6 +1,8 @@
 // Hot follow-up: eligibility (every exclusion), business hours, once-only, the 25/day cap, mailbox + domain caps, dry run,
 // the governor, and the composed copy (footer, guard, public-offer facts, no banned claims).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+// Growth Autopilot is paused (AUTOPILOT_ON_SALE false); these tests cover the on-sale copy for when it returns.
+vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "1"; });
 import { buildHotFollowup, checkHotFollowup, createHotRuntime, HOT_DAILY_CAP, HOT_FOLLOWUP_TEMPLATE, HOT_MAX_AGE_MS, HOT_MAX_PER_TICK, HOT_MIN_WAIT_MS, hotFollowupEnv, hotFollowupTick, hotSkipReason, hotSubject, MIN_VIEW_AFTER_SEND_MS, OFFER_PRICES, type HotCopyContext, type HotDeps, type HotFacts } from "../src/hot-followup";
 import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, PUBLIC_OFFER } from "../../src/lib/ads/public-offer";
 import { bodyWordCount, checkOutboundEmail, DEFAULT_POSTAL_ADDRESS, hasBannedClaim } from "../../src/lib/ads/outbound/copy";

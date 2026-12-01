@@ -2,6 +2,8 @@
 // route shares the main route's return URLs and saved-card options. Mocked Stripe + DB: no real Stripe call.
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Growth Autopilot is paused (AUTOPILOT_ON_SALE false); these tests cover the on-sale code paths for when it returns.
+vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "1"; });
 
 const db = vi.hoisted(() => ({
   adRun: { findFirst: vi.fn() },

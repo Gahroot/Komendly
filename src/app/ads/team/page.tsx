@@ -9,7 +9,7 @@ import { LiveTracker } from "@/components/ads/team/live-tracker";
 import { TeamApp } from "@/components/ads/team/team-app";
 import { TeamOffer, type TeamOfferProps } from "@/components/ads/team/team-offer";
 import { getCurrentUser } from "@/lib/auth";
-import { AUTOPILOT_LAUNCH, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, offerCouponId, priceIdFor } from "@/lib/ads/billing-config";
+import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, offerCouponId, priceIdFor } from "@/lib/ads/billing-config";
 import { autopilotOffer } from "@/lib/ads/offer-value";
 import { formatCents } from "@/lib/ads/billing-format";
 import { isPaidWorkspace } from "@/lib/ads/billing-gates";
@@ -33,6 +33,9 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   if (checkout === "success" && (await syncAdsCheckout(session_id, access.workspace.id)) === "fulfilled") access = await requireTeamAccess();
   const ws = access.workspace;
   const status = await loadTeamStatus(access);
+  // Growth Autopilot paused for new buyers (AUTOPILOT_ON_SALE false): nothing to sell here before a hire. Subscribers
+  // with a team (Autopilot, Agency) keep their page; DIY subscribers go to billing, everyone else to pricing.
+  if (!status.hired && checkout !== "success" && !AUTOPILOT_ON_SALE) redirect(isPaidWorkspace(ws) ? "/ads/billing" : "/pricing");
   const nextStep = await nextStepFor(ws); // null unless sys_simplicity is on
 
   let offer: TeamOfferProps | null = null;

@@ -68,3 +68,16 @@ describe("autopilot spots line", () => {
     expect(autopilotOfferCopy(1).scarcity).toBe("First 10 roofing companies only (1 spot left).");
   });
 });
+
+describe("roofer DIY offer (Growth Autopilot paused)", () => {
+  it("leads with the Ad Department launch offer, then the $9 unlock, and makes no results promises", async () => {
+    const { rooferDiyOfferCopy } = await import("../roofer-offer");
+    const c = rooferDiyOfferCopy();
+    const text = Object.values(c).flat().join(" ");
+    expect(c.price).toBe("$97 first month");
+    expect(c.priceNote).toContain("$197/month");
+    expect(c.unlock).toContain("$9");
+    expect(text).toMatch(/post them yourself/);
+    expect(text).not.toMatch(/\bleads?\b|guarantee[ds]? (leads|sales)|one[- ](click|tap)|unlimited|we run|publish/i);
+  });
+});

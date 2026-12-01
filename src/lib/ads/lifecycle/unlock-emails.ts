@@ -3,7 +3,9 @@
 // AI copywriter); the engine passes click-tracked links. A first-month price is shown only with its real deadline
 // (offers.ts, the server's window incl. offer_extended); otherwise the real monthly price. Pure + no package imports (the engine imports it). Rules: no promised leads, sales
 // or results; no fake proof; the guarantee is about OUR work (AUTOPILOT_GUARANTEE_LINE).
-import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, DIY_STEP_DOWN, HERO_INCLUDES, PUBLIC_OFFER } from "../public-offer";
+// Growth Autopilot paused for new buyers (1 Dec 2026, AUTOPILOT_SELLING false): every email pitches Ozzy Ad Department
+// (do it yourself, the owner posts the ads) and never mentions done for you. Flip the switch and the old copy returns.
+import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_SELLING, DIY_PRICE_LINE, DIY_STEP_DOWN, HERO_INCLUDES, PUBLIC_OFFER } from "../public-offer";
 import { deadlineWords } from "./offers";
 
 export const UNLOCK_KINDS = ["unlock_thanks", "unlock_day3", "unlock_day7"] as const;
@@ -54,7 +56,24 @@ function sentences(text: string): string {
   return text.split(/;\s+/).map((x, n) => (n ? x.charAt(0).toUpperCase() + x.slice(1) : x)).map((x) => (/[.!?]$/.test(x) ? x : `${x}.`)).join(" ");
 }
 
+/** Ozzy Ad Department, the plan every unlock email points to while Growth Autopilot is paused. Real monthly price unless the first month is open. */
+function adDepartmentPitch(i: UnlockEmailInput): string[] {
+  return [
+    `Want fresh ads like these every week? ${PUBLIC_OFFER.diyName} makes new ads from your website every week, plus a short video. Ozzy Ad Coach tells you what's working. You post the ads yourself.`,
+    "",
+    "Bonuses: a website check-up, a 30-day ad plan and a hook & caption library.",
+    "",
+    i.diyFirstMonthOpen
+      ? `${DIY_PRICE_LINE}. The first-month price is open${until(i.diyExpiresAt)}. Your price stays the same while you stay subscribed.`
+      : `${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month. Your price stays the same while you stay subscribed.`,
+    "Cancel anytime online, and you have a 30-day full refund.",
+    "",
+    `See it here: ${i.pricingUrl}`,
+  ];
+}
+
 export function unlockEmail(i: UnlockEmailInput): UnlockEmail {
+  if (!AUTOPILOT_SELLING) return pausedUnlockEmail(i);
   const hi = `Hi ${i.firstName?.trim() || "there"},`;
   const brand = i.brandName?.trim() || null;
   const sign = ["", "Nolan", "", "--", `Don't want these emails? Unsubscribe: ${i.unsubscribeUrl}`];
@@ -126,4 +145,25 @@ export function unlockEmail(i: UnlockEmailInput): UnlockEmail {
       ...sign,
     ].join("\n"),
   };
+}
+
+/** While Growth Autopilot is paused: the same three emails, pitching only Ozzy Ad Department. */
+function pausedUnlockEmail(i: UnlockEmailInput): UnlockEmail {
+  const hi = `Hi ${i.firstName?.trim() || "there"},`;
+  const brand = i.brandName?.trim() || null;
+  const sign = ["", "Nolan", "", "--", `Don't want these emails? Unsubscribe: ${i.unsubscribeUrl}`];
+  const ask = `What do you hope these ads do for ${brand ?? "you"}? Hit reply. I read every one myself.`;
+  const opener =
+    i.kind === "unlock_thanks"
+      ? ["Thank you for unlocking your pack. It means a lot.", "", `To get all your ads, open your pack and press "Download all": ${i.packUrl}`]
+      : i.kind === "unlock_day3"
+        ? [`Quick check-in: are your ${brand ? `${brand} ` : ""}ads live yet? Posting them takes a few minutes. The in-app guide walks you through it: ${i.packUrl}`]
+        : ["One pack is a good start. If you'd like new ads every week without making them yourself, here's the plan for that."];
+  const subject =
+    i.kind === "unlock_thanks"
+      ? brand ? `you unlocked your ${brand} ads` : "you unlocked your komendly ads"
+      : i.kind === "unlock_day3"
+        ? brand ? `${brand}: did the ads go live?` : "did your ads go live?"
+        : brand ? `${brand}: keep the ads coming` : "keep the ads coming";
+  return { subject, text: [hi, "", ...opener, "", ...adDepartmentPitch(i), "", ask, ...sign].join("\n") };
 }

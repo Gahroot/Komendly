@@ -1,5 +1,6 @@
 import { ADS_GUARANTEE, ADS_TOPUPS, PLAN_TERMS, PLANS_FOR_SALE, planUsageLine } from '@/lib/ads/billing-config'
-import { DIY_INCLUDES, DIY_PLAN, DIY_PRICE_LINE, FOUNDING_SPOTS_LINE, FREE_PACK_LINE, HERO_INCLUDES, HERO_OUTCOME, HERO_PLAN, HERO_PRICE_LINE, PUBLIC_OFFER, UNLOCK_LINE } from '@/lib/ads/public-offer'
+import { AUTOPILOT_SELLING, DIY_INCLUDES, DIY_PLAN, DIY_PRICE_LINE, FOUNDING_SPOTS_LINE, FREE_PACK_LINE, HERO_INCLUDES, HERO_OUTCOME, HERO_PLAN, HERO_PRICE_LINE, LEAD_PLAN, PUBLIC_OFFER, UNLOCK_LINE } from '@/lib/ads/public-offer'
+import { DIY_OUTCOME } from '@/lib/ads/dream-copy'
 import { CATEGORIES, type BlogPostMeta } from '@/lib/blog'
 import { stripFootnotes } from '@/lib/blog-content'
 import { SITE_URL } from '@/lib/site'
@@ -11,14 +12,24 @@ import { STUDIO_MAX_SECONDS, STUDIO_PRICE } from '@/lib/studio/contracts'
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`
 
+/** Main plan line: Growth Autopilot (done for you) only while it is on sale; otherwise Ozzy Ad Department (LEAD_PLAN). */
+const mainPlanSummary = () =>
+  AUTOPILOT_SELLING
+    ? `${HERO_PRICE_LINE}; ${HERO_OUTCOME.charAt(0).toLowerCase()}${HERO_OUTCOME.slice(1)}`
+    : `${DIY_PRICE_LINE} (first month only within ${PUBLIC_OFFER.launchWindowHours} hours of the free ads). ${DIY_OUTCOME}`
+
 /** Product facts, all derived from billing-config and the public pricing page. */
 export function productFacts(): string[] {
   return [
     'Komendly turns a website URL into on-brand, ready-to-run ad creatives (static and animated) via Ozzy, its AI ad wizard.',
-    `Main paid plan (done for you): ${HERO_PRICE_LINE}. ${HERO_OUTCOME} Includes ${HERO_INCLUDES}. ${FOUNDING_SPOTS_LINE} Ad spend is paid by the business directly to Meta and never goes over its monthly limit. No guaranteed results.`,
-    `Do-it-yourself plan: ${DIY_PRICE_LINE} (first month only within ${PUBLIC_OFFER.launchWindowHours} hours of the free ads): ${DIY_INCLUDES}.`,
+    ...(AUTOPILOT_SELLING
+      ? [
+          `Main paid plan (done for you): ${HERO_PRICE_LINE}. ${HERO_OUTCOME} Includes ${HERO_INCLUDES}. ${FOUNDING_SPOTS_LINE} Ad spend is paid by the business directly to Meta and never goes over its monthly limit. No guaranteed results.`,
+          `Do-it-yourself plan: ${DIY_PRICE_LINE} (first month only within ${PUBLIC_OFFER.launchWindowHours} hours of the free ads): ${DIY_INCLUDES}.`,
+        ]
+      : [`Main paid plan (do it yourself, the business posts the ads): ${DIY_PRICE_LINE} (first month only within ${PUBLIC_OFFER.launchWindowHours} hours of the free ads): ${DIY_INCLUDES}. Price stays the same while subscribed. No guaranteed results.`]),
     `Free pack: ${FREE_PACK_LINE}. ${UNLOCK_LINE} (one free pack per website, device and network).`,
-    `Other monthly plans: ${PLANS_FOR_SALE.filter((p) => p.key !== HERO_PLAN.key && p.key !== DIY_PLAN.key).map((p) => `${p.name} ${usd(p.priceCents)}/month (${p.usageMultiple ? `${planUsageLine(p)}; 6 fresh ads every Monday; Ozzy Ad Coach${p.key === 'agency' ? '; 3 testimonial videos a month' : ''}` : `${p.monthlyCredits} credits`})`).join(', ')}.`,
+    `Other monthly plans: ${PLANS_FOR_SALE.filter((p) => p.key !== HERO_PLAN.key && p.key !== LEAD_PLAN.key && p.key !== DIY_PLAN.key).map((p) => `${p.name} ${usd(p.priceCents)}/month (${p.usageMultiple ? `${planUsageLine(p)}; 6 fresh ads every Monday; Ozzy Ad Coach${p.key === 'agency' ? '; 3 testimonial videos a month' : ''}` : `${p.monthlyCredits} credits`})`).join(', ')}.`,
     'Ad sizes: 4:5, 1:1 and 9:16. Ads cover all 5 awareness stages.',
     '1 credit = 1 static ad in one size; an animated ad costs 5 credits.',
     `${PLAN_TERMS}`,
@@ -72,7 +83,7 @@ export function buildLlmsTxt(posts: BlogPostMeta[], galleries: readonly GalleryL
   return [
     '# Komendly',
     '',
-    `> Komendly turns a website into on-brand, ready-to-run static and animated ads with Ozzy, its AI ad wizard. Try it free: ${PUBLIC_OFFER.freeAds} ads from your website, no card required. Main plan: ${HERO_PRICE_LINE}; ${HERO_OUTCOME.charAt(0).toLowerCase()}${HERO_OUTCOME.slice(1)}`,
+    `> Komendly turns a website into on-brand, ready-to-run static and animated ads with Ozzy, its AI ad wizard. Try it free: ${PUBLIC_OFFER.freeAds} ads from your website, no card required. Main plan: ${mainPlanSummary()}`,
     '',
     '## Product facts',
     '',
@@ -84,7 +95,9 @@ export function buildLlmsTxt(posts: BlogPostMeta[], galleries: readonly GalleryL
     `- [Ozzy Studio](${SITE_URL}/ozzy-studio): make video ads, motion graphics and footage edits by chatting with Ozzy; 1 free video`,
     `- [Remix any ad](${SITE_URL}/remix): paste a link to any ad (TikTok, Reels, YouTube Shorts, Facebook, X) and Ozzy rebuilds its hook, pacing and style for your brand, never its footage, logos or words; first video free`,
     `- [Pricing](${SITE_URL}/pricing): one plan for Ozzy Studio, Ad Packs and Testimonials`,
-    `- [Ads pricing](${SITE_URL}/ads/pricing): ${PUBLIC_OFFER.heroName} (${PUBLIC_OFFER.heroPlanName}, ${PUBLIC_OFFER.heroPrice}/month founding price, ${PUBLIC_OFFER.foundingSpots} founding spots), ${PUBLIC_OFFER.diyName} (do it yourself, ${PUBLIC_OFFER.diyPrice}/month), other plans, credits and the free pack`,
+    AUTOPILOT_SELLING
+      ? `- [Ads pricing](${SITE_URL}/ads/pricing): ${PUBLIC_OFFER.heroName} (${PUBLIC_OFFER.heroPlanName}, ${PUBLIC_OFFER.heroPrice}/month founding price, ${PUBLIC_OFFER.foundingSpots} founding spots), ${PUBLIC_OFFER.diyName} (do it yourself, ${PUBLIC_OFFER.diyPrice}/month), other plans, credits and the free pack`
+      : `- [Ads pricing](${SITE_URL}/ads/pricing): ${PUBLIC_OFFER.diyName} (do it yourself, ${PUBLIC_OFFER.diyFirstMonth} first month within ${PUBLIC_OFFER.launchWindowHours} hours of the free ads, then ${PUBLIC_OFFER.diyPrice}/month), other plans, credits and the free pack`,
     `- [Partner program](${SITE_URL}/partners): web designers, freelancers and agencies earn 30% of what referred clients pay for 12 months`,
     `- [Ad of the week](${SITE_URL}/ad-of-the-week): real customer ads made with Komendly, featured weekly`,
     `- [Examples](${SITE_URL}/examples): Ozzy Studio animated ads, Ad Pack static ads and a video testimonial, all made with Komendly`,

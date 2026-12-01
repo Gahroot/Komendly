@@ -82,7 +82,10 @@ describe("next best action", () => {
     expect(nextBestAction({ paid: false, runStatus: "generating" }).id).toBe("wait_pack");
     expect(nextBestAction({ paid: false, runStatus: "completed", readyAds: 10 }).id).toBe("download_first");
     expect(nextBestAction({ paid: false, runStatus: "completed", downloaded: true }).id).toBe("unlock_more");
-    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true }).id).toBe("connect_meta");
+    // Growth Autopilot paused (AUTOPILOT_ON_SALE false): no Meta connection = do-it-yourself, so "post them yourself", never "connect Meta".
+    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true }).id).toBe("post_ads");
+    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true, credits: 99, dropCost: 15, daysSinceLastPack: 8 }).id).toBe("fresh_drop");
+    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5 }).body).not.toMatch(/straight to Meta/);
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true }).id).toBe("go_live");
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true, adsLive: true, credits: 1, dropCost: 15 }).id).toBe("top_up");
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true, adsLive: true, credits: 99, dropCost: 15, daysSinceLastPack: 8 }).id).toBe("fresh_drop");

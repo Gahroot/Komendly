@@ -14,10 +14,11 @@ import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
 import { graph, jsonLdString, softwareApplicationJsonLd } from "@/lib/seo/jsonld";
-import { PUBLIC_OFFER } from "@/lib/ads/public-offer";
-import { DREAM_HEADLINE } from "@/lib/ads/dream-copy";
+import { AUTOPILOT_SELLING, DIY_PLAN, HERO_PLAN, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { DIY_OUTCOME, DREAM_HEADLINE } from "@/lib/ads/dream-copy";
 import { planCheckoutPath } from "@/lib/ads/plan-checkout";
 import { TeamOffer } from "@/components/billing/team-offer";
+import { DiyOffer } from "@/components/billing/diy-offer";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { prisma } from "@/lib/prisma";
 import { serveVariantForVisitor } from "@/lib/offer-intel/server";
@@ -28,15 +29,18 @@ import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 
 export const metadata: Metadata = {
   title: { absolute: `Komendly — ${DREAM_HEADLINE}` },
-  description: `${DREAM_HEADLINE}. We run your Facebook and Instagram ads and email you the leads within minutes. Start with ${PUBLIC_OFFER.freeAds} free ads from your website, no card.`,
+  description: `${DREAM_HEADLINE}. ${AUTOPILOT_SELLING ? "We run your Facebook and Instagram ads and email you the leads within minutes." : DIY_OUTCOME} Start with ${PUBLIC_OFFER.freeAds} free ads from your website, no card.`,
   alternates: { canonical: "/" },
 };
 
 const jsonLd = graph(softwareApplicationJsonLd());
-const hirePath = planCheckoutPath("autopilot", false);
+// Growth Autopilot (done for you) only while it is on sale (AUTOPILOT_SELLING); otherwise Ozzy Ad Department leads.
+const hirePath = planCheckoutPath(HERO_PLAN.key, false);
+const diyPath = planCheckoutPath(DIY_PLAN.key, false);
+const withSignup = (signedIn: boolean, path: string) => (signedIn ? path : `/ads/signup?next=${encodeURIComponent(path)}`);
 
 export default async function HomePage() {
-  const [user, heroVariant, spotsLeft, offerExp] = await Promise.all([getCurrentUser(), getVariant("home_hero"), foundingSpotsLeft(prisma).catch(() => null), serveVariantForVisitor("home_headline_outcome_vs_free_first")]);
+  const [user, heroVariant, spotsLeft, offerExp] = await Promise.all([getCurrentUser(), getVariant("home_hero"), AUTOPILOT_SELLING ? foundingSpotsLeft(prisma).catch(() => null) : null, AUTOPILOT_SELLING ? serveVariantForVisitor("home_headline_outcome_vs_free_first") : null]);
   const signedIn = Boolean(user);
   return (
     <StudioRoot className={`${fraunces.variable} min-h-screen`}>
@@ -50,7 +54,7 @@ export default async function HomePage() {
         <div className="relative bg-[linear-gradient(180deg,#140818,#0c0820_30%)]">
           {isBfcmActive() && <div className="px-4 pt-6"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} href="/black-friday" cta="Get my free ads" text={`Cyber Week: ${PUBLIC_OFFER.freeAds} free ads from your website. Then get the rest of your pack for $${UNLOCK_PACK.priceCents / 100} with ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits for new ads (normally ${UNLOCK_PACK.credits}).`} /></div>}
           <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 sm:pt-20">
-            <TeamOffer hireHref={signedIn ? hirePath : `/ads/signup?next=${encodeURIComponent(hirePath)}`} freeHref="/#studio-url" spotsLeft={spotsLeft} />
+            {AUTOPILOT_SELLING ? <TeamOffer hireHref={withSignup(signedIn, hirePath)} freeHref="/#studio-url" spotsLeft={spotsLeft} /> : <DiyOffer startHref={withSignup(signedIn, diyPath)} freeHref="/#studio-url" />}
           </section>
           <StudioJourney />
           <StudioTeaser />

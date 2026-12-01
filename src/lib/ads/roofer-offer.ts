@@ -1,7 +1,10 @@
 // Offer order for trade workspaces (roofers first): Hormozi's money model, main offer before the downsells.
 // 1. Growth Autopilot (plan `autopilot`) the moment the ads are ready; 2. only after they decline it, Ozzy Ad
 // Department ($97 first month, the Launch Quarter offer); 3. last, the $9 "Unlock this pack". Pure: client-safe.
-import { AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_PRICE_CENTS, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, isPlanForSale } from "./billing-config";
+// While Growth Autopilot is paused (AUTOPILOT_ON_SALE false) it is never available (autopilotForSale), so step 1 is
+// skipped and the flow leads with the Ad Department launch offer, then the $9 unlock (rooferDiyOfferCopy).
+import { AD_DEPARTMENT_USAGE_MULTIPLE, AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_PRICE_CENTS, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, isPlanForSale, UNLOCK_PACK } from "./billing-config";
+import { PUBLIC_OFFER } from "./public-offer";
 import { ROOFERS } from "./trade";
 
 export const AUTOPILOT_PLAN_KEY = "autopilot";
@@ -57,6 +60,27 @@ export function autopilotOfferCopy(spotsLeft: number | null = null) {
     scarcity: `First ${AUTOPILOT_FOUNDING_SPOTS} roofing companies only${spotsLeft !== null && spotsLeft < AUTOPILOT_FOUNDING_SPOTS ? ` (${spotsLeft} ${spotsLeft === 1 ? "spot" : "spots"} left)` : ""}.`,
     guarantee: "Not happy with our work in your first 30 days? Full refund.",
     cta: `Join for ${usd(foundingCents)}/month`,
+  };
+}
+
+/**
+ * The do-it-yourself offer for roofing companies (Ozzy Ad Department launch offer, then the $9 unlock). Only real
+ * features; the owner posts the ads. No lead counts, results or guarantees of outcome.
+ */
+export function rooferDiyOfferCopy() {
+  return {
+    title: "Want fresh roofing ads every week?",
+    intro: `${PUBLIC_OFFER.diyName} is the do-it-yourself plan. Ozzy makes new ads and a short video from your website every week. You post them yourself.`,
+    features: [
+      "Fresh ads every Monday, made from your own website, logo and colors.",
+      "Ozzy Ad Coach tells you what to keep and what to drop, and makes more like the winners.",
+      "Every size, with the text to paste. A 30-day ad plan tells you what to post and when.",
+      `Bonuses: a website check-up, a hook and caption library and ${AD_DEPARTMENT_USAGE_MULTIPLE}x Starter usage.`,
+    ],
+    price: `${PUBLIC_OFFER.diyFirstMonth} first month`,
+    priceNote: `Start within ${PUBLIC_OFFER.launchWindowHours} hours of getting your free ads. Then ${PUBLIC_OFFER.diyPrice}/month. Your price stays the same while you stay subscribed. Cancel anytime.`,
+    guarantee: "Not happy in your first 30 days? Full refund.",
+    unlock: `Not ready for a plan? Unlock the rest of your free pack once for $${UNLOCK_PACK.priceCents / 100}. No subscription.`,
   };
 }
 

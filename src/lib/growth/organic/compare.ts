@@ -2,7 +2,7 @@
 // HONESTY RULES: every competitor fact below was read on the vendor's own public page on VERIFIED_ON and carries that
 // page as its source. Nothing is inferred, no ratings, no "worse than". Prices change; pages say so. Re-verify before
 // editing a fact, and bump VERIFIED_ON. Competitors whose pages could not be read (Canva, Pencil) are deliberately absent.
-import { PUBLIC_OFFER } from "../../ads/public-offer";
+import { AUTOPILOT_SELLING, PUBLIC_OFFER } from "../../ads/public-offer";
 
 export const VERIFIED_ON = "2026-11-26";
 export interface CompetitorFact { text: string; source: string }
@@ -67,6 +67,7 @@ export function komendlyFacts(): string[] {
   return [
     `Paste your website and get ${PUBLIC_OFFER.freeAds} free ads for Facebook and Instagram, no card required.`,
     `${PUBLIC_OFFER.diyName} is the do-it-yourself plan at ${PUBLIC_OFFER.diyPrice} a month (${PUBLIC_OFFER.diyFirstMonth} for the first month if bought inside the launch window): fresh ads every week and a coach; you post them yourself.`,
-    `${PUBLIC_OFFER.heroName} (${PUBLIC_OFFER.heroPlanName}) is the done-for-you plan at ${PUBLIC_OFFER.heroPrice} a month founding price, ${PUBLIC_OFFER.foundingSpots} founding spots, regular ${PUBLIC_OFFER.heroRegularPrice}.`,
+    // Growth Autopilot (done for you) only while it is on sale.
+    ...(AUTOPILOT_SELLING ? [`${PUBLIC_OFFER.heroName} (${PUBLIC_OFFER.heroPlanName}) is the done-for-you plan at ${PUBLIC_OFFER.heroPrice} a month founding price, ${PUBLIC_OFFER.foundingSpots} founding spots, regular ${PUBLIC_OFFER.heroRegularPrice}.`] : []),
   ];
 }

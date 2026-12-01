@@ -13,6 +13,7 @@ const TESTIMONIAL = /\b(testimonials? from|customers? (say|love|rave)|users? (sa
 const PERF = /\b(increase[sd]?|boost(s|ed)?|lift(s|ed)?|improve[sd]?|cut(s)?|reduce[sd]?|double[sd]?|triple[sd]?)\b[^.]{0,60}\b(\d+(\.\d+)?\s?(%|x|percent))/i;
 const PERF2 = /\b\d+(\.\d+)?\s?(%|x|percent)\s+(higher|lower|more|less|better|faster|cheaper|increase|lift|boost|improvement)\b/i;
 const DISPARAGE = /\b(scam(s|my)?|rip-?off|fraud(ulent)?|garbage|trash|useless|terrible|awful|horrible|worst|pathetic|joke of a|sucks?|crap(py)?|shady|predatory|liars?|lying)\b/i;
+const DONE_FOR_YOU = /\bgrowth autopilot\b|\bai marketing team\b|\bhire ozzy\b|\bdone[- ]for[- ]you\b|\b(we|us to|komendly|ozzy|ozzy's team)\s+(will\s+)?(run|runs|launch|launches|manage|manages)\s+(your|the|them|these)\b|\brun (your ads|them|these) for you\b|\/ads\/team\b/i;
 const STAT = /(\d+(\.\d+)?\s?%|\b\d+(\.\d+)?x\b|\b\d{1,3}(,\d{3})+\b|\b\d+(\.\d+)?\s?(million|billion)\b)/i;
 
 export function sentences(text) {
@@ -77,11 +78,13 @@ export function claimsLint(post, { knowledge = loadKnowledge(), competitors = []
       if (/\b(credit card required|requires a (credit )?card)\b/i.test(s)) issues.push(`Komendly trial needs no card: ${short(s)}`);
       // Hard rules (27 Nov 2026): one-click publishing is not approved by Meta yet; publishing is set up with the owner on Growth Autopilot; email confirmation never blocks downloads.
       if (/\bone[- ]click\b/i.test(s) && !/\b(not|no|never|isn'?t|doesn'?t|until|without)\b/i.test(s)) issues.push(`never claim one-click publishing: ${short(s)}`);
-      if (/\bGrowth (and|or|&) Scale\b/i.test(s)) issues.push(`publishing is set up with the owner on Growth Autopilot, not tied to "Growth and Scale": ${short(s)}`);
+      if (/\bGrowth (and|or|&) Scale\b/i.test(s)) issues.push(knowledge.autopilotOnSale === false ? `Meta publishing is not tied to "Growth and Scale" plans: ${short(s)}` : `publishing is set up with the owner on Growth Autopilot, not tied to "Growth and Scale": ${short(s)}`);
       if (/\bemail (verification|confirmation)\b[^.]{0,40}\b(required|requires|needed|applies)\b|\b(requires?|required|needs?)\b[^.]{0,20}\bemail (verification|confirmation)\b/i.test(s)) issues.push(`email verification is not required for the free pack: ${short(s)}`);
       if (/money-back/i.test(s) && /\b(\d+)-day\b/.test(s) && s.match(/\b(\d+)-day\b/)[1] !== '30') issues.push(`guarantee is 30 days: ${short(s)}`);
       if (/\b(tiktok|google ads|linkedin|pinterest|snapchat)\b/i.test(s) && /\b(publish|post|push|send)\w*\b/i.test(s) && !/\b(not|no|doesn'?t|does not|only)\b/i.test(s)) issues.push(`Komendly only publishes to Meta: ${short(s)}`);
     }
+    // Growth Autopilot (done for you) paused for new buyers (1 Dec 2026): never offer it or say Komendly runs the reader's ads.
+    if (knowledge.autopilotOnSale === false && !mentionsC && (mentionsK || /\b(we|us|our)\b/i.test(s)) && DONE_FOR_YOU.test(s)) issues.push(`Growth Autopilot (done for you) is paused: never offer it or say Komendly runs your ads; point to Ozzy Ad Department (you post the ads) or the $9 unlock: ${short(s)}`);
     // Any statistic needs a citation in the same sentence (no invented stats).
     if (STAT.test(s.replace(PRICE, '')) && !/\[\^\d+\]/.test(s) && !mentionsK) issues.push(`statistic without a citation: ${short(s)}`);
   }

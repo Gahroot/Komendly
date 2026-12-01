@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AUTOPILOT_PRICE_CENTS, AUTOPILOT_REGULAR_PRICE_CENTS, AUTOPILOT_FIRST_MONTH_CENTS, AD_DEPARTMENT_PRICE_CENTS, UNLOCK_PACK } from "@/lib/ads/billing-config";
-import { AUTOPILOT_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_SELLING, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { APPROVED_GUARANTEE_TEXTS } from "@/lib/offer-intel/facts";
 import { PUBLIC_BANNED } from "@/lib/offer-intel/copy-lint";
 import { unlockEmail, UNLOCK_KINDS } from "@/lib/ads/lifecycle/unlock-emails";
@@ -98,7 +98,9 @@ describe("price constants agree", () => {
 
 describe("guarantee wording", () => {
   it("the autopilot guarantee line is the approved one and promises no results", () => {
-    expect(APPROVED_GUARANTEE_TEXTS).toContain(AUTOPILOT_GUARANTEE_LINE);
+    // Approved only while Growth Autopilot is for sale (paused 1 Dec 2026).
+    if (AUTOPILOT_SELLING) expect(APPROVED_GUARANTEE_TEXTS).toContain(AUTOPILOT_GUARANTEE_LINE);
+    else expect(APPROVED_GUARANTEE_TEXTS).not.toContain(AUTOPILOT_GUARANTEE_LINE);
     expect(AUTOPILOT_GUARANTEE_LINE).toMatch(/can't promise leads or sales/);
     expect(AUTOPILOT_GUARANTEE_LINE).toMatch(/30-day full refund/);
   });

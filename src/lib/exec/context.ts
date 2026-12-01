@@ -1,5 +1,6 @@
 // The whole-business context snapshot (AdsEvent `exec_context`, daily). A pure assembler over snapshots and registries that already exist:
 // it measures nothing itself and invents nothing; absent inputs become explicit "not available" sections graded assumed.
+import { AUTOPILOT_ON_SALE } from "../ads/billing-config";
 import type { RevenueSnapshot } from "../revenue/snapshot";
 import type { ConstraintInputs } from "./constraints17";
 import type { EvidenceLevel } from "./types";
@@ -16,12 +17,17 @@ export interface ContextInput {
   customerVoice: ConstraintInputs["customerVoice"]; outcomes: ConstraintInputs["outcomes"];
 }
 
-/** Static registry: what Komendly sells and the rules it runs under. Source = MEMORY.md (24-26 Nov owner decisions) and src/lib/ads/public-offer.ts. Review when the offer changes. */
+/**
+ * Static registry: what Komendly sells and the rules it runs under. Source = MEMORY.md (24-26 Nov owner decisions) and src/lib/ads/public-offer.ts. Review when the offer changes.
+ * Growth Autopilot paused for new buyers (owner, 1 Dec 2026; AUTOPILOT_ON_SALE): while paused, Ad Department is the core offer.
+ */
 export const PRODUCTS = [
   { id: "free_pack", name: "Free ad pack (10 ads)", priceCents: 0, role: "attraction" },
   { id: "unlock_pack", name: "Unlock pack", priceCents: 900, role: "first yes" },
-  { id: "growth_autopilot", name: "Ozzy's AI Marketing Team (Growth Autopilot)", priceCents: 29700, role: "core offer (founding price, 10 spots; first month $97 launch coupon)", recurring: true },
-  { id: "ad_department_diy", name: "Ad Department (DIY)", priceCents: 9700, role: "downsell ($97 then $197)", recurring: true },
+  AUTOPILOT_ON_SALE
+    ? { id: "growth_autopilot", name: "Ozzy's AI Marketing Team (Growth Autopilot)", priceCents: 29700, role: "core offer (founding price, 10 spots; first month $97 launch coupon)", recurring: true }
+    : { id: "growth_autopilot", name: "Ozzy's AI Marketing Team (Growth Autopilot)", priceCents: 29700, role: "PAUSED for new buyers (owner, 1 Dec 2026): not sold or offered; existing subscribers keep it", recurring: true },
+  { id: "ad_department_diy", name: "Ad Department (DIY)", priceCents: 9700, role: AUTOPILOT_ON_SALE ? "downsell ($97 then $197)" : "core offer ($97 first month within 72h of the free ads, then $197; the customer posts the ads)", recurring: true },
   { id: "testimonials", name: "Testimonial videos", priceCents: null, role: "legacy product line" },
   { id: "ozzy_studio", name: "Ozzy Studio", priceCents: null, role: "promo/launch video product" },
 ] as const;
@@ -39,7 +45,7 @@ export function buildBusinessContext(i: ContextInput) {
   const confLevel = (c: string): EvidenceLevel => (c === "measured" ? "measured" : c === "estimated" ? "inferred" : "assumed");
   const sections = {
     products: sec<unknown>("measured", "registry: public-offer + MEMORY", { items: PRODUCTS }),
-    moneyModel: sec<unknown>("assumed", "MEMORY 26 Nov Hormozi pass", { attraction: "10 free ads", firstYes: "$9 unlock", upsell: "Growth Autopilot first month $97 then $297", downsell: "DIY $97/$197", continuity: "monthly" }, "Designed model: no conversion between steps has been proven"),
+    moneyModel: sec<unknown>("assumed", "MEMORY 26 Nov Hormozi pass", AUTOPILOT_ON_SALE ? { attraction: "10 free ads", firstYes: "$9 unlock", upsell: "Growth Autopilot first month $97 then $297", downsell: "DIY $97/$197", continuity: "monthly" } : { attraction: "10 free ads", firstYes: "$9 unlock", core: "Ozzy Ad Department $97 first month (72h) then $197", paused: "Growth Autopilot (owner, 1 Dec 2026)", continuity: "monthly" }, "Designed model: no conversion between steps has been proven"),
     segments: sec<unknown>("assumed", "registry", { items: SEGMENTS }, "target segments, not measured buyers"),
     channels: i.channels.length ? sec("measured", "growth systems + signed_up first touch", { items: i.channels, outcomesNote: "payments = paying workspaces traced to the channel's first touch" }) : sec("assumed", "growth systems", null, "no channel activity recorded"),
     revenue: s && e ? sec("measured", "revenue_snapshot (internal/test accounts excluded)", { payingCustomers: e.payingCustomers, allTimeRevenueCents: e.revenue.allTimeCents, mrrCents: e.mrrCents.cents, windowDays: e.windowDays, funnel: e.funnel, day: s.day }) : sec("assumed", "revenue_snapshot", null, "no revenue snapshot yet"),

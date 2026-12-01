@@ -1,6 +1,7 @@
 // Cold outbound email copy (Kly). Human, short, plain text, ONE link. The variable parts (subject, body, follow-up)
 // are experiment arms with placeholders; the signature, postal address and unsubscribe line are always added here,
 // so no variant can drop a compliance part. No AI-written openers: they read like a robot summarising a website.
+import { AUTOPILOT_ON_SALE } from "../billing-config";
 
 export interface OutboundCopyContext {
   step: 1 | 2;
@@ -309,6 +310,8 @@ export const COPY_STYLE_GUIDE = [
   "Prices may appear only as the real ones: $97 the first month, then $197/mo (Ozzy Ad Department); 10 free ads, no card (gift packs drawn from the link are 3 ads). Never promise leads, sales or outcomes.",
   "Bodies: under 70 words, short lines. The FIRST LINE is the inbox preview, so it must be the hook (the gift, a question, their ad's headline), never a greeting like 'Hey X team' or 'Hi there'. Exactly one {link}, no summary of their own website back to them, no buzzwords, no claims about results.",
   "Follow-ups: 1-3 short lines, exactly one {link}, friendly, zero guilt.",
+  // Growth Autopilot (done for you) paused for new buyers 1 Dec 2026 (AUTOPILOT_ON_SALE false).
+  ...(AUTOPILOT_ON_SALE ? [] : ["Never offer to run, launch or manage their ads for them, and never pitch a done-for-you plan: the owner posts the ads themselves."]),
   "Agency variants (audience agency) pitch speed across all their clients and the Agency plan, never claim we work with other agencies.",
   "Placeholders allowed: {business} (clean short name), {city}, {niche} (plural trade), {headline} (the gift ad's headline), {link}.",
 ].join(" ");

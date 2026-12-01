@@ -15,9 +15,9 @@ import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
 import { UNLOCK_PACK } from "@/lib/ads/billing-config";
-import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE } from "@/lib/ads/public-offer";
+import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE, AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
-import { autopilotOfferCopy } from "@/lib/ads/roofer-offer";
+import { autopilotOfferCopy, rooferDiyOfferCopy } from "@/lib/ads/roofer-offer";
 import { ROOFERS } from "@/lib/ads/trade";
 import { ADLIB_REPORT_PATH, type AdlibReport } from "@/lib/growth/adlib-report";
 import adlibSnapshot from "@/lib/growth/adlib-report-data.json";
@@ -30,11 +30,15 @@ import { absoluteUrl } from "@/lib/site";
 // same no-card terms as /free-ads; only the words and examples change. Static on purpose (publicly cacheable via the
 // next.config.ts marketing-pages rule). TradeCookie tags the visitor so sign-up records trade=roofers on the workspace.
 const NICHE = nichePage(ROOFERS) as NichePage;
+// Done for you (Growth Autopilot) only while it is on sale; otherwise the do-it-yourself plan, then the $9 unlock.
+const HERO = AUTOPILOT_SELLING
+  ? { title: "A steady flow of homeowners asking for roof quotes, without you running Facebook ads", sub: `Paste your website. See ${FREE_TRIAL_ADS} ads with your own logo and colors in minutes. Free, no card. Like them? We run them for you and email you the leads. You set one budget and read one email a week.` }
+  : { title: "Fresh Facebook ads for your roofing company, made from your website", sub: `Paste your website. See ${FREE_TRIAL_ADS} ads with your own logo and colors in minutes. Free, no card. Like them? Ozzy can make fresh ones every week for you to post.` };
 export const metadata: Metadata = {
   title: nicheTitle(NICHE),
   description: `For roofing company owners. Paste your website. Get ${FREE_TRIAL_ADS} Facebook ads for your roofing company in a few minutes. Free, no card.`,
   alternates: { canonical: "/free-ads/roofers" },
-  openGraph: { title: "A steady flow of homeowners asking for roof quotes, without you running Facebook ads", description: `${FREE_TRIAL_ADS} Facebook ads made from your roofing company's website. Free, no card.`, url: "/free-ads/roofers" },
+  openGraph: { title: HERO.title, description: `${FREE_TRIAL_ADS} Facebook ads made from your roofing company's website. Free, no card.`, url: "/free-ads/roofers" },
 };
 
 // Verbatim from Trustpilot (shared with Max's OK). Max runs an exterior lighting company, not a roofing company.
@@ -63,7 +67,7 @@ const STEPS = [
 const FAQ = [
   { q: "Is it free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You pay only if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
   ...NICHE.faq,
-  { q: "Do I have to sign up for anything after?", a: "No. The free ads are yours either way. Want Ozzy's team to run them for you? That's a separate monthly plan. You can pick it later." },
+  { q: "Do I have to sign up for anything after?", a: AUTOPILOT_SELLING ? "No. The free ads are yours either way. Want Ozzy's team to run them for you? That's a separate monthly plan. You can pick it later." : "No. The free ads are yours either way. Want fresh ones every week? That's a separate monthly plan, and you post the ads yourself. You can pick it later." },
 ];
 
 const TRUST = ["No card needed", "Ready in minutes", "One free pack per business"];
@@ -101,6 +105,31 @@ function MaxQuote() {
   );
 }
 
+/** After the free ads, while Growth Autopilot is not for sale: the Ad Department launch offer, then the $9 unlock. */
+function DiyNext() {
+  const diy = rooferDiyOfferCopy();
+  return (
+    <section className="mx-auto max-w-3xl px-4 pb-14 sm:px-6" aria-labelledby="next-title">
+      <p className="text-sm font-semibold uppercase tracking-[0.1em] text-[var(--studio-gold)]">After your free ads</p>
+      <h2 id="next-title" className="font-display mt-2 text-3xl font-medium tracking-[-0.02em] sm:text-4xl">{diy.title}</h2>
+      <p className="mt-2 text-lg text-foreground/90">{diy.intro} You see this offer once your ads are ready. Nothing to decide today.</p>
+      <div className="mt-6 rounded-2xl border border-[var(--studio-gold)]/50 bg-white/[0.04] p-5 sm:p-6">
+        <ul className="space-y-3">
+          {diy.features.map((f) => (
+            <li key={f} className="flex items-start gap-3 text-base sm:text-lg"><Check aria-hidden className="mt-1 size-5 shrink-0 text-[var(--studio-gold)]" />{f}</li>
+          ))}
+        </ul>
+        <div className="mt-5 border-t border-border pt-5">
+          <p className="text-2xl font-semibold text-[var(--studio-gold)]">{diy.price}</p>
+          <p className="mt-1 text-base text-foreground/80">{diy.priceNote}</p>
+          <p className="mt-3 flex items-start gap-2 text-base text-foreground/90"><ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--studio-gold)]" />{diy.guarantee}</p>
+          <p className="mt-3 text-base text-foreground/80">{diy.unlock}</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function FreeAdsRoofersPage() {
   const offer = autopilotOfferCopy();
   return (
@@ -116,10 +145,10 @@ export default function FreeAdsRoofersPage() {
             For roofing company owners
           </p>
           <h1 id="offer-title" className="font-display mt-3 text-balance text-[2.4rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-6xl">
-            A steady flow of homeowners asking for roof quotes, without you running Facebook ads.
+            {HERO.title}.
           </h1>
           <p className="mt-3 max-w-xl text-pretty text-lg text-foreground/90 sm:text-xl">
-            Paste your website. See {FREE_TRIAL_ADS} ads with your own logo and colors in minutes. Free, no card. Like them? We run them for you and email you the leads. You set one budget and read one email a week.
+            {HERO.sub}
           </p>
           <div id="start" className="mt-5 flex w-full justify-center"><Cta id="hero" /></div>
           <p className="mt-6 max-w-2xl text-pretty text-left text-lg leading-relaxed text-foreground/90 sm:text-center">
@@ -161,7 +190,7 @@ export default function FreeAdsRoofersPage() {
           </ol>
         </section>
 
-        <section className="mx-auto max-w-3xl px-4 pb-14 sm:px-6" aria-labelledby="next-title">
+        {AUTOPILOT_SELLING ? <section className="mx-auto max-w-3xl px-4 pb-14 sm:px-6" aria-labelledby="next-title">
           <p className="text-sm font-semibold uppercase tracking-[0.1em] text-[var(--studio-gold)]">After your free ads</p>
           <h2 id="next-title" className="font-display mt-2 text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Want us to run these ads and send you the leads?</h2>
           <p className="mt-2 text-lg text-foreground/90">We run them on Facebook and Instagram. We set it up with you, step by step. We pause the ads that waste money. You see this founding offer for roofing companies once your ads are ready. Nothing to decide today.</p>
@@ -178,7 +207,7 @@ export default function FreeAdsRoofersPage() {
               <p className="mt-3 flex items-start gap-2 text-base text-foreground/90"><ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--studio-gold)]" />{AUTOPILOT_GUARANTEE_LINE} You set a hard monthly limit and see what you spent every week.</p>
             </div>
           </div>
-        </section>
+        </section> : <DiyNext />}
 
         <NicheFaqBlock faq={FAQ} />
         <NicheHowMade page={NICHE} data={DATA} />
@@ -186,7 +215,7 @@ export default function FreeAdsRoofersPage() {
         <section className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-24 text-center sm:px-6" aria-labelledby="close-title">
           <h2 id="close-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">See your roofing ads before you spend a cent</h2>
           <div id="start-bottom" className="mt-6 flex w-full justify-center"><Cta id="bottom" /></div>
-          <p className="mt-6 text-lg text-foreground/90">Want Ozzy to run them for you? The founding offer for roofing companies opens once your ads are ready.</p>
+          <p className="mt-6 text-lg text-foreground/90">{AUTOPILOT_SELLING ? "Want Ozzy to run them for you? The founding offer for roofing companies opens once your ads are ready." : `Want fresh ones every week? The ${rooferDiyOfferCopy().price} opens once your ads are ready.`}</p>
           <p className="mt-4 text-base text-foreground/80">See more <Link href="/ad-examples/roofers" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">roofing ad examples</Link> or our <Link href="/pricing" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">plans</Link>.</p>
         </section>
       </main>

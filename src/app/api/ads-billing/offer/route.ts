@@ -4,7 +4,7 @@ import { z } from "zod";
 import { trackAdsEvent } from "@/lib/ads/events";
 import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
 import { getLaunchOfferState } from "@/lib/ads/launch-offer";
-import { AUTOPILOT_LAUNCH, getPlan, offerCouponId, priceIdFor, UNLOCK_PACK } from "@/lib/ads/billing-config";
+import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, getPlan, offerCouponId, priceIdFor, UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { getBfcmState } from "@/lib/ads/bfcm-server";
 import { AUTOPILOT_PLAN_KEY, autopilotForSale, usesAutopilotOffer } from "@/lib/ads/roofer-offer";
 import { workspaceTrade } from "@/lib/ads/trade-server";
@@ -19,13 +19,14 @@ export async function GET() {
     const state = await getLaunchOfferState(ws.id);
     const eligible = !isPaidWorkspace(ws) && !ws.suspendedAt;
     // Trade workspaces (roofers) lead with Growth Autopilot when it can be bought (src/lib/ads/roofer-offer.ts).
+    // Paused (AUTOPILOT_ON_SALE false): both Autopilot flags stay false, so every trade gets the Ad Department offer.
     const trade = await workspaceTrade(ws.id);
     const autopilotPlan = getPlan(AUTOPILOT_PLAN_KEY);
-    const sellable = eligible && usesAutopilotOffer(trade) && autopilotForSale() && Boolean(autopilotPlan && priceIdFor(autopilotPlan));
+    const sellable = AUTOPILOT_ON_SALE && eligible && usesAutopilotOffer(trade) && autopilotForSale() && Boolean(autopilotPlan && priceIdFor(autopilotPlan));
     const spotsLeft = sellable ? await foundingSpotsLeft(prisma).catch(() => null) : null;
     const autopilot = sellable && spotsLeft !== 0;
     // Growth Autopilot first month ($97): finished free pack, 7 days, once, founding spot free, price + coupon configured.
-    const launchState = eligible ? await getAutopilotLaunchState(ws.id) : null;
+    const launchState = AUTOPILOT_ON_SALE && eligible ? await getAutopilotLaunchState(ws.id) : null;
     const launchConfigured = Boolean(priceIdFor(AUTOPILOT_LAUNCH) && offerCouponId(AUTOPILOT_LAUNCH));
     const launchSpots = launchState?.open && launchConfigured ? await foundingSpotsLeft(prisma).catch(() => null) : null;
     const autopilotLaunch = Boolean(launchState?.open && launchConfigured && launchSpots !== 0);

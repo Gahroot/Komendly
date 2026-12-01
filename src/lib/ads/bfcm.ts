@@ -5,7 +5,7 @@
 // What it is: the $9 unlock with a stacked credit bonus (the fast first payment), then annual prepay for the two
 // monthly plans at a BFCM-only price with bonus credits (pulls cash forward). Plans, credits and refunds go through
 // the normal ads webhook (src/lib/ads/billing-webhook.ts), idempotent per checkout session / invoice.
-import { BFCM_ANNUAL_PRICES, getPlan, UNLOCK_PACK, type AdsTopupPack, type PromoAnnualPrice } from "./billing-config";
+import { AUTOPILOT_ON_SALE, BFCM_ANNUAL_PRICES, getPlan, UNLOCK_PACK, type AdsTopupPack, type PromoAnnualPrice } from "./billing-config";
 
 export const BFCM_PROMO = "bfcm";
 /** Fri 27 Nov 2026 (Black Friday) 00:00 PT: live as soon as it deploys. */
@@ -89,10 +89,21 @@ export function bfcmAnnualViews(): BfcmAnnualView[] {
   });
 }
 
+/** Can this BFCM annual plan be offered? Growth Autopilot only while it is on sale (AUTOPILOT_ON_SALE). */
+export function bfcmAnnualPlanForSale(plan: string, onSale: boolean = AUTOPILOT_ON_SALE): boolean {
+  return plan !== "autopilot" || onSale;
+}
+
+/** The annual offers that may be shown and sold right now (Growth Autopilot's only while it is on sale). */
+export function bfcmAnnualViewsForSale(onSale: boolean = AUTOPILOT_ON_SALE): BfcmAnnualView[] {
+  return bfcmAnnualViews().filter((v) => bfcmAnnualPlanForSale(v.plan, onSale));
+}
+
 /** One line for the pricing pages. */
-export function bfcmPricingLine(): string {
-  const [dept, auto] = bfcmAnnualViews();
-  if (!dept || !auto) return "";
+export function bfcmPricingLine(onSale: boolean = AUTOPILOT_ON_SALE): string {
+  const [dept, auto] = bfcmAnnualViewsForSale(onSale);
+  if (!dept) return "";
+  if (!auto) return `Pay for a year and keep the difference: ${dept.name} ${dept.price}/year (12 monthly payments: ${dept.twelveMonthly}). Bonus credits included.`;
   return `Pay for a year and keep the difference: ${dept.name} ${dept.price}/year (12 monthly payments: ${dept.twelveMonthly}), ${auto.name} ${auto.price}/year (${auto.twelveMonthly}). Bonus credits included.`;
 }
 

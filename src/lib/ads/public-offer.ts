@@ -4,16 +4,20 @@
 // Flagship offer (prd.md §1-§4, split 2026-11-22): hire Ozzy's AI Marketing Team = Growth Autopilot (done for you,
 // founding price, 10 founding spots). Ozzy Ad Department is the do-it-yourself plan (fresh ads every week + a coach;
 // the owner posts them). Every claim here is work the product really does; never promise lead numbers, sales or ROI.
-import { annualPriceCents, AUTOPILOT_FIRST_MONTH_CENTS, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_LAUNCH, AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, planDisplayName, PLANS_FOR_SALE, UNLOCK_PACK, type AdsPlanTier } from "./billing-config";
+import { annualPriceCents, AUTOPILOT_ON_SALE, AUTOPILOT_FIRST_MONTH_CENTS, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_LAUNCH, AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, planDisplayName, PLANS_FOR_SALE, UNLOCK_PACK, type AdsPlanTier } from "./billing-config";
 export { AUTOPILOT_FIRST_MONTH_CENTS };
 import { FREE_TRIAL_ADS, REFERRED_FREE_TRIAL_ADS } from "./bonus-access";
 
 const usd = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
 /** The plan the public pages lead with (autopilot: Growth Autopilot, sold as Ozzy's AI Marketing Team). */
-export const HERO_PLAN: AdsPlanTier = PLANS_FOR_SALE.find((p) => p.recommended) ?? getPlan("autopilot")!;
+export const HERO_PLAN: AdsPlanTier = getPlan("autopilot")!;
 /** The do-it-yourself plan (ad_department: Ozzy Ad Department), sold with the $97 first-month launch offer. */
 export const DIY_PLAN: AdsPlanTier = getPlan(LAUNCH_QUARTER.plan)!;
+/** Is Growth Autopilot (HERO_PLAN) for sale right now? Paused 1 Dec 2026 (billing-config AUTOPILOT_ON_SALE). */
+export const AUTOPILOT_SELLING: boolean = AUTOPILOT_ON_SALE;
+/** The plan public pages lead with: Growth Autopilot while it's on sale, otherwise Ozzy Ad Department. */
+export const LEAD_PLAN: AdsPlanTier = AUTOPILOT_ON_SALE ? HERO_PLAN : DIY_PLAN;
 
 /** The headline promise (prd.md §1). */
 export const HERO_HEADLINE = "Local businesses: get a steady flow of customers asking for quotes while we run your Facebook ads";

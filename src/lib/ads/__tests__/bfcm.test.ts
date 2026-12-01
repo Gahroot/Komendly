@@ -60,3 +60,14 @@ describe("BFCM prices and plan mapping", () => {
     expect(bfcmAnnualBonusFor({ promo: "bfcm" }, "subscription_create", true, 0)).toBe(0);
   });
 });
+
+describe("BFCM annual offers while Growth Autopilot is paused", () => {
+  it("never offers the annual Growth Autopilot price (default switch is off)", async () => {
+    const { bfcmAnnualViewsForSale, bfcmAnnualPlanForSale, bfcmPricingLine } = await import("@/lib/ads/bfcm");
+    expect(bfcmAnnualPlanForSale("autopilot")).toBe(false);
+    expect(bfcmAnnualPlanForSale("ad_department")).toBe(true);
+    expect(bfcmAnnualViewsForSale().map((v) => v.plan)).toEqual(["ad_department"]);
+    expect(bfcmPricingLine()).not.toMatch(/Autopilot/);
+    expect(bfcmAnnualViewsForSale(true).map((v) => v.plan)).toEqual(["ad_department", "autopilot"]);
+  });
+});

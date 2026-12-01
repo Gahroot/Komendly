@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getCurrentUser } from "@/lib/auth";
-import { AD_DEPARTMENT_STACK, AUTOPILOT_STACK, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_REGULAR_PRICE_CENTS, ADS_GUARANTEE, ADS_PLANS, ADS_TOPUPS, PLAN_USAGE_NOTE, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerCouponId, offerFirstPaymentCents, stackTotalUsd, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualCredits, annualPriceCents, annualPriceIdFor, getPlan, priceIdFor, UNLOCK_PACK, unlockPackCouponId, planUsageLine } from "@/lib/ads/billing-config";
+import { AD_DEPARTMENT_STACK, AUTOPILOT_ON_SALE, AUTOPILOT_STACK, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_REGULAR_PRICE_CENTS, ADS_GUARANTEE, ADS_PLANS, ADS_TOPUPS, PLAN_USAGE_NOTE, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerCouponId, offerFirstPaymentCents, stackTotalUsd, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualCredits, annualPriceCents, annualPriceIdFor, getPlan, priceIdFor, UNLOCK_PACK, unlockPackCouponId, planUsageLine } from "@/lib/ads/billing-config";
 import { UsageBar } from "@/components/ads/usage-bar";
 import { canBuyUnlimitedWeek, UNLIMITED_WEEK, UNLIMITED_WEEK_LINE, unlimitedPassActive, usageMeter } from "@/lib/ads/billing-config";
 import { isBonusUnlocked } from "@/lib/ads/bonus-unlock";
@@ -88,7 +88,8 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   // plan still sees their own plan card.
   // Monthly-only plans (Growth Autopilot) are left out of the yearly view.
   const shownPlans = ADS_PLANS.filter((p) => (!p.hiddenForNewBuyers || (paid && ws.adsPlan === p.key)) && !(yearly && !p.annualPriceEnv));
-  const autopilotSpots = await foundingSpotsLeft(prisma);
+  // Growth Autopilot founding spots matter only while it is on sale (AUTOPILOT_ON_SALE); its card is hidden from new buyers otherwise.
+  const autopilotSpots = AUTOPILOT_ON_SALE ? await foundingSpotsLeft(prisma) : 0;
   const autopilotFull = autopilotSpots <= 0;
   const onDepartment = paid && Boolean(plan?.weeklyDrop);
   // Open launch offers ($97 first months) come first on billing, and first of all after a canceled Checkout.
@@ -231,7 +232,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
               return (
                 <Card key={p.key} className={current || (!paid && p.recommended) ? "glow-primary border-2 border-primary md:-my-2" : undefined}>
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2">{p.name}{current ? <Badge>current</Badge> : !paid && p.recommended && <Badge>{p.key === "autopilot" ? "Founding · done for you" : p.usageMultiple ? `Founding · ${p.usageMultiple}x` : "Recommended"}</Badge>}</CardTitle>
+                    <CardTitle className="flex items-center gap-2">{p.name}{current ? <Badge>current</Badge> : !paid && p.recommended && <Badge>{p.key === "autopilot" ? "Founding · done for you" : p.usageMultiple ? `Do it yourself · ${p.usageMultiple}x` : "Recommended"}</Badge>}</CardTitle>
                     <CardDescription>
                       {yearly ? (
                         <><span className="text-3xl font-semibold text-foreground">{formatCents(annualPriceCents(p))}</span> / year

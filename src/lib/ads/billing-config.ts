@@ -57,6 +57,14 @@ export const AD_DEPARTMENT_USAGE_MULTIPLE = 20;
 export const AGENCY_USAGE_MULTIPLE = 50;
 /** Founding offer: Growth and Scale are hidden from new buyers while it runs. */
 export const FOUNDING_OFFER_ACTIVE = true;
+/**
+ * THE switch for Growth Autopilot (done for you). Founder decision 1 Dec 2026: paused for new buyers; every public
+ * page, checkout, email and AI fact leads with Ozzy Ad Department (do it yourself) instead. Not deleted: set this to
+ * true to sell it again (once the software runs it with no human step). Existing Autopilot subscribers are unaffected.
+ * ADS_AUTOPILOT_ON_SALE_TEST=1 exists ONLY so the on-sale code paths keep their tests (set it with vi.hoisted before
+ * imports); never set it on Vercel or Railway (client bundles would still see false).
+ */
+export const AUTOPILOT_ON_SALE: boolean = false || (typeof process !== "undefined" && process.env?.ADS_AUTOPILOT_ON_SALE_TEST === "1");
 /** One plain line on what the hero plan's usage means (no credit count). */
 export const PLAN_USAGE_NOTE = `${AD_DEPARTMENT_USAGE_MULTIPLE}x the usage of Starter: far more ads and Studio videos than most businesses ever make.`;
 /** Ozzy Ad Department terms. "Founding" is reserved for the 10 Growth Autopilot spots, so it never appears here. */
@@ -147,6 +155,7 @@ export const ADS_PLANS: readonly AdsPlanTier[] = [
     priceEnv: "STRIPE_ADS_AD_DEPARTMENT_PRICE_ID",
     annualPriceEnv: "STRIPE_ADS_AD_DEPARTMENT_ANNUAL_PRICE_ID",
     giftsPerMonth: 1,
+    recommended: !AUTOPILOT_ON_SALE,
     weeklyDrop: true,
     highlights: [
       "Fresh ads made from your website every week (and a short video), ready for you to post",
@@ -167,7 +176,8 @@ export const ADS_PLANS: readonly AdsPlanTier[] = [
     usageMultiple: AD_DEPARTMENT_USAGE_MULTIPLE,
     priceEnv: "STRIPE_ADS_AUTOPILOT_PRICE_ID",
     giftsPerMonth: 1,
-    recommended: true,
+    recommended: AUTOPILOT_ON_SALE,
+    hiddenForNewBuyers: !AUTOPILOT_ON_SALE,
     weeklyDrop: true,
     highlights: [
       "Fresh ads every week, launched for you as Facebook and Instagram lead ads in your own Meta account",

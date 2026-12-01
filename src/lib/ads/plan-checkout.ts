@@ -1,6 +1,6 @@
 // Pricing-page "Choose <plan>" -> billing page that opens Stripe for that plan (no second plan pick), plus the pieces
 // every ads Checkout shares (return URLs, saved-card options, launch-offer terms, the billing launch-offer slot). Pure.
-import { AUTOPILOT_LAUNCH, getPlan, isPlanForSale, LAUNCH_QUARTER, offerFirstPaymentCents, UNLOCK_PACK, type AdsLaunchOffer } from "./billing-config";
+import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, getPlan, isPlanForSale, LAUNCH_QUARTER, offerFirstPaymentCents, UNLOCK_PACK, type AdsLaunchOffer } from "./billing-config";
 import { checkoutTerms } from "./public-offer";
 import { hiresTeam } from "./team/rules";
 
@@ -65,7 +65,8 @@ export interface BillingLaunchOffer { offer: AdsLaunchOffer; expiresAt: Date | n
 
 /**
  * The launch offers billing shows first (and sells): open, buyable, not paid/suspended. The one just declined in
- * Stripe comes first, then the one that ends soonest.
+ * Stripe comes first, then the one that ends soonest. The Growth Autopilot first month only while it is on sale
+ * (`autopilotOnSale`, default the AUTOPILOT_ON_SALE switch).
  */
 export function billingLaunchOffers(i: {
   department: OfferWindow;
@@ -76,6 +77,7 @@ export function billingLaunchOffers(i: {
   configured: boolean;
   declined?: string | null;
   buyable: (offer: AdsLaunchOffer) => boolean;
+  autopilotOnSale?: boolean;
 }): BillingLaunchOffer[] {
   if (i.paid || i.suspended || !i.configured) return [];
   const list: BillingLaunchOffer[] = [];
@@ -83,7 +85,7 @@ export function billingLaunchOffers(i: {
     if (w.open && i.buyable(offer)) list.push({ offer, expiresAt: w.expiresAt, declined: i.declined === offer.key || i.declined === offer.plan });
   };
   add(LAUNCH_QUARTER, i.department);
-  if (i.autopilotSpotsLeft > 0) add(AUTOPILOT_LAUNCH, i.autopilot);
+  if ((i.autopilotOnSale ?? AUTOPILOT_ON_SALE) && i.autopilotSpotsLeft > 0) add(AUTOPILOT_LAUNCH, i.autopilot);
   const end = (o: BillingLaunchOffer) => o.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY;
   return list.sort((a, b) => Number(b.declined) - Number(a.declined) || end(a) - end(b));
 }

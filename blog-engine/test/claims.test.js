@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { claimsLint } from '../src/claims.js';
-import { parseBillingConfig, buildKnowledge, loadKnowledge, runtimeKnowledge } from '../src/knowledge.js';
+import { parseAutopilotOnSale, parseBillingConfig, buildKnowledge, loadKnowledge, runtimeKnowledge } from '../src/knowledge.js';
 import { goodPost } from './fixtures.js';
 
 const fixture = readFileSync(new URL('./fixtures/billing-config.ts', import.meta.url), 'utf8');
@@ -46,7 +46,30 @@ test('claims lint blocks the hard-rule regressions: one-click publishing, Growth
   const k = loadKnowledge();
   const lint = (body) => claimsLint(goodPost({ body }), { knowledge: k }).join('\n');
   assert.match(lint('Komendly offers one-click publish to Meta on Growth and Scale plans.'), /never claim one-click publishing/);
-  assert.match(lint('Komendly offers one-click publish to Meta on Growth and Scale plans.'), /Growth Autopilot/);
+  assert.match(lint('Komendly offers one-click publish to Meta on Growth and Scale plans.'), /Growth and Scale/);
   assert.match(lint('Komendly free trial: email verification is required.'), /email verification is not required/);
-  assert.doesNotMatch(lint('Komendly does not offer one-click publishing; Meta publishing is set up with you on Growth Autopilot.'), /one-click/);
+  assert.doesNotMatch(lint('Komendly does not offer one-click publishing; Meta publishing is set up with you on Growth Autopilot.'), /never claim one-click/);
+});
+
+test('Growth Autopilot paused (1 Dec 2026): knowledge drops it, the lint blocks done-for-you, one switch brings it back', async () => {
+  assert.equal(parseAutopilotOnSale('export const AUTOPILOT_ON_SALE: boolean = false || (x === "1");'), false);
+  assert.equal(parseAutopilotOnSale('export const AUTOPILOT_ON_SALE: boolean = true;'), true);
+  assert.equal(parseAutopilotOnSale(fixture), null);
+  const paused = loadKnowledge();
+  assert.equal(paused.autopilotOnSale, false);
+  assert.doesNotMatch(paused.text, /Lead paid plan \(done for you\)|\[autopilot-/);
+  assert.match(paused.text, /paused for new buyers/);
+  assert.ok(!paused.plans.some((p) => p.name === 'Growth Autopilot'));
+  const lint = (body, k = paused) => claimsLint(goodPost({ body }), { knowledge: k }).join('\n');
+  assert.match(lint('Komendly costs $297 a month.'), /Komendly price \$297/);
+  assert.match(lint("Hire Ozzy's AI Marketing Team and we run your ads."), /Growth Autopilot \(done for you\) is paused/);
+  assert.match(lint('Komendly will run your ads for you.'), /is paused/);
+  assert.equal(lint('Ozzy Ad Department makes fresh ads from your website every week; you post them yourself.'), '');
+  const onSale = buildKnowledge(file, null, true);
+  assert.match(onSale.text, /Lead paid plan \(done for you\)/);
+  assert.doesNotMatch(onSale.text, /paused for new buyers/);
+  assert.ok(onSale.plans.some((p) => p.name === 'Growth Autopilot'));
+  assert.doesNotMatch(lint("Hire Ozzy's AI Marketing Team and we run your ads.", onSale), /is paused/);
+  const gh = async () => ({ content: Buffer.from('export const AUTOPILOT_ON_SALE: boolean = true;\n' + fixture).toString('base64') });
+  assert.equal((await runtimeKnowledge({ GITHUB_TOKEN: 't' }, gh)).autopilotOnSale, true);
 });

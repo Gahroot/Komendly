@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { checkOutboundEmail, cleanBusinessName, hasBannedClaim, NOLAN_SIGNOFF, renderTemplate, unsubscribeHeaders, unsubscribeLink, claimLink, type OutboundCopyContext, type OutboundEmail } from "../../src/lib/ads/outbound/copy";
 import { canSendNow, DEFAULT_DOMAIN_DAILY_CAP, inBusinessHours, isStopped, isSuppressed, sendDayStart, sendGapMs, type MailboxEnv } from "../../src/lib/ads/outbound/policy";
-import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, PUBLIC_OFFER } from "../../src/lib/ads/public-offer";
+import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_SELLING, DIY_PRICE_LINE, PUBLIC_OFFER } from "../../src/lib/ads/public-offer";
 import type { Db } from "./db";
 import { errMsg, log } from "./log";
 import type { StoredMailbox } from "./mailboxes";
@@ -52,10 +52,26 @@ export function hotFollowupEnv(env: NodeJS.ProcessEnv = process.env): { enabled:
 // ---------------------------------------------------------------------------
 // Copy: one fixed template, only the facts public-offer.ts exports.
 
-/** The offer prices as the public file states them (so the copy guard can exempt exactly these). */
-export const OFFER_PRICES: string[] = AUTOPILOT_FIRST_MONTH_LINE.match(/\$\d[\d,]*(?:\.\d+)?/g) ?? [];
+// Growth Autopilot (done for you) is paused for new buyers (1 Dec 2026, AUTOPILOT_SELLING false): the note then offers
+// Ozzy Ad Department (do it yourself, they post the ads) and never offers to run their ads. Flip the switch to restore.
 
-export const HOT_FOLLOWUP_TEMPLATE = [
+/** The offer prices as the public file states them (so the copy guard can exempt exactly these). */
+export const OFFER_PRICES: string[] = (AUTOPILOT_SELLING ? AUTOPILOT_FIRST_MONTH_LINE : DIY_PRICE_LINE).match(/\$\d[\d,]*(?:\.\d+)?/g) ?? [];
+
+/** While Growth Autopilot is paused: the free pack, then Ozzy Ad Department; one ask. */
+const PAUSED_TEMPLATE = [
+  "Thanks for taking a look at the ad I made for {business}.",
+  "",
+  `Your gift link has ${PUBLIC_OFFER.freeAds} free ads, no card needed: {link}`,
+  "",
+  `If you'd like fresh ads every week after that, ${PUBLIC_OFFER.diyName} makes new ones from your website each week, plus a short video, and Ozzy Ad Coach tells you what's working. You post them yourself. ${DIY_PRICE_LINE} (the first-month price if you start within ${PUBLIC_OFFER.launchWindowHours} hours of your free ads). Cancel anytime.`,
+  "",
+  "Any questions? Just reply and I'll answer myself.",
+  "",
+  NOLAN_SIGNOFF,
+].join("\n");
+
+const ON_SALE_TEMPLATE = [
   "Thanks for taking a look at the ad I made for {business}.",
   "",
   `If you'd like us to run the ads for you, our done-for-you option is ${AUTOPILOT_FIRST_MONTH_LINE} (founding price, ${PUBLIC_OFFER.foundingSpots} spots). ${AUTOPILOT_GUARANTEE_LINE}`,
@@ -66,6 +82,8 @@ export const HOT_FOLLOWUP_TEMPLATE = [
   "",
   NOLAN_SIGNOFF,
 ].join("\n");
+
+export const HOT_FOLLOWUP_TEMPLATE = AUTOPILOT_SELLING ? ON_SALE_TEMPLATE : PAUSED_TEMPLATE;
 
 export interface HotCopyContext {
   businessName: string;
