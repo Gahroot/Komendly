@@ -192,3 +192,22 @@ describe("fresh capture and image relays", () => {
     expect(imageRelays("data:image/png;base64,xx")).toEqual([]);
   });
 });
+
+describe("relays on the live crawl path", () => {
+  it("a walled image URL (challenge HTML instead of the image) is fetched through a relay", async () => {
+    const { downloadImages } = await import("../src/jobs/extract/crawl");
+    const photo = await png(1200, 800);
+    const SRC = "https://maxteriorslighting.com/wp-content/uploads/2025/09/christmas-1536x1024.jpg";
+    const tried: string[] = [];
+    const fetch = async (u: string) => {
+      tried.push(u);
+      if (u === SRC) return { status: 202, contentType: "text/html", body: Buffer.from("<html>wall</html>") };
+      if (u.startsWith("https://i0.wp.com/")) return { status: 200, contentType: "image/jpeg", body: photo };
+      return { status: 404, contentType: "text/html", body: Buffer.from("") };
+    };
+    const out = await downloadImages([{ src: SRC, w: 1536, h: 1024, alt: "" }], DEFAULT_LIMITS, Date.now() + 10_000, undefined, { fetch: fetch as never, concurrency: 1 });
+    expect(out[0]?.width).toBe(1200);
+    expect(out[0]?.fetchedFrom).toBe("https://i0.wp.com/maxteriorslighting.com/wp-content/uploads/2025/09/christmas-1536x1024.jpg");
+    expect(tried[0]).toBe(SRC); // the site itself first
+  });
+});

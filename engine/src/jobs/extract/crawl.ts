@@ -2,7 +2,7 @@
 // SSRF guard (route interception; redirects are fetched hop by hop with maxRedirects 0).
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
 import { assertPublicUrl, BlockedUrlError, safeFetch, UA, type Resolver } from "../../net/ssrf";
-import { crawlFromArchive, type ArchiveDeps } from "./archive";
+import { crawlFromArchive, imageRelays, type ArchiveDeps } from "./archive";
 import { isChallengeUrl } from "../../../../src/lib/ads/brand-freshness";
 
 export interface CrawledPage {
@@ -12,6 +12,22 @@ export interface CrawledPage {
   og: Record<string, string>;
   text: string;
   screenshot?: Buffer; // jpeg
+}
+
+/**
+ * An image from the site, or through a public image relay when the site's wall answers our IP with a challenge page
+ * instead of the image (the page itself may still have been read by the browser).
+ */
+export async function fetchImageOrRelay(src: string, opts: { maxBytes: number; timeoutMs?: number }): Promise<{ status: number; contentType: string; body: Buffer; from: string } | null> {
+  for (const u of [src, ...imageRelays(src)]) {
+    try {
+      const f = await safeFetch(u, opts);
+      if (f.status === 200 && f.contentType.startsWith("image/")) return { status: f.status, contentType: f.contentType, body: f.body, from: u };
+    } catch {
+      /* next */
+    }
+  }
+  return null;
 }
 
 /** An image to download: `via` lists the URLs to try in order (an archived copy, then the site), default [src]. */
@@ -498,9 +514,9 @@ async function crawlWithFetch(url: string, limits: CrawlLimits, signal?: AbortSi
   // Header logo images first (the same wordmark on most pages), then apple-touch/icon, then og:image.
   for (const src of [...logoCands.slice(0, 3), ...h.icons.filter((i) => /apple-touch|\.svg|\.png/i.test(i)), h.page.og["og:image"] ?? ""].filter(Boolean)) {
     try {
-      const f = await safeFetch(src, { maxBytes: 2_000_000, timeoutMs: 8_000 });
-      if (f.status === 200 && f.contentType.startsWith("image/")) {
-        logo = { sourceUrl: src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png" };
+      const f = await fetchImageOrRelay(src, { maxBytes: 2_000_000, timeoutMs: 8_000 });
+      if (f) {
+        logo = { sourceUrl: src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png", ...(f.from !== src ? { fetchedFrom: f.from } : {}) };
         break;
       }
     } catch {
@@ -619,7 +635,7 @@ export async function downloadImages(
           // First URL that answers with an image wins (an archived copy, then the site itself).
           let f: { status: number; contentType: string; body: Buffer } | null = null;
           let from = c.src;
-          for (const u of c.via?.length ? c.via : [c.src]) {
+          for (const u of c.via?.length ? c.via : [c.src, ...imageRelays(c.src)]) {
             const r = await get(u, limits.maxImageBytes, signal).catch(() => null);
             if (r && r.status === 200 && /^image\/(png|jpe?g|webp|gif|avif)/.test(r.contentType)) {
               f = r;
@@ -759,9 +775,9 @@ async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, 
         break;
       }
       try {
-        const f = await safeFetch(c.src, { maxBytes: 2_000_000 });
-        if (f.status === 200 && f.contentType.startsWith("image/")) {
-          logo = { sourceUrl: c.src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png" };
+        const f = await fetchImageOrRelay(c.src, { maxBytes: 2_000_000 });
+        if (f) {
+          logo = { sourceUrl: c.src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png", ...(f.from !== c.src ? { fetchedFrom: f.from } : {}) };
           break;
         }
       } catch {
@@ -772,9 +788,9 @@ async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, 
       const fallbacks = [...brand.icons.filter((i) => /apple-touch|\.svg|\.png/i.test(i)), home.info.og["og:image"] ?? ""].filter(Boolean);
       for (const src of fallbacks) {
         try {
-          const f = await safeFetch(src, { maxBytes: 2_000_000 });
-          if (f.status === 200 && f.contentType.startsWith("image/")) {
-            logo = { sourceUrl: src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png" };
+          const f = await fetchImageOrRelay(src, { maxBytes: 2_000_000 });
+          if (f) {
+            logo = { sourceUrl: src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png", ...(f.from !== src ? { fetchedFrom: f.from } : {}) };
             break;
           }
         } catch {
