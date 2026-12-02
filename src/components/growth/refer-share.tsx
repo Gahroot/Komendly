@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Sparkles } from "lucide-react";
+import { useShopifyBilling } from "@/components/shopify/billing-context";
 import { LinkShare } from "./link-share";
 
 /** Your link + a big Copy button + the phone's Share button. The message that gets sent is unchanged. */
@@ -14,6 +15,9 @@ export function ReferShare({ link }: { link: string }) {
 /** Free month of Starter: Stripe Checkout with a 30-day trial (card required). */
 export function ClaimFreeMonthButton() {
   const [busy, setBusy] = useState(false);
+  const shopify = useShopifyBilling();
+  // Billed by Shopify: no Stripe checkout; the plan is handled in the Shopify admin.
+  if (shopify) return <a href={shopify.adminUrl} target="_blank" rel="noopener noreferrer" data-shopify-billing className="spellbar__cta inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 font-semibold">Manage my plan in Shopify</a>;
   async function go() {
     setBusy(true);
     try {

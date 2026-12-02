@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 import { redirect } from "next/navigation";
 import { NextStepBanner } from "@/components/ads/next-step-banner";
 import { nextStepFor } from "@/lib/customer-intel/state-server";
@@ -28,6 +29,7 @@ export const dynamic = "force-dynamic";
 export default async function TeamPage({ searchParams }: { searchParams: Promise<{ checkout?: string; session_id?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect(`/ads/login?next=${encodeURIComponent("/ads/team")}`);
+  if (await shopifyBillingFor({ userId: user.id })) redirect("/ads/billing");
   const { checkout, session_id } = await searchParams;
   let access = await requireTeamAccess();
   // Fulfil the session here too (idempotent with the webhook) so the hire shows without waiting for Stripe.

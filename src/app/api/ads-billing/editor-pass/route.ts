@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { editorPassForSale } from "@/lib/ads/billing-config";
 import { adsErrorResponse, requireUser } from "@/lib/ads/workspace";
+import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,9 @@ export const dynamic = "force-dynamic";
  */
 export async function GET() {
   try {
-    await requireUser();
+    const user = await requireUser();
+    // Never for a Shopify-billed store (no Stripe purchase for it).
+    if (await shopifyBillingFor({ userId: user.id })) return NextResponse.json({ forSale: false }, { headers: { "Cache-Control": "no-store" } });
     return NextResponse.json({ forSale: editorPassForSale() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return adsErrorResponse(error);

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { EDITOR_PASS, EDITOR_PASS_PRICE_CENTS } from "@/lib/ads/billing-config";
 import { EDIT_PASS_DAYS } from "@/lib/ads/edit-contract";
+import { useShopifyBilling } from "@/components/shopify/billing-context";
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
@@ -14,6 +15,7 @@ const usd = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
  */
 export function EditPassOption({ runId, placement, canEdit = false, passForSale }: { runId?: string; placement: "unlock_pack_next" | "editor_paywall"; canEdit?: boolean; passForSale?: boolean }) {
   const [asked, setAsked] = useState(false);
+  const shopify = useShopifyBilling();
   useEffect(() => {
     if (passForSale !== undefined || canEdit) return;
     let live = true;
@@ -23,7 +25,7 @@ export function EditPassOption({ runId, placement, canEdit = false, passForSale 
       .catch(() => undefined);
     return () => { live = false; };
   }, [passForSale, canEdit]);
-  if (canEdit || !(passForSale ?? asked)) return null;
+  if (canEdit || shopify || !(passForSale ?? asked)) return null;
   return (
     <div className="space-y-2 rounded-xl border bg-background/60 p-3" data-testid="edit-pass-option">
       <p className="text-sm font-semibold">Want to change the words or colours first?</p>

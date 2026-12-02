@@ -2,10 +2,13 @@ import { NextResponse } from "next/server";
 import { appUrl, getAdsStripe } from "@/lib/ads/billing-stripe";
 import { prisma } from "@/lib/prisma";
 import { adsErrorResponse, getOrCreateWorkspace, requireUser } from "@/lib/ads/workspace";
+import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 
 export async function POST() {
   try {
     const user = await requireUser();
+    const shopifyBilled = await refuseIfShopifyBilled({ userId: user.id });
+    if (shopifyBilled) return shopifyBilled;
     const stripe = getAdsStripe();
     if (!stripe) return NextResponse.json({ error: "Billing is not configured yet.", code: "billing_not_configured" }, { status: 503 });
     const ws = await getOrCreateWorkspace(user);

@@ -6,7 +6,22 @@ import { ADS_TOPUPS, PLAN_USAGE_NOTE, getPlan, usageMeter, LAUNCH_QUARTER, LAUNC
 import { LQ_STUDIO_LINE } from "@/lib/studio/bridge";
 import { STUDIO_LAUNCH_OFFER } from "@/lib/hub/money-model";
 import type { StudioAccountView } from "@/lib/studio/thread";
+import { useShopifyBilling } from "@/components/shopify/billing-context";
 import { startCheckout } from "./api";
+
+/** Shopify-billed account: plans are chosen in the Shopify admin, never here (Shopify App Store rule 1.2.1). */
+function ShopifyPlanNote({ adminUrl, onClose }: { adminUrl: string; onClose?: () => void }) {
+  return (
+    <section className="studio-rise rounded-2xl border border-white/12 bg-[oklch(0.18_0.07_295/0.92)] p-4 sm:p-5" aria-label="Plans">
+      <h3 className="font-display text-xl text-[oklch(0.97_0.03_80)]">Your plan is handled by Shopify</h3>
+      <p className="mt-1 text-sm text-[oklch(0.84_0.03_80)]">Open Komendly in your Shopify admin to see or change your plan.</p>
+      <div className="mt-3 flex items-center gap-4">
+        <a href={adminUrl} target="_blank" rel="noopener noreferrer" data-shopify-billing className="studio-chip h-10 justify-center">Open my plans in Shopify</a>
+        {onClose && <button type="button" onClick={onClose} className="text-xs text-[oklch(0.8_0.03_290)] underline underline-offset-4">Close</button>}
+      </div>
+    </section>
+  );
+}
 
 function useCountdown(endsAt: string | null): string | null {
   const [now, setNow] = useState(() => Date.now());
@@ -47,6 +62,8 @@ function CheckoutButton({ body, label, primary, studioId }: { body: Record<strin
 /** The trial's Launch Quarter, shown in Studio INSTEAD of the Studio launch offer while its window is open (one offer at a time). */
 export function LaunchQuarterStudioCard({ endsAt, placement, studioId }: { endsAt: string | null; placement: string; studioId?: string }) {
   const left = useCountdown(endsAt);
+  const shopify = useShopifyBilling();
+  if (shopify) return <ShopifyPlanNote adminUrl={shopify.adminUrl} />;
   const plan = getPlan(LAUNCH_QUARTER.plan);
   const today = `$${(offerFirstPaymentCents(LAUNCH_QUARTER) / 100).toFixed(0)}`;
   const lines = [
@@ -77,7 +94,9 @@ export function LaunchQuarterStudioCard({ endsAt, placement, studioId }: { endsA
 /** Ozzy's 72h Studio launch offer (server-truth window from AdsWorkspace.studioOfferReadyAt). */
 export function LaunchOfferCard({ account, placement, studioId }: { account: StudioAccountView; placement: string; studioId?: string }) {
   const left = useCountdown(account.offer.endsAt);
+  const shopify = useShopifyBilling();
   const growth = getPlan(STUDIO_LAUNCH_OFFER.plan);
+  if (shopify) return <ShopifyPlanNote adminUrl={shopify.adminUrl} />;
   if (account.launchQuarter?.open) return <LaunchQuarterStudioCard endsAt={account.launchQuarter.endsAt} placement={placement} studioId={studioId} />;
   if (!account.offer.open || !growth) return null;
   return (
@@ -101,6 +120,8 @@ export function LaunchOfferCard({ account, placement, studioId }: { account: Stu
 
 /** 402 paywall: the launch offer if its window is open, else plans for sale (Starter, Ozzy Ad Department recommended) + a top-up. */
 export function PaywallCard({ account, neededCredits, onClose, studioId }: { account: StudioAccountView; neededCredits: number; onClose: () => void; studioId?: string }) {
+  const shopify = useShopifyBilling();
+  if (shopify) return <ShopifyPlanNote adminUrl={shopify.adminUrl} onClose={onClose} />;
   if (account.offer.open || account.launchQuarter?.open) {
     return (
       <div className="space-y-2">

@@ -241,3 +241,14 @@ describe("founder_note", () => {
     expect(founderFrom(undefined)).toBe("Nolan from Komendly <nolan@komendly.com>");
   });
 });
+
+describe("Shopify-billed accounts get no lifecycle email (App Store rule 1.2.1)", () => {
+  it("is suppressed for every kind, including the unlock emails", async () => {
+    const { suppressedFor, suppressedReason } = await import("../lifecycle/select");
+    const c = { userId: "u", email: "owner@acme-store.com", name: null, workspaceId: "w", adsSignup: true, signedUpAt: new Date(), emailVerifiedAt: new Date(), paid: false, unsubscribed: false, trialRunId: null, trialCompletedAt: null, readyAdCount: 0, sent: [], shopifyBilled: true } as unknown as Parameters<typeof suppressedReason>[0];
+    expect(suppressedReason(c)).toBe("shopify_billed");
+    expect(suppressedFor(c, "offer_24h")).toBe("shopify_billed");
+    expect(suppressedFor(c, "unlock_day3")).toBe("shopify_billed");
+    expect(suppressedReason({ ...c, shopifyBilled: false })).toBeNull();
+  });
+});

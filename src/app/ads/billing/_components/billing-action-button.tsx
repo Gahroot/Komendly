@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { track } from "@/lib/analytics/track";
+import { useShopifyBilling } from "@/components/shopify/billing-context";
 
 interface Props {
   endpoint: "/api/ads-billing/checkout" | "/api/ads-billing/portal";
@@ -33,20 +34,23 @@ async function startBilling(endpoint: Props["endpoint"], body: Props["body"]): P
  */
 export function AutoCheckout({ request, planName, firstMonth }: { request: { kind: "plan" | "offer"; key: string; interval?: "month" | "year"; placement?: "billing_offer" }; planName: string; firstMonth?: string }) {
   const started = useRef(false);
+  const shopify = useShopifyBilling();
   useEffect(() => {
-    if (started.current) return;
+    if (shopify || started.current) return;
     started.current = true;
     const url = new URL(window.location.href);
     url.searchParams.delete("plan");
     window.history.replaceState(null, "", url.pathname + url.search);
     void startBilling("/api/ads-billing/checkout", request).catch(() => toast.error("Couldn't open billing. Try again."));
-  }, [request]);
+  }, [request, shopify]);
+  if (shopify) return null;
   return <p role="status" className="rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm">Opening secure checkout for {planName}{firstMonth ? ` (${firstMonth} first month)` : ""}… If nothing happens, use the button below.</p>;
 }
 
 /** Starts Stripe Checkout / Customer Portal and redirects. */
 export function BillingActionButton({ endpoint, body, label, disabled, variant = "default", className }: Props) {
   const [busy, setBusy] = useState(false);
+  const shopify = useShopifyBilling();
   async function go() {
     setBusy(true);
     try {
@@ -54,6 +58,14 @@ export function BillingActionButton({ endpoint, body, label, disabled, variant =
     } finally {
       setBusy(false);
     }
+  }
+  // Shopify-billed account: nothing here can start a Stripe payment. The one action is "manage it in Shopify".
+  if (shopify) {
+    return (
+      <Button asChild className={className ? `w-full ${className}` : "w-full"} variant={variant === "default" ? "outline" : variant}>
+        <a href={shopify.adminUrl} target="_blank" rel="noopener noreferrer" data-shopify-billing>{endpoint === "/api/ads-billing/portal" ? "Manage in Shopify" : "Choose a plan in Shopify"}</a>
+      </Button>
+    );
   }
   return (
     <Button className={className ? `w-full ${className}` : "w-full"} variant={variant} data-pricing-plan={body ? `${body.kind === "plan" ? "" : `${body.kind}:`}${body.key}` : undefined} data-pricing-interval={body?.interval} disabled={disabled || busy} onClick={() => void go()}>

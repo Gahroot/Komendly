@@ -9,6 +9,7 @@ import { HubShell } from "@/components/hub/hub-shell";
 import { fraunces } from "@/components/studio/fonts";
 import { StudioBackdrop } from "@/components/studio/studio-backdrop";
 import { StudioRoot } from "@/components/studio/studio-spell";
+import { ShopifyBillingScope } from "@/components/shopify/scope";
 import "@/components/studio/studio.css";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <StudioRoot className={`${fraunces.variable} studio-app relative isolate min-h-screen`}>
       <StudioBackdrop />
-      <HubShell wallet={wallet} billingHref={billingHref} adsOnly={adsOnly}>{children}</HubShell>
+      <ShopifyBillingScope><HubShell wallet={wallet} billingHref={billingHref} adsOnly={adsOnly}>{children}</HubShell></ShopifyBillingScope>
     </StudioRoot>
   );
 }

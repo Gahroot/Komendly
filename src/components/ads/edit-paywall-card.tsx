@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { AD_DEPARTMENT_DISPLAY_NAME, EDITOR_PASS, EDITOR_PASS_PRICE_CENTS } from "@/lib/ads/billing-config";
 import { EDIT_PASS_DAYS } from "@/lib/ads/edit-contract";
+import { useShopifyBilling } from "@/components/shopify/billing-context";
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
@@ -28,7 +29,9 @@ export function EditPaywallCard({ workspaceId, adId, passForSale }: { workspaceI
       .catch(() => undefined);
     return () => { live = false; };
   }, [passForSale]);
-  const forSale = passForSale ?? asked;
+  // Billed by Shopify: no one-time Stripe pass, only the plans (which the billing page sends to the Shopify admin).
+  const shopify = useShopifyBilling();
+  const forSale = !shopify && (passForSale ?? asked);
   return (
     <section className="space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:p-5" aria-label="Editing is locked" data-workspace={workspaceId}>
       <div className="space-y-1">

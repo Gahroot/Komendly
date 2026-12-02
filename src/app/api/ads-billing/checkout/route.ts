@@ -19,6 +19,7 @@ import { BFCM_ENDED_LINE, BFCM_PROMO, isBfcmActive } from "@/lib/ads/bfcm";
 import { bfcmAnnualFor } from "@/lib/ads/billing-config";
 import { checkoutReturnUrls, launchOfferTerms, oneTimeInvoiceCreation, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
 import { canEditAds } from "@/lib/ads/edit-access";
+import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 
 /** Shown when a stale page asks for Growth Autopilot while it is not for sale. */
 const AUTOPILOT_NOT_FOR_SALE_MESSAGE = "That plan isn't available right now. Ozzy Ad Department is: see the pricing page.";
@@ -49,6 +50,8 @@ const Body = z.preprocess(
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser();
+    const shopifyBilled = await refuseIfShopifyBilled({ userId: user.id });
+    if (shopifyBilled) return shopifyBilled;
     const stripe = getAdsStripe();
     if (!stripe) return NextResponse.json({ error: "Billing is not configured yet.", code: "billing_not_configured" }, { status: 503 });
     const parsed = Body.safeParse(await request.json().catch(() => null));

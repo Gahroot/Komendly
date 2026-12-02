@@ -5,7 +5,9 @@ import { PricingBeacon } from "@/components/analytics/pricing-beacon";
 import { AdsNav } from "@/components/ads/ads-nav";
 import { AdsPricing } from "@/components/billing/ads-pricing";
 import { StudioFooter } from "@/components/studio/studio-footer";
+import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 import { freeAdsHref, planCheckoutPath } from "@/lib/ads/plan-checkout";
 import { pricingViewer } from "@/lib/ads/first-month-viewer";
 import { AUTOPILOT_SELLING, HERO_HEADLINE, HERO_OUTCOME, HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
@@ -28,6 +30,8 @@ export const metadata: Metadata = {
 export default async function AdsPricingPage({ searchParams }: { searchParams: Promise<{ billing?: string }> }) {
   const yearly = (await searchParams).billing === "year";
   const user = await getCurrentUser();
+  // Shopify-billed stores see their plan on the billing page, not our Stripe price list.
+  if (user && (await shopifyBillingFor({ userId: user.id }))) redirect("/ads/billing");
   const signedIn = Boolean(user);
   const { firstMonth, onPlan } = await pricingViewer(user);
   const cyberOn = isBfcmActive();

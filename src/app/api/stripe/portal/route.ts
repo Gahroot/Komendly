@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { prisma } from "@/lib/prisma";
 import { validateSession } from "@/lib/auth";
+import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,6 +16,9 @@ export async function POST(request: NextRequest) {
     if (!sessionData) {
       return NextResponse.json({ error: "Invalid session" }, { status: 401 });
     }
+
+    const shopifyBilled = await refuseIfShopifyBilled({ userId: sessionData.user.id });
+    if (shopifyBilled) return shopifyBilled;
 
     // Get user
     const user = await prisma.user.findUnique({

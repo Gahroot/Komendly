@@ -23,6 +23,10 @@ export function isShopDomain(shop: string | null | undefined): shop is string {
   return typeof shop === "string" && /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/.test(shop);
 }
 export const shopHandle = (shop: string) => shop.replace(/\.myshopify\.com$/, "");
+/** Where the merchant manages Komendly (and its plans, billed by Shopify) inside their Shopify admin. */
+export const shopifyAdminAppUrl = (shop: string, apiKey?: string | null) => `https://admin.shopify.com/store/${shopHandle(shop)}${apiKey ? `/apps/${apiKey}` : "/settings/apps"}`;
+/** Shown wherever a Stripe purchase is refused for a Shopify-billed account. Plain words, no promise. */
+export const BILLED_BY_SHOPIFY_MESSAGE = "Your plan and payments are handled by Shopify. Open Komendly in your Shopify admin to change your plan.";
 
 function safeEqual(a: string, b: string): boolean {
   const x = Buffer.from(a);

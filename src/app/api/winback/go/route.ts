@@ -9,6 +9,7 @@ import { appUrl, getAdsStripe } from "@/lib/ads/billing-stripe";
 import { prisma } from "@/lib/prisma";
 import { stripe as testimonialsStripe } from "@/lib/stripe";
 import { withSystemUtm } from "@/lib/growth/systems";
+import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 import { ensureRecoveryCoupon } from "@/lib/growth/checkout-recovery-server";
 import type { RecoveryCouponParams } from "@/lib/growth/checkout-recovery";
 import { verifyWinbackLink, WINBACK_SYSTEM, winbackCouponParams, winbackDiscountActive, type WinbackLink } from "@/lib/growth/winback";
@@ -21,6 +22,8 @@ export async function GET(request: NextRequest) {
   const p = verifyWinbackLink(request.nextUrl.searchParams.get("t") ?? "", process.env.LIFECYCLE_EMAIL_SECRET ?? "");
   if (!p) return go("/pricing");
   const now = new Date();
+  // Shopify-billed accounts are never sent to Stripe.
+  if (await shopifyBillingFor({ userId: p.u })) return go("/ads/billing", p.st);
   await prisma.adsEvent.create({ data: { name: "winback_clicked", userId: p.u, workspaceId: p.w, props: { system: WINBACK_SYSTEM, action: p.a, step: p.st, caseKey: p.k, billing: p.b } } }).catch(() => undefined);
   try {
     if (p.a === "reason") return await reason(p);

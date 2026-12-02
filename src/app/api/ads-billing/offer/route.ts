@@ -11,11 +11,16 @@ import { workspaceTrade } from "@/lib/ads/trade-server";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { prisma } from "@/lib/prisma";
 import { adsErrorResponse, getOrCreateWorkspace, isPaidWorkspace, requireUser } from "@/lib/ads/workspace";
+import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 
 export async function GET() {
   try {
     const user = await requireUser();
     const ws = await getOrCreateWorkspace(user);
+    // A Shopify-billed store is sold nothing here: every offer is closed (its plans live in the Shopify admin).
+    if (await shopifyBillingFor({ userId: user.id, workspaceId: ws.id })) {
+      return NextResponse.json({ open: false, expiresAt: null, serverNow: new Date().toISOString(), unlockPack: false, trade: null, autopilot: false, spotsLeft: null, autopilotLaunch: false, autopilotLaunchExpiresAt: null, autopilotLaunchSpotsLeft: null, bfcm: null }, { headers: { "Cache-Control": "no-store" } });
+    }
     const state = await getLaunchOfferState(ws.id);
     const eligible = !isPaidWorkspace(ws) && !ws.suspendedAt;
     // Trade workspaces (roofers) lead with Growth Autopilot when it can be bought (src/lib/ads/roofer-offer.ts).

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { validateSession } from "@/lib/auth";
 import { FIRST_VIDEO_OFFER, VIDEO_PACK_OFFER, videosLabel } from "@/lib/first-video-offer";
 import { findOfferUser, startFirstVideoCheckout } from "@/lib/first-video-server";
+import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 
 export async function POST(request: NextRequest) {
   try {
@@ -18,6 +19,9 @@ export async function POST(request: NextRequest) {
     if (!sessionData) {
       return NextResponse.json({ error: "Invalid session" }, { status: 401 });
     }
+
+    const shopifyBilled = await refuseIfShopifyBilled({ userId: sessionData.user.id });
+    if (shopifyBilled) return shopifyBilled;
 
     const body = await request.json();
     const { minutes, offer } = body;

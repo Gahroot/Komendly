@@ -47,6 +47,8 @@ import { CheckoutPendingRefresh } from "@/components/ads/checkout-pending-refres
 import { planCardView, shortDate } from "@/lib/ads/billing-view";
 import { loadLiveSubscription, loadPayments, loadPurchaseState } from "@/lib/ads/billing-view-server";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
+import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
+import { ShopifyBillingPage } from "./_components/shopify-billing";
 
 export const metadata: Metadata = { title: { absolute: "Plan & billing" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -71,6 +73,9 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   if (!user) redirect(signedOutBillingRedirect(pickedPlan, billing === "year"));
   const now = new Date();
   const yearly = billing === "year";
+  // An installed Shopify store is billed by Shopify only: no Stripe plans, top-ups or portal here (App Store rule 1.2.1).
+  const shopify = await shopifyBillingFor({ userId: user.id });
+  if (shopify) return <ShopifyBillingPage ws={await getOrCreateWorkspace(user)} adminUrl={shopify.adminUrl} />;
   let ws = await getOrCreateWorkspace(user);
   // Fulfil the session here too (idempotent with the webhook): credits and plan show on first paint even if Stripe is late.
   // "Payment received" only when the sync really saw a paid session; else a plain pending/failed line.

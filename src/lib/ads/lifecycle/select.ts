@@ -42,6 +42,8 @@ export interface LifecycleCandidate {
   emailVerifiedAt: Date | null;
   paid: boolean;
   unsubscribed: boolean;
+  /** Belongs to an installed Shopify store: billed by Shopify only, so no email may sell a Stripe purchase (App Store rule 1.2.1). */
+  shopifyBilled?: boolean;
   /** Replied to one of our emails (email_replied event): talking to a human now, marketing drips stop. */
   replied?: boolean;
   trialRunId: string | null;
@@ -179,8 +181,9 @@ export function isTestEmail(email: string, exclude: string | undefined = typeof 
 }
 
 /** Why a user gets no lifecycle email at all (null = eligible). */
-export function suppressedReason(c: LifecycleCandidate): "test_user" | "paid" | "unsubscribed" | null {
+export function suppressedReason(c: LifecycleCandidate): "test_user" | "shopify_billed" | "paid" | "unsubscribed" | null {
   if (isTestEmail(c.email)) return "test_user";
+  if (c.shopifyBilled) return "shopify_billed";
   if (c.paid) return "paid";
   if (c.unsubscribed) return "unsubscribed";
   return null;
@@ -281,11 +284,11 @@ export function offerWindowStart(c: Pick<LifecycleCandidate, "offerReadyAt" | "t
 }
 
 /** Why this user gets no email of `kind` (null = eligible). */
-export function suppressedFor(c: LifecycleCandidate, kind: string): "test_user" | "paid" | "unsubscribed" | "replied" | null {
+export function suppressedFor(c: LifecycleCandidate, kind: string): "test_user" | "shopify_billed" | "paid" | "unsubscribed" | "replied" | null {
   const why = suppressedReason(c);
   if (UNLOCK_EMAILS.has(kind)) {
     // Subscribers (the upsell taken) get no more; a $9-only buyer is "paid" for the other kinds but not for these.
-    const w = isTestEmail(c.email) ? "test_user" : c.unsubscribed ? "unsubscribed" : (c.subscribed ?? c.paid) ? "paid" : null;
+    const w = isTestEmail(c.email) ? "test_user" : c.shopifyBilled ? "shopify_billed" : c.unsubscribed ? "unsubscribed" : (c.subscribed ?? c.paid) ? "paid" : null;
     return w ?? (c.replied && !TRANSACTIONAL_KINDS.has(kind) ? "replied" : null);
   }
   const base = why === "paid" && PAID_OK.has(kind) ? (c.unsubscribed ? "unsubscribed" : null) : why;

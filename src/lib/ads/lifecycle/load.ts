@@ -54,7 +54,8 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
   const users = rows(
     await db.$queryRawUnsafe(
       `SELECT DISTINCT ON (u.id) u.id, u.email, u.name, u."createdAt", u."emailVerifiedAt",
-              w.id AS "workspaceId", w."adsPlan", w."subscriptionStatus", w."suspendedAt", w."trialUsedAt"
+              w.id AS "workspaceId", w."adsPlan", w."subscriptionStatus", w."suspendedAt", w."trialUsedAt",
+              EXISTS (SELECT 1 FROM "ShopifyShop" s WHERE s."workspaceId" = w.id AND s."uninstalledAt" IS NULL) AS "shopifyBilled"
          FROM "User" u JOIN "AdsWorkspace" w ON w."ownerId" = u.id
         WHERE ($2::text[] IS NOT NULL AND u.id = ANY($2::text[]))
            OR ($2::text[] IS NULL AND (u."createdAt" >= $1
@@ -155,6 +156,7 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
       subscribed: paidWs || mine.some((e) => e.name === "paid_converted" || (e.name === "purchased" && propKey(e) !== "unlock_pack" && propKey(e) !== EDITOR_PASS.key)),
       paid: paidWs || mine.some((e) => e.name === "purchased" || e.name === "paid_converted"),
       unsubscribed: mine.some((e) => e.name === "email_unsubscribed" && e.userId === id),
+      shopifyBilled: u.shopifyBilled === true,
       // Auto-replies / out-of-office (props.auto, inbound route) are not a person talking to us: drips keep going.
       replied: mine.some((e) => e.name === "email_replied" && e.userId === id && propsOf(e).auto !== true),
       trialRunId: run ? String(run.id) : null,

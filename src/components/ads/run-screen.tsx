@@ -33,6 +33,8 @@ import { AutopilotOfferCard } from "./autopilot-offer-card";
 import { BfcmOffer } from "./bfcm-offer";
 import { rooferOfferStage, usesAutopilotOffer } from "@/lib/ads/roofer-offer";
 import { LAUNCH_OFFER_MIN_READY } from "@/lib/ads/billing-config";
+import { useShopifyBilling } from "@/components/shopify/billing-context";
+import { ShopifyPlansCard } from "@/components/shopify/plans-card";
 import { dismissedInSession, dismissInSession, noopSubscribe } from "@/lib/ads/offer-session";
 import { freelancerValueLine, offerStateSettled, singleOfferMode, trialOfferStage } from "@/lib/ads/offer-value";
 import { DownloadGateProvider } from "./download-gate";
@@ -62,6 +64,8 @@ export function RunScreen({ initial, unlockCredit = false, returnState }: { init
   // $9 is the one offer here (the trial-only offer logic below never runs for it: the run is not a trial).
   const freshUnpaid = !run.isTrial && run.ads.length > 0 && run.ads.every((a) => a.bonusKind === "fresh") && ws !== undefined && !ws.isPaid;
   const offer = useLaunchOffer(trialUnpaid || freshUnpaid);
+  // Billed by Shopify: the plan cards below become one card that sends the owner to the Shopify admin.
+  const shopifyBilled = Boolean(useShopifyBilling());
   const readyMain = run.ads.filter((a) => a.status === "ready" && !a.bonusKind).length;
   // The Launch Quarter window opens server-side at the 3rd ready ad: re-check eligibility as ads land.
   const refreshOffer = offer.refresh;
@@ -206,7 +210,8 @@ export function RunScreen({ initial, unlockCredit = false, returnState }: { init
         {offerReady && done && trialUnpaid && unlockConfirmed && <UnlockPackNext couponReady={unlockCredit} adsLink={false} runId={run.id} />}
         {offerReady && oneOffer && <PlansLink runId={run.id} />}
         {!offer.open && apLaunchCard}
-        {plansOn && <TrialUpsell runId={run.id} bonus={run.bonus ?? null} offerOpen={offer.open} remainingMs={offer.remainingMs} onDecline={dismissLaunch} valueLine={valueLine} />}
+        {plansOn && shopifyBilled && <ShopifyPlansCard />}
+        {plansOn && !shopifyBilled && <TrialUpsell runId={run.id} bonus={run.bonus ?? null} offerOpen={offer.open} remainingMs={offer.remainingMs} onDecline={dismissLaunch} valueLine={valueLine} />}
         {offer.open && apLaunchCard}
         {done && ws?.isPaid && <GenerateMoreForm url={run.url} brandProfileId={run.brandProfileId} />}
         {bridgeOn && <StudioBridgeCard placement="run_card" data={{ runId: run.id, domain, bestAdId: bridgeAd?.id ?? null, hasLogo: Boolean(run.logoUrl), freeVideosLeft: run.studio?.freeVideosLeft ?? 0 }} />}

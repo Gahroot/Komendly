@@ -17,6 +17,7 @@ import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, LAUNCH_QUARTER, UNLOCK_PACK, type 
 import { getLaunchOfferState } from "@/lib/ads/launch-offer";
 import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
+import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,8 @@ function go(path: string, step = "resume_fallback") {
 export async function GET(request: NextRequest) {
   const p = verifyResumeToken(request.nextUrl.searchParams.get("t") ?? "", process.env.LIFECYCLE_EMAIL_SECRET ?? "");
   if (!p) return go("/pricing");
+  // Shopify-billed accounts are never sent to Stripe: the billing page tells them where their plan lives.
+  if (await shopifyBillingFor({ userId: p.u })) return go("/ads/billing", p.st);
   const now = new Date();
   const discount = discountActive(p, now);
   await prisma.adsEvent

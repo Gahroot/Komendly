@@ -10,6 +10,7 @@ import { fulfilCreditPurchase } from "@/lib/credit-fulfilment";
 import { FIRST_VIDEO_OFFER, isLegacyTestimonialSubscriber } from "@/lib/first-video-offer";
 import { findOfferUser, startFirstVideoCheckout } from "@/lib/first-video-server";
 import { recordCheckoutSession } from "@/lib/growth/checkout-recovery-server";
+import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 
 const OFFER_ERRORS = {
   has_subscription: "You already have a plan, so the first-video offer doesn't apply. Top up minutes from Billing instead.",
@@ -21,6 +22,8 @@ async function postFirstVideo(request: NextRequest, userId: unknown, email: unkn
   if (typeof userId !== "string" || typeof email !== "string" || !userId || !email) {
     return NextResponse.json({ error: "Missing required fields: userId, email" }, { status: 400 });
   }
+  const shopifyBilled = await refuseIfShopifyBilled({ userId });
+  if (shopifyBilled) return shopifyBilled;
   const user = await findOfferUser(userId);
   // The email must match too, so a guessed user id alone can't start someone else's checkout.
   if (!user || user.email.toLowerCase() !== email.toLowerCase()) {
@@ -72,6 +75,8 @@ export async function POST(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
+    const shopifyBilled = await refuseIfShopifyBilled({ userId: user.id });
+    if (shopifyBilled) return shopifyBilled;
     // Testimonial monthly plans are grandfathered: new subscriptions go to Ozzy plans (Scale/Agency include testimonials).
     if (!isLegacyTestimonialSubscriber(user)) {
       return NextResponse.json({ error: "Testimonial videos are now included in the Ozzy Scale and Agency plans.", code: "legacy_only", url: "/pricing" }, { status: 409 });
