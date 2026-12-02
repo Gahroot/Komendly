@@ -117,6 +117,8 @@ export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = cr
     updated: updated.count,
     pages: crawl.pages.length,
     images: assets.length,
+    source: crawl.source ?? "live", // "archive": read from a saved Wayback copy (the live site only showed a bot wall)
+    ...(crawl.snapshotAt ? { snapshotAt: crawl.snapshotAt } : {}),
     dropped,
     crawlMs,
     llmMs,

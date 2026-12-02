@@ -1,7 +1,8 @@
 // Playwright crawler: homepage + up to ~6 key pages. Every browser request passes the
 // SSRF guard (route interception; redirects are fetched hop by hop with maxRedirects 0).
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
-import { assertPublicUrl, BlockedUrlError, safeFetch, UA } from "../../net/ssrf";
+import { assertPublicUrl, BlockedUrlError, safeFetch, UA, type Resolver } from "../../net/ssrf";
+import { crawlFromArchive, type ArchiveDeps } from "./archive";
 import { isChallengeUrl } from "../../../../src/lib/ads/brand-freshness";
 
 export interface CrawledPage {
@@ -13,6 +14,9 @@ export interface CrawledPage {
   screenshot?: Buffer; // jpeg
 }
 
+/** An image to download: `via` lists the URLs to try in order (an archived copy, then the site), default [src]. */
+export interface ImageCandidate { src: string; w: number; h: number; alt: string; via?: string[] }
+
 export interface CrawledImage {
   sourceUrl: string;
   width: number;
@@ -21,6 +25,8 @@ export interface CrawledImage {
   bytes: Buffer;
   mime: string;
   thumb: Buffer; // small jpeg for vision classification
+  /** Where the bytes came from when not sourceUrl itself (an archived copy). */
+  fetchedFrom?: string;
 }
 
 export interface CrawlResult {
@@ -28,8 +34,11 @@ export interface CrawlResult {
   pages: CrawledPage[];
   colors: Array<{ hex: string; weight: number; where: string }>;
   fonts: Array<{ family: string; role: "heading" | "body"; files: Array<{ url: string; bytes: Buffer; mime: string }> }>;
-  logo: { sourceUrl: string; bytes: Buffer; mime: string } | null;
+  logo: { sourceUrl: string; bytes: Buffer; mime: string; fetchedFrom?: string } | null;
   images: CrawledImage[];
+  /** "archive": the live site only showed a bot wall; pages/images come from a saved Wayback copy taken at snapshotAt. */
+  source?: "live" | "archive";
+  snapshotAt?: string;
 }
 
 export interface CrawlLimits {
@@ -59,7 +68,7 @@ const KEY_PAGE_PATTERNS: Array<[RegExp, number]> = [
   [/faq/i, 3],
 ];
 
-export function rankKeyLinks(base: string, links: Array<{ href: string; text: string }>, max: number): string[] {
+export function rankKeyLinks(base: string, links: Array<{ href: string; text: string }>, max: number, extra: Array<[RegExp, number]> = []): string[] {
   const origin = new URL(base).origin;
   const scored = new Map<string, number>();
   for (const l of links) {
@@ -76,7 +85,7 @@ export function rankKeyLinks(base: string, links: Array<{ href: string; text: st
     if (key === base.replace(/\/$/, "") || key === origin) continue;
     const hay = `${u.pathname} ${l.text}`;
     let score = 0;
-    for (const [re, w] of KEY_PAGE_PATTERNS) if (re.test(hay)) score = Math.max(score, w);
+    for (const [re, w] of [...KEY_PAGE_PATTERNS, ...extra]) if (re.test(hay)) score = Math.max(score, w);
     if (/blog|news|legal|privacy|terms|cookie|careers|jobs|login|sign-?in|cart|account/i.test(u.pathname)) score = 0;
     if (score > 0) scored.set(key, Math.max(scored.get(key) ?? 0, score - u.pathname.split("/").length * 0.1));
   }
@@ -245,10 +254,12 @@ const BRAND_JS = () => {
 
 export class SiteUnreachableError extends Error {
   readonly userMessage: string;
-  constructor(message: string) {
+  constructor(message: string, opts: { challenged?: boolean } = {}) {
     super(message);
     this.name = "SiteUnreachableError";
-    this.userMessage = "We couldn't open this website. Check the address is right and the site is publicly reachable, then try again.";
+    this.userMessage = opts.challenged
+      ? "This website showed us a security check instead of its pages, and we found no saved copy of it we could read. Try again in a few minutes, or tell us what you sell."
+      : "We couldn't open this website. Check the address is right and the site is publicly reachable, then try again.";
   }
 }
 
@@ -267,7 +278,7 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
  * Crawl with fallbacks: parallel browser crawl -> fresh browser, single tab ->
  * plain fetch + HTML parse. Only throws SiteUnreachableError/BlockedUrlError when all fail.
  */
-const CHALLENGE_RE = /checking your browser|just a moment\.\.\.|attention required|verify(ing)? you are (a )?human|enable javascript and cookies to continue|ddos protection by|security check to access|are you a robot|access denied|request unsuccessful\. incapsula|checking the site connection|checking if the site connection is secure|sgcaptcha|robot challenge/i;
+const CHALLENGE_RE = /checking your browser|just a moment\.\.\.|attention required|verify(ing)? you are (a )?human|enable javascript and cookies to continue|ddos protection by|security check to access|are you a robot|access denied|request unsuccessful\. incapsula|checking the site connection|checking if the site connection is secure|sgcaptcha|robot challenge|one moment, please\.\.\./i;
 
 /** Bot-protection interstitials (Cloudflare, SiteGround sgcaptcha, Sucuri, Imperva...): not the site's real content. */
 export function isChallengePage(p: { title: string; text: string; url?: string }): boolean {
@@ -290,29 +301,63 @@ export function hasReadableContent(r: Pick<CrawlResult, "pages">): boolean {
   return r.pages.some((p) => p.text.trim().length >= 50 && !isChallengePage(p));
 }
 
-export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMITS, signal?: AbortSignal): Promise<CrawlResult> {
-  await assertPublicUrl(url);
+/** A direct way of reading the live site (browser, plain fetch); tests replace them. */
+export type CrawlAttempt = { label: string; run: (url: string, limits: CrawlLimits, signal?: AbortSignal) => Promise<CrawlResult> };
+
+export interface CrawlOptions {
+  /** Manual checks: skip the live attempts and treat them as bot-walled, so the archive fallback runs. */
+  simulateChallenge?: boolean;
+  /** false: never read saved copies. */
+  archive?: boolean;
+  archiveDeps?: ArchiveDeps;
+  attempts?: CrawlAttempt[];
+  resolve?: Resolver;
+}
+
+const DEFAULT_ATTEMPTS: CrawlAttempt[] = [
+  { label: "browser(3)", run: (u, l, s) => crawlWithBrowser(u, l, 3, s) },
+  { label: "browser(1)", run: (u, l, s) => crawlWithBrowser(u, l, 1, s) },
+  { label: "fetch", run: (u, l, s) => crawlWithFetch(u, l, s) },
+];
+
+/**
+ * Live browser (3 tabs, then 1) and plain fetch; when none got readable content and at least one only reached a bot
+ * challenge, the site's saved copy in the Internet Archive (source "archive"). Throws SiteUnreachableError when all fail.
+ */
+export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMITS, signal?: AbortSignal, opts: CrawlOptions = {}): Promise<CrawlResult> {
+  await assertPublicUrl(url, opts.resolve);
   const errors: string[] = [];
-  for (const tabs of [3, 1]) {
+  let challenged = false;
+  const attempts = opts.simulateChallenge ? [] : (opts.attempts ?? DEFAULT_ATTEMPTS);
+  if (opts.simulateChallenge) {
+    errors.push("browser: bot challenge page (simulated)", "fetch: bot challenge page (simulated)");
+    challenged = true;
+  }
+  for (const a of attempts) {
     try {
-      const budget = tabs === 3 ? limits.totalTimeoutMs : Math.round(limits.totalTimeoutMs * 0.7);
-      const r = await crawlWithBrowser(url, { ...limits, totalTimeoutMs: budget }, tabs, signal);
+      const budget = a.label === "browser(1)" ? Math.round(limits.totalTimeoutMs * 0.7) : limits.totalTimeoutMs;
+      const r = await a.run(url, { ...limits, totalTimeoutMs: budget }, signal);
       if (hasReadableContent(r)) return withoutChallengePages(r, url);
-      errors.push(`browser(${tabs}): ${r.pages.some(isChallengePage) ? "bot challenge page" : "no readable text"}`);
+      const wall = r.pages.some(isChallengePage);
+      challenged ||= wall;
+      errors.push(`${a.label}: ${wall ? "bot challenge page" : "no readable text"}`);
     } catch (e) {
       if (e instanceof BlockedUrlError || signal?.aborted) throw e;
-      errors.push(`browser(${tabs}): ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+      errors.push(`${a.label}: ${e instanceof Error ? (e.message.split("\n")[0] ?? "") : String(e)}`);
     }
   }
-  try {
-    const r = await crawlWithFetch(url, limits, signal);
-    if (hasReadableContent(r)) return withoutChallengePages(r, url);
-    errors.push(`fetch: ${r.pages.some(isChallengePage) ? "bot challenge page" : "no readable text"}`);
-  } catch (e) {
-    if (e instanceof BlockedUrlError) throw e;
-    errors.push(`fetch: ${e instanceof Error ? e.message : String(e)}`);
+  // Only a bot wall (not a dead or wrong address): read the business's own pages from their saved copy instead.
+  if (challenged && opts.archive !== false) {
+    try {
+      const r = await crawlFromArchive(url, limits, signal, opts.archiveDeps);
+      if (hasReadableContent(r)) return withoutChallengePages(r, url);
+      errors.push("archive: no readable text");
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      errors.push(`archive: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
-  throw new SiteUnreachableError(`crawl failed: ${errors.join(" | ")}`);
+  throw new SiteUnreachableError(`crawl failed: ${errors.join(" | ")}`, { challenged });
 }
 
 /** Drops challenge pages; a challenge URL never becomes the brand's URL (a profile once stored /.well-known/sgcaptcha/...). */
@@ -403,12 +448,27 @@ export function htmlLogoCandidates(html: string, base: string): string[] {
   return out.sort((a, b) => b.score - a.score).map((o) => o.src).slice(0, 3);
 }
 
+/** Target of a <meta http-equiv="refresh"> (SiteGround answers bots with one pointing at /.well-known/sgcaptcha). */
+export function metaRefreshTarget(html: string, base: string): string | null {
+  const tag = /<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/i.exec(html)?.[0];
+  const raw = tag ? /content\s*=\s*["'][^"']*?url\s*=\s*([^"'\s]+)|content\s*=\s*["']\s*\d+\s*;\s*([^"'\s]+)/i.exec(tag) : null;
+  const target = raw?.[1] ?? raw?.[2];
+  if (!target) return null;
+  try {
+    return new URL(decodeEntities(target), base).toString();
+  } catch {
+    return null;
+  }
+}
+
 async function crawlWithFetch(url: string, limits: CrawlLimits, signal?: AbortSignal): Promise<CrawlResult> {
   const deadline = Date.now() + limits.totalTimeoutMs;
   const home = await safeFetch(url, { maxBytes: 5_000_000, timeoutMs: limits.pageTimeoutMs, signal });
   if (home.status >= 400) throw new Error(`HTTP ${home.status}`);
   const h = htmlToPage(home.body.toString("utf8"), home.url);
   h.page.text = h.page.text.slice(0, limits.maxTextChars);
+  const refresh = metaRefreshTarget(home.body.toString("utf8"), home.url);
+  if (refresh && isChallengeUrl(refresh)) h.page.url = refresh; // marks it a challenge page (dropped later; finalUrl stays home.url)
   const pages: CrawledPage[] = [h.page];
   const logoCands: string[] = htmlLogoCandidates(home.body.toString("utf8"), home.url);
   // Homepage behind a bot wall: other pages and images are often still served (WAFs challenge "/" or HTML
@@ -525,14 +585,19 @@ export function imageDeadline(deadline: number, now = Date.now()): number {
   return Math.max(deadline, now + MIN_IMAGE_BUDGET_MS);
 }
 
+type ImageFetch = (url: string, maxBytes: number, signal?: AbortSignal) => Promise<{ status: number; contentType: string; body: Buffer }>;
+const defaultImageFetch: ImageFetch = (url, maxBytes, signal) => safeFetch(url, { maxBytes, timeoutMs: 8_000, signal });
+
 export async function downloadImages(
-  candidates: Array<{ src: string; w: number; h: number; alt: string }>,
+  candidates: ImageCandidate[],
   limits: CrawlLimits,
   deadline: number,
   signal?: AbortSignal,
+  opts: { fetch?: ImageFetch; concurrency?: number } = {},
 ): Promise<CrawledImage[]> {
   const sharp = (await import("sharp")).default;
-  const best = new Map<string, { src: string; w: number; h: number; alt: string }>();
+  const get = opts.fetch ?? defaultImageFetch;
+  const best = new Map<string, ImageCandidate>();
   for (const c of candidates) {
     const k = imageKey(c.src);
     const cur = best.get(k);
@@ -545,14 +610,24 @@ export async function downloadImages(
   const out: Array<CrawledImage | null> = new Array(picked.length).fill(null);
   let next = 0;
   await Promise.all(
-    Array.from({ length: 4 }, async () => {
+    Array.from({ length: opts.concurrency ?? 4 }, async () => {
       for (;;) {
         const n = next++;
         const c = picked[n];
         if (!c || Date.now() > deadline || signal?.aborted) return;
         try {
-          const f = await safeFetch(c.src, { maxBytes: limits.maxImageBytes, timeoutMs: 8_000, signal });
-          if (f.status !== 200 || !/^image\/(png|jpe?g|webp|gif|avif)/.test(f.contentType)) continue;
+          // First URL that answers with an image wins (an archived copy, then the site itself).
+          let f: { status: number; contentType: string; body: Buffer } | null = null;
+          let from = c.src;
+          for (const u of c.via?.length ? c.via : [c.src]) {
+            const r = await get(u, limits.maxImageBytes, signal).catch(() => null);
+            if (r && r.status === 200 && /^image\/(png|jpe?g|webp|gif|avif)/.test(r.contentType)) {
+              f = r;
+              from = u;
+              break;
+            }
+          }
+          if (!f) continue;
           const meta = await sharp(f.body).metadata();
           const width = meta.width ?? c.w;
           const height = meta.height ?? c.h;
@@ -565,7 +640,7 @@ export async function downloadImages(
             mime = "image/png";
           }
           const thumb = await sharp(f.body).resize(512, 512, { fit: "inside" }).flatten({ background: "#ffffff" }).jpeg({ quality: 60 }).toBuffer();
-          out[n] = { sourceUrl: c.src, width, height, alt: c.alt, bytes, mime, thumb };
+          out[n] = { sourceUrl: c.src, width, height, alt: c.alt, bytes, mime, thumb, ...(from !== c.src ? { fetchedFrom: from } : {}) };
         } catch {
           /* skip image */
         }
