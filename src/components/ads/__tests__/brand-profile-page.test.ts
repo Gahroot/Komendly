@@ -111,7 +111,7 @@ describe("profile page: sections and plain words", () => {
     const all = [text(form()), ...Object.values(BRAND_SECTIONS).map((s) => s.help), ...Object.values(BRAND_FIELDS).map((f) => f.help)].join(" ");
     expect(all).not.toMatch(/unlimited|guarantee|ROI|more (leads|sales|customers)|double your/i);
     for (const f of ["src/app/ads/brands/page.tsx", "src/app/ads/brands/[id]/page.tsx"]) {
-      expect(src(f)).toMatch(/metadata = \{ title: "[^"|]+",/);
+      expect(src(f)).toMatch(/metadata = \{ title: \{ absolute: "[^"|]+" \},/); // absolute: the root template would append the site name
       expect(src(f)).not.toContain("| Komendly");
     }
   });
