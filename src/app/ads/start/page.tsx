@@ -8,7 +8,7 @@ import { BFCM_ENDS_AT, BFCM_UNLOCK_BONUS_CREDITS, isBfcmActive } from "@/lib/ads
 import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { signedOutStartHref } from "@/lib/ads/auth-flow";
 
-export const metadata = { title: "Starting your ads", robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: "Starting your ads" }, robots: { index: false, follow: false } };
 
 export default async function AdsStartPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   if (!(await getCurrentUser())) {

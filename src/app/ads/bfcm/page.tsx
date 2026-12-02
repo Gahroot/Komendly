@@ -7,7 +7,7 @@ import { BFCM_ENDED_LINE } from "@/lib/ads/bfcm";
 import { getBfcmState } from "@/lib/ads/bfcm-server";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 
-export const metadata = { title: "Cyber Week offer", robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: "Cyber Week offer" }, robots: { index: false, follow: false } };
 
 /** Signed-in BFCM offer (linked from pricing): the $9 unlock if there's a free pack, and the annual prepay plans. */
 export default async function AdsBfcmPage() {

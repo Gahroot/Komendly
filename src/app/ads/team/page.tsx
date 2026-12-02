@@ -22,7 +22,7 @@ import { prisma } from "@/lib/prisma";
 import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
 import { loadTeamStatus, requireTeamAccess } from "@/lib/ads/team/server";
 
-export const metadata: Metadata = { title: "Your marketing team", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Your marketing team" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 export default async function TeamPage({ searchParams }: { searchParams: Promise<{ checkout?: string; session_id?: string }> }) {

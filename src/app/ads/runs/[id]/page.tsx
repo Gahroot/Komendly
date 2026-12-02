@@ -16,7 +16,7 @@ import { withQuery } from "@/lib/hub/safe-next";
 import { unlockPackCouponId } from "@/lib/ads/billing-config";
 import { checkoutReturnState } from "@/lib/ads/plan-checkout";
 
-export const metadata = { title: "Your ads", robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: "Your ads" }, robots: { index: false, follow: false } };
 
 export default async function AdRunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ checkout?: string; session_id?: string } & Record<string, string | string[] | undefined>> }) {
   const { id } = await params;

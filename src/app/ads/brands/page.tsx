@@ -5,7 +5,7 @@ import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { agencyEnabled, isAgencyWorkspace } from "@/lib/customer-intel/agency-server";
 import { AdsNav } from "@/components/ads/ads-nav";
 
-export const metadata = { title: "Your brands", robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: "Your brands" }, robots: { index: false, follow: false } };
 
 export default async function AdsBrandsPage() {
   const user = await getCurrentUser();

@@ -16,7 +16,7 @@ import { prisma } from "@/lib/prisma";
 import { cn } from "@/lib/utils";
 import { partnerBlurbs, partnerFaq, partnerTerms } from "./_copy";
 
-export const metadata: Metadata = { title: "Partner dashboard", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Partner dashboard" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 const day = (d: Date | null) => (d ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : "—");

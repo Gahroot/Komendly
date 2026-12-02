@@ -4,7 +4,7 @@ import { AdsNav } from "@/components/ads/ads-nav";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getCurrentUser } from "@/lib/auth";
 
-export const metadata: Metadata = { title: "Run your ads on Google: step by step", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Run your ads on Google: step by step" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

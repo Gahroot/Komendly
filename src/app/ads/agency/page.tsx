@@ -9,7 +9,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { agencyEnabled, isAgencyWorkspace, loadAgencyView } from "@/lib/customer-intel/agency-server";
 
-export const metadata: Metadata = { title: "Your clients", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Your clients" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 export default async function AgencyPage() {

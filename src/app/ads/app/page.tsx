@@ -20,7 +20,7 @@ import { loadAdDepartment } from "@/lib/ads/bonuses/server";
 import { WeeklyDropCard } from "@/components/ads/weekly-drop-card";
 import { adWatchEnabled } from "@/lib/growth/ad-watch-server";
 
-export const metadata = { title: "Home", robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: "Home" }, robots: { index: false, follow: false } };
 
 /**
  * Signed-in home: ONE job first (paste your website), then your latest ads and your credits.

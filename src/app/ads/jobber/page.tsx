@@ -7,7 +7,7 @@ import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { jobberEnv, signupPath, verifyConnectToken } from "@/lib/integrations/jobber/core";
 import { getConnection } from "@/lib/integrations/jobber/server";
 
-export const metadata = { title: "Connect Jobber", robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: "Connect Jobber" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 /** After Jobber's consent screen: pick the Komendly account (sign up / in), then the website for the free ad pack. */
