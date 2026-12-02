@@ -29,6 +29,23 @@ const ARCHIVE_HOSTS = new Set(["web.archive.org", "archive.org"]);
 export const STALE_SNAPSHOT_DAYS = 548;
 /** Internal pages read from the archive besides the homepage. */
 export const ARCHIVE_PAGE_LIMIT = 4;
+/** A homepage copy older than this gets a fresh capture first (Save Page Now): sites change their photos. */
+export const FRESH_SNAPSHOT_DAYS = 30;
+const SAVE_TIMEOUT_MS = 90_000;
+
+/**
+ * Public image relays that fetch from their own servers (a bot wall that blocks our datacenter IP usually lets
+ * these through): WordPress's Photon CDN and wsrv.nl. Tried after the archived copy and the site itself.
+ */
+export function imageRelays(src: string): string[] {
+  try {
+    const u = new URL(src);
+    if (!/^https?:$/.test(u.protocol) || parseArchiveUrl(src)) return [];
+    return [`https://i0.wp.com/${u.host}${u.pathname}`, `https://wsrv.nl/?url=${encodeURIComponent(u.toString())}`];
+  } catch {
+    return [];
+  }
+}
 const ARCHIVE_TIMEOUT_MS = 15_000;
 const GALLERY: Array<[RegExp, number]> = [[/gallery|portfolio|projects?|our-work|photos/i, 7]];
 
@@ -184,6 +201,23 @@ export async function crawlFromArchive(url: string, limits: CrawlLimits, signal?
   let snaps = await listSnapshots(url);
   const root = `${new URL(url).origin}/`;
   if (snaps.length === 0 && url.replace(/\/$/, "") !== root.replace(/\/$/, "")) snaps = await listSnapshots(root);
+  // No copy, or only a stale one: ask the archive for a fresh capture of the homepage (one request; its crawler
+  // reads the real page with current photo URLs). Any failure just falls back to the saved copies.
+  const newest = snaps[0];
+  if (!newest || now() - snapshotDate(newest.ts).getTime() > FRESH_SNAPSHOT_DAYS * 86_400_000) {
+    const target = newest?.original ?? url;
+    try {
+      const r = await archive(`https://web.archive.org/save/${target}`, { maxBytes: 5_000_000, timeoutMs: SAVE_TIMEOUT_MS, signal });
+      const saved = parseArchiveUrl(r.url);
+      if (r.status === 200 && saved && saved.ts !== newest?.ts) {
+        reachable = true;
+        snaps = [{ ts: saved.ts, original: saved.original }, ...snaps];
+        log("info", "archive fresh capture", { url: target, ts: saved.ts });
+      }
+    } catch {
+      /* Save Page Now is rate limited and slow: the saved copies below */
+    }
+  }
   let home: Snapshot | null = null;
   for (const s of snaps.slice(0, 3)) {
     home = await readSnapshot(s.original, s.ts);
@@ -233,7 +267,7 @@ export async function crawlFromArchive(url: string, limits: CrawlLimits, signal?
   const all = [home, ...subs];
 
   // Photos: archived raw copy first, then the site itself (the archive often never saved a page's images).
-  const via = (src: string, ts: string) => [archivedRawUrl(src, ts), ...(parseArchiveUrl(src) ? [] : [src])];
+  const via = (src: string, ts: string) => [archivedRawUrl(src, ts), ...(parseArchiveUrl(src) ? [] : [src, ...imageRelays(src)])];
   const candidates: ImageCandidate[] = all.flatMap((s) => {
     const og = s.page.og["og:image"];
     const list = htmlImageCandidates(s.html, s.page.url);

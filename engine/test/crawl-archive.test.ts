@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ARCHIVE_UA, archivedRawUrl, fetchFromArchive, parseArchiveUrl, parseCdx, snapshotDate, type Fetcher, type FetchResp } from "../src/jobs/extract/archive";
+import { ARCHIVE_UA, archivedRawUrl, fetchFromArchive, imageRelays, parseArchiveUrl, parseCdx, snapshotDate, type Fetcher, type FetchResp } from "../src/jobs/extract/archive";
 import { crawlSite, DEFAULT_LIMITS, isChallengePage, metaRefreshTarget, SiteUnreachableError, type CrawlAttempt, type CrawlResult } from "../src/jobs/extract/crawl";
 import { htmlToPage } from "../src/jobs/extract/crawl";
 
@@ -154,5 +154,41 @@ describe("archive fetcher", () => {
     expect(seen.map((s) => s.url)).toEqual(["https://web.archive.org/web/20260514130419id_/https://x.com/about/", "https://web.archive.org/web/20260421231236id_/https://x.com/about/"]);
     expect(seen.every((s) => s.ua === ARCHIVE_UA && /Komendly/.test(s.ua))).toBe(true);
     await expect(fetchFromArchive("https://evil.example/web/1id_/https://x.com/")).rejects.toThrow(/not an archive address/);
+  });
+});
+
+describe("fresh capture and image relays", () => {
+  it("asks for a fresh capture when the newest copy is stale, reads it, and gets photos through a relay when archive and site fail", async () => {
+    const a = await recordedArchive();
+    const photo = await png(1536, 1024);
+    const FRESH = "20261202221045";
+    const CHRISTMAS = "https://maxteriorslighting.com/wp-content/uploads/2025/09/christmas-1536x1024.jpg";
+    const freshHtml = fx("maxteriors-home.html").toString("utf8").replace("</body>", `<img src="${CHRISTMAS}" width="1536" height="1024" alt="Christmas lights on a home"></body>`);
+    const archiveFetch: Fetcher = async (url, o) => {
+      if (url === `https://web.archive.org/save/${SITE}`) return resp(`https://web.archive.org/web/${FRESH}/${SITE}`, 200, "text/html", "<html>saved</html>");
+      const p = parseArchiveUrl(url);
+      if (p?.ts === FRESH && p.original === SITE) return resp(url, 200, "text/html; charset=UTF-8", freshHtml);
+      return a.archiveFetch(url, o);
+    };
+    const relayed: string[] = [];
+    const liveFetch: Fetcher = async (url, o) => {
+      if (url.startsWith("https://i0.wp.com/")) {
+        relayed.push(url);
+        return resp(url, 200, "image/jpeg", photo);
+      }
+      return a.liveFetch(url, o);
+    };
+    const r = await crawlSite(SITE, DEFAULT_LIMITS, undefined, { resolve, attempts: [walled("browser(3)"), walled("fetch")], archiveDeps: { ...a, archiveFetch, liveFetch } });
+    expect(r.snapshotAt).toBe("2026-12-02T22:10:45.000Z");
+    const img = r.images.find((i) => i.sourceUrl === CHRISTMAS);
+    expect(img?.fetchedFrom).toBe("https://i0.wp.com/maxteriorslighting.com/wp-content/uploads/2025/09/christmas-1536x1024.jpg");
+    expect(img?.width).toBe(1536);
+    expect(relayed.length).toBeGreaterThan(0);
+  });
+
+  it("relays are only for plain site image URLs", () => {
+    expect(imageRelays("https://example.com/a/b.jpg?x=1")).toEqual(["https://i0.wp.com/example.com/a/b.jpg", "https://wsrv.nl/?url=https%3A%2F%2Fexample.com%2Fa%2Fb.jpg%3Fx%3D1"]);
+    expect(imageRelays("https://web.archive.org/web/20260101000000id_/https://example.com/a.jpg")).toEqual([]);
+    expect(imageRelays("data:image/png;base64,xx")).toEqual([]);
   });
 });
