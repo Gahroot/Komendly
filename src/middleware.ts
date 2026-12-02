@@ -60,6 +60,12 @@ const publicPrefixes = [
   "/api/ads/email-img/",   // Signed (HMAC, ~30 days) ad thumbnails in lifecycle emails
   "/api/ads/email-unsubscribe", // Signed one-click unsubscribe from lifecycle emails
   "/api/ads/email-reason", // Signed "why not" answers from the early fresh-ad email (GET shows buttons, POST records)
+  "/api/ads/proof-checkin", // Signed "How did your ads do?" one-tap answers (GET shows buttons, POST records + sets an HttpOnly cookie)
+  "/api/ads/proof-upload", // Cookie from that tap: a one-time address for one short phone video
+  "/api/ads/proof-submit", // Cookie from that tap: the "tell me more" form
+  "/api/ads/proof-decide", // Signed founder approve / don't-publish link from Monday's email
+  "/api/ads/proof-video", // Live customer videos (redirect to short-lived storage links; only approved ones answer)
+  "/ads/share", // The "tell me more" page (cookie from the check-in tap, no login)
   "/api/ads/email-click/", // Signed click-tracking redirect in lifecycle emails (app-relative paths only)
   "/api/inbound/",         // Resend inbound email webhook (Svix-signed)
   "/api/outbound/",       // Cold outbound claim-link redirect + one-click unsubscribe (token-checked)

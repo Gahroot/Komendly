@@ -2,6 +2,7 @@
 // engine loop (sends) and /admin/ads/emails (dry-run view). No package imports (engine imports it).
 import { LAUNCH_QUARTER } from "../billing-config";
 import { CYBER_WEEK_LAST_DAY, cyberWeekAudience, cyberWeekWindowOpen } from "./cyber-week";
+import { PROOF_CHECKIN, proofCheckinWindows } from "./proof-checkin";
 
 export const FRESH_KINDS = ["fresh_m1", "fresh_m2", "fresh_m3", "fresh_m4", "fresh_m5", "fresh_m6"] as const;
 export type FreshKind = (typeof FRESH_KINDS)[number];
@@ -23,6 +24,8 @@ export const LIFECYCLE_KINDS = [
   "unlock_thanks", "unlock_day3", "unlock_day7",
   // One-off: Fri 4 Dec 2026 12:00-18:00 PT, "Cyber Week ends tonight" (cyber-week.ts) to unpaid users signed up since 1 Oct.
   "cyber_week_last_day",
+  // "How did your ads do?" one-tap check-in 7 days after real use (proof-checkin.ts), then one reminder if unanswered.
+  "proof_checkin_d7", "proof_checkin_d14",
 ] as const;
 export type LifecycleKind = (typeof LIFECYCLE_KINDS)[number];
 /** Kinds the scheduler sends by itself (refreshed_pack is triggered by ops only). */
@@ -70,6 +73,14 @@ export interface LifecycleCandidate {
   offerExtendedUntil?: Date | null;
   /** The workspace already bought the Growth Autopilot first month. */
   autopilotLaunchUsed?: boolean;
+  /** Ads downloaded (export_downloaded events), the different days they downloaded on, and the first time. */
+  downloadCount?: number;
+  downloadDays?: number;
+  firstDownloadAt?: Date | null;
+  /** Any sign of a rough time (delivery problem, support ticket, "the ads aren't right" answer): never asked for praise. */
+  roughSignal?: boolean;
+  /** Answered the "How did your ads do?" check-in (proof_checkin_answer event). */
+  proofAnswered?: boolean;
   sent: Array<{ kind: string; runId: string | null; at: Date }>;
 }
 
@@ -245,6 +256,8 @@ export function scheduleFor(c: LifecycleCandidate, start: Date = freeAdsWaysStar
   if (c.signedUpAt < start && isAdsUser(c) && (c.emailVerifiedAt || c.paid)) {
     out.push({ kind: "free_ads_ways", from: new Date(start.getTime() + spreadSlot(c.userId, FREE_ADS_WAYS.spreadHours) * H), until: new Date(start.getTime() + FREE_ADS_WAYS.openDays * D) });
   }
+  // Last on purpose: every other email goes first. The check-in only ever fills a free slot (and a 48h one, see pickDue).
+  out.push(...proofCheckinWindows(c));
   return out;
 }
 
@@ -286,7 +299,7 @@ export function suppressedFor(c: LifecycleCandidate, kind: string): "test_user" 
  * countdowns, no "an hour ago"); a window missed for any other reason (downtime, suppression) stays missed.
  */
 export const GRACE_MS = 48 * H;
-export const GRACE_KINDS: ReadonlySet<string> = new Set(["day7_downsell", "day10_free_ads", "day14_tip", "day21_examples", "day30_checkin", "unlock_day3", "unlock_day7"]);
+export const GRACE_KINDS: ReadonlySet<string> = new Set(["day7_downsell", "day10_free_ads", "day14_tip", "day21_examples", "day30_checkin", "unlock_day3", "unlock_day7", "proof_checkin_d7"]);
 
 /** Every moment of [from, until) was within MIN_GAP_MS after some capped send. */
 export function windowLostToGap(sent: ReadonlyArray<{ kind: string; at: Date }>, from: Date, until: Date): boolean {
@@ -323,6 +336,7 @@ function pickDue(c: LifecycleCandidate, now: Date, schedule: ScheduledEmail[], l
       if (now.getTime() - other < FOUNDER_NOTE.quietMs) continue;
       return s;
     }
+    if (s.kind.startsWith("proof_checkin") && now.getTime() - lastSent < PROOF_CHECKIN.minGapMs) continue;
     if (!GAP_EXEMPT.has(s.kind) && now.getTime() - lastSent < MIN_GAP_MS) continue;
     return s;
   }

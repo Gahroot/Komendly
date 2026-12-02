@@ -11,6 +11,7 @@ import { freeAdsBlock, type LinkBlock } from "../../../src/lib/ads/lifecycle/fre
 import { founderFrom, founderNote } from "../../../src/lib/ads/lifecycle/founder";
 import { isUnlockKind, UNLOCK_REPLY_TO, unlockEmail, type UnlockKind } from "../../../src/lib/ads/lifecycle/unlock-emails";
 import { CYBER_WEEK_KIND, cyberWeekEmail, cyberWeekVariant, cyberWeekWindowOpen } from "../../../src/lib/ads/lifecycle/cyber-week";
+import { isProofCheckinKind, PROOF_CHECKIN_FLAG, proofBrake, proofCheckinEmail, type ProofCheckinKind } from "../../../src/lib/ads/lifecycle/proof-checkin";
 import { loadLifecycleCandidates } from "../../../src/lib/ads/lifecycle/load";
 import { BEST_AD_KINDS, dueEmail, isFreshKind, offerWindowStart, packFilesGone, rankAdsForEmail, isStartKind, isVerifyKind, refreshedPackAllowed, type LifecycleCandidate, type LifecycleKind } from "../../../src/lib/ads/lifecycle/select";
 import { renderLifecycleHtml, renderLifecycleText, unsubscribeHeaders, type LifecycleEmailInput } from "../../../src/lib/ads/lifecycle/template";
@@ -168,6 +169,7 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
   const brand = await brandContext(deps.db, verify ? null : runId, c.paid);
   if (isUnlockKind(kind)) return sendUnlockEmail(deps, c, kind, { runId, brandName: brand.brandName, dryRun: opts.dryRun });
   if (kind === CYBER_WEEK_KIND) return sendCyberWeekEmail(deps, c, { runId, brandName: brand.brandName, dryRun: opts.dryRun });
+  if (isProofCheckinKind(kind)) return sendProofCheckinEmail(deps, c, kind, { runId, brandName: brand.brandName, dryRun: opts.dryRun });
   if (kind === "founder_note") return sendFounderNote(deps, c, { runId, brandName: brand.brandName, dryRun: opts.dryRun });
   const verification = verify && !opts.dryRun ? await issueVerification(deps.db, c.userId, now) : null;
   const fresh = isFreshKind(kind) && opts.nurture?.state === "ready" ? opts.nurture : null;
@@ -395,6 +397,56 @@ async function sendCyberWeekEmail(deps: LifecycleDeps, c: LifecycleCandidate, o:
   }
 }
 
+/**
+ * proof_checkin_d7 / _d14: fixed plain text from Nolan (proof-checkin.ts), Reply-To nolan@prestyj.com, same unsubscribe
+ * header as the rest. One signed link: opening it only shows the four answers (mail scanners can't answer for people).
+ */
+async function sendProofCheckinEmail(deps: LifecycleDeps, c: LifecycleCandidate, kind: ProofCheckinKind, o: { runId: string | null; brandName: string | null; dryRun: boolean }): Promise<SendResult> {
+  const env = deps.env ?? process.env;
+  const base = appUrl(env);
+  const secret = env.LIFECYCLE_EMAIL_SECRET ?? "";
+  const unsubscribeUrl = `${base}/api/ads/email-unsubscribe?t=${signEmailToken({ p: "unsub", u: c.userId }, secret)}`;
+  const mail = proofCheckinEmail({
+    kind,
+    firstName: c.name?.trim().split(/\s+/)[0] ?? null,
+    brandName: o.brandName,
+    answerUrl: `${base}/api/ads/proof-checkin?t=${signEmailToken({ p: "proof", u: c.userId }, secret)}`,
+    unsubscribeUrl,
+  });
+  const result: SendResult = { userId: c.userId, email: c.email, kind, subject: mail.subject, source: "fallback", status: "dry_run", detail: "fixed founder copy" };
+  if (o.dryRun) {
+    log("info", "lifecycle email (dry run)", { ...result, text: mail.text.replace(/t=[A-Za-z0-9._-]+/g, "t=<token>") });
+    return result;
+  }
+  const claim = await deps.db.adsEvent.create({ data: { name: "email_sent", userId: c.userId, workspaceId: c.workspaceId, runId: o.runId, props: { kind, subject: mail.subject, source: "fixed" } } });
+  try {
+    await deps.send({ to: c.email, from: founderFrom(env.LIFECYCLE_FOUNDER_FROM), replyTo: UNLOCK_REPLY_TO, subject: mail.subject, text: mail.text, html: "", headers: unsubscribeHeaders(unsubscribeUrl) });
+    log("info", "lifecycle email sent", { userId: c.userId, kind });
+    return { ...result, status: "sent" };
+  } catch (e) {
+    await deps.db.adsEvent.delete({ where: { id: claim.id } }).catch(() => undefined);
+    log("warn", "lifecycle email failed", { userId: c.userId, kind, error: errMsg(e) });
+    return { ...result, status: "failed", detail: errMsg(e) };
+  }
+}
+
+/** Auto-brake for the check-in: true = too many unsubscribes among the people we already asked (proofBrake). Never throws. */
+export async function proofCheckinBraked(db: Db, now: Date): Promise<boolean> {
+  try {
+    const since = new Date(now.getTime() - 30 * 86_400_000);
+    const sent = await db.adsEvent.findMany({ where: { name: "email_sent", createdAt: { gte: since }, props: { path: ["kind"], string_starts_with: "proof_checkin" } }, select: { userId: true, createdAt: true } });
+    const ids = [...new Set(sent.flatMap((s) => (s.userId ? [s.userId] : [])))];
+    if (!ids.length) return false;
+    const gone = await db.adsEvent.findMany({ where: { name: "email_unsubscribed", userId: { in: ids }, createdAt: { gte: since } }, select: { userId: true, createdAt: true } });
+    return proofBrake(
+      sent.flatMap((s) => (s.userId ? [{ userId: s.userId, at: s.createdAt }] : [])),
+      gone.flatMap((s) => (s.userId ? [{ userId: s.userId, at: s.createdAt }] : [])),
+    );
+  } catch {
+    return true; // can't tell = don't send
+  }
+}
+
 /** One loop tick. Does nothing unless the lifecycle_email flag is on. LIFECYCLE_DRY_RUN=1 logs instead of sending. */
 /** The early fresh-ad email is only worth sending with the ad in it: without one it is a plain pitch, which isn't read. */
 export function skipEarlyFresh(kind: string, nurture: Pick<NurtureState, "state"> | undefined): boolean {
@@ -418,9 +470,13 @@ export async function lifecycleTick(deps: LifecycleDeps): Promise<SendResult[]> 
     if (d && successOwns && c.subscribed && d.kind === "free_ads_ways") return [];
     return d ? [{ c, kind: d.kind }] : [];
   });
+  // The "How did your ads do?" check-in has its own flag and an unsubscribe brake (both fail closed).
+  const proofDue = due.some((d) => isProofCheckinKind(d.kind));
+  const proofOn = proofDue && Boolean((await deps.db.adsFeatureFlag.findUnique({ where: { key: PROOF_CHECKIN_FLAG } }))?.enabled) && !(await proofCheckinBraked(deps.db, now));
   const out: SendResult[] = [];
   for (const { c, kind } of due) {
     if (out.length >= MAX_PER_TICK) break;
+    if (isProofCheckinKind(kind) && !proofOn) continue;
     let nurture: NurtureState | undefined;
     if (isFreshKind(kind)) {
       // Monthly fresh ad: make the ad first (no email this tick), send once it's ready, failed or timed out.

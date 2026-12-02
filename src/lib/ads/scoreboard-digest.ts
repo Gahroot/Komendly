@@ -12,6 +12,8 @@ export type DigestFacts = {
   now: Date;
   /** "Stopped or dry" lines (src/lib/ops/system-modes.ts); defaults to board.stopped (set by loadScoreboard). */
   stopped?: string[];
+  /** Lines of the proof block (proofDigestLines in proof-loop.ts); omitted = no block. */
+  proofLines?: string[];
 };
 
 const DEC15 = Date.UTC(2026, 11, 15);
@@ -68,6 +70,7 @@ export function digestMessage(f: DigestFacts, adminUrl: string): { subject: stri
     "CHECKPOINTS (live / 15 Dec / 31 Jan)",
     ...f.checkpoints.map((r) => `- ${r.label}: ${r.live} / ${r.dec15} / ${r.jan31}`),
     "",
+    ...(f.proofLines?.length ? [...f.proofLines, ""] : []),
     `Full scoreboard: ${adminUrl}`,
   ];
   return { subject: `Scoreboard: ${paying}/10 paying${flags.length ? `, ${flags.length} to act on` : ""}`, text: lines.join("\n") };

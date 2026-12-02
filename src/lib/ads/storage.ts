@@ -67,6 +67,24 @@ export async function objectExists(key: string): Promise<boolean> {
   }
 }
 
+/** Short-lived PUT URL so a browser can send one file straight to the bucket (the CORS rule allows komendly.com). The exact size and type are signed in. */
+export async function presignPut(key: string, opts: { contentType: string; contentLength: number; seconds?: number }): Promise<string> {
+  const seconds = Math.min(opts.seconds ?? 600, MAX_PRESIGN_SECONDS);
+  const command = new PutObjectCommand({ Bucket: env("S3_BUCKET"), Key: key, ContentType: opts.contentType, ContentLength: opts.contentLength });
+  return getSignedUrl(client(), command, { expiresIn: seconds });
+}
+
+/** Size in bytes of a stored object, or null when it is missing. */
+export async function objectSize(key: string): Promise<number | null> {
+  try {
+    const out = await withRetry(() => client().send(new HeadObjectCommand({ Bucket: env("S3_BUCKET"), Key: key })));
+    return typeof out.ContentLength === "number" ? out.ContentLength : null;
+  } catch (err) {
+    if (isMissingObjectError(err)) return null;
+    throw err;
+  }
+}
+
 export async function putObject(key: string, body: Uint8Array | string, contentType: string): Promise<void> {
   await client().send(new PutObjectCommand({ Bucket: env("S3_BUCKET"), Key: key, Body: body, ContentType: contentType }));
 }

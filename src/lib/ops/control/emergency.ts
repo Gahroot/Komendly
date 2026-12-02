@@ -1,7 +1,7 @@
 // Emergency stop: which flags "pause all outbound" turns off. Pure plan + reversible (resume restores exactly what was on).
 // Deliberately only SENDING/POSTING/outreach flags. Inbound handling, billing, delivery and monitoring keep running.
 export const EMERGENCY_FLAGS = [
-  "outbound", "lifecycle_email", "sys_creative_outreach", "sys_creative_publish", "sys_reels", "sys_nurture", "sys_review_gifts", "sys_ad_watch",
+  "outbound", "lifecycle_email", "proof_checkin", "sys_creative_outreach", "sys_creative_publish", "sys_reels", "sys_nurture", "sys_review_gifts", "sys_ad_watch",
   "sys_reactivation", "sys_expansion", "sys_winback", "sys_checkout_recovery", "sys_optimizer_digest", "sys_revenue_digest", "sys_ops_digest", "sys_ai_assistant", "sys_activation", "sys_proof", "sys_cancel_save",
   "ops_coder", // ops-coder service: pushes code fixes to main (ops-coder/README.md)
   "ops_agent", // Ozzy Ops agent: customer replies, refunds/credits requests, Nolan escalations (src/lib/ops/agent/)

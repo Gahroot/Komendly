@@ -14,6 +14,7 @@ import { pricingViewer } from "@/lib/ads/first-month-viewer";
 import { FIRST_VIDEO_OFFER } from "@/lib/first-video-offer";
 import { formatCents } from "@/lib/ads/billing-format";
 import { LaunchKitActions, LegacyPlanNotice } from "./_components/pricing-client";
+import { CustomerVoices } from "@/components/proof/customer-voices";
 import { PublicPricing } from "./_components/public-pricing";
 
 type Search = { billing?: string; userId?: string; email?: string };
@@ -34,6 +35,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
       {cyberYear && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={`Pay for a year of ${cyberYear.name}: ${cyberYear.price} instead of ${cyberYear.twelveMonthly} for 12 monthly payments.`} href="/ads/bfcm" cta="See the Cyber Week price" /></div>}
       <div className="mx-auto max-w-2xl px-4 pt-6 empty:hidden sm:px-6"><Suspense fallback={null}><LegacyPlanNotice /></Suspense></div>
       <PublicPricing yearly={yearly} initialFirstMonth={firstMonth} cyber={cyberYear ? { price: cyberYear.price, twelveMonthly: cyberYear.twelveMonthly, href: "/ads/bfcm" } : undefined} />
+      <div className="-mt-12 pb-16"><Suspense fallback={null}><CustomerVoices placement="pricing_voices" /></Suspense></div>
       {claimingKit && (
         <section id="testimonial-packs" aria-labelledby="packs-h" className="glass mx-auto -mt-10 mb-16 max-w-2xl rounded-2xl p-5 sm:p-6">
           <h2 id="packs-h" className="font-display text-xl font-medium">Your testimonial video offer</h2>

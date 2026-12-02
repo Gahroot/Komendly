@@ -7,6 +7,7 @@ import { TrackOnMount } from "@/components/analytics/track-on-mount";
 import { fraunces } from "@/components/studio/fonts";
 import { StudioClosing } from "@/components/studio/studio-closing";
 import { ProofCard } from "@/components/proof/proof-card";
+import { CustomerVoices } from "@/components/proof/customer-voices";
 import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioGallery } from "@/components/studio/studio-gallery";
 import { StudioHero } from "@/components/studio/studio-hero";
@@ -63,6 +64,7 @@ export default async function HomePage() {
             {AUTOPILOT_SELLING ? <TeamOffer hireHref={withSignup(signedIn, hirePath)} freeHref="/#studio-url" spotsLeft={spotsLeft} /> : <DiyOffer startHref={withSignup(signedIn, diyPath)} freeHref="/#studio-url" firstMonth={viewer.firstMonth} onPlan={viewer.onPlan} />}
           </section>
           <section className="mx-auto max-w-6xl px-4 pt-12 sm:px-6" aria-label="From the founder"><ProofCard who="nolan" placement="home_by_offer" /></section>
+          <div className="pt-6"><CustomerVoices placement="home_voices" /></div>
           <StudioJourney />
           <StudioTeaser />
           <StudioGallery />

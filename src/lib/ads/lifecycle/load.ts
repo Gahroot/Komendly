@@ -33,6 +33,19 @@ function unlockAt(mine: Row[]): Date | null {
   return times.length ? new Date(Math.min(...times.map((d) => d.getTime()))) : null;
 }
 
+/** What the "How did your ads do?" check-in needs to know (proof-checkin.ts): real use, any rough time, already answered. */
+function proofFacts(mine: Row[], userId: string): Pick<LifecycleCandidate, "downloadCount" | "downloadDays" | "firstDownloadAt" | "roughSignal" | "proofAnswered"> {
+  const dl = mine.filter((e) => e.name === "export_downloaded").map((e) => date(e.createdAt)).filter((d): d is Date => d !== null);
+  const days = new Set(dl.map((d) => d.toISOString().slice(0, 10)));
+  return {
+    downloadCount: dl.length,
+    downloadDays: days.size,
+    firstDownloadAt: dl.length ? new Date(Math.min(...dl.map((d) => d.getTime()))) : null,
+    roughSignal: mine.some((e) => e.name === "delivery_issue" || e.name === "support_ticket" || (e.name === "winback_reason" && propsOf(e).reason === "ads_not_right")),
+    proofAnswered: mine.some((e) => e.name === "proof_checkin_answer" && e.userId === userId),
+  };
+}
+
 /** Candidates: ads workspace owners who signed up or finished a trial in the last LOOKBACK_DAYS. `userIds` narrows (ops/script). */
 export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds?: string[], start: Date = freeAdsWaysStart()): Promise<LifecycleCandidate[]> {
   const since = new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000);
@@ -77,7 +90,7 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
     db.$queryRawUnsafe(
       `SELECT name, "userId", "workspaceId", "runId", props, "createdAt" FROM "AdsEvent"
         WHERE ("userId" = ANY($1::text[]) OR "workspaceId" = ANY($2::text[]))
-          AND name IN ('email_sent', 'email_unsubscribed', 'purchased', 'paid_converted', 'signed_up', 'trial_blocked', 'email_replied', 'export_downloaded', 'offer_extended', ${EXTERNAL_SEND_EVENTS.map((n) => `'${n}'`).join(', ')})`,
+          AND name IN ('email_sent', 'email_unsubscribed', 'purchased', 'paid_converted', 'signed_up', 'trial_blocked', 'email_replied', 'export_downloaded', 'delivery_issue', 'support_ticket', 'winback_reason', 'proof_checkin_answer', 'offer_extended', ${EXTERNAL_SEND_EVENTS.map((n) => `'${n}'`).join(', ')})`,
       uids,
       wids,
     ),
@@ -152,6 +165,7 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
       readyAdCount: run ? Number(run.ready ?? 0) : 0,
       packHasFiles: run ? Number(run.withFiles ?? 0) > 0 : false,
       downloaded: mine.some((e) => e.name === "export_downloaded"),
+      ...proofFacts(mine, id),
       trialUsed: Boolean(u.trialUsedAt),
       failedTrialRunId: fail ? String(fail.id) : null,
       failedTrialAt: fail ? date(fail.failedAt) : null,

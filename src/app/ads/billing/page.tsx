@@ -25,6 +25,7 @@ import { AUTOPILOT_GUARANTEE_LINE, checkoutTerms, NO_GUARANTEE_LINE } from "@/li
 import { expiringCredits } from "@/lib/ads/referrals";
 import { activeBoosts } from "@/lib/ads/subsuccess/boost-server";
 import { BOOST_NOTE } from "@/lib/ads/subsuccess/boost";
+import { PROOF_REWARD_NOTE } from "@/lib/ads/proof-loop";
 import { AutoCheckout, BillingActionButton } from "./_components/billing-action-button";
 import { autoCheckoutPlan, autoCheckoutRequest, billingLaunchOffers, checkoutReturnMessage, checkoutReturnState, joinedRunHref, launchOfferTerms, signedOutBillingRedirect, type BillingLaunchOffer } from "@/lib/ads/plan-checkout";
 import { getLaunchOfferState } from "@/lib/ads/launch-offer";
@@ -281,7 +282,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
                 {ledger.map((l) => (
                   <TableRow key={l.id}>
                     <TableCell className="text-muted-foreground">{formatDate(l.createdAt)}</TableCell>
-                    <TableCell>{l.reason === "topup" && l.note === EDIT_PASS_NOTE ? "Ad editor pass" : l.reason === "refund" && l.note === EDITOR_PASS_REFUNDED_NOTE ? "Ad editor pass refunded" : l.reason === "offer_bonus" && l.note?.startsWith(BOOST_NOTE) ? "Bonus boost (expires)" : l.reason === "expire" && l.note?.startsWith(BOOST_NOTE) ? "Unused bonus boost expired" : REASON_LABELS[l.reason] ?? l.reason}</TableCell>
+                    <TableCell>{l.reason === "topup" && l.note === EDIT_PASS_NOTE ? "Ad editor pass" : l.reason === "refund" && l.note === EDITOR_PASS_REFUNDED_NOTE ? "Ad editor pass refunded" : l.reason === "offer_bonus" && l.note === PROOF_REWARD_NOTE ? "Thank-you for your feedback" : l.reason === "offer_bonus" && l.note?.startsWith(BOOST_NOTE) ? "Bonus boost (expires)" : l.reason === "expire" && l.note?.startsWith(BOOST_NOTE) ? "Unused bonus boost expired" : REASON_LABELS[l.reason] ?? l.reason}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.delta > 0 ? `+${l.delta}` : l.delta}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.balanceAfter}</TableCell>
                   </TableRow>
