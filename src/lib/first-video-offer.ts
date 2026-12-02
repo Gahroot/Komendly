@@ -30,7 +30,7 @@ export const VIDEO_PACK_OFFER = {
 export const UGC_CREATOR_RATE_USD = { low: 150, high: 300 } as const;
 
 /** Single guarantee line, shown on landing, pricing and checkout. */
-export const GUARANTEE = "Looks real or it's free: unlimited re-renders, or a full refund on your Launch Kit within 14 days.";
+export const GUARANTEE = "Looks real or it's free: a full refund on your Launch Kit within 30 days.";
 
 /** Kept for existing imports; the guarantee is the one promise we make. */
 export const RERENDER_PROMISE = GUARANTEE;

@@ -68,7 +68,7 @@ const SECTIONS: readonly LegalSection[] = [
     body: (
       <>
         <p><strong>Komendly Ads plans and launch offers:</strong> 30-day money-back guarantee on your first payment. Within 30 days of it, use &quot;Refund my first payment&quot; on your billing page: we refund it in full, end the plan and remove the credits it gave you.</p>
-        <p><strong>Testimonials {FIRST_VIDEO_OFFER.name}:</strong> looks real or it&apos;s free: unlimited re-renders, or a full refund on your {FIRST_VIDEO_OFFER.name} within 14 days.</p>
+        <p><strong>Testimonials {FIRST_VIDEO_OFFER.name}:</strong> looks real or it&apos;s free: a full refund on your {FIRST_VIDEO_OFFER.name} within 30 days.</p>
         <p>The guarantees cover the first payment only, once per customer. Renewals, top-up credit packs, testimonial video packs and later subscription payments are not refundable, except where the law gives you a right to a refund or we made a billing mistake. To ask for a refund, email us from your account address. Refunds go back to the original payment method through Stripe.</p>
       </>
     ),
