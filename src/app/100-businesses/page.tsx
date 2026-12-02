@@ -15,7 +15,7 @@ export default async function Page() {
     <HubShell title={`100 businesses in 100 days${v.day ? `: day ${v.day}` : ""}`} lead={`Our goal: make free ads for 100 businesses. These numbers come straight from our database and update every few minutes. We count packs, not results, and we don't round up.${startedAt ? "" : " We haven't counted our first gift yet."}`}>
       <div className="mb-8 h-3 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={v.delivered} aria-valuemin={0} aria-valuemax={v.goal}><div className="h-full bg-[var(--studio-gold)]" style={{ width: `${v.pct}%` }} /></div>
       <dl className="grid gap-4 sm:grid-cols-2">{rows.map(([k, n, d]) => <div key={k} className="rounded-2xl border border-border p-5"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="font-display text-4xl">{n}</dd><p className="mt-1 text-xs text-muted-foreground">{d}</p></div>)}</dl>
-      <p className="mt-8 text-sm text-muted-foreground">Want to be one of them? <Link className="underline" href="/makeover">Request a free makeover</Link> or <Link className="underline" href="/nominate">nominate a business</Link>.</p>
+      <p className="mt-8 text-sm text-muted-foreground">Want to be one of them? <Link className="underline" href="/free-ads">Make your free ads</Link> or <Link className="underline" href="/nominate">nominate a business</Link>.</p>
     </HubShell>
   );
 }

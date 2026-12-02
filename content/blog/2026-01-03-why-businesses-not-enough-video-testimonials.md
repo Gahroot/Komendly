@@ -78,7 +78,7 @@ This is the shift nobody expected. AI avatar technology isn't just cheaper—it'
 
 1. **No customer camera anxiety** - Customers don't have to appear on video; you transform their text review into a professional video
 2. **No scheduling friction** - No need to coordinate calendars, book studios, or schedule filming sessions
-3. **No editing delays** - Professional videos in minutes, not weeks
+3. **No editing delays** - Professional videos without the weeks of editing
 4. **Cost drops 80%+** - From $3,000-5,000 per video to $50-200 per video (or less)
 5. **Speed increases dramatically** - From 4-8 weeks to 24-48 hours
 
@@ -95,7 +95,7 @@ Then you:
 1. **Extract the insight** - Take their written review, testimonial quote, or detailed feedback
 2. **Generate the video** - AI avatar platforms create a professional video with the exact testimonial text, avatar of your choice, proper pacing, and professional production quality
 3. **Customize the presentation** - Add your branding, adjust the avatar's appearance, choose presentation style (professional, casual, energetic)
-4. **Publish in minutes** - No waiting for editing cycles, approvals, or revisions (unless you want them)
+4. **Publish sooner** - No waiting for editing cycles, approvals, or revisions (unless you want them)
 
 For example: If you collected 5-star reviews from 20 customers this month on G2 or Trustpilot, you could transform all 20 into professional video testimonials within a day. Same authentic message, but in a format that drives 27x more engagement.
 
@@ -211,23 +211,4 @@ That barrier just came down.
 
 **Ready to build your testimonial machine?**
 
-[→ Try Komendly for Free](https://komendly.com/register)
-
----
-
-## Internal Linking Opportunities
-
-- Link to [Pricing page](/pricing) - "See how much you'll save vs. traditional production"
-- Link to [Create page](/dashboard/create) - "Start turning reviews into videos"
-- Cross-link to future blog posts on: ROI measurement, repurposing testimonials across channels, authenticity and trust
-
-## Suggested Social Media Posts
-
-**LinkedIn (Professional/B2B):**
-"87% of businesses know video testimonials drive conversions. But only 9% have a sustainable process. Why? The traditional approach costs $3,000-5,000 per video and takes 4-8 weeks. That's changing. Here's what AI-powered testimonial production means for your team in 2025 → [link] #VideoMarketing #SocialProof"
-
-**Twitter/X (Punchy):**
-"Video testimonials are 27x more engaging than text. But only 9% of businesses can produce them at scale. Enter AI avatars: $50-200/video instead of $5,000, generated in 48 hours instead of 8 weeks. The gap between knowing and doing just closed. #MarTech"
-
-**Instagram/Pinterest (Visual angle):**
-"Your reviews are gold. Your customers want to recommend you. But asking them to appear on camera? 60% say no. What if you could turn their written review into a professional testimonial video without a single camera? Now you can. Swipe up to learn more."
+[→ Try Komendly](https://komendly.com/register)

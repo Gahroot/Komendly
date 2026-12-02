@@ -34,8 +34,8 @@ import { absoluteUrl } from "@/lib/site";
 const NICHE = nichePage(ROOFERS) as NichePage;
 // Done for you (Growth Autopilot) only while it is on sale; otherwise the do-it-yourself plan, then the $9 unlock.
 const HERO = AUTOPILOT_SELLING
-  ? { title: "A steady flow of homeowners asking for roof quotes, without you running Facebook ads", sub: `Paste your website. See ${FREE_TRIAL_ADS} ads with your own logo and colors in minutes. Free, no card. Like them? We run them for you and email you the leads. You set one budget and read one email a week.` }
-  : { title: "Fresh Facebook ads for your roofing company, made from your website", sub: `Paste your website. See ${FREE_TRIAL_ADS} ads with your own logo and colors in minutes. Free, no card. Like them? Ozzy can make fresh ones every week for you to post.` };
+  ? { title: "A steady flow of homeowners asking for roof quotes, without you running Facebook ads", sub: `Paste your website. See ${FREE_TRIAL_ADS} ads with your own logo and colors. Free, no card. Like them? We run them for you and email you the leads. You set one budget and read one email a week.` }
+  : { title: "Fresh Facebook ads for your roofing company, made from your website", sub: `Paste your website. See ${FREE_TRIAL_ADS} ads with your own logo and colors. Free, no card. Like them? Ozzy can make fresh ones every week for you to post.` };
 export const metadata: Metadata = {
   title: nicheTitle(NICHE),
   description: `For roofing company owners. Paste your website. Get ${FREE_TRIAL_ADS} Facebook ads for your roofing company in a few minutes. Free, no card.`,
@@ -72,7 +72,7 @@ const FAQ = [
   { q: "Do I have to sign up for anything after?", a: AUTOPILOT_SELLING ? "No. The free ads are yours either way. Want Ozzy's team to run them for you? That's a separate monthly plan. You can pick it later." : "No. The free ads are yours either way. Want fresh ones every week? That's a separate monthly plan, and you post the ads yourself. You can pick it later." },
 ];
 
-const TRUST = ["No card needed", "Ready in minutes", "One free pack per business"];
+const TRUST = ["No card needed", "Ready soon", "One free pack per business"];
 const CTA = `Get my ${FREE_TRIAL_ADS} free roofing ads`;
 
 function Cta({ id }: { id: string }) {

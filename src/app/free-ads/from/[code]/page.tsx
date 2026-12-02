@@ -74,7 +74,7 @@ export default async function ReferralLandingPage({ params }: Props) {
               </div>
             ))}
           </div>
-          <p className="mt-6 text-center text-sm text-muted-foreground">One free pack per business. Ready in minutes.</p>
+          <p className="mt-6 text-center text-sm text-muted-foreground">One free pack per business.</p>
         </section>
       </main>
       <StudioFooter />

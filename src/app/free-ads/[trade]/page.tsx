@@ -51,7 +51,7 @@ const STEPS = [
   { n: "2", t: "Check what we found", d: "We pull your services, your area and what customers care about from your site. Fix anything in seconds." },
   { n: "3", t: "Download your ads", d: "Your ads show up one by one as they're made. We email you when they're all ready." },
 ];
-const TRUST = ["No card needed", "Ready in minutes", "One free pack per business"];
+const TRUST = ["No card needed", "Ready soon", "One free pack per business"];
 
 export default async function FreeAdsTradePage({ params }: { params: Promise<{ trade: string }> }) {
   const slug = (await params).trade;

@@ -122,6 +122,12 @@ export function FreeAdsUrlForm({ id, cta = "Get my free ads", trade, pickTrade =
         </p>
       )}
       <p id={`${inputId}-error`} role="alert" className="mt-1 empty:min-h-0 min-h-5 text-left text-base text-[oklch(0.8_0.12_30)]">{error}</p>
+      {state === "invalid" && (
+        <p className="text-left text-base text-foreground/90">
+          No website yet?{" "}
+          <a href="mailto:hello@getkomendly.com?subject=I%20don%27t%20have%20a%20website%20yet" className="font-semibold underline underline-offset-4">Write to us and we&apos;ll help</a>
+        </p>
+      )}
       {usedDomain !== null && <TrialUsedDialog domain={usedDomain} next={startHref(url, "auto", true)} onClose={() => setUsedDomain(null)} />}
     </form>
   );

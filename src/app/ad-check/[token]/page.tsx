@@ -51,7 +51,7 @@ export default async function AdCheckReportPage({ params }: PageProps) {
         ) : (
           <>
             <Report r={r} token={token} />
-            <div className="mt-6"><ShareLink url="/tools/meta-ad-check" text="Check your Meta ads with Komendly's free Ad Check" label="Share the free ad check" /></div>
+            <div className="mt-6"><ShareLink url="/tools/meta-ads-audit" text="Check your Meta ads with Komendly's free Ad Check" label="Share the free ad check" /></div>
             {watchOn && (
               <section className="mt-10" aria-label="Competitor ad watch">
                 <AdWatchOptin
@@ -82,7 +82,7 @@ function NoReport({ input, reason }: { input: string; reason: string }) {
           : <>The Meta Ad Library didn&apos;t answer for <strong>{input}</strong>. Please try again in a few minutes.</>}
       </p>
       <div className="mt-8 flex flex-wrap gap-3">
-        <Link href="/tools/meta-ad-check" className="inline-flex h-12 items-center rounded-xl border border-border px-6">Check another Page</Link>
+        <Link href="/tools/meta-ads-audit" className="inline-flex h-12 items-center rounded-xl border border-border px-6">Check another Page</Link>
         <Link href={relUtm("/free-ads", reason === "not_found" ? "no_ads" : "error")} className="inline-flex h-12 items-center rounded-xl bg-[var(--studio-gold)] px-6 font-semibold text-[#2a0f10]">Get 10 free ads from your website</Link>
       </div>
     </>
@@ -119,7 +119,7 @@ function Report({ r, token }: { r: AdCheckPublicReport; token: string }) {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-muted-foreground">Rubric: <Link href="/tools/meta-ad-check#rubric-title" className="underline">how the score works</Link>. A long-running ad is flagged as possibly tired; the Ad Library doesn&apos;t show how it performs.</p>
+        <p className="mt-2 text-xs text-muted-foreground">Rubric: <Link href="/tools/meta-ads-audit#checks-title" className="underline">how the score works</Link>. A long-running ad is flagged as possibly tired; the Ad Library doesn&apos;t show how it performs.</p>
       </section>
 
       {r.rivals.length > 0 && (

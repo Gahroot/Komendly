@@ -22,7 +22,7 @@ export function DoneStep({
   return (
     <div className="space-y-4 text-sm">
       <p className="flex items-center gap-2">
-        {pending ? <><Loader2 className="size-4 animate-spin" /> Creating your paused ads in Meta. This takes a minute.</>
+        {pending ? <><Loader2 className="size-4 animate-spin" /> Creating your paused ads in Meta. Keep this page open.</>
           : canActivate ? "Your ads are in Meta, paused. Check them in Ads Manager, then turn them on here or there."
           : "Your ads are in Meta, paused. Check them in Ads Manager, then turn them on there."}
       </p>

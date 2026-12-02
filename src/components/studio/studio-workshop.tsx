@@ -116,12 +116,12 @@ export function StudioWorkshop() {
                 <p className="text-xl font-bold leading-tight">Bookkeeping that sorts itself</p>
                 <div className="space-y-1.5">{[90, 75, 82].map((w) => <div key={w} className="h-2 rounded bg-black/10" style={{ width: `${w}%` }} />)}</div>
                 <div className="h-20 rounded-lg bg-[#0f766e]/10" />
-                <div className="rounded-lg bg-white p-3 text-[12px] leading-snug shadow-sm">★★★★★ “Finally, no more chasing receipts at 11pm.”</div>
+                <div className="rounded-lg bg-white p-3 text-[12px] leading-snug shadow-sm">Sample website review: “Finally, no more chasing receipts at 11pm.”</div>
               </div>
             </div>
             <div className="ws-scan" />
             <div className="ws-chips absolute -left-6 top-[46%] flex flex-col items-start gap-2">
-              {["Who: UK freelancers", "Offer: VAT ready in 10 min", "Brand: teal + cream"].map((c, n) => (
+              {["Who: UK freelancers", "Offer: VAT-ready books", "Brand: teal + cream"].map((c, n) => (
                 <span key={c} className="ws-chip" style={{ ["--d" as string]: `${700 + n * 650}ms` }}>{c}</span>
               ))}
             </div>

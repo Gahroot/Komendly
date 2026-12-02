@@ -92,7 +92,7 @@ export default async function ToolsHub() {
           </section></div>
         <section className="mx-auto mt-16 max-w-3xl text-center" aria-labelledby="full-title">
           <h2 id="full-title" className="font-display text-2xl font-medium sm:text-3xl">Want finished ads, not only words?</h2>
-          <p className="mt-3 text-muted-foreground">Paste your website and Ozzy makes 10 ready-to-run Facebook &amp; Instagram ads plus an animated one, free.</p>
+          <p className="mt-3 text-muted-foreground">Paste your website and Ozzy makes 10 ready-to-run Facebook &amp; Instagram ads, free. The animated one unlocks with the $9 pack.</p>
           <div className="mt-6"><MakeYoursUrlBox href={toolCtaHref("hub", "url_box")} /></div>
           
         <p className="mt-6 text-sm text-muted-foreground">Need ideas first? See <Link href="/ad-examples" className="text-[var(--studio-gold)] hover:underline">ad examples by industry</Link> or our <Link href="/reports/facebook-ad-statistics" className="text-[var(--studio-gold)] hover:underline">Facebook ad statistics</Link> from real small-business ads. Prefer to work in ChatGPT, Claude or Shopify? See <Link href="/integrations" className="text-[var(--studio-gold)] hover:underline">integrations</Link>.</p>

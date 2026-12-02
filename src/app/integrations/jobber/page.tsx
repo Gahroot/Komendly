@@ -65,7 +65,7 @@ export default async function JobberIntegration({ searchParams }: { searchParams
         <Steps steps={[
           { title: "Connect Jobber", body: <p>Click Connect here or in Jobber&apos;s App Marketplace and allow read-only access.</p> },
           { title: "Paste your website", body: <p>Create your Komendly account and paste your business website. Ozzy reads your services, reviews and brand.</p> },
-          { title: "Get your ads, then fresh ones", body: <p>Your free ads are ready in minutes. Each job you close in Jobber becomes an idea for your next weekly ads.</p> },
+          { title: "Get your ads, then fresh ones", body: <p>Your free ads come first. Each job you close in Jobber becomes an idea for your next weekly ads.</p> },
         ]} />
       </Section>
       <Section id="app-title" title="What the Komendly app for Jobber does">

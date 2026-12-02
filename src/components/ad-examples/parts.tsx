@@ -49,7 +49,7 @@ export function CtaBlock({ title, campaign, content, label, href }: { title: str
       <p className="max-w-xl text-muted-foreground">Paste your website and Ozzy makes ready-to-run Facebook &amp; Instagram ads from your own brand, photos and offers. 10 free ads, no card.</p>
       <CtaButton href={href ?? galleryCtaHref(campaign, content)}>{label}</CtaButton>
       <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
-        {["10 free ads, no card", "Ready in minutes", "Your brand, your photos"].map((t) => (
+        {["10 free ads, no card", "Ready soon", "Your brand, your photos"].map((t) => (
           <li key={t} className="inline-flex items-center gap-1.5"><Check className="size-3.5 text-[var(--studio-gold)]" aria-hidden />{t}</li>
         ))}
       </ul>

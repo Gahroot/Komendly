@@ -36,7 +36,7 @@ export function GiftProgressView({ g, origin }: { g: GiftView; origin: string })
           <p className="text-sm text-muted-foreground">
             {done ? "Send them the link. They see the ads with your name on them, and can make their own free ads."
               : failed ? "Their website didn't give Ozzy enough to work with. This gift doesn't count toward your allowance."
-              : "Usually 2 to 5 minutes. You can send the link now: their page fills in as each ad lands."}
+              : "It takes a little while. You can send the link now: their page fills in as each ad lands."}
           </p>
         </div>
       </header>

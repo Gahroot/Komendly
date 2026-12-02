@@ -1,15 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { HubFormPage } from "@/components/hubs/hub-form-page";
+import { HubShell } from "@/components/hubs/hub-shell";
 
-export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Free ad makeover for your website", description: "Enter your own website and get a free ad makeover. Private unless you approve showing it.", alternates: { canonical: "/makeover" } };
+export const metadata: Metadata = {
+  title: "Free ad makeover",
+  description: "Make free ads from your own website with Komendly.",
+  alternates: { canonical: "/makeover" },
+  robots: { index: false },
+};
 
+// No automatic worker fulfils makeover requests (a person would have to do each by hand), so the request form and its
+// "within 2 business days" promise are off. The form code and the take-down page stay for makeovers already published.
 export default function Page() {
   return (
-    <HubFormPage kind="makeover">
-      <p>How it works: you enter your own site, a person at Komendly makes ads from it and emails you a private link within 2 business days (or make your free pack now at <Link className="underline" href="/free-ads">/free-ads</Link>). We only show a makeover publicly if you tick the optional box <em>and</em> approve it, or after you claim it. It is always labelled as a Komendly makeover and has a take-down link.</p>
-      <p>Already running an ad? Try <Link className="underline" href="/rescue">ad rescue</Link>. Want to remove something? <Link className="underline" href="/makeover/takedown">Take-down request</Link>.</p>
-    </HubFormPage>
+    <HubShell title="Free ad makeover" lead="We are not taking makeover requests right now. You can still make your own free ads from your website.">
+      <p><Link className="underline" href="/free-ads">Make my free ads</Link></p>
+      <div className="mt-10 space-y-3 text-sm text-muted-foreground">
+        <p>Already running an ad? Try <Link className="underline" href="/rescue">ad rescue</Link>. Want to remove something? <Link className="underline" href="/makeover/takedown">Take-down request</Link>.</p>
+      </div>
+    </HubShell>
   );
 }

@@ -100,7 +100,7 @@ export default async function ToolPage({ params }: PageProps) {
         </section>
         <section className="mx-auto mt-16 max-w-3xl text-center" aria-labelledby="next-title">
           <h2 id="next-title" className="font-display text-2xl font-medium sm:text-3xl">Turn this into finished ads</h2>
-          <p className="mt-3 text-muted-foreground">Paste your website. Ozzy makes 10 ready-to-run image ads plus an animated one with your brand, photos and offers. Free, no card.</p>
+          <p className="mt-3 text-muted-foreground">Paste your website. Ozzy makes 10 ready-to-run image ads with your brand, photos and offers. Free, no card. The animated one unlocks with the $9 pack.</p>
           <div className="mt-6"><MakeYoursUrlBox href={toolCtaHref(t.slug, "url_box")} /></div>
         </section>
         <section className="mx-auto mt-16 max-w-3xl" aria-labelledby="faq-title">

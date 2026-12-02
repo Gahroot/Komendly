@@ -39,7 +39,7 @@ export function LaunchQuarterCard({ placement, bonus, remainingMs, runId, classN
         <CardTitle className="flex items-center gap-2">{hero?.name ?? LAUNCH_QUARTER.name}<Badge>Do it yourself · {hero?.usageMultiple ?? 20}x</Badge></CardTitle>
         <CardDescription>
           <span className="text-3xl font-semibold text-foreground">{usd(offerFirstPaymentCents(LAUNCH_QUARTER))}</span> your first month
-          <span className="mt-1 block text-xs">Then {usd(LAUNCH_QUARTER.priceCents)}/month, price locked while you stay. {PLAN_USAGE_NOTE} Cancel anytime in one click.</span>
+          <span className="mt-1 block text-xs">Then {usd(LAUNCH_QUARTER.priceCents)}/month, price locked while you stay. {PLAN_USAGE_NOTE} Cancel anytime.</span>
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

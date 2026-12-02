@@ -79,7 +79,7 @@ export default async function GiftPage({ params }: Props) {
           <h2 className="font-display text-2xl font-medium sm:text-3xl">{hasAccount ? "Want more like these?" : outbound ? `Want ${FREE_TRIAL_ADS} more? They're free.` : `Get your full free pack: ${REFERRED_TRIAL_STATIC} ads`}</h2>
           <p className="mt-2 text-sm text-muted-foreground">{hasAccount ? "Your business already has a Komendly account. Log in to make more." : outbound ? `Ozzy makes ${FREE_TRIAL_ADS} more free ads from ${g.domain}, with new angles. We already filled in your website. The ads above come with you. No card needed.` : `${g.senderName}'s gift gets you double the usual free pack for ${g.domain}: ${REFERRED_TRIAL_STATIC} static ads plus an animated one.`}</p>
           <a href={cta} className="spellbar__cta mt-5 inline-flex h-13 w-full items-center justify-center rounded-2xl px-6 text-base font-semibold sm:w-auto">{hasAccount ? "Log in" : outbound ? "Get my free ads" : "Get your full free pack"}</a>
-          {!hasAccount && <ul className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">{["No card", "Ready in minutes", "Yours to keep"].map((t) => <li key={t} className="inline-flex items-center gap-1"><Check className="size-3.5 text-[var(--studio-gold)]" />{t}</li>)}</ul>}
+          {!hasAccount && <ul className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">{["No card", "Ready soon", "Yours to keep"].map((t) => <li key={t} className="inline-flex items-center gap-1"><Check className="size-3.5 text-[var(--studio-gold)]" />{t}</li>)}</ul>}
         </section>
         <GiftPassOn token={token} link={passOnLink} />
         <MadeWithCta surface="gift" contentId={token} className="mt-10" />

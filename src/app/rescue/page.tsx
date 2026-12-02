@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Ad rescue: free critique and improve
 export default function Page() {
   return (
     <HubFormPage kind="rescue">
-      <p>Want a quick score first? The <Link className="underline" href="/tools/meta-ad-check">free Meta Ad Check</Link> grades live ads with the same rubric. Your rescue stays private: we never publish a critique of anyone&apos;s ad.</p>
+      <p>Want a quick score first? The <Link className="underline" href="/tools/meta-ads-audit">free Meta Ad Check</Link> grades live ads with the same rubric. Your rescue stays private: we never publish a critique of anyone&apos;s ad.</p>
     </HubFormPage>
   );
 }

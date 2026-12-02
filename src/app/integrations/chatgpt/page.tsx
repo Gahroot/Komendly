@@ -51,7 +51,7 @@ export default function ChatGptIntegration() {
         title="Make Facebook & Instagram ads and videos in ChatGPT"
         also="Also searched as: ChatGPT Facebook ads, ChatGPT ad generator app, Komendly ChatGPT app."
         intro={<p>Ask ChatGPT for ads the way you&apos;d ask a designer. Komendly reads your website and makes a pack of on-brand Facebook and Instagram ads, plus video ads with Ozzy. It drops them back into the chat. {statusLine("chatgpt")}</p>}
-        cta={STATUS.listed && STATUS.directoryUrl ? <CtaButton href={STATUS.directoryUrl}>Add Komendly to ChatGPT</CtaButton> : <CtaButton href="#setup-title">Connect it in 2 minutes</CtaButton>}
+        cta={STATUS.listed && STATUS.directoryUrl ? <CtaButton href={STATUS.directoryUrl}>Add Komendly to ChatGPT</CtaButton> : <CtaButton href="#setup-title">Connect it to ChatGPT</CtaButton>}
       />
       <Section id="get-title" title="What you get in the chat">
         <Cards items={GET} />

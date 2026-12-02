@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AdCard, Breadcrumbs, CtaBlock } from "@/components/ad-examples/parts";
+import { AdCard, Breadcrumbs, CtaBlock, CtaButton } from "@/components/ad-examples/parts";
 import { SearchAdsGuide, TikTokGuide } from "@/components/ad-examples/search-ads";
 import { HeroFreePack } from "@/components/ad-examples/url-box";
 import { JsonLd } from "@/components/json-ld";
@@ -54,7 +54,8 @@ export async function galleryMetadata(key: string): Promise<Metadata> {
     alternates: { canonical: path },
     openGraph: { title: entry.title, description, url: path, ...(first ? { images: [{ url: absoluteUrl(first.src), width: first.width, height: first.height, alt: adImageAlt(key, first.brandName, first.headline) }] } : {}) },
     twitter: { card: "summary_large_image", title: entry.title, ...(first ? { images: [absoluteUrl(first.src)] } : {}) },
-    ...(!d.indexable ? { robots: { index: false, follow: true } } : {}),
+    // Pages that only show 'Ozzy is still writing sample ads' stay out of search until the samples exist.
+    ...(!d.indexable || (!d.content && !searchGuideForPage(key) && key !== "platform:tiktok") ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
@@ -119,6 +120,7 @@ export async function GalleryLanding({ pageKey, extraLinks = [] }: { pageKey: st
           {also && <p className="mt-3 text-sm text-muted-foreground/80">{also}</p>}
           {ads.length > 0 && <p className="mt-4 font-mono text-xs uppercase tracking-[0.14em] text-[var(--studio-gold)]">{ads.length} real {ads.length === 1 ? "ad" : "ads"} · shared with permission</p>}
           {ads.length === 0 && <HeroFreePack href={ctaHref(page, "hero")} note={packNote} />}
+          {ads.length > 0 && <div className="mt-6 flex justify-center"><CtaButton href={ctaHref(page, "hero")}>Make mine free</CtaButton></div>}
         </header>
 
         {ads.length > 0 && (

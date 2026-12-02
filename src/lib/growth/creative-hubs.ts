@@ -31,7 +31,7 @@ const SITE: HubField = { name: "url", label: "Website", type: "url", required: t
 export const HUB_CONFIGS: Record<HubKind, HubConfig> = {
   makeover: {
     kind: "makeover", title: "Free ad makeover for your website", lead: "Enter your own website. We make ads from it. Nothing is shown publicly unless you say yes below, and you can ask us to take anything down.",
-    submit: "Request my makeover", done: "Got it. A person at Komendly will review your request and email you a private link within 2 business days. Want ads right now? Make your free pack at komendly.com/free-ads. Nothing is published without your yes.",
+    submit: "Request my makeover", done: "Got it, we have your request. Want ads right now? Make your free pack at komendly.com/free-ads. Nothing is published without your yes.",
     fields: [BIZ, SITE, EMAIL, own("owner", "I own or work for this business and can submit its website."), { name: "publicOk", label: "Optional: you may show the before/after publicly, labelled as a Komendly makeover, after I approve it.", type: "checkbox" }],
   },
   nominate: {

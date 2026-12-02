@@ -50,7 +50,7 @@ export default async function BlackFridayPage() {
             Paste your website. Get {FREE_TRIAL_ADS} free ads for your business.
           </h1>
           <p className="mt-3 max-w-xl text-pretty text-lg text-foreground/90 sm:text-xl">
-            We make them from your logo, colors and words. Ready in minutes. No card needed.
+            We make them from your logo, colors and words. No card needed.
           </p>
           <div id="start" className="mt-6 w-full max-w-2xl"><FreeAdsUrlForm id="bf-hero" cta={`Get my ${FREE_TRIAL_ADS} free ads`} /></div>
           {active && <BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={now.toISOString()} text={`After your free ads: unlock the rest of your pack for $${UNLOCK_PACK.priceCents / 100}. You get ${unlockCredits} credits for new ads (normally ${UNLOCK_PACK.credits}).`} />}

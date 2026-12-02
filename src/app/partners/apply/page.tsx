@@ -25,7 +25,7 @@ export default async function PartnerApplyPage() {
         <div className="text-center">
           <Image src="/brand/ozzy-explorer-focused.png" alt="" width={88} height={88} unoptimized className="mx-auto [image-rendering:pixelated]" />
           <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Partner program</p>
-          <h1 className="font-display mt-2 text-balance text-3xl font-medium tracking-[-0.02em] sm:text-5xl">Apply in 2 minutes</h1>
+          <h1 className="font-display mt-2 text-balance text-3xl font-medium tracking-[-0.02em] sm:text-5xl">Apply to partner with us</h1>
           <p className="mt-3 text-muted-foreground">30% of what your clients pay for 12 months, plus 3 free demo packs a month.</p>
         </div>
         <div className="glass mt-8 rounded-2xl p-5 sm:p-7">

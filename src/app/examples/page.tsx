@@ -12,7 +12,7 @@ import { StudioVideoGrid } from "./studio-video-grid";
 import "@/components/studio/studio.css";
 
 // Static, session-independent marketing page (cached publicly via next.config.ts headers()).
-const DESCRIPTION = "See what Komendly makes: animated video ads from Ozzy Studio, static Ad Packs built from real websites, and AI video testimonials. Try any of them free.";
+const DESCRIPTION = "See what Komendly makes: animated video ads from Ozzy Studio, static Ad Packs built from real websites, and AI video testimonials. Start with 10 free ads from your website.";
 
 export const metadata: Metadata = {
   title: "Examples",
@@ -39,14 +39,14 @@ export default function ExamplesPage() {
         <section className="mx-auto max-w-3xl px-4 pt-8 text-center sm:px-6 sm:pt-14">
           <h1 className="font-display text-balance text-[2.3rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-6xl">Things Ozzy made</h1>
           <p className="mx-auto mt-5 max-w-2xl text-pretty text-base text-muted-foreground sm:text-lg">
-            Animated ads, static ad packs and video testimonials. Komendly made them all. Pick one and make yours free.
+            Animated ads, static ad packs and video testimonials. Komendly made them all. You can start with 10 free ads.
           </p>
         </section>
 
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20" aria-labelledby="studio-title">
           <SectionHead id="studio-title" kicker="Ozzy Studio · animated ads" title="Ads that move" line="Tell Ozzy what you want in a sentence. He builds a 9:16 video ad for Reels and TikTok. Tap one for sound." />
           <div className="mt-8"><StudioVideoGrid examples={STUDIO_EXAMPLES} /></div>
-          <div className="mt-8"><CtaButton href="/ozzy-studio">Make a video free</CtaButton></div>
+          <div className="mt-8"><CtaButton href="/free-ads">Make my free ads</CtaButton></div>
         </section>
 
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20" aria-labelledby="packs-title">
@@ -70,7 +70,7 @@ export default function ExamplesPage() {
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20" aria-labelledby="testimonials-title">
           <SectionHead id="testimonials-title" kicker="Testimonials · AI video" title="Reviews that talk" line="Turn a written customer review into a short video testimonial. Tap it for sound." />
           <ExampleShowcase className="mt-8 [&>ul]:mx-0" />
-          <div className="mt-8"><CtaButton href="/testimonials">Make a testimonial free</CtaButton></div>
+          <div className="mt-8"><CtaButton href="/testimonials">See the price</CtaButton></div>
         </section>
       </main>
       <StudioFooter />

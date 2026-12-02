@@ -57,7 +57,7 @@ export default async function ReviewGiftPage({ params }: Props) {
           <h2 className="font-display text-2xl font-medium sm:text-3xl">Make more from your reviews</h2>
           <p className="mt-2 text-sm text-muted-foreground">Komendly turns your best customer reviews into short testimonial videos for Facebook, Instagram and your site.</p>
           <a href={cta} className="spellbar__cta mt-5 inline-flex h-13 w-full items-center justify-center rounded-2xl px-6 text-base font-semibold sm:w-auto">Make more review videos</a>
-          <ul className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">{["Your real reviews", "Ready in minutes", "Yours to keep"].map((t) => <li key={t} className="inline-flex items-center gap-1"><Check className="size-3.5 text-[var(--studio-gold)]" />{t}</li>)}</ul>
+          <ul className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">{["Your real reviews", "Ready soon", "Yours to keep"].map((t) => <li key={t} className="inline-flex items-center gap-1"><Check className="size-3.5 text-[var(--studio-gold)]" />{t}</li>)}</ul>
         </section>
       </main>
     </StudioRoot>

@@ -57,7 +57,7 @@ export function StudioHero({ signedIn, variant, offer = null }: { signedIn: bool
           <StudioUrlForm signedIn={signedIn} />
         </div>
         <ul className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
-          {["First ad in under 3 minutes", "4:5, 1:1 and 9:16", "PNG + MP4 export"].map((t) => (
+          {["10 free ads, no card", "4:5, 1:1 and 9:16", "PNG + MP4 export"].map((t) => (
             <li key={t} className="inline-flex items-center gap-1.5"><Check className="size-3.5 text-[var(--studio-gold)]" />{t}</li>
           ))}
         </ul>

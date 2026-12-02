@@ -41,7 +41,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/free-ads`, changeFrequency: 'monthly', priority: 0.9 },
     { url: `${SITE_URL}/free-ads/roofers`, changeFrequency: 'monthly', priority: 0.8 },
     ...GENERATED_TRADE_SLUGS.map((t) => ({ url: `${SITE_URL}/free-ads/${t}`, changeFrequency: 'monthly' as const, priority: 0.8 })),
-    { url: `${SITE_URL}/ads/pricing`, changeFrequency: 'monthly', priority: 0.9 },
     { url: `${SITE_URL}/partners`, changeFrequency: 'monthly', priority: 0.6 },
     { url: `${SITE_URL}/examples`, changeFrequency: 'weekly', priority: 0.8 },
     { url: `${SITE_URL}/agents`, changeFrequency: 'monthly', priority: 0.7 },
@@ -64,8 +63,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // Only once the Chrome Web Store listing is live (the page is noindex until then).
     ...(CHROME_EXTENSION_URL ? [{ url: `${SITE_URL}${CHROME_EXTENSION_PATH}`, changeFrequency: 'monthly' as const, priority: 0.6 }] : []),
     { url: `${SITE_URL}/ad-of-the-week`, changeFrequency: 'weekly', priority: 0.6 },
-    { url: `${SITE_URL}/testimonials`, changeFrequency: 'monthly', priority: 0.7 },
-    { url: `${SITE_URL}/pricing`, changeFrequency: 'monthly', priority: 0.6 },
+    { url: `${SITE_URL}/testimonials`, changeFrequency: 'monthly', priority: 0.3 },
+    { url: `${SITE_URL}/pricing`, changeFrequency: 'monthly', priority: 0.9 },
     { url: `${SITE_URL}/privacy`, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${SITE_URL}/terms`, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${SITE_URL}/blog`, lastModified: blogLastMod, changeFrequency: 'daily', priority: 0.8 },

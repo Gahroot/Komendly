@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const STEPS: { n: string; title: string; text: string; form: OzzyForm; expression: OzzyExpression; motion: OzzyMotion }[] = [
   { n: "01", title: "Paste your website", text: "Ozzy reads it like a strategist. He finds who you sell to, your offer, your customers' pains and your brand kit", form: "explorer", expression: "focused", motion: "scan" },
   { n: "02", title: "Check his notes", text: "You get 30 seconds to check what he found. Fix anything that's off, or send him back for another look", form: "classic", expression: "focused", motion: "nod" },
-  { n: "03", title: "Get export-ready ads", text: "10 on-brand static ads and an animated ad, each on a different angle. Your first ad lands in under 3 minutes", form: "creator", expression: "focused", motion: "type" },
+  { n: "03", title: "Get export-ready ads", text: "10 on-brand static ads, each on a different angle. The animated ad unlocks with the $9 pack", form: "creator", expression: "focused", motion: "type" },
 ];
 const DWELL_MS = 3800;
 

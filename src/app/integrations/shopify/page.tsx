@@ -65,7 +65,7 @@ export default function ShopifyIntegration() {
         <p className="mt-6 text-sm text-muted-foreground">See finished ads by industry in <Link href="/ad-examples" className={LINK}>ad examples</Link>, or ask for Shopify ads from a chat with <Link href="/integrations/chatgpt" className={LINK}>ChatGPT</Link> or <Link href="/integrations/claude" className={LINK}>Claude</Link>.</p>
       </Section>
       <Faq items={FAQ} />
-      <FinalCta title="Your products, as ads, in minutes." line="First pack free, no card." cta={<CtaButton href="/free-ads">Make my free ad pack</CtaButton>} />
+      <FinalCta title="Your products, as ads." line="First pack free, no card." cta={<CtaButton href="/free-ads">Make my free ad pack</CtaButton>} />
     </Shell>
   );
 }

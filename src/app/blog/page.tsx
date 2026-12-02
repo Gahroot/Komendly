@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: '/blog' },
-  openGraph: { title: `${TITLE} | Komendly`, description: DESCRIPTION, type: 'website', url: '/blog' },
+  openGraph: { title: TITLE, description: DESCRIPTION, type: 'website', url: '/blog' },
 }
 
 export default function BlogPage() {

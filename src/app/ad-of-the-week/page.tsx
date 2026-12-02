@@ -10,12 +10,17 @@ import { loadFeaturedAds } from "@/lib/ads/feature-actions";
 import "@/components/studio/studio.css";
 
 // Social proof: real customer ads we featured (with their consent). Public, indexable; images stream via /api/ad-of-the-week/<adId>.
-export const metadata: Metadata = {
-  title: "Ad of the week: real ads made by Komendly customers",
-  description: "Every week we feature one ad a small business made from its own website with Komendly. See the winners, then make yours free.",
-  alternates: { canonical: "/ad-of-the-week" },
-  openGraph: { title: "Ad of the week", description: "Real ads made from real websites by Komendly customers.", url: "/ad-of-the-week" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  // Nothing has ever been featured yet: keep the empty page out of search until it has a real winner.
+  const featured = await loadFeaturedAds(1).catch(() => []);
+  return {
+    title: "Ad of the week: real ads made by Komendly customers",
+    description: "Every week we feature one ad a small business made from its own website with Komendly. See the winners, then make yours free.",
+    alternates: { canonical: "/ad-of-the-week" },
+    openGraph: { title: "Ad of the week", description: "Real ads made from real websites by Komendly customers.", url: "/ad-of-the-week" },
+    ...(featured.length === 0 ? { robots: { index: false } } : {}),
+  };
+}
 export const dynamic = "force-dynamic";
 
 type Featured = Awaited<ReturnType<typeof loadFeaturedAds>>[number];
@@ -50,7 +55,7 @@ export default async function AdOfTheWeekPage() {
         <section className="mx-auto max-w-3xl px-4 pt-10 text-center sm:px-6 sm:pt-16" aria-labelledby="aotw-title">
           <p className="inline-flex items-center gap-2 rounded-full border border-border px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]"><Trophy className="size-3.5" aria-hidden />Ad of the week</p>
           <h1 id="aotw-title" className="font-display mt-5 text-balance text-[2.3rem] font-medium leading-[1.05] tracking-[-0.025em] sm:text-6xl">Real ads, made by real small businesses</h1>
-          <p className="mt-5 text-pretty text-base text-muted-foreground sm:text-lg">Each week we pick one ad a customer made from their own website with Komendly. No designer, no prompts, minutes from start to finish.</p>
+          <p className="mt-5 text-pretty text-base text-muted-foreground sm:text-lg">Each week we pick one ad a customer made from their own website with Komendly. No designer, no prompts.</p>
         </section>
 
         {latest ? (
@@ -91,7 +96,7 @@ export default async function AdOfTheWeekPage() {
 
         <section className="mx-auto flex max-w-3xl flex-col items-center px-4 py-24 text-center sm:px-6" aria-labelledby="close-title">
           <h2 id="close-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Your ad could be next</h2>
-          <p className="mt-3 max-w-xl text-muted-foreground">Paste your website and get 10 ready-to-run Facebook &amp; Instagram ads plus an animated one, free. Then enter your favourite.</p>
+          <p className="mt-3 max-w-xl text-muted-foreground">Paste your website and get 10 ready-to-run Facebook &amp; Instagram ads, free. The animated one unlocks with the $9 pack. Then enter your favourite.</p>
           <div className="mt-6"><CtaButton /></div>
         </section>
       </main>

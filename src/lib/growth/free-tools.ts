@@ -46,8 +46,8 @@ export const LEGACY_TOOL_SLUGS: Readonly<Record<string, FreeToolSlug>> = {
 export const FREE_TOOLS: readonly FreeTool[] = [
   {
     slug: "ad-maker", name: "Free ad maker", group: "make", ai: false,
-    description: "Paste your website and get 10 ready-to-run image ads plus an animated ad for Facebook and Instagram, made from your own brand, photos and offers. Free, no watermark, no card.",
-    blurb: "Paste your website, get 10 finished image ads and an animated one, free and without watermark.",
+    description: "Paste your website and get 10 ready-to-run image ads for Facebook and Instagram, made from your own brand, photos and offers. Free, no watermark, no card. The animated ad unlocks with the $9 pack.",
+    blurb: "Paste your website, get 10 finished image ads, free and without watermark. The animated one unlocks with the $9 pack.",
     faq: [{ q: "Do I need design skills?", a: "No. Paste a link; the layouts, sizes and text are done for you." }],
   },
   {

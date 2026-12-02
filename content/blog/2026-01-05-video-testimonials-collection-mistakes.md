@@ -190,7 +190,7 @@ If you fix these six mistakes—reduce friction, nail your timing, demand specif
 
 Your competitors are either ignoring testimonials or doing them badly. That's your competitive advantage.
 
-**Ready to systematize your testimonial collection?** [Try Komendly →](/register) Create professional video testimonials from customer reviews in minutes—no cameras, no production headaches, no excuses.
+**Ready to systematize your testimonial collection?** [Try Komendly →](/register) Create professional video testimonials from customer reviews—no cameras, no production headaches, no excuses.
 
 ---
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AdCard, Breadcrumbs, CtaBlock } from "@/components/ad-examples/parts";
+import { AdCard, Breadcrumbs, CtaBlock, CtaButton } from "@/components/ad-examples/parts";
 import { JsonLd } from "@/components/json-ld";
 import { fraunces } from "@/components/studio/fonts";
 import { StudioFooter } from "@/components/studio/studio-footer";
@@ -145,6 +145,7 @@ export default async function IndustryPage({ params }: PageProps) {
           {igPath && <p className="mt-4 text-sm text-muted-foreground">On Instagram? See <Link href={igPath} className="text-[var(--studio-gold)] hover:underline">Instagram ad examples for {i.plural}</Link>: feed, Story and Reel ideas.</p>}
           {ads.length > 0 && <p className="mt-4 font-mono text-xs uppercase tracking-[0.14em] text-[var(--studio-gold)]">{ads.length} real {ads.length === 1 ? "ad" : "ads"} · shared with permission</p>}
           {ads.length === 0 && <HeroFreePack href={galleryCtaHref(i.slug, "hero")} />}
+          {ads.length > 0 && <div className="mt-6 flex justify-center"><CtaButton href={galleryCtaHref(i.slug, "hero")}>Make mine free</CtaButton></div>}
         </header>
 
         <section className="mx-auto mt-12 max-w-6xl px-4 sm:px-6" aria-label={`Ad examples for ${i.plural}`}>

@@ -36,7 +36,7 @@ const DEAL = [
 ];
 
 const STEPS = [
-  { t: "Apply in 2 minutes", d: "Tell us about your clients. We review every application, usually within 2 business days." },
+  { t: "Apply", d: "Tell us about your clients. We review every application, usually within 2 business days." },
   { t: "Show a client their own ads", d: "Paste their website into a demo pack. Ozzy makes 3 ads from it. You send them the link. The ads do the selling." },
   { t: "Earn every month they pay", d: `They sign up through your link. You get ${T.commissionPct}% of each payment for ${T.commissionMonths} months, paid monthly.` },
 ];
@@ -80,7 +80,7 @@ export default function PartnersPage() {
               Your clients need ads. Earn {T.commissionPct}% when they get them from Komendly.
             </h1>
             <p className="mt-5 max-w-xl text-pretty text-base text-muted-foreground sm:text-lg md:mx-0 mx-auto">
-              For web designers, freelancers and small agencies. Show a client ads made from their own website in minutes. Earn {T.commissionPct}% of what they pay for {T.commissionMonths} months.
+              For web designers, freelancers and small agencies. Show a client ads made from their own website. Earn {T.commissionPct}% of what they pay for {T.commissionMonths} months.
             </p>
             <ApplyCta className="mt-8 md:items-start" />
           </div>

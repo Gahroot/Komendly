@@ -86,7 +86,7 @@ const ENDPOINTS: Endpoint[] = [
 }`,
     notes: [
       "balance is your credit balance. expiring lists referral credits that will expire ({ credits, expiresAt }).",
-      "trialAvailable is true while the free Ad Pack is still unused. unlimitedUntil is set while an unlimited week pass runs.",
+      "trialAvailable is true while the free Ad Pack is still unused. unlimitedUntil is an older field for a time-limited pass; it is null for most accounts.",
     ],
   },
   {
@@ -200,7 +200,7 @@ const ERRORS = [
   { code: "402", text: "Payment needed. insufficient_credits (with needed and available), trial_used, brand_limit, or a free-pack rule such as domain_used. Upgrade or top up at /pricing." },
   { code: "403", text: "suspended (account suspended) or api_key_refused (keys can't be used on that route)." },
   { code: "404", text: "not_found: the Ad Pack doesn't exist or isn't in your workspace." },
-  { code: "409", text: "busy: on an unlimited plan, wait for your current pack to finish, then start the next." },
+  { code: "409", text: "busy: your current pack is still being made. Wait for it to finish, then start the next." },
   { code: "429", text: "rate_limited or job_limited. See the limits below. Wait and try again." },
   { code: "500", text: "internal: something went wrong on our side. Try again." },
 ];
@@ -298,7 +298,7 @@ export default function ApiDocsPage() {
           <h2 id="limits-title" className={H2}>Credits and limits</h2>
           <ul className="mt-4 list-disc space-y-2 pl-5 text-sm text-muted-foreground">
             <li>New accounts get a free Ad Pack: {FREE_PACK_LINE}. {UNLOCK_LINE}.</li>
-            <li>Paid Ad Packs use credits: 1 credit per static ad per ratio, plus 5 credits per animated ad. Credits are held when the pack starts. Unlimited plans don&apos;t use credits.</li>
+            <li>Paid Ad Packs use credits: 1 credit per static ad per ratio, plus 5 credits per animated ad. Credits are held when the pack starts.</li>
             <li>Each API key can make up to 120 requests per minute and start up to 30 jobs (like new Ad Packs) per hour.</li>
             <li>Each account can start up to 10 Ad Packs per hour.</li>
             <li>Over a limit you get 429. Wait a minute (or an hour for job limits) and try again.</li>

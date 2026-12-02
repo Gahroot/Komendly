@@ -158,13 +158,13 @@ export function SourcesList({ sources }: { sources: PostSource[] }) {
 const CTA_COPY: Record<PostCta, { title: string; body: string; button: string }> = {
   ads: {
     title: 'Get free ads from your website',
-    body: 'Paste your URL and Ozzy builds 10 on-brand static ads plus 1 animated ad, ready to run. No card required.',
+    body: 'Paste your URL and Ozzy builds 10 on-brand ads, free. The animated one unlocks with the $9 pack. No card required.',
     button: 'Make my free ads',
   },
   motion: {
-    title: 'Make a free animated video ad',
-    body: 'Paste your URL and Ozzy turns your website into a pack of ads. 3 are free, no card required.',
-    button: 'Make my free video ad',
+    title: 'Make ads from your website, free',
+    body: 'Paste your URL and Ozzy turns your website into 10 free ads, no card required. The animated video ad unlocks with the $9 pack.',
+    button: 'Make my free ads',
   },
 }
 
