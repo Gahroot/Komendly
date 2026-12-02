@@ -1,5 +1,6 @@
 // plan job (strategist): AdSpecs following the doctrine -> Ad rows -> render jobs.
 import type { Prisma } from "@prisma/client";
+import { promptColors } from "../render/composed/prompt";
 import { z } from "zod";
 import {
   AdSpecSchema,
@@ -139,7 +140,7 @@ PAINS (buyer's words):\n${ex.pains.map((p, i) => `  ${i + 1}. ${p.text}${"quote"
 PROOF:\n${ex.proof.map((p) => `  - [${p.kind}] ${p.text}${p.quote ? ` — "${p.quote}"` : ""} (${p.sourceUrl})`).join("\n") || "  (none)"}
 FACTS (the ONLY claims allowed):\n${facts.map((f, i) => `  F${i + 1}. ${f.claim} | sourceUrl=${f.sourceUrl} | quote: "${f.quote}"`).join("\n") || "  (none: make no product claims)"}
 ASSETS:\n${ex.assets.map((a) => `  - key=${a.key} kind=${a.kind} ${a.width}x${a.height} hasFace=${a.hasFace}`).join("\n") || "  (none)"}
-BRAND COLORS: ${ex.colors.map((c) => `${c.hex} (${c.role})`).join(", ")}`;
+BRAND COLORS: ${promptColors({ brandName: ex.brandName, colors: ex.colors, fonts: ex.fonts } as never).map((c) => `${c.hex} (${c.role})`).join(", ")} (use these; no flat grey or taupe backgrounds)`;
   return { ex, facts, brief };
 }
 

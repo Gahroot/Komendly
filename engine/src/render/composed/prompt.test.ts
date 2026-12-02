@@ -209,3 +209,22 @@ describe("logo chip for mixed-tone logos", () => {
     expect(legibleShare([10, 20, 240], 255)).toBeCloseTo(2 / 3);
   });
 });
+
+import { promptColors } from "./prompt";
+describe("promptColors", () => {
+  it("never hands the image model a muddy site grey; deep dark background + brand gold instead (maxteriors)", () => {
+    const brand = { brandName: "Maxteriors", fonts: [], colors: [
+      { hex: "#fbb505", role: "accent" }, { hex: "#efb708", role: "primary" }, { hex: "#514f46", role: "bg" },
+      { hex: "#2e2c25", role: "secondary" }, { hex: "#ffffff", role: "text" }, { hex: "#999999", role: "secondary" },
+    ] } as never;
+    const cols = promptColors(brand).map((c) => c.hex);
+    expect(cols).not.toContain("#514f46");
+    expect(cols).not.toContain("#999999");
+    expect(cols[0]).toBe("#fbb505");
+    expect(cols).toContain("#2e2c25");
+  });
+  it("leaves a vivid palette alone", () => {
+    const brand = { brandName: "X", fonts: [], colors: [{ hex: "#05796c", role: "primary" }, { hex: "#191918", role: "bg" }] } as never;
+    expect(promptColors(brand).map((c) => c.hex)).toEqual(["#05796c", "#191918"]);
+  });
+});

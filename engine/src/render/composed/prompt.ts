@@ -2,6 +2,7 @@
 import type { AdSpec, Ratio } from "../../../../src/lib/ads/contracts";
 import type { BrandKit } from "../static/types";
 import { sceneFor } from "./scene";
+import { isMuddyGrey, normalizeHex } from "../static/color";
 
 export type PromptStyle = "lean" | "detailed";
 export const BODY_MAX = 90;
@@ -21,8 +22,34 @@ export interface ComposedPromptInput {
   sceneShift?: number;
 }
 
+/**
+ * Brand colours for the image model. A desaturated mid grey (isMuddyGrey: e.g. maxteriors' site primary #514F46) is
+ * never handed over as a colour to paint with: the model fills whole panels with it and the ad reads as a grey slab.
+ * Greys are dropped, the brand's own deep dark (or near-black) becomes the background, and the vivid colours lead.
+ */
+export function promptColors(brand: ComposedPromptInput["brand"]): Array<{ hex: string; role: string }> {
+  const cols = brand.colors.map((c) => ({ hex: (normalizeHex(c.hex) ?? c.hex).toLowerCase(), role: c.role ?? "" }));
+  const vivid = cols.filter((c) => !isMuddyGrey(c.hex) && !/^#(f[0-9a-f]){3}$|^#ffffff$/i.test(c.hex) && hslL(c.hex) >= 0.2);
+  const darks = cols.filter((c) => hslL(c.hex) < 0.2);
+  const hadGrey = cols.some((c) => isMuddyGrey(c.hex));
+  const out: Array<{ hex: string; role: string }> = [];
+  for (const c of vivid) if (!out.some((o) => o.hex === c.hex)) out.push(c);
+  if (hadGrey || darks.length) out.push({ hex: darks.sort((a, b) => hslL(a.hex) - hslL(b.hex))[0]?.hex ?? "#121110", role: "background (deep, near-black)" });
+  for (const c of cols) if (!isMuddyGrey(c.hex) && !out.some((o) => o.hex === c.hex)) out.push(c);
+  return out.slice(0, 4);
+}
+
+function hslL(hex: string): number {
+  const h = normalizeHex(hex);
+  if (!h) return 0.5;
+  const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  return (Math.max(...v) + Math.min(...v)) / 2;
+}
+
 function palette(brand: ComposedPromptInput["brand"]): string {
-  return brand.colors.slice(0, 4).map((c) => `${c.hex} (${c.role})`).join(", ") || "neutral";
+  const cols = promptColors(brand);
+  const muddy = brand.colors.some((c) => isMuddyGrey(c.hex));
+  return (cols.map((c) => `${c.hex} (${c.role})`).join(", ") || "neutral") + (muddy ? "; no flat grey or taupe panels" : "");
 }
 
 function fontFeel(brand: ComposedPromptInput["brand"]): string {
