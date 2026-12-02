@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ExtractionSchema, type Extraction } from "../../../src/lib/ads/contracts";
 import type { BrandKit } from "../render/static/types";
+import { withoutForeignSamples } from "../render/static/imagery";
 import type { Storage } from "../storage/s3";
 import { isBlankLogo, logoInk } from "./blank-logo";
 import { transientReason } from "../providers/errors";
@@ -44,7 +45,8 @@ export async function buildBrandKit(
   // A placeholder app icon (solid plate, almost no mark) is worse than no logo: renderers use the brand-name wordmark.
   const logoPath = rawLogo && isBlankLogo(await logoInk(rawLogo)) ? null : rawLogo;
   // Spec'd assets first, then the rest (renderers may pick alternates), capped at 8.
-  const order = [...assets].sort((a, b) => Number(wantedAssetKeys.includes(b.key)) - Number(wantedAssetKeys.includes(a.key))).slice(0, 8);
+  // Another brand's sample ad on this site (komendly.com /ads/samples/...) is never used as this brand's image.
+  const order = withoutForeignSamples([...assets]).sort((a, b) => Number(wantedAssetKeys.includes(b.key)) - Number(wantedAssetKeys.includes(a.key))).slice(0, 8);
   const local: BrandKit["assets"] = [];
   for (const a of order) {
     const p2 = await fetchTo(a.key).catch(skipUnlessTransient);

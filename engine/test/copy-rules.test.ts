@@ -68,3 +68,18 @@ describe("plan gate", () => {
     expect(probs.get(1)).toMatch(/invented urgency/);
   });
 });
+
+import { categoryProblems } from "../src/prompts/copy-rules";
+describe("category grounding", () => {
+  const max = "Maxteriors Exterior Lighting. Custom outdoor lighting design and installation for Metro Detroit homes and businesses, including landscape, permanent LED, bistro, and Christmas lighting. I want my patio to feel warm and welcoming after dark.";
+  it("flags a setting the business never mentions (room copy for an exterior lighting company)", () => {
+    expect(categoryProblems("Which lighting fits this room?", max).join()).toMatch(/"room" contradicts what this business does/);
+    expect(copyProblems({ headline: "I need lighting for this room", cta: "Get a free quote" }, max).join()).toMatch(/"room"/);
+  });
+  it("accepts settings the business's own data names", () => {
+    expect(categoryProblems("Your patio, lit for every evening outdoors", max)).toEqual([]);
+    expect(categoryProblems("A brighter room for reading", "We sell lamps for every room of the house.")).toEqual([]);
+    expect(categoryProblems("Is that ceiling stain new?", "Free roof inspection")).toEqual([]); // no stated exterior positioning
+    expect(categoryProblems("Make your backyard glow", "Interior design for living rooms and kitchens").join()).toMatch(/"backyard"/);
+  });
+});

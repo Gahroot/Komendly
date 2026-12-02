@@ -38,8 +38,87 @@ export function coverSourceEdge(img: { width: number; height: number }, frameW: 
   return Math.round(Math.max(frameW, frameH) / s);
 }
 
+/** A real photo is never shown larger than this many times its native pixels (beyond it, it reads soft/blurry). */
+export const MAX_UPSCALE = 1.5;
+/** A cover crop must keep at least this share of the image on each axis (less = "too zoomed in"). */
+export const MIN_KEEP = 0.5;
+
+/** Scale factor object-fit: cover needs to fill a box with this image. */
+export function coverScale(img: { width: number; height: number }, boxW: number, boxH: number): number {
+  return Math.max(boxW / img.width, boxH / img.height);
+}
+
+/** Share of the image (0..1) a cover crop keeps on its cropped axis. */
+export function coverKeep(img: { width: number; height: number }, boxW: number, boxH: number): number {
+  const a = img.width / img.height, b = boxW / boxH;
+  return Math.min(a / b, b / a);
+}
+
+/** Too few source pixels to fill this frame: under 800px on the long edge, or stretched past MAX_UPSCALE. */
 export function isLowRes(img: { width: number; height: number }, frameW: number, frameH: number): boolean {
-  return coverSourceEdge(img, frameW, frameH) < MIN_FULLBLEED_EDGE;
+  return coverSourceEdge(img, frameW, frameH) < MIN_FULLBLEED_EDGE || coverScale(img, frameW, frameH) > MAX_UPSCALE + 1e-9;
+}
+
+/** A crawled full-page / phone screenshot (tall capture): shown from its top, like a browser would. App UI images and banners are not. */
+export function isPageScreenshot(a: { kind: string; width: number; height: number }): boolean {
+  return a.kind === "screenshot" && a.height >= a.width * 1.2;
+}
+
+/** What the page needs to place a photo in whatever box it ends up in (img[data-place], applied after text fit). */
+export interface PlaceHint {
+  focal: { x: number; y: number };
+  faceBox: Box | null;
+  hasFace: boolean;
+  /** Vertical band of the box the face must stay in (e.g. [0, 0.5] = clear of text at the bottom). */
+  faceZone?: [number, number];
+  /** Page screenshot: top-anchored, sides never cut. */
+  page?: boolean;
+}
+
+export type Fitted =
+  | { mode: "cover"; position: string; window: Box; scale: number }
+  /** Whole image at `width` x `height` (<= MAX_UPSCALE x native), centred (page screenshots: top), on a backdrop. */
+  | { mode: "framed"; width: number; height: number; scale: number; anchor: "center" | "top" };
+
+/**
+ * How a photo fills a box: a focal/face-aware cover crop when that crop keeps enough of the image (MIN_KEEP), keeps a
+ * face whole and doesn't stretch the pixels past MAX_UPSCALE; otherwise the whole image, framed at a size its pixels
+ * can carry. Faces without a known box are only mildly cropped (>= 80% kept) and never from the top.
+ */
+export function fitImage(img: { width: number; height: number }, hint: PlaceHint, boxW: number, boxH: number): Fitted {
+  const scale = coverScale(img, boxW, boxH);
+  const keep = coverKeep(img, boxW, boxH);
+  const framed = (anchor: "center" | "top"): Fitted => {
+    const s = Math.min(boxW / img.width, boxH / img.height, MAX_UPSCALE);
+    return { mode: "framed", width: Math.round(img.width * s), height: Math.round(img.height * s), scale: s, anchor };
+  };
+  if (hint.page) {
+    // Page capture: the top of the page is the point; only its bottom may be cut. Sides kept (>= 90% of the width).
+    const sideKeep = (boxW / scale) / img.width;
+    if (scale > MAX_UPSCALE + 1e-9 || sideKeep < 0.9) return framed("top");
+    return { mode: "cover", position: "50% 0%", window: { x: (1 - sideKeep) / 2, y: 0, width: sideKeep, height: Math.min(1, boxH / scale / img.height) }, scale };
+  }
+  if (scale > MAX_UPSCALE + 1e-9) return framed("center");
+  if (keep < (hint.hasFace && !hint.faceBox ? 0.8 : MIN_KEEP) - 1e-9) return framed("center");
+  const p = placeImage({ width: img.width, height: img.height, hasFace: hint.hasFace, faceBox: hint.faceBox, focal: hint.focal }, boxW, boxH, hint.faceZone);
+  if (p.fit === "contain") return framed("center");
+  return { mode: "cover", position: p.position, window: p.window, scale };
+}
+
+/** data-place attribute for an <img> the page places after layout (see fitImage). */
+export function placeAttr(hint: PlaceHint): string {
+  const j = JSON.stringify({ fx: +hint.focal.x.toFixed(3), fy: +hint.focal.y.toFixed(3), face: hint.faceBox ? [hint.faceBox.x, hint.faceBox.y, hint.faceBox.width, hint.faceBox.height] : null, hf: hint.hasFace ? 1 : 0, ...(hint.faceZone ? { zone: hint.faceZone } : {}), ...(hint.page ? { page: 1 } : {}) });
+  return `data-place='${j.replace(/'/g, "&#39;")}'`;
+}
+
+export function parsePlaceAttr(raw: string): PlaceHint | null {
+  try {
+    const o = JSON.parse(raw) as { fx?: number; fy?: number; face?: number[] | null; hf?: number; zone?: [number, number]; page?: number };
+    const f = Array.isArray(o.face) && o.face.length === 4 ? { x: o.face[0] ?? 0, y: o.face[1] ?? 0, width: o.face[2] ?? 0, height: o.face[3] ?? 0 } : null;
+    return { focal: { x: o.fx ?? 0.5, y: o.fy ?? 0.5 }, faceBox: f, hasFace: o.hf === 1, ...(o.zone ? { faceZone: o.zone } : {}), ...(o.page === 1 ? { page: true } : {}) };
+  } catch {
+    return null;
+  }
 }
 
 export interface Placement {
@@ -194,15 +273,41 @@ export function findBeforeAfter<T extends { key: string; sourceUrl: string }>(as
 }
 
 /** Image-led templates this brand's real assets can support (planner hint). */
+/**
+ * Another brand's sample, shown on this brand's site (komendly.com serves a maxteriors sample ad from /ads/samples/):
+ * a /samples/, /examples/, /demo(s)/ or /showcase/ path. Never this brand's own photo.
+ */
+export function isForeignSample(a: { sourceUrl: string }): boolean {
+  let u = a.sourceUrl;
+  try { u = decodeURIComponent(u); } catch { /* keep raw */ }
+  return /\/(samples?|examples?|demos?|showcase)\//i.test(u);
+}
+
+/** Drops sample assets when the brand has anything else (else keeps them, last). */
+export function withoutForeignSamples<T extends { sourceUrl: string }>(assets: T[]): T[] {
+  const own = assets.filter((a) => !isForeignSample(a));
+  return own.length ? own : assets;
+}
+
+/**
+ * Text-heavy brand graphics (og banners, promo tiles of the brand's own product) can't be photos, but they are real
+ * brand UI/marketing a device frame can show. Only for a brand with no usable photo (instead of a generated scene).
+ */
+export function deviceGraphics<T extends BrandAsset>(assets: T[], texty: (a: T) => boolean = (a) => looksTexty(a, null)): T[] {
+  const photos = assets.filter((a) => PHOTO_KINDS.includes(a.kind) && Math.max(a.width, a.height) >= 400 && !texty(a) && !isForeignSample(a));
+  if (photos.length) return [];
+  return assets.filter((a) => a.kind !== "screenshot" && a.kind !== "icon" && !a.hasFace && a.width >= 600 && !isForeignSample(a) && texty(a));
+}
+
 export function imageLayoutsFor(brand: BrandKit): string[] {
-  const photos = brand.assets.filter((a) => PHOTO_KINDS.includes(a.kind) && Math.max(a.width, a.height) >= 400 && !looksTexty(a, null));
+  const photos = brand.assets.filter((a) => PHOTO_KINDS.includes(a.kind) && Math.max(a.width, a.height) >= 400 && !looksTexty(a, null) && !isForeignSample(a));
   const bleed = photos.filter((a) => fullBleedSafe(a) && !isLowRes(a, 1080, 1080));
   const out: ImageTemplateId[] = [];
   if (bleed.length) out.push("photo_fullbleed", "photo_caption");
   if (photos.length) out.push("photo_split");
   if (brand.assets.some((a) => a.kind === "product" && Math.max(a.width, a.height) >= 400)) out.push("product_spotlight");
   if (photos.filter((a) => fullBleedSafe(a)).length >= 2) out.push("photo_collage");
-  if (brand.assets.some((a) => a.kind === "screenshot" && a.width >= 600)) out.push("screenshot_device");
+  if (brand.assets.some((a) => a.kind === "screenshot" && a.width >= 600) || deviceGraphics(brand.assets).length) out.push("screenshot_device");
   if (findBeforeAfter(photos)) out.push("photo_before_after");
   return IMAGE_TEMPLATE_IDS.filter((id) => out.includes(id));
 }

@@ -5,7 +5,7 @@ import { RATIO_PIXELS } from "../../../../src/lib/ads/contracts";
 import { NEUTRAL_DARK, NEUTRAL_LIGHT, mix, pickTextColor, type Palette } from "./color";
 import type { FontPlan } from "./fonts";
 import { logoHeight, logoReadsOn, type LogoInfo } from "./logo";
-import type { ImageMeta } from "./imagery";
+import { placeAttr, type ImageMeta, type PlaceHint } from "./imagery";
 import { imageBody, imageCss, isImageTemplate } from "./templates-image";
 import { plateBody, plateCss } from "./templates-plate";
 import type { PlateRender } from "./plate";
@@ -22,7 +22,15 @@ export interface Visual {
   aspect?: number;
   /** Clean region crops at several aspects (tall screenshots); the page picks the one that fits its box. */
   bands?: Array<{ aspect: number; uri: string }>;
+  /** Asset kind (real assets): photos/illustrations go in a photo box, never a browser frame. */
+  kind?: string;
+  /** Focal/face/page-screenshot hint: the page crops the image to its real box after layout (place-page.ts). */
+  place?: PlaceHint;
 }
+
+const placed = (v: Visual): string => (v.place ? ` ${placeAttr(v.place)}` : "");
+/** A real photo or illustration (not a screenshot/product): shown in a photo box, not a device frame. */
+const isPhotoVisual = (v: Visual | null): boolean => !!v && !v.generated && (v.kind === "photo" || v.kind === "illustration");
 
 export interface TemplateCtx {
   id: TemplateId;
@@ -116,10 +124,10 @@ export function logo(ctx: TemplateCtx, onBg: string, requested = 76, forceChip =
   return `<div class="logo" data-key="logo">${inner}</div>`;
 }
 
-export function cta(ctx: TemplateCtx, bg = ctx.palette.accent, fg = ctx.palette.accentText, extra = ""): string {
+export function cta(ctx: TemplateCtx, bg = ctx.palette.accent, fg = ctx.palette.accentText, extra = "", color?: string): string {
   void fg; // CTAs are plain underlined text, never a filled button (Meta: no fake UI).
   return ctx.cta
-    ? `<div class="cta ${extra}" data-key="cta" ${fitAttrs("body", extra === "big" ? 46 : 40, 28)} style="${extra === "big" ? `color:${bg}` : `--cta-bg:${bg}`}">${esc(ctx.cta)}<span class="arrow">→</span></div>`
+    ? `<div class="cta ${extra}" data-key="cta" ${fitAttrs("body", extra === "big" ? 46 : 40, 28)} style="${color ? `color:${color};` : ""}${extra === "big" ? `color:${bg}` : `--cta-bg:${bg}`}">${esc(ctx.cta)}<span class="arrow">→</span></div>`
     : "";
 }
 
@@ -128,7 +136,7 @@ function media(v: Visual | null, surface: string, radius = 36): string {
   // Faces: no crop, no edits -> contain on a neutral surface.
   const fit = v.hasFace ? "contain" : "cover";
   const pad = "";
-  return `<div class="media grow" style="background:${surface};border-radius:${radius}px"><img src="${v.uri}" alt="" style="object-fit:${fit};${pad}"/></div>`;
+  return `<div class="media grow" style="background:${surface};border-radius:${radius}px"><img src="${v.uri}" alt="" style="object-fit:${fit};${pad}"${placed(v)}/></div>`;
 }
 
 /** Real site screenshot/product strip for text-led templates when there is vertical room. */
@@ -226,7 +234,7 @@ function device(v: Visual | null): string {
   if (!v) return "";
   const fit = v.hasFace ? "contain" : "cover";
   if (!v.hasFace && v.bands?.length) return bandBox(v.bands, true);
-  return `<div class="device grow"><div class="device-bar"><i></i><i></i><i></i></div><div class="device-screen"><img src="${v.uri}" alt="" style="object-fit:${fit}"/></div></div>`;
+  return `<div class="device grow"><div class="device-bar"><i></i><i></i><i></i></div><div class="device-screen"><img src="${v.uri}" alt="" style="object-fit:${fit}"${placed(v)}/></div></div>`;
 }
 
 function body(ctx: TemplateCtx): string {
@@ -261,7 +269,7 @@ function body(ctx: TemplateCtx): string {
     case "hero_product":
       if (ctx.visual && !ctx.visual.hasFace && ctx.headline.length % 2 === 1 && bleedOk(ctx)) {
         // Full-bleed screenshot, headline bottom over a scrim.
-        return `<img class="full" src="${ctx.visual.uri}" alt="" style="object-position:top center"/>
+        return `<img class="full" src="${ctx.visual.uri}" alt="" style="object-position:${ctx.visual.place && !ctx.visual.place.page ? `${(ctx.visual.place.focal.x * 100).toFixed(1)}% ${(ctx.visual.place.focal.y * 100).toFixed(1)}%` : "top center"}"${placed(ctx.visual)}/>
         <div class="full" style="background:linear-gradient(180deg, rgba(0,0,0,0) 30%, rgba(0,0,0,.7) 58%, rgba(0,0,0,.9) 100%)"></div>
         <div class="safe" style="color:${NEUTRAL_LIGHT}">
           ${logo(ctx, "#2A2A2A", 76, true)}
@@ -274,7 +282,7 @@ function body(ctx: TemplateCtx): string {
         ${logo(ctx, p.bg)}
         ${H(ctx, ctx.headline, 132, "tight")}
         ${B(shortBody(ctx.body), 40).replace('class="b ', `style="color:${p.muted}" class="b `)}
-        ${ctx.visual?.hasFace ? media(ctx.visual, p.surface) : device(ctx.visual)}
+        ${ctx.visual?.hasFace || isPhotoVisual(ctx.visual) ? media(ctx.visual, p.surface) : device(ctx.visual)}
         ${cta(ctx)}
       </div>`;
     case "before_after": {
@@ -328,7 +336,7 @@ function body(ctx: TemplateCtx): string {
       const scrimBg = "#000000";
       const t = pickTextColor(mix(scrimBg, NEUTRAL_LIGHT, 0.42), [NEUTRAL_LIGHT]);
       const bg = ctx.visual && !ctx.visual.hasFace
-        ? `<img class="full" src="${ctx.visual.uri}" alt=""/><div class="full" style="background:${ctx.id === "notification" ? "rgba(0,0,0,.58)" : "linear-gradient(180deg, rgba(0,0,0,.25) 0%, rgba(0,0,0,.35) 30%, rgba(0,0,0,.72) 55%, rgba(0,0,0,.86) 100%)"}"></div>`
+        ? `<img class="full" src="${ctx.visual.uri}" alt=""${placed(ctx.visual)}/><div class="full" style="background:${ctx.id === "notification" ? "rgba(0,0,0,.58)" : "linear-gradient(180deg, rgba(0,0,0,.25) 0%, rgba(0,0,0,.35) 30%, rgba(0,0,0,.72) 55%, rgba(0,0,0,.86) 100%)"}"></div>`
         : `<div class="full" style="background:linear-gradient(160deg, ${mix(p.accent, NEUTRAL_DARK, 0.45)}, ${mix(p.accent, NEUTRAL_DARK, 0.82)})"></div>`;
       const notif = ctx.id === "notification"
         ? `<div class="notif" data-key="notification">

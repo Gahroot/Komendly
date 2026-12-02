@@ -39,6 +39,9 @@ export function renderedBody(spec: AdSpec): string | undefined {
   return spec.body && spec.body.length <= BODY_MAX ? spec.body : undefined;
 }
 
+/** No real brand images to show: a believable photo of the offering itself, no invented branded products. */
+export const NO_REFS = "No reference images: show what the angle is about as a believable real photo (for a service: the finished work in a real place, e.g. a lit home at dusk or a freshly cleaned room). Do not invent branded products, packaging, apps or gadgets; generic props are fine.";
+
 export function buildComposedPrompt(i: ComposedPromptInput): string {
   const { spec, brand } = i;
   const body = renderedBody(spec);
@@ -47,10 +50,10 @@ export function buildComposedPrompt(i: ComposedPromptInput): string {
     return [
       `Premium ${i.ratio ?? "4:5"} social ad for ${brand.brandName}. Angle: ${spec.angle}. Idea: ${spec.visual.concept}`,
       `Scene (derive the place and moment from the angle): ${sceneFor(spec.index, i.hasScreens, i.sceneShift)}.`,
-      `References: ${refs(i.refLabels)}. Show the real product/photo faithfully. Ignore any words inside the references; never copy them.`,
+      i.refLabels.length ? `References: ${refs(i.refLabels)}. Show the real product/photo faithfully. Ignore any words inside the references; never copy them.` : NO_REFS,
       i.hasScreens ? `Any screen shows exactly the reference screenshot, nothing invented.` : `No visible screen UI: any phone or laptop is off or out of frame.`,
       `Never draw the brand name, logo or wordmark (it is added later); a label already on the real product is fine.`,
-      `Show only products and devices that appear in the references. Do not invent products, remotes, gadgets or hardware; generic props (furniture, plants, a ladder) are fine.`,
+      i.refLabels.length ? `Show only products and devices that appear in the references. Do not invent products, remotes, gadgets or hardware; generic props (furniture, plants, a ladder) are fine.` : "",
       text,
       `Colours ${palette(brand)}; ${fontFeel(brand)}. Big headline, lots of space. Keep the top-left corner (18% of width) completely empty.`,
       `No other text at all: no quotes, names, numbers, badges, stars. No people or faces. No other companies’ logos or signage. No frame or border around the ad; fill edge to edge. No charts, graphs or data visuals. No fake app UI: no buttons, pills, notification cards, play buttons, checkboxes, polls or chat bubbles.`,
@@ -61,9 +64,9 @@ export function buildComposedPrompt(i: ComposedPromptInput): string {
     `Design a premium paid-social ad (${i.ratio ?? "4:5"}) for ${brand.brandName}, as a top agency art director would.`,
     `Concept (one clear idea): ${spec.visual.concept}. Angle: ${spec.angle}. Composition: ${sceneFor(spec.index, i.hasScreens, i.sceneShift)}.`,
     `The viewer should feel understood: the headline voices their own moment or private thought.`,
-    `Reference images: ${refs(i.refLabels)}. Use them as the hero, reproduced faithfully. Ignore any words inside them.`,
+    i.refLabels.length ? `Reference images: ${refs(i.refLabels)}. Use them as the hero, reproduced faithfully. Ignore any words inside them.` : NO_REFS,
     `Never draw the brand name, logo or wordmark; keep the top-left 18% of width plain, the logo is added later.`,
-    `Show only products and devices that appear in the references; no invented products, remotes, gadgets or hardware. Generic props are fine.`,
+    i.refLabels.length ? `Show only products and devices that appear in the references; no invented products, remotes, gadgets or hardware. Generic props are fine.` : "",
     `Render exactly this text and nothing else, spelled exactly:`,
     text,
     `Typography: ${fontFeel(brand)}; headline large, high contrast, readable at phone size, max 3 lines. CTA as plain text with an arrow or underline, never a button shape.`,

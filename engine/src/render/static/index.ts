@@ -8,13 +8,15 @@ import type { UsageMeter } from "../../providers/types";
 import { buildPalette, type Palette } from "./color";
 import { applyOverrides, ctxFlags } from "./overrides";
 import { buildFontPlan } from "./fonts";
-import { analyzeLogo } from "./logo";
+import { analyzeLogo, logoWantsDark } from "./logo";
 import { inPageFit, type FitReport } from "./fit";
 import { PLATE_TEMPLATE_ID, extractNumber, isImageTemplateId, matchTemplate, requestedTemplate, resolveTemplate, type TemplateId } from "./layout";
 import { ensurePlateContrast, preparePlate, type PlateRender } from "./plate";
 import { ensureImageContrast, type ContrastReport } from "./contrast-check";
 import { chooseImages } from "./image-select";
-import { imageLayoutsFor, loadImageMeta, regionDataUri, trimmedDataUri, type ImageMeta } from "./imagery";
+import { deviceGraphics, imageLayoutsFor, isForeignSample, isPageScreenshot, looksTexty, loadImageMeta, regionDataUri, trimmedDataUri, type ImageMeta, type PlaceHint } from "./imagery";
+import { placeImages, type Placement } from "./place-page";
+import { sceneSubject, verifyScene } from "./scene-check";
 import { fieldOf, renderTemplateHtml, toBullets, type TemplateCtx, type Visual } from "./templates";
 import type { BrandKit, RenderedFile, RenderStaticAd, StaticRenderInput, StaticRenderResult } from "./types";
 
@@ -47,6 +49,8 @@ export interface RatioReport {
   field?: string;
   /** Whether the spec's body copy is visible in the render (null when the spec has no body). */
   bodyShown?: boolean | null;
+  /** How each photo was placed in its real box (cover crop or framed at <= 1.5x native). */
+  placements?: Placement[];
 }
 
 /** Normalised start of the body, matched against the page text to tell whether the layout showed it. */
@@ -70,15 +74,16 @@ async function dataUri(path: string): Promise<string> {
 }
 
 /** Imagery prompt: supporting visuals only. Never people, faces, text, logos or UI. */
-export function buildImageryPrompt(spec: AdSpec, palette: Palette): string {
-  const subject = spec.visual.imageryPrompt ?? spec.visual.concept;
+export function buildImageryPrompt(spec: AdSpec, palette: Palette, retryNote = ""): string {
+  const subject = sceneSubject(spec);
   return [
-    `Photographic supporting image for a social ad: ${subject}.`,
+    `A purely photographic image with absolutely no writing in it. Subject: ${subject}`,
     `Clean, modern, premium editorial look, natural light, shallow depth of field, uncluttered composition with calm negative space.`,
     `Colour mood that harmonises with ${palette.accent} and ${palette.bg}.`,
     `Strictly NO people, NO faces, NO hands, NO human figures.`,
-    `Strictly NO text, letters, numbers, words, signage, logos, watermarks, labels, screens with UI, or user interfaces.`,
-  ].join(" ");
+    `Strictly NO text, letters, numbers, prices, words, signage, posters, packaging print, logos, watermarks, labels, screens with UI, or user interfaces; any sign, screen or label is blank or out of frame.`,
+    retryNote,
+  ].filter(Boolean).join(" ");
 }
 
 function imageSize(ratios: Ratio[]): string {
@@ -125,10 +130,17 @@ function fitFor(kind: BrandKit["assets"][number]["kind"]): Visual["fit"] {
   return kind === "photo" || kind === "illustration" ? "cover" : "contain";
 }
 
-async function pickVisuals(spec: AdSpec, brand: BrandKit): Promise<{ real: Visual | null; scene: Visual | null }> {
+/** Placement hint for a real asset shown through a Visual (trimmed screenshots/products: centre, page captures: top). */
+async function visualHint(a: BrandKit["assets"][number], trimmed: boolean, load: (a: BrandKit["assets"][number]) => Promise<ImageMeta | null>): Promise<PlaceHint> {
+  if (isPageScreenshot(a)) return { focal: { x: 0.5, y: 0 }, faceBox: null, hasFace: a.hasFace, page: true };
+  const m = trimmed ? null : await load(a);
+  return { focal: m?.focal ?? { x: 0.5, y: 0.5 }, faceBox: m?.faceBox ?? null, hasFace: a.hasFace };
+}
+
+async function pickVisuals(spec: AdSpec, brand: BrandKit, load: (a: BrandKit["assets"][number]) => Promise<ImageMeta | null>): Promise<{ real: Visual | null; scene: Visual | null }> {
   const wanted = spec.visual.assetKeys
     .map((k) => brand.assets.find((a) => a.key === k))
-    .filter((a): a is BrandKit["assets"][number] => a !== undefined);
+    .filter((a): a is BrandKit["assets"][number] => a !== undefined && !isForeignSample(a));
   // No (resolvable) keys: use the brand's own crisp screenshots/products, faces excluded.
   if (!wanted.length) {
     const fallback = brand.assets.filter((a) => !a.hasFace && (a.kind === "screenshot" || a.kind === "product") && a.width >= 600)
@@ -145,21 +157,29 @@ async function pickVisuals(spec: AdSpec, brand: BrandKit): Promise<{ real: Visua
   const bandable = first && !first.hasFace && (first.kind === "screenshot" || first.kind === "product");
   const bands: Array<{ aspect: number; uri: string }> = [];
   if (bandable) for (const aspect of [1.4, 2, 2.8]) { const b = await regionDataUri(first.path, aspect); if (b) bands.push(b); }
+  const trimmed = first && !first.hasFace && (first.kind === "screenshot" || first.kind === "product") ? await trimmedDataUri(first.path) : null;
   return {
-    real: first ? { uri: (!first.hasFace && (first.kind === "screenshot" || first.kind === "product") ? await trimmedDataUri(first.path) : null) ?? await dataUri(first.path), hasFace: first.hasFace, generated: false, fit: fitFor(first.kind), aspect: first.width && first.height ? first.width / first.height : undefined, bands: bands.length ? bands : undefined } : null,
-    scene: sceneAsset ? { uri: await dataUri(sceneAsset.path), hasFace: false, generated: false, fit: "cover" } : null,
+    real: first ? { uri: trimmed ?? await dataUri(first.path), hasFace: first.hasFace, generated: false, fit: fitFor(first.kind), aspect: first.width && first.height ? first.width / first.height : undefined, bands: bands.length ? bands : undefined, kind: first.kind, place: await visualHint(first, trimmed !== null, load) } : null,
+    scene: sceneAsset ? { uri: await dataUri(sceneAsset.path), hasFace: false, generated: false, fit: "cover", kind: sceneAsset.kind, place: await visualHint(sceneAsset, false, load) } : null,
   };
 }
 
 /** Drop flat-colour images and text-heavy photos (banners/og graphics) before choosing; screenshots stay (shown whole in frames). */
 async function usableImageAssets(assets: BrandKit["assets"], load: (a: BrandKit["assets"][number]) => Promise<ImageMeta | null>): Promise<BrandKit["assets"]> {
   const out: BrandKit["assets"] = [];
+  const texty = new Set<string>();
   for (const a of assets) {
+    if (isForeignSample(a)) continue;
     if (a.kind === "screenshot") { out.push(a); continue; }
     if (a.kind === "icon" || a.kind === "other") continue;
     const m = await load(a);
+    if (m?.texty) texty.add(a.key);
     if (!m || (m.flat && !m.alpha) || m.texty) continue;
     out.push(a);
+  }
+  // No real photo: the brand's own text-heavy graphics go in a device frame (screenshot layouts), not a generated scene.
+  if (!out.some((a) => a.kind !== "screenshot")) {
+    for (const g of deviceGraphics(assets, (a) => texty.has(a.key) || looksTexty(a, null))) out.push({ ...g, kind: "screenshot" });
   }
   return out;
 }
@@ -186,9 +206,17 @@ export async function generatedVisual(
 ): Promise<{ generated: Visual | null; imageError?: string }> {
   if (!spec.visual.generateImagery) return { generated: null };
   try {
-    const img = await provider.image({ prompt: buildImageryPrompt(spec, palette), size: imageSize(ratios), quality: "high", background: "opaque", signal });
-    usage.push(img.usage);
-    return { generated: { uri: `data:image/png;base64,${img.png.toString("base64")}`, hasFace: false, generated: true, fit: "cover" } };
+    // A scene with readable text/UI/logo is regenerated once with the finding, then dropped (the ad falls back).
+    let note = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const img = await provider.image({ prompt: buildImageryPrompt(spec, palette, note), size: imageSize(ratios), quality: "high", background: "opaque", signal });
+      usage.push(img.usage);
+      const check = await verifyScene(provider, img.png, usage, signal);
+      if (check.ok) return { generated: { uri: `data:image/png;base64,${img.png.toString("base64")}`, hasFace: false, generated: true, fit: "cover" } };
+      note = `The previous attempt was rejected for ${check.reasons.join("; ")}: this one must contain no writing of any kind.`;
+      if (attempt === 1) return { generated: null, imageError: `scene rejected: ${check.reasons.join("; ")}` };
+    }
+    return { generated: null };
   } catch (e) {
     if (signal?.aborted) throw e;
     return { generated: null, imageError: e instanceof Error ? e.message : String(e) };
@@ -198,10 +226,15 @@ export async function generatedVisual(
 export async function renderStaticAdWith(browser: Browser, input: StaticRenderInput): Promise<DetailedStaticRenderResult> {
   const { spec, brand, ratios, workDir, provider, signal } = input;
   const logoInfo = brand.logoPath ? await analyzeLogo(brand.logoPath) : null;
-  const palette = applyOverrides(buildPalette(brand.colors, logoInfo?.vivid ?? null), input.overrides);
+  const palette = applyOverrides(buildPalette(brand.colors, logoInfo?.vivid ?? null, logoWantsDark(logoInfo)), input.overrides);
   const fonts = buildFontPlan(brand.fonts);
   const usage: UsageMeter[] = [];
-  const { real, scene } = await pickVisuals(spec, brand);
+  const metaCache = new Map<string, ImageMeta | null>();
+  const loadMeta = async (a: BrandKit["assets"][number]) => {
+    if (!metaCache.has(a.key)) metaCache.set(a.key, await loadImageMeta(a));
+    return metaCache.get(a.key) ?? null;
+  };
+  const { real, scene } = await pickVisuals(spec, brand, loadMeta);
   // plate_overlay: the text-free AI background named by spec.visual.assetKeys (registered in brand.plates by the plate pipeline).
   const plateAsset = spec.visual.assetKeys.map((k) => (brand.plates?.[k] ? brand.assets.find((a) => a.key === k) : undefined)).find((a) => a !== undefined);
 
@@ -243,11 +276,6 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
     const alts = [...imageIds, ...textAlts].map((id) => pick(id as TemplateId)).filter((id) => !full(id));
     template = alts[Math.abs(spec.index) % Math.max(1, alts.length)] ?? template;
   }
-  const metaCache = new Map<string, ImageMeta | null>();
-  const loadMeta = async (a: BrandKit["assets"][number]) => {
-    if (!metaCache.has(a.key)) metaCache.set(a.key, await loadImageMeta(a));
-    return metaCache.get(a.key) ?? null;
-  };
   const domain = siteDomain(brand);
   const visual = template === "problem_scene" || template === "notification" ? sceneVisual : anyVisual;
   const logoUri = logoInfo?.uri ?? (brand.logoPath ? await dataUri(brand.logoPath) : null);
@@ -262,11 +290,12 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
     let images: ImageMeta[] = [];
     if (isImageTemplateId(template)) {
       const usable = await usableImageAssets(brand.assets, loadMeta);
-      let choice = chooseImages(template, usable, ratio, spec.visual.assetKeys, spec.index);
+      const avoid = new Set(input.usedAssets ?? []);
+      let choice = chooseImages(template, usable, ratio, spec.visual.assetKeys, spec.index, avoid);
       // Downgrades (e.g. faces -> photo_split) can still saturate a template; try the other image layouts.
       for (const alt of imageIds) {
         if (!full(choice.template)) break;
-        const c = chooseImages(alt as typeof template, usable, ratio, spec.visual.assetKeys, spec.index);
+        const c = chooseImages(alt as typeof template, usable, ratio, spec.visual.assetKeys, spec.index, avoid);
         if (!full(c.template)) choice = c;
       }
       // No image layout fits (or all are saturated): spread across text templates when a set is tracked.
@@ -298,11 +327,13 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
         reports.push({ ratio, template: rid, fit });
         throw new StaticRenderError("text_overflow", `Ad ${spec.index} (${rid}, ${ratio}) overflows at minimum font size: ${fit.overflow.join(", ")}`, { ratio, template: rid, overflow: fit.overflow });
       }
+      // Photos are cropped (or framed) for the box they really got, after the text settled the layout.
+      const placements = await placeImages(page);
       const contrast = (plate ? await ensurePlateContrast(page, width, height, plate.zone, plate.treatment.scrim.strength) : await ensureImageContrast(page, width, height)) ?? undefined;
       const probe = bodyProbe(spec.body);
       const pageText = probe ? String(await page.evaluate("document.body.innerText")) : "";
       const bodyShown = probe ? pageText.toLowerCase().replace(/[^a-z0-9]+/g, " ").includes(probe) : null;
-      reports.push({ ratio, template: rid, fit, contrast, assetKeys: plate && plateAsset ? [plateAsset.key] : images.map((m) => m.key), field: fieldOf(ctx), bodyShown });
+      reports.push({ ratio, template: rid, fit, contrast, assetKeys: plate && plateAsset ? [plateAsset.key] : images.map((m) => m.key), field: fieldOf(ctx), bodyShown, ...(placements.length ? { placements } : {}) });
       if (contrast && !contrast.ok) {
         throw new StaticRenderError("low_contrast", `Ad ${spec.index} (${rid}, ${ratio}) text over image below AA even at full scrim: ${JSON.stringify(contrast.contrast)}`, { ratio, template: rid });
       }

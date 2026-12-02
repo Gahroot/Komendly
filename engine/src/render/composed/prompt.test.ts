@@ -161,7 +161,8 @@ describe("wide lockup logos", () => {
 
 describe("invented products and logo corner", () => {
   it("fails a product not in the references", () => {
-    expect(judge({ ...read, productNotInReferences: true }, allowed)).toContain("product_not_in_references");
+    const withRef = { ...allowed, productRefs: [{ mediaType: "image/png", base64: "x" }] };
+    expect(judge({ ...read, productNotInReferences: true }, withRef)).toContain("product_not_in_references");
   });
   it("prompt forbids invented hardware", () => {
     expect(buildComposedPrompt({ spec, brand, refLabels: ["real product photo"], style: "lean" })).toMatch(/Do not invent products/);

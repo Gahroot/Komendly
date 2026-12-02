@@ -88,6 +88,9 @@ describe("image templates render", () => {
     await photo(bright, 2000, 2000, [0xFA, 0xFA, 0xF0], 70);
     const p2 = join(dir, "p2.jpg");
     await photo(p2, 1800, 1400, [0x5A, 0x7D, 0x4A]);
+    // Portrait photo: the only one a 9:16 full-bleed may use (a landscape one would be cropped to < half its width).
+    const tall = join(dir, "tall.jpg");
+    await photo(tall, 1400, 2000, [0x4A, 0x5D, 0x7A]);
     const before = join(dir, "x-Before_1.jpg"), after = join(dir, "x-After_1.jpg");
     await photo(before, 1600, 1000, [0x55, 0x66, 0x77], 160);
     await photo(after, 1600, 1000, [0xAA, 0x88, 0x33], 160);
@@ -101,6 +104,7 @@ describe("image templates render", () => {
       assets: [
         { ...asset("bright.jpg", "photo", 2000, 2000, bright), sourceUrl: "https://ex.com/bright.jpg" },
         { ...asset("p2.jpg", "photo", 1800, 1400, p2) },
+        asset("tall.jpg", "photo", 1400, 2000, tall),
         { ...asset("b", "photo", 1600, 1000, before), sourceUrl: "https://ex.com/x-Before_1.jpg" },
         { ...asset("a", "photo", 1600, 1000, after), sourceUrl: "https://ex.com/x-After_1.jpg" },
         asset("prod.png", "product", 1200, 1200, prod),

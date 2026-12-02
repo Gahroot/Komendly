@@ -81,3 +81,8 @@ export function logoLegibility(info: LogoInfo, bg: string, min = 3): number {
 export function logoReadsOn(info: LogoInfo | null, bg: string): boolean {
   return info ? info.opaque === true || logoLegibility(info, bg) >= 0.6 : true;
 }
+
+/** The logo is drawn for a dark ground: it doesn't read on white but does on near-black (light/vivid ink on transparency). */
+export function logoWantsDark(info: LogoInfo | null): boolean {
+  return !!info && info.opaque !== true && logoLegibility(info, "#FFFFFF") < 0.6 && logoLegibility(info, "#0E0F13") >= 0.6;
+}

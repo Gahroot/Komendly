@@ -15,7 +15,8 @@ import { PLAN_SYSTEM } from "../prompts/plan";
 import { structured } from "../providers/structured";
 import { loadMotionModule, loadStaticModule } from "./modules";
 import { staticMode } from "../render/composed/mode";
-import { tryComposed } from "../render/composed/fallback";
+import { photoFallbackSpec, tryComposed } from "../render/composed/fallback";
+import { rejectedAssetKeys } from "./plan";
 import { newComposedTimings } from "../render/composed/index";
 import { log } from "../log";
 import { renderedBody } from "../render/composed/prompt";
@@ -80,9 +81,9 @@ export async function shortenCopy(ctx: JobContext, spec: AdSpec, why: string): P
 
 export async function effectivePalette(brand: { colors: Array<{ hex: string; role: string }>; logoPath: string | null }): Promise<Record<string, unknown>> {
   const { buildPalette } = await import("../render/static/color");
-  const { analyzeLogo } = await import("../render/static/logo");
+  const { analyzeLogo, logoWantsDark } = await import("../render/static/logo");
   const info = brand.logoPath ? await analyzeLogo(brand.logoPath) : null;
-  return { ...buildPalette(brand.colors, info?.vivid ?? null), logoVivid: info?.vivid ?? null };
+  return { ...buildPalette(brand.colors, info?.vivid ?? null, logoWantsDark(info)), logoVivid: info?.vivid ?? null };
 }
 
 export function specFromAd(ad: { visualBrief: unknown }): AdSpec {
@@ -104,6 +105,17 @@ export async function runTemplatesUsed(db: JobContext["db"], runId: string, adId
     .map((r) => (r.visualBrief as { render?: { template?: unknown } } | null)?.render?.template)
     .filter((t): t is string => typeof t === "string")
     .sort();
+}
+
+/** Real asset keys the run's other static ads show (rendered) or are planned to show, so this ad picks a different photo. */
+export async function runAssetsUsed(db: JobContext["db"], runId: string, adId: string): Promise<string[]> {
+  const rows = await db.ad.findMany({ where: { runId, kind: "static", id: { not: adId } }, select: { visualBrief: true } });
+  const keys = rows.flatMap((r) => {
+    const vb = r.visualBrief as { assetKeys?: unknown; render?: { assetKeys?: unknown } } | null;
+    const rendered = vb?.render?.assetKeys;
+    return Array.isArray(rendered) ? rendered : Array.isArray(vb?.assetKeys) ? vb.assetKeys : [];
+  });
+  return [...new Set(keys.filter((k): k is string => typeof k === "string"))].sort();
 }
 
 /** Background field families (accent/dark/page/photo) of the run's other ads, from their render meta. */
@@ -228,14 +240,26 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
       if (composed?.files) files = composed.files;
       const m = composed?.files ? null : await loadStaticModule();
       if (m && !m.ok) throw new SnoozeJobError(m.error, MODULE_WAIT);
+      // Composed failed or was skipped: the template fallback still shows a real brand photo (or a generated
+      // scene) instead of a text-only layout. Pure type stays only for the explicit typographic fallback.
+      if (m?.ok && fallback !== "type" && !story) {
+        const { imageLayoutsFor } = await import("../render/static/imagery");
+        const pf = photoFallbackSpec(spec, { assets: brand.assets, imageIds: imageLayoutsFor(brand), used: await runTemplatesUsed(db, run.id, ad.id), usedAssets: await runAssetsUsed(db, run.id, ad.id), rejected: rejectedAssetKeys(run.extraction) });
+        if (pf.change) {
+          spec = pf.spec;
+          renderMeta = { ...(renderMeta ?? {}), photoFallback: pf.change };
+          const vbNow = ((await db.ad.findUnique({ where: { id: ad.id }, select: { visualBrief: true } }))?.visualBrief as Record<string, unknown> | null) ?? {};
+          await db.ad.update({ where: { id: ad.id }, data: { visualBrief: { ...vbNow, ...spec.visual, spec } as unknown as Prisma.InputJsonValue } });
+        }
+      }
       let cur = spec;
       for (let fit = 0; m?.ok; fit++) {
         try {
-          const [usedAll, usedFields] = await Promise.all([runTemplatesUsed(db, run.id, ad.id), runFieldsUsed(db, run.id, ad.id)]);
+          const [usedAll, usedFields, usedAssets] = await Promise.all([runTemplatesUsed(db, run.id, ad.id), runFieldsUsed(db, run.id, ad.id), runAssetsUsed(db, run.id, ad.id)]);
           // Typographic fallback / stories keep their layout (set-variety rotation could move them onto a photo layout).
           const usedTemplates = fallback === "type" || story || isEditedBrief(ad.visualBrief) ? [] : usedAll;
           const overrides = overridesOf(ad.visualBrief);
-          const input = { spec: cur, brand, ratios, workDir, provider: ctx.provider, signal: ctx.signal, qcFeedback, usedTemplates, usedFields: isEditedBrief(ad.visualBrief) ? [] : usedFields, ...(overrides ? { overrides } : {}) };
+          const input = { spec: cur, brand, ratios, workDir, provider: ctx.provider, signal: ctx.signal, qcFeedback, usedTemplates, usedFields: isEditedBrief(ad.visualBrief) ? [] : usedFields, usedAssets: isEditedBrief(ad.visualBrief) ? [] : usedAssets, ...(overrides ? { overrides } : {}) };
           const withB = m.mod.renderStaticAdWith;
           const res = withB
             ? ctx.shared.withRenderBrowser
@@ -249,9 +273,12 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
           const imageError = (res as { imageError?: unknown }).imageError;
           if (typeof imageError === "string" && renderMeta) renderMeta = { ...renderMeta, imageFallback: imageError.slice(0, 300) };
           // Record the background family so later ads in the run can spread across families.
-          const reports = (res as { reports?: Array<{ field?: unknown; bodyShown?: unknown }> }).reports ?? [];
+          const reports = (res as { reports?: Array<{ field?: unknown; bodyShown?: unknown; assetKeys?: unknown }> }).reports ?? [];
           const field = reports.find((r) => typeof r.field === "string")?.field;
           if (typeof field === "string" && renderMeta) renderMeta = { ...renderMeta, field };
+          // The photos this ad really shows, so the set's later ads pick others (runAssetsUsed).
+          const shown = [...new Set(reports.flatMap((r) => (Array.isArray(r.assetKeys) ? r.assetKeys.filter((k): k is string => typeof k === "string") : [])))];
+          if (renderMeta) renderMeta = { ...renderMeta, assetKeys: shown };
           if (renderMeta && reports.some((r) => typeof r.bodyShown === "boolean")) renderMeta = { ...renderMeta, bodyShown: reports.every((r) => r.bodyShown !== false) };
           break;
         } catch (e) {

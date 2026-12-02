@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RATIOS, type Ratio } from "../../../../src/lib/ads/contracts";
-import { AA_LARGE, AA_TEXT, buildPalette, contrastRatio, type Palette } from "./color";
+import { AA_TEXT, buildPalette, contrastRatio, type Palette } from "./color";
 import { goldenCtx } from "./golden-ctx";
 import { inPageFit } from "./fit";
 import { IMAGE_TEMPLATE_IDS, TEMPLATE_IDS } from "./layout";
@@ -84,7 +84,7 @@ describe("applyOverrides keeps WCAG contrast", () => {
             ["muted/bg", contrastRatio(p.muted, p.bg), AA_TEXT],
             ["surfaceText/surface", contrastRatio(p.surfaceText, p.surface), AA_TEXT],
             ["accentText/accent", contrastRatio(p.accentText, p.accent), AA_TEXT],
-            ["accentOnBg/bg", contrastRatio(p.accentOnBg, p.bg), AA_LARGE],
+            ["accentOnBg/bg", contrastRatio(p.accentOnBg, p.bg), AA_TEXT],
           ];
           for (const [what, got, min] of checks) if (got < min) bad.push(`${accent} ${theme ?? "-"} ${what} ${got.toFixed(2)} < ${min}`);
         }
@@ -181,8 +181,9 @@ describe("theme override changes the background", () => {
       }
     }
     // light-page theme on a light brand: the panel is the page, not the accent block
-    expect(html("photo_split", { theme: "page" }, "4:5")).toContain(`top:620px;right:0;bottom:0;background:${LIGHT_BRAND.bg}`);
-    expect(html("photo_split", undefined, "4:5")).toContain(`top:620px;right:0;bottom:0;background:${LIGHT_BRAND.accent}`);
+    // (the 1600x1200 golden photo gets a 700px band at 4:5: its own shape, capped for the text panel)
+    expect(html("photo_split", { theme: "page" }, "4:5")).toContain(`top:700px;right:0;bottom:0;background:${LIGHT_BRAND.bg}`);
+    expect(html("photo_split", undefined, "4:5")).toContain(`top:700px;right:0;bottom:0;background:${LIGHT_BRAND.accent}`);
   });
   it("accent theme: shapes in the accent colour do not vanish into the page (chat bubble, 'After' pane flip)", () => {
     const o = { accent: "#C0392B", theme: "accent" } as const;

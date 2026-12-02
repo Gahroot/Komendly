@@ -33,6 +33,7 @@ COPY src/lib/writing-style.ts src/lib/writing-style.ts
 COPY src/lib/ads/meta/core/ src/lib/ads/meta/core/
 COPY src/lib/ads/google/core/ src/lib/ads/google/core/
 COPY src/lib/ads/trial-confirm.ts src/lib/ads/trial-confirm.ts
+COPY src/lib/ads/brand-freshness.ts src/lib/ads/brand-freshness.ts
 COPY src/lib/testimonial/contracts.ts src/lib/testimonial/contracts.ts
 COPY src/lib/studio/contracts.ts src/lib/studio/contracts.ts
 COPY src/lib/hub/money-model.ts src/lib/hub/money-model.ts

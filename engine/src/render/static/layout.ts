@@ -43,6 +43,18 @@ export type ImageTemplateId = (typeof IMAGE_TEMPLATE_IDS)[number];
 export const PLATE_TEMPLATE_ID = "plate_overlay" as const;
 export type TemplateId = (typeof TEMPLATE_IDS)[number] | typeof PLATE_TEMPLATE_ID;
 
+/**
+ * Photo box of photo_split for an image of this shape: square ads put a landscape photo in a top band and a portrait one
+ * in a left column; taller ratios give the photo a top band whose height follows the image, within the room the text needs.
+ */
+export function splitPhotoBox(img: { width: number; height: number }, ratio: Ratio): { width: number; height: number; band: boolean } {
+  const { width: W, height: H } = RATIO_PIXELS[ratio];
+  const aspect = img.width / img.height;
+  if (ratio === "1:1") return aspect > 1.15 ? { width: W, height: 600, band: true } : { width: Math.round(W * 0.55), height: H, band: false };
+  const [lo, hi] = ratio === "9:16" ? [760, 1000] : [560, 700];
+  return { width: W, height: Math.round(Math.min(hi, Math.max(lo, W / aspect))), band: true };
+}
+
 export interface SafeZone {
   top: number;
   bottom: number;

@@ -47,8 +47,21 @@ describe("contrast", () => {
       expect(contrastRatio(p.text, p.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(p.accentText, p.accent)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(p.surfaceText, p.surface)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(p.accentOnBg, p.bg)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(p.accentOnBg, p.bg)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+  it("perrdaht palette: no muddy 'secondary' grey for headline/CTA; failing brand text falls to white, accent only when AA", () => {
+    // Stored perrdaht.com BrandProfile colours (2 Dec): text #2F2B26 fails on the black page, #9A8F84 is a secondary taupe.
+    const perr = [{ hex: "#05796c", role: "accent" }, { hex: "#191918", role: "primary" }, { hex: "#01796f", role: "accent" }, { hex: "#000000", role: "bg" }, { hex: "#2f2b26", role: "text" }, { hex: "#9a8f84", role: "secondary" }];
+    const p = buildPalette(perr);
+    expect(p.text).toBe("#FFFFFF");
+    expect(p.surfaceText).toBe("#FFFFFF");
+    expect(p.accentOnBg).toBe("#FFFFFF"); // teal on black is 3.9:1: not used as CTA/headline text
+    for (const [fg, bg] of [[p.text, p.bg], [p.surfaceText, p.surface], [p.accentOnBg, p.bg], [p.muted, p.bg]] as const) expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    // A brand text colour that passes is kept; an accent that passes is used for accent text.
+    const ok = buildPalette([{ hex: "#FFFFFF", role: "background" }, { hex: "#1F2A44", role: "text" }, { hex: "#9A8F84", role: "secondary" }, { hex: "#05796C", role: "accent" }]);
+    expect(ok.text).toBe("#1F2A44");
+    expect(ok.accentOnBg).toBe("#05796C");
   });
 });
 

@@ -2,6 +2,7 @@
 // SSRF guard (route interception; redirects are fetched hop by hop with maxRedirects 0).
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
 import { assertPublicUrl, BlockedUrlError, safeFetch, UA } from "../../net/ssrf";
+import { isChallengeUrl } from "../../../../src/lib/ads/brand-freshness";
 
 export interface CrawledPage {
   url: string;
@@ -266,12 +267,22 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
  * Crawl with fallbacks: parallel browser crawl -> fresh browser, single tab ->
  * plain fetch + HTML parse. Only throws SiteUnreachableError/BlockedUrlError when all fail.
  */
-const CHALLENGE_RE = /checking your browser|just a moment\.\.\.|attention required|verify you are (a )?human|enable javascript and cookies to continue|ddos protection by|security check to access|are you a robot|access denied|request unsuccessful\. incapsula/i;
+const CHALLENGE_RE = /checking your browser|just a moment\.\.\.|attention required|verify(ing)? you are (a )?human|enable javascript and cookies to continue|ddos protection by|security check to access|are you a robot|access denied|request unsuccessful\. incapsula|checking the site connection|checking if the site connection is secure|sgcaptcha|robot challenge/i;
 
-/** Bot-protection interstitials (Cloudflare, Sucuri, Imperva...): not the site's real content. */
-export function isChallengePage(p: { title: string; text: string }): boolean {
+/** Bot-protection interstitials (Cloudflare, SiteGround sgcaptcha, Sucuri, Imperva...): not the site's real content. */
+export function isChallengePage(p: { title: string; text: string; url?: string }): boolean {
+  if (isChallengeUrl(p.url)) return true;
   const t = p.text.trim();
   return (CHALLENGE_RE.test(p.title) || CHALLENGE_RE.test(t.slice(0, 600))) && t.length < 1500;
+}
+
+/** Hosts/pages listed in a sitemap (<loc>) and the images it declares (<image:loc>), same-origin only. */
+export function sitemapEntries(xml: string, origin: string): { pages: string[]; sitemaps: string[]; images: string[] } {
+  const locs = (re: RegExp) => [...xml.matchAll(re)].map((m) => decodeEntities((m[1] ?? "").trim())).filter((u) => { try { return new URL(u).origin === origin; } catch { return false; } });
+  const images = locs(/<image:loc>\s*(?:<!\[CDATA\[)?([^<\]]+)/gi);
+  const all = locs(/<loc>\s*(?:<!\[CDATA\[)?([^<\]]+)/gi);
+  const isMap = (u: string) => /sitemap[^/]*\.xml(\?|$)/i.test(u);
+  return { pages: all.filter((u) => !isMap(u) && !/\.(png|jpe?g|webp|gif|avif|pdf)(\?|$)/i.test(u)), sitemaps: all.filter(isMap), images };
 }
 
 /** At least one page with real, readable site content. */
@@ -286,7 +297,7 @@ export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMIT
     try {
       const budget = tabs === 3 ? limits.totalTimeoutMs : Math.round(limits.totalTimeoutMs * 0.7);
       const r = await crawlWithBrowser(url, { ...limits, totalTimeoutMs: budget }, tabs, signal);
-      if (hasReadableContent(r)) return withoutChallengePages(r);
+      if (hasReadableContent(r)) return withoutChallengePages(r, url);
       errors.push(`browser(${tabs}): ${r.pages.some(isChallengePage) ? "bot challenge page" : "no readable text"}`);
     } catch (e) {
       if (e instanceof BlockedUrlError || signal?.aborted) throw e;
@@ -295,7 +306,7 @@ export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMIT
   }
   try {
     const r = await crawlWithFetch(url, limits, signal);
-    if (hasReadableContent(r)) return withoutChallengePages(r);
+    if (hasReadableContent(r)) return withoutChallengePages(r, url);
     errors.push(`fetch: ${r.pages.some(isChallengePage) ? "bot challenge page" : "no readable text"}`);
   } catch (e) {
     if (e instanceof BlockedUrlError) throw e;
@@ -304,8 +315,11 @@ export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMIT
   throw new SiteUnreachableError(`crawl failed: ${errors.join(" | ")}`);
 }
 
-function withoutChallengePages(r: CrawlResult): CrawlResult {
-  return { ...r, pages: r.pages.filter((p) => !isChallengePage(p)) };
+/** Drops challenge pages; a challenge URL never becomes the brand's URL (a profile once stored /.well-known/sgcaptcha/...). */
+export function withoutChallengePages(r: CrawlResult, requested: string): CrawlResult {
+  const pages = r.pages.filter((p) => !isChallengePage(p));
+  const finalUrl = isChallengeUrl(r.finalUrl) ? (pages[0]?.url ?? requested) : r.finalUrl;
+  return { ...r, finalUrl, pages };
 }
 
 // ---- plain fetch fallback ----------------------------------------------------
@@ -364,6 +378,31 @@ export function htmlToPage(html: string, url: string): { page: CrawledPage; link
   return { page: { url, title, description, og, text }, links, icons };
 }
 
+/**
+ * Header logo <img> candidates in raw HTML (fetch crawl: no layout to score): "logo" in alt/class/id/src wins, early
+ * images (the header) help, icons/badges/partner walls lose. Lazy-load placeholders resolve to data-src / srcset.
+ * Without this a bot-walled site's logo fell to its apple-touch icon (maxteriors: a mascot instead of the wordmark).
+ */
+export function htmlLogoCandidates(html: string, base: string): string[] {
+  const out: Array<{ src: string; score: number }> = [];
+  const tags = html.match(/<img\b[^>]*>/gi) ?? [];
+  tags.forEach((tag, i) => {
+    const attr = (n: string) => new RegExp(`\\s${n}=["']([^"']*)["']`, "i").exec(tag)?.[1] ?? "";
+    const raw = [attr("data-src"), attr("src"), attr("srcset").split(/[\s,]+/)[0] ?? ""].find((v) => v && !v.startsWith("data:")) ?? "";
+    if (!raw) return;
+    let src: string;
+    try { src = new URL(raw, base).toString(); } catch { return; }
+    const hay = `${attr("alt")} ${attr("class")} ${attr("id")} ${src}`;
+    let score = 0;
+    if (/logo/i.test(hay)) score += 4;
+    if (/custom-logo|site-logo|brand/i.test(hay)) score += 2;
+    if (i < 4) score += 2;
+    if (/favicon|icon|sprite|badge|payment|partner|client|award|review|google|facebook|yelp|bbb/i.test(hay)) score -= 4;
+    if (score >= 4 && !out.some((o) => o.src === src)) out.push({ src, score });
+  });
+  return out.sort((a, b) => b.score - a.score).map((o) => o.src).slice(0, 3);
+}
+
 async function crawlWithFetch(url: string, limits: CrawlLimits, signal?: AbortSignal): Promise<CrawlResult> {
   const deadline = Date.now() + limits.totalTimeoutMs;
   const home = await safeFetch(url, { maxBytes: 5_000_000, timeoutMs: limits.pageTimeoutMs, signal });
@@ -371,15 +410,23 @@ async function crawlWithFetch(url: string, limits: CrawlLimits, signal?: AbortSi
   const h = htmlToPage(home.body.toString("utf8"), home.url);
   h.page.text = h.page.text.slice(0, limits.maxTextChars);
   const pages: CrawledPage[] = [h.page];
-  const targets = rankKeyLinks(home.url, h.links, limits.maxPages - 1);
+  const logoCands: string[] = htmlLogoCandidates(home.body.toString("utf8"), home.url);
+  // Homepage behind a bot wall: other pages and images are often still served (WAFs challenge "/" or HTML
+  // per path). Route around it through the sitemap: its pages and declared images (a few requests, no retries).
+  const challenged = isChallengePage(h.page);
+  const fromMap = challenged ? await sitemapFallback(url, limits, deadline, signal) : { links: [], images: [] };
+  const targets = rankKeyLinks(home.url, [...h.links, ...fromMap.links], limits.maxPages - 1);
+  if (challenged && targets.length === 0) targets.push(...fromMap.links.map((l) => l.href).slice(0, limits.maxPages - 1));
   await Promise.all(
     targets.map(async (t) => {
       if (Date.now() > deadline) return;
       try {
         const r = await safeFetch(t, { maxBytes: 3_000_000, timeoutMs: Math.min(limits.pageTimeoutMs, deadline - Date.now()), signal });
         if (r.status < 400 && /html/i.test(r.contentType)) {
-          const p = htmlToPage(r.body.toString("utf8"), r.url).page;
+          const html = r.body.toString("utf8");
+          const p = htmlToPage(html, r.url).page;
           pages.push({ ...p, text: p.text.slice(0, limits.maxTextChars) });
+          for (const c of htmlLogoCandidates(html, r.url)) if (!logoCands.includes(c)) logoCands.push(c);
         }
       } catch {
         /* skip */
@@ -388,7 +435,8 @@ async function crawlWithFetch(url: string, limits: CrawlLimits, signal?: AbortSi
   );
   pages.sort((a, b) => (a.url === home.url ? -1 : b.url === home.url ? 1 : targets.indexOf(a.url) - targets.indexOf(b.url)));
   let logo: CrawlResult["logo"] = null;
-  for (const src of [...h.icons.filter((i) => /apple-touch|\.svg|\.png/i.test(i)), h.page.og["og:image"] ?? ""].filter(Boolean)) {
+  // Header logo images first (the same wordmark on most pages), then apple-touch/icon, then og:image.
+  for (const src of [...logoCands.slice(0, 3), ...h.icons.filter((i) => /apple-touch|\.svg|\.png/i.test(i)), h.page.og["og:image"] ?? ""].filter(Boolean)) {
     try {
       const f = await safeFetch(src, { maxBytes: 2_000_000, timeoutMs: 8_000 });
       if (f.status === 200 && f.contentType.startsWith("image/")) {
@@ -406,8 +454,33 @@ async function crawlWithFetch(url: string, limits: CrawlLimits, signal?: AbortSi
     colors: theme && /^#[0-9a-f]{6}$/i.test(theme) ? [{ hex: theme.toLowerCase(), weight: 5, where: "theme-color" }] : [],
     fonts: [],
     logo,
-    images: await downloadImages(fetchImages(home.body.toString("utf8"), home.url, h.page.og["og:image"]), limits, deadline + 4_000, signal),
+    images: await downloadImages([...fetchImages(home.body.toString("utf8"), home.url, h.page.og["og:image"]), ...pages.slice(1).flatMap((p) => (p.og["og:image"] ? [{ src: p.og["og:image"], w: 1200, h: 630, alt: "og:image" }] : [])), ...fromMap.images], limits, deadline + 4_000, signal),
   };
+}
+
+/** Pages and images from /sitemap.xml (or the WordPress/Yoast index), following at most 2 child sitemaps. */
+async function sitemapFallback(url: string, limits: CrawlLimits, deadline: number, signal?: AbortSignal): Promise<{ links: Array<{ href: string; text: string }>; images: Array<{ src: string; w: number; h: number; alt: string }> }> {
+  const origin = new URL(url).origin;
+  const queue = [`${origin}/sitemap.xml`, `${origin}/sitemap_index.xml`, `${origin}/wp-sitemap.xml`];
+  const pages = new Set<string>();
+  const images = new Set<string>();
+  for (let fetched = 0; queue.length && fetched < 4 && Date.now() < deadline; fetched++) {
+    const u = queue.shift() ?? "";
+    try {
+      const r = await safeFetch(u, { maxBytes: 2_000_000, timeoutMs: Math.min(limits.pageTimeoutMs, Math.max(1_000, deadline - Date.now())), signal });
+      if (r.status >= 400 || !/xml/i.test(r.contentType + r.body.subarray(0, 100).toString("utf8"))) continue;
+      const e = sitemapEntries(r.body.toString("utf8"), origin);
+      e.pages.forEach((p) => pages.add(p));
+      e.images.forEach((i) => images.add(i));
+      // Child sitemaps: pages/services first (posts and tags are least useful for a brand brief).
+      const kids = e.sitemaps.sort((a, b) => Number(/page|service/i.test(b)) - Number(/page|service/i.test(a)));
+      queue.unshift(...kids.slice(0, 2));
+      if (pages.size >= 10) break;
+    } catch {
+      /* next */
+    }
+  }
+  return { links: [...pages].map((href) => ({ href, text: "" })), images: [...images].map((src) => ({ src, w: 800, h: 600, alt: "sitemap" })) };
 }
 
 function fetchImages(html: string, base: string, og: string | undefined): Array<{ src: string; w: number; h: number; alt: string }> {
@@ -440,6 +513,9 @@ const imageKey = (src: string) => {
     return src;
   }
 };
+
+/** How long the browser waits for a self-solving bot challenge to redirect to the real page. */
+export const CHALLENGE_WAIT_MS = 15_000;
 
 /** Minimum time photo downloads always get, even past the crawl deadline. */
 export const MIN_IMAGE_BUDGET_MS = 10_000;
@@ -543,7 +619,21 @@ async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, 
     };
 
     const page = await ctx.newPage();
-    const home = await visit(page, url);
+    let home = await visit(page, url);
+    // JS challenges (SiteGround sgcaptcha, Cloudflare "Just a moment") solve themselves in a real browser and
+    // redirect back: wait for that once (bounded), then read the real page. Never hammer: one extra load at most.
+    if (isChallengePage({ ...home.info, url: page.url() })) {
+      const cleared = await page
+        .waitForFunction(() => !/sgcaptcha|challenge-platform/i.test(location.href) && !/checking (the site|your browser|if the site)|just a moment|verify(ing)? you are/i.test(`${document.title} ${(document.body?.innerText ?? "").slice(0, 600)}`), undefined, { timeout: CHALLENGE_WAIT_MS, polling: 500 })
+        .then(() => true, () => false);
+      if (cleared) home = await within((async () => {
+        await page.waitForLoadState("domcontentloaded", { timeout: limits.pageTimeoutMs }).catch(() => undefined);
+        await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => undefined);
+        const info = await page.evaluate(EXTRACT_PAGE_JS, limits.maxTextChars);
+        const screenshot = await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => undefined);
+        return { info, screenshot };
+      })(), limits.pageTimeoutMs + 8_000, "challenge reload");
+    }
     const finalUrl = page.url();
     await assertPublicUrl(finalUrl);
     const brand = await within(page.evaluate(BRAND_JS), 8_000, "brand scan");

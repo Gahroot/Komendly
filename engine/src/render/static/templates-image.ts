@@ -2,9 +2,9 @@
 // solid panels/cards or on a brand-tinted scrim whose strength is verified on the real
 // pixels after rendering (index.ts -> ensureImageContrast).
 import { RATIO_PIXELS } from "../../../../src/lib/ads/contracts";
-import { NEUTRAL_DARK, NEUTRAL_LIGHT, mix, normalizeHex, pickTextColor } from "./color";
-import { placeStyle, type ImageMeta } from "./imagery";
-import { isImageTemplateId, safeZone, type TemplateId } from "./layout";
+import { AA_TEXT, NEUTRAL_DARK, NEUTRAL_LIGHT, contrastRatio, mix, normalizeHex, pickTextColor } from "./color";
+import { isPageScreenshot, placeAttr, placeStyle, type ImageMeta, type PlaceHint } from "./imagery";
+import { isImageTemplateId, safeZone, splitPhotoBox, type TemplateId } from "./layout";
 import { B, H, cta, shortBody, esc, logo, type TemplateCtx } from "./templates";
 
 export function isImageTemplate(id: TemplateId): boolean {
@@ -26,9 +26,20 @@ function onImage(html: string, color: string, min: number): string {
   return html.replace(/^<(h1|p) /, `<$1 data-contrast="${color}" data-cmin="${min}" `);
 }
 
-function img(m: ImageMeta, w: number, h: number, faceZone?: [number, number], cls = "full"): string {
-  return `<img class="${cls}" src="${m.uri}" alt="" style="${placeStyle(m, w, h, faceZone)}"/>`;
+/** Placement hint for a real asset (the page refines the crop from the box it really gets: place-page.ts). */
+export function hintOf(m: ImageMeta, faceZone?: [number, number]): PlaceHint {
+  return { focal: m.focal, faceBox: m.faceBox, hasFace: m.hasFace, ...(faceZone ? { faceZone } : {}), ...(isPageScreenshot(m) ? { page: true } : {}) };
 }
+
+function img(m: ImageMeta, w: number, h: number, faceZone?: [number, number], cls = "full"): string {
+  return `<img class="${cls}" src="${m.uri}" alt="" style="${placeStyle(m, w, h, faceZone)}" ${placeAttr(hintOf(m, faceZone))}/>`;
+}
+
+/** Image-to-box aspect mismatch (0 = same shape): ln of the larger ratio. */
+function mismatch(m: { width: number; height: number }, w: number, h: number): number {
+  return Math.abs(Math.log(m.width / m.height / (w / h)));
+}
+
 
 /** Greedy word-wrap estimate (avg glyph ≈ 0.52em) for layout decisions. */
 export function wrapLines(text: string, widthPx: number, fontPx: number): number {
@@ -43,6 +54,19 @@ export function wrapLines(text: string, widthPx: number, fontPx: number): number
 function floatLogo(ctx: TemplateCtx, top: number, left: number): string {
   if (ctx.hideLogo) return "";
   return `<div class="float-logo" style="top:${top}px;left:${left}px">${logo(ctx, "#808080", 64, true)}</div>`;
+}
+
+/**
+ * CTA set on `surface` (panel, card or the photo scrim): in the brand accent (maxteriors' #FBB505 on its dark) when that
+ * reaches AA on the surface, else the surrounding text colour. Still underlined text, never a filled button (no fake UI).
+ * `onPhoto`: the accent text is measured on the real pixels like the headline (the scrim strengthens until it passes).
+ */
+function ctaOn(ctx: TemplateCtx, surface: string, o: { extra?: string; onPhoto?: boolean; pn?: Panel } = {}): string {
+  const a = ctx.palette.accent;
+  const ok = a !== surface && contrastRatio(a, surface) >= AA_TEXT;
+  const onPhoto = o.onPhoto ?? false;
+  const html = cta(ctx, o.pn?.ctaBg, o.pn?.ctaFg, o.extra ?? "", ok ? a : undefined);
+  return ok && onPhoto ? html.replace('<div class="cta ', `<div data-contrast="${a}" data-cmin="${AA_TEXT}" class="cta `) : html;
 }
 
 interface Panel { bg: string; text: string; muted: string; ctaBg: string; ctaFg: string }
@@ -91,7 +115,7 @@ export function imageBody(ctx: TemplateCtx): string {
         <div class="grow"></div>
         ${onImage(H(ctx, ctx.headline, 112), white, 3)}
         ${ctx.body ? onImage(body(42), white, 4.5) : ""}
-        ${cta(ctx)}
+        ${ctaOn(ctx, sc, { onPhoto: true })}
       </div>`;
     }
     case "photo_caption": {
@@ -106,16 +130,29 @@ export function imageBody(ctx: TemplateCtx): string {
         <div class="caption-card" data-box style="background:${card};color:${ink}">
           ${H(ctx, ctx.headline, 84, "q")}
           ${shortBody(ctx.body) ? B(shortBody(ctx.body), 38).replace('class="b ', `style="color:${mix(ink, card, 0.3)}" class="b `) : ""}
-          ${cta(ctx)}
+          ${ctaOn(ctx, card)}
         </div>
       </div>`;
     }
     case "photo_split": {
       if (!a) return "";
+      // Square + landscape photo: a tall half-column would crop it to a sliver, so the photo takes a top band instead.
+      const box = splitPhotoBox(a, ctx.ratio);
+      if (sq && box.band) {
+        const ph = box.height;
+        return `<div class="slot" style="left:0;top:0;width:${W}px;height:${ph}px">${img(a, W, ph)}</div>
+        <div class="slot" style="left:0;top:${ph}px;right:0;bottom:0;background:${pn.bg}"></div>
+        ${floatLogo(ctx, z.top, z.x)}
+        <div class="safe" style="top:${ph + 44}px;color:${pn.text}">
+          ${H(ctx, ctx.headline, 92, "tight")}
+          <div class="grow"></div>
+          ${ctaOn(ctx, pn.bg, { pn })}
+        </div>`;
+      }
       // Narrow (45%) text column would stack the headline past 3 lines: set it over the photo instead (no faces under text).
       if (sq && !a.hasFace && wrapLines(ctx.headline, W - Math.round(W * 0.55) - 112, 84) > 3) return imageBody({ ...ctx, id: "photo_fullbleed" });
       if (sq) {
-const half = Math.round(W * 0.55);
+        const half = Math.round(W * 0.55);
         return `<div class="slot" style="left:0;top:0;width:${half}px;height:${Hh}px">${img(a, half, Hh)}</div>
         <div class="slot" style="left:${half}px;top:0;right:0;bottom:0;background:${pn.bg}"></div>
         <div class="safe" style="left:${half + 56}px;right:56px;color:${pn.text}">
@@ -123,17 +160,17 @@ const half = Math.round(W * 0.55);
           <div class="grow"></div>
           ${H(ctx, ctx.headline, 92)}
           <div class="grow"></div>
-          ${cta(ctx, pn.ctaBg, pn.ctaFg, "wrap")}
+          ${ctaOn(ctx, pn.bg, { extra: "wrap", pn })}
         </div>`;
       }
-      const ph = tall ? 820 : 620;
+      const ph = box.height;
       return `<div class="slot" style="left:0;top:0;width:${W}px;height:${ph}px">${img(a, W, ph)}</div>
       <div class="slot" style="left:0;top:${ph}px;right:0;bottom:0;background:${pn.bg}"></div>
       ${floatLogo(ctx, z.top, z.x)}
       <div class="safe" style="top:${ph + (tall ? 64 : 56)}px;color:${pn.text}">
         ${H(ctx, ctx.headline, 120, "tight")}
         <div class="grow"></div>
-        ${cta(ctx, pn.ctaBg, pn.ctaFg)}
+        ${ctaOn(ctx, pn.bg, { pn })}
       </div>`;
     }
     case "product_spotlight": {
@@ -146,15 +183,27 @@ const half = Math.round(W * 0.55);
         ${H(ctx, ctx.headline, 100)}
         <div class="spot grow"><img class="${a.alpha ? "cut" : "card"}" src="${a.uri}" alt=""/></div>
         ${!sq && shortBody(ctx.body) ? B(shortBody(ctx.body), 38).replace('class="b ', `style="color:${p.muted}" class="b `) : ""}
-        ${cta(ctx)}
+        ${ctaOn(ctx, p.bg)}
       </div>`;
     }
     case "photo_collage": {
       const imgs = ctx.images.slice(0, sq ? 3 : 4);
       const gh = tall ? 880 : sq ? 600 : 740;
       const gap = 8;
-      const grid = tiles(imgs.length, W, gh, gap)
-        .map((t, i) => { const m = imgs[i]; return m ? `<div class="slot" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px">${img(m, t.w, t.h)}</div>` : ""; })
+      // Biggest tile first, each gets the remaining photo closest to its shape (least crop).
+      const ts = tiles(imgs.length, W, gh, gap);
+      const left = [...imgs];
+      const pickFor = new Map<number, ImageMeta>();
+      for (const ti of ts.map((_, i) => i).sort((x, y) => (ts[y]?.w ?? 0) * (ts[y]?.h ?? 0) - (ts[x]?.w ?? 0) * (ts[x]?.h ?? 0))) {
+        const t = ts[ti];
+        if (!t || !left.length) continue;
+        let best = 0;
+        left.forEach((m, k) => { if (mismatch(m, t.w, t.h) < mismatch(left[best] ?? m, t.w, t.h) - 1e-9) best = k; });
+        const [m] = left.splice(best, 1);
+        if (m) pickFor.set(ti, m);
+      }
+      const grid = ts
+        .map((t, i) => { const m = pickFor.get(i); return m ? `<div class="slot" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px">${img(m, t.w, t.h)}</div>` : ""; })
         .join("");
       return `<div class="slot" style="inset:0;background:${pn.bg}"></div>${grid}
       ${floatLogo(ctx, z.top, z.x)}
@@ -162,7 +211,7 @@ const half = Math.round(W * 0.55);
         ${H(ctx, ctx.headline, 96)}
         ${!sq && shortBody(ctx.body) ? B(shortBody(ctx.body), 38).replace('class="b ', `style="color:${pn.muted}" class="b `) : ""}
         <div class="grow"></div>
-        ${cta(ctx, pn.ctaBg, pn.ctaFg)}
+        ${ctaOn(ctx, pn.bg, { pn })}
       </div>`;
     }
     case "photo_before_after": {
@@ -187,7 +236,7 @@ const half = Math.round(W * 0.55);
         ${H(ctx, ctx.headline, 92)}
         ${tall && shortBody(ctx.body) ? B(shortBody(ctx.body), 38).replace('class="b ', `style="color:${pn.muted}" class="b `) : ""}
         <div class="grow"></div>
-        ${cta(ctx, pn.ctaBg, pn.ctaFg)}
+        ${ctaOn(ctx, pn.bg, { pn })}
       </div>`;
     }
     case "screenshot_device": {
@@ -197,11 +246,11 @@ const half = Math.round(W * 0.55);
       const barText = mix(pickTextColor(frameBg, [NEUTRAL_DARK]), frameBg, 0.45);
       const idealH = Math.round(((W - 2 * z.x) * a.height) / a.width) + 64;
       const device = phone
-        ? `<div class="phone"><img src="${a.uri}" alt=""/></div>`
+        ? `<div class="phone"><img src="${a.uri}" alt="" ${placeAttr(hintOf(a))}/></div>`
         : `<div class="browser" style="max-height:${idealH}px;background:${frameBg}">
             <div class="bar"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i>
               <span class="url" style="color:${barText};background:${mix(frameBg, p.dark ? NEUTRAL_LIGHT : NEUTRAL_DARK, 0.06)}">${esc(ctx.domain ?? ctx.brandName)}</span></div>
-            <div class="vp"><img src="${a.uri}" alt=""/></div>
+            <div class="vp"><img src="${a.uri}" alt="" ${placeAttr(hintOf(a))}/></div>
           </div>`;
       return `<div class="full" style="background:radial-gradient(70% 45% at 50% 62%, ${mix(p.accent, p.bg, p.dark ? 0.55 : 0.75)}, ${p.bg} 100%)"></div>
       <div class="safe">
@@ -209,7 +258,7 @@ const half = Math.round(W * 0.55);
         ${H(ctx, ctx.headline, 96)}
         ${!sq && shortBody(ctx.body) ? B(shortBody(ctx.body), 38).replace('class="b ', `style="color:${p.muted}" class="b `) : ""}
         <div class="device grow">${device}</div>
-        ${cta(ctx)}
+        ${ctaOn(ctx, p.bg)}
       </div>`;
     }
     default:
@@ -243,8 +292,8 @@ img.full{position:absolute;inset:0;width:100%;height:100%}
 .bar i{width:18px;height:18px;border-radius:50%;display:block}
 .url{margin-left:18px;flex:1;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:600}
 .vp{flex:1;position:relative;overflow:hidden}
-.vp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center}
+.vp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .phone{height:100%;aspect-ratio:9/19.5;border-radius:84px;border:20px solid #0E0F13;overflow:hidden;position:relative;box-shadow:0 50px 100px -40px rgba(0,0,0,.6)}
-.phone img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center}
+.phone img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 `;
 }

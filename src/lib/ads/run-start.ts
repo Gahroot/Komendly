@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { assertSafeTargetUrl, checkTrialEligibility, rateLimit, recordTrialClaim, trialHashes, type RequestFingerprint } from "./abuse";
 import { extractionFromBrand } from "./brand-extraction";
 import { describedPayload, DescribedTextSchema } from "./described-site";
+import { brandReextractReason } from "./brand-freshness";
 import { AD_GOALS, AWARENESS_LEVELS, RATIOS, TRIAL_AWARENESS_MIX, TRIAL_GRANT, TRIAL_RATIOS } from "./contracts";
 import { InsufficientCreditsError, markTrialUsed, reserveCredits } from "./credits";
 import { trackAdsEvent } from "./events";
@@ -140,8 +141,9 @@ export async function startRun(input: StartRunInput, ctx: { user: User; workspac
     if (!allowed) throw new AdsHttpError(402, "brand_limit", BRAND_LIMIT_MESSAGE(brandLimit), { upgradeUrl: "/ads/pricing" });
   }
   const cost = unlimited ? 0 : creditCost({ staticCount, ratios, motionCount });
-  // Reuse the saved brand (explicit "Generate more" or same domain) unless a re-crawl was asked for.
-  const reused = brand && !input.reextract && !input.described ? await reusedExtraction(brand, url, goal) : null;
+  // Reuse the saved brand (explicit "Generate more" or same domain) unless a re-crawl was asked for, or the saved
+  // profile is unusable: its crawl only hit a bot wall, or it has no photos/logo (ads would be type-only).
+  const reused = brand && !input.reextract && !input.described && !brandReextractReason(brand) ? await reusedExtraction(brand, url, goal) : null;
   const skipExtraction = reused !== null;
   const run = await prisma.adRun.create({
     data: {

@@ -21,6 +21,7 @@ import { startAutopilotVideo } from "./autopilot-video";
 import { errMsg, log } from "../log";
 import { enqueue, priorityFor } from "../queue/queue";
 import { siteKey } from "./brand-history";
+import { brandReextractReason } from "../../../src/lib/ads/brand-freshness";
 import { WEEKLY_COST_CAP_MICROS, weeklyFirstTryMicros } from "./gift-policy";
 import { bestAd, emailImg } from "../lifecycle/studio-drop";
 import type { SendMail } from "../lifecycle/mail";
@@ -95,6 +96,13 @@ export async function retryWeeklyRun(db: Db, ws: { id: string; ownerId: string }
   });
 }
 
+/** A prior run's extraction a weekly drop may reuse (pure): not a bot-wall crawl, and it has photos/logo to show. */
+export function weeklyReusable(extraction: unknown, extractedAt: Date, now: Date): boolean {
+  const ex = (extraction ?? {}) as { url?: unknown; logoKey?: unknown; assets?: unknown; audience?: unknown; mainOffer?: unknown };
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+  return brandReextractReason({ url: str(ex.url), logoKey: str(ex.logoKey), assets: ex.assets, audience: str(ex.audience), mainOffer: str(ex.mainOffer), updatedAt: extractedAt }, now) === null;
+}
+
 async function createWeeklyRun(tx: Tx, ws: { id: string; ownerId: string }, week: string, now: Date, focus: string | null, focusSource: "owner" | "evidence" | null, extra: Record<string, unknown>): Promise<WeeklyStart> {
   // The brand they used most recently: latest own run with an extraction + brand profile.
   const src = await tx.adRun.findFirst({
@@ -110,7 +118,8 @@ async function createWeeklyRun(tx: Tx, ws: { id: string; ownerId: string }, week
     return { created: false as const, week, reason: "over_cost_cap" };
   }
   const priorDrops = await tx.adRun.count({ where: { workspaceId: ws.id, kind: WEEKLY_KIND } });
-  const fresh = now.getTime() - src.createdAt.getTime() <= WEEKLY_EXTRACTION_MAX_AGE_MS;
+  // Stale, blocked (bot-wall crawl) or image-less extractions are re-crawled instead of reused.
+  const fresh = now.getTime() - src.createdAt.getTime() <= WEEKLY_EXTRACTION_MAX_AGE_MS && weeklyReusable(src.extraction, src.createdAt, now);
   const run = await tx.adRun.create({
     data: {
       workspaceId: ws.id,

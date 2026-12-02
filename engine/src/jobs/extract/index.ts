@@ -12,6 +12,7 @@ import { crawlSite, SiteUnreachableError, type CrawlResult } from "./crawl";
 import { shopifyStoreFrom } from "./shopify-store";
 import { llmExtract } from "./llm";
 import { assembleExtraction, crawlBrandSite, domainOf, editedFields, planBrandUploads, profileFieldsOf, siteBasics } from "./read-site";
+import { isChallengeUrl, looksBlockedText } from "../../../../src/lib/ads/brand-freshness";
 
 export { domainOf, editedFields, logoVividColor } from "./read-site";
 
@@ -83,6 +84,9 @@ export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = cr
   }
   // Never plan ads from an empty profile (e.g. a bot wall slipped through): generic ads are worse than a clear failure.
   if (!llm.brandName?.trim() && !llm.mainOffer?.trim()) throw new PermanentJobError("We couldn't read what this business sells from its website. Try another page of the site, such as a services or about page.");
+  // The crawl reached a bot/security wall the challenge filter didn't know (the model says so): never save that as the
+  // brand (a blocked 19 Nov crawl became an empty profile that later runs reused for type-only ads).
+  if (looksBlockedText(llm.mainOffer) || isChallengeUrl(crawl.finalUrl)) throw new PermanentJobError("This website showed us a security check instead of its pages, so we couldn't read it. Try again in a few minutes, or try another page of the site.");
 
   if (described && !llm.brandName?.trim()) llm.brandName = nameFromDomain(domainOf(crawl.finalUrl)); // a described business may not name itself; the owner can rename it on the brand page
 

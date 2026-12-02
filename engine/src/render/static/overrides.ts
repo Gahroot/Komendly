@@ -1,7 +1,7 @@
 // Per-ad style overrides for the static template renderer (ad editing, job `edit_static`).
 // Stored on Ad.visualBrief.overrides = { accent?, theme?, logo? } (see src/lib/ads/edit-contract.ts).
 // Default-off: no overrides -> applyOverrides returns the very same palette object and no template output changes.
-import { AA_LARGE, AA_TEXT, NEUTRAL_DARK, NEUTRAL_LIGHT, contrastRatio, isDark, luminance, mix, normalizeHex, pickTextColor, type Palette } from "./color";
+import { AA_TEXT, NEUTRAL_DARK, NEUTRAL_LIGHT, contrastRatio, isDark, luminance, mix, normalizeHex, pickTextColor, type Palette } from "./color";
 
 export interface StyleOverrides {
   /** 6-digit hex: replaces the brand accent for this ad. */
@@ -51,7 +51,7 @@ function derive(accent: string, bg: string, text: string): Palette {
   const surface = surfaceFor(bg, text, dark);
   const surfaceText = pickTextColor(surface, [text]);
   const accentText = pickTextColor(accent, [bg, NEUTRAL_LIGHT, NEUTRAL_DARK]);
-  const accentOnBg = contrastRatio(accent, bg) >= AA_LARGE ? accent : text;
+  const accentOnBg = contrastRatio(accent, bg) >= AA_TEXT ? accent : text;
   return { bg, text, muted, surface, surfaceText, accent, accentText, accentOnBg, dark };
 }
 
@@ -65,7 +65,7 @@ export function applyOverrides(base: Palette, o: StyleOverrides | undefined): Pa
   const a = accent ?? base.accent;
   if (!o?.theme) {
     // Accent only: the page stays, accent-derived colours follow the new accent.
-    return { ...base, accent: a, accentText: pickTextColor(a, [base.bg, NEUTRAL_LIGHT, NEUTRAL_DARK]), accentOnBg: contrastRatio(a, base.bg) >= AA_LARGE ? a : base.text };
+    return { ...base, accent: a, accentText: pickTextColor(a, [base.bg, NEUTRAL_LIGHT, NEUTRAL_DARK]), accentOnBg: contrastRatio(a, base.bg) >= AA_TEXT ? a : base.text };
   }
   if (o.theme === "accent") return derive(a, a, pickTextColor(a, [NEUTRAL_LIGHT, NEUTRAL_DARK], 7));
   if (o.theme === "dark") {

@@ -56,6 +56,29 @@ export function wantsPaidSafeFallback(o: { paid: boolean; kind: string; locked: 
   return o.paid && o.kind === "static" && !o.locked && !o.alreadyRescued && o.failed.length > 0 && !o.failed.some((c) => isTechnicalCheck(c.name));
 }
 
+/** Checks that judge the picture itself: when one failed, the safe rescue drops the photo (typographic). */
+const IMAGE_CHECKS = new Set(["vision_image_relevant", "vision_no_fake_faces"]);
+
+/**
+ * Paid safe rescue keeps a real brand photo (template renderer, photo layout) when the picture was not the problem
+ * and the brand has a usable photo; only image failures or a photo-less brand fall to the typographic layout.
+ * (Before: every rescue went type-only, 92 of 327 statics on 2 Dec.)
+ */
+export function rescueKeepsPhoto(failed: Check[], assets: Array<{ key: string; kind: string; hasFace: boolean; width: number; height: number }>, rejected: readonly string[] = []): boolean {
+  if (failed.some((c) => IMAGE_CHECKS.has(c.name))) return false;
+  return assets.some((a) => !a.hasFace && a.kind !== "icon" && a.width >= 300 && a.height >= 200 && !rejected.includes(a.key));
+}
+
+/**
+ * A run-wide asset ban on image_relevant is only fair when the real photo itself was shown (template path). An
+ * AI-composed picture only used the photo as a reference: banning it there removed every komendly.com asset after
+ * the first QC round (2 Dec), leaving all later fallbacks type-only.
+ */
+export function bansAssetsOnImageFail(visualBrief: unknown, assetKeys: readonly string[]): boolean {
+  const path = (visualBrief as { render?: { path?: string } } | null)?.render?.path;
+  return assetKeys.length > 0 && path !== "composed";
+}
+
 export interface Check {
   name: string;
   pass: boolean;
@@ -264,7 +287,7 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
     const imageOnly = wantsTypeRetry({ kind: ad.kind, locked: isLocked(ad.visualBrief), trialOrFree: run.isTrial || isFreeRun(run), alreadyType: vb.fallback === "type", failed });
     // Capped: past maxTypeAds the ad keeps a photo and gets a different one (swapImage below) instead.
     const retype = imageOnly && countTypeAds(await db.ad.findMany({ where: { runId: run.id, id: { not: ad.id } }, select: { status: true, visualBrief: true, kind: true } })) < maxTypeAds(run);
-    if (offTopic && spec.visual.assetKeys.length) {
+    if (offTopic && bansAssetsOnImageFail(ad.visualBrief, spec.visual.assetKeys)) {
       // Run-wide ban: other ads and replacements must not reuse an off-topic photo (e.g. wine on a law firm).
       await db.$executeRaw`UPDATE "AdRun" SET extraction = jsonb_set(COALESCE(extraction, '{}'::jsonb), '{rejectedAssetKeys}', COALESCE(extraction->'rejectedAssetKeys', '[]'::jsonb) || ${JSON.stringify(spec.visual.assetKeys)}::jsonb) WHERE id = ${run.id}`;
     }
@@ -351,6 +374,10 @@ async function rescuePaid(
   const ex = ExtractionSchema.safeParse(run.extraction);
   const siblings = await db.ad.findMany({ where: { runId: run.id, kind: "static", id: { not: ad.id } }, select: { visualBrief: true } });
   let next = typographicSpec(spec, siblings.map((s) => (s.visualBrief as { layout?: string } | null)?.layout ?? ""), ex.success ? ex.data.mainOffer : null);
+  // Keep the photo when it wasn't the problem: same offer-line body, original visual (render.ts puts a text layout
+  // on a real photo); the template renderer ("template" fallback) instead of another AI-composed attempt.
+  const keepPhoto = rescueKeepsPhoto(failed, ex.success ? ex.data.assets : [], rejectedAssetKeys(run.extraction));
+  if (keepPhoto) next = { ...next, visual: spec.visual };
   const { copy } = classifyFailures(failed);
   if (copy.length) next = await reviseCopy(ctx, next, copy, facts).catch(() => next);
   const feedback = failed.map((c) => `${c.name}: ${c.detail ?? "failed"}`).join("\n");
@@ -368,12 +395,12 @@ async function rescuePaid(
         body: next.body ?? null,
         cta: next.cta ?? null,
         claims: next.claims as unknown as Prisma.InputJsonValue,
-        visualBrief: { ...vb, ...next.visual, spec: next, fallback: "type", paidSafeFallback: true } as unknown as Prisma.InputJsonValue,
+        visualBrief: { ...vb, ...next.visual, spec: next, fallback: keepPhoto ? "template" : "type", paidSafeFallback: true } as unknown as Prisma.InputJsonValue,
       },
     });
     await enqueue(tx, { type: "render_static", runId: run.id, adId: ad.id, workspaceId: run.workspaceId, priority: priorityFor(false, 25), payload: { qcFeedback: feedback, reason: "paid_safe_fallback" } });
   });
-  log("info", "paid qc rescue: safe template re-render", { adId: ad.id, runId: run.id, failed: failed.map((c) => c.name) });
+  log("info", "paid qc rescue: safe template re-render", { adId: ad.id, runId: run.id, keepPhoto, failed: failed.map((c) => c.name) });
   return true;
 }
 

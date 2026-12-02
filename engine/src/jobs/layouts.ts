@@ -222,8 +222,14 @@ export function assignLayouts(specs: AdSpec[], ctx: LayoutContext): AdSpec[] {
     let keys = s.visual.assetKeys.filter((k) => knownKeys.has(k));
     const pool = s.kind === "static" ? needs(t) : null;
     if (pool && pool.length) {
+      // No photo twice in a pack while the pool still has unused ones: a planner key another ad already shows is swapped.
       const fit = keys.filter((k) => pool.some((a) => a.key === k));
-      keys = fit.length ? fit : pickAsset(pool, t === "photo_collage" ? 3 : 1);
+      const fresh = fit.filter((k) => !used.has(k));
+      const spare = pool.some((a) => !used.has(a.key));
+      if (fresh.length || (fit.length && !spare)) {
+        keys = fresh.length ? fresh : fit;
+        for (const k of keys) used.set(k, (used.get(k) ?? 0) + 1);
+      } else keys = pickAsset(pool, t === "photo_collage" ? 3 : 1);
     } else if (s.kind === "static" && !imageSet.has(t) && t !== "before_after") {
       keys = [];
     }

@@ -28,6 +28,8 @@ export interface StaticRenderInput {
   usedTemplates?: string[];
   /** Background field families (accent/dark/page) of earlier ads in the set; at most 3 share one. */
   usedFields?: string[];
+  /** Real asset keys the set's other ads show: a photo is shown twice only when no unused one can carry the layout. */
+  usedAssets?: string[];
   /** Per-ad customer style overrides (accent colour, background family, logo hide). Absent = the renderer's own choices, byte-identical output. */
   overrides?: StyleOverrides;
   /** Re-render of a delivered ad: keep the background family (accent/dark/page) it was originally rendered with, no set-variety rotation. A customer theme override wins. */

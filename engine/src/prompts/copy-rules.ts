@@ -66,9 +66,28 @@ export function ctaProblem(cta: string | undefined, requireCta: boolean): string
  * Deterministic copy problems (empty = clean). `source` is the business's own data (brief, facts, offer):
  * urgency and numbers are allowed only when it contains them.
  */
+/**
+ * Setting contradictions a planner invents when the brand data is thin (maxteriors, an EXTERIOR lighting company, got
+ * "Which lighting fits this room?" from an empty profile). A business that positions itself as exterior/outdoor (and
+ * never says interior/indoor) must not get indoor settings, and the reverse; a word its own data uses is always fine
+ * (a roofer's "ceiling stain" or a lamp shop's "room" are not flagged).
+ */
+const INDOOR_WORDS = ["room", "rooms", "kitchen", "kitchens", "bedroom", "bedrooms", "bathroom", "bathrooms", "living room", "indoor", "indoors", "interior", "interiors", "lamp", "lamps", "chandelier", "chandeliers"];
+const OUTDOOR_WORDS = ["yard", "backyard", "lawn", "patio", "patios", "deck", "garden", "gardens", "roofline", "rooflines", "outdoor", "outdoors", "exterior", "exteriors", "driveway", "porch", "landscape"];
+
+export function categoryProblems(text: string, source: string): string[] {
+  const t = ` ${norm(text)} `;
+  const src = ` ${norm(source)} `;
+  const has = (hay: string, words: readonly string[]) => words.filter((w) => hay.includes(` ${w} `));
+  const outdoorBiz = /\b(exterior|outdoor|outdoors|landscape)\b/.test(src) && !/\b(interior|interiors|indoor|indoors)\b/.test(src);
+  const indoorBiz = /\b(interior|interiors|indoor|indoors)\b/.test(src) && !/\b(exterior|outdoor|outdoors)\b/.test(src);
+  const wrong = [...(outdoorBiz ? has(t, INDOOR_WORDS) : []), ...(indoorBiz ? has(t, OUTDOOR_WORDS) : [])].filter((w) => !src.includes(` ${w} `));
+  return wrong.slice(0, 2).map((w) => `"${w}" contradicts what this business does (${outdoorBiz ? "exterior/outdoor" : "interior/indoor"} work): write about what its site actually sells and where`);
+}
+
 export function copyProblems(ad: CopyLike, source: string, opts: { requireCta?: boolean } = {}): string[] {
   const text = [ad.headline, ad.body ?? "", ad.cta ?? ""].join(" \n ");
-  const out: string[] = [];
+  const out: string[] = [...categoryProblems(text, source)];
   const cta = ctaProblem(ad.cta, opts.requireCta ?? false);
   if (cta) out.push(cta);
   const urgency = text.match(URGENCY_RE);
