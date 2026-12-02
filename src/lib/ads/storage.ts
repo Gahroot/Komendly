@@ -1,4 +1,4 @@
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { isMissingObjectError, withRetry } from "./delivery";
 
@@ -94,4 +94,19 @@ export function extensionForMime(mime: string): string {
   if (mime === "image/jpeg") return "jpg";
   if (mime === "image/webp") return "webp";
   return "png";
+}
+
+/** The first `bytes` bytes of a stored object (to recognise a file by its real type). Null when it is missing. */
+export async function objectHead(key: string, bytes = 16): Promise<Uint8Array | null> {
+  try {
+    const out = await withRetry(() => client().send(new GetObjectCommand({ Bucket: env("S3_BUCKET"), Key: key, Range: `bytes=0-${bytes - 1}` })));
+    return out.Body ? await out.Body.transformToByteArray() : null;
+  } catch (err) {
+    if (isMissingObjectError(err)) return null;
+    throw err;
+  }
+}
+
+export async function deleteObject(key: string): Promise<void> {
+  await client().send(new DeleteObjectCommand({ Bucket: env("S3_BUCKET"), Key: key }));
 }

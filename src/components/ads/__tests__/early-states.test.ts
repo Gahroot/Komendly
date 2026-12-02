@@ -104,7 +104,7 @@ describe("Change something (the editors)", () => {
   const draft = { audience: "Homeowners", mainOffer: "Repairs", pains: ["Slow plumbers"], landingPage: "https://joesplumbing.com", goal: "leads" as const };
   const html = renderToStaticMarkup(createElement(ConfirmChanges, { draft, sources: extraction.pains, onChange: () => undefined, onDone: () => undefined }));
   it("asks in the owner's words", () => {
-    for (const label of ["What you sell", "Who it&#x27;s for", "What your customers worry about", "Page your ads send people to", "What your ads are for", "Get enquiries", "Let Ozzy choose", "Sell online"]) expect(html).toContain(label);
+    for (const label of ["What you sell", "Who it&#x27;s for", "What your customers worry about", "The page your ads send people to", "What your ads are for", "Get enquiries", "Let Ozzy choose", "Sell online"]) expect(html).toContain(label);
     expect(html).not.toMatch(BANNED);
     expect(html).not.toMatch(/>Auto<|Leads<|Awareness<|Traffic</);
   });

@@ -4,6 +4,19 @@ import type { AdGoalValue, Extraction } from "@/lib/ads/contracts";
 
 const SHOWN_WORRIES = 3;
 
+export const NO_LOGO_NOTE = "No logo found, your ads will use your business name.";
+export const NO_PHOTOS_NOTE = "No photos found on your site, so some ads lead with words.";
+
+/** Photos the ads can use: the same cut the engine makes (not icons or page screenshots, and big enough to print). */
+export function usablePhotoCount(assets: Extraction["assets"]): number {
+  return assets.filter((a) => a.kind !== "icon" && a.kind !== "screenshot" && a.width >= 300 && a.height >= 200).length;
+}
+
+/** What the reading did not find, so the card says it instead of leaving the owner to notice later. `logoUrl` is the logo the run will use. */
+export function foundNotes(extraction: Pick<Extraction, "assets">, logoUrl: string | null): string[] {
+  return [...(logoUrl ? [] : [NO_LOGO_NOTE]), ...(usablePhotoCount(extraction.assets) === 0 ? [NO_PHOTOS_NOTE] : [])];
+}
+
 /** "example.com/services" from a full URL (the page ads link to), never the raw https:// string. */
 export function shortPage(url: string): string {
   try {
@@ -31,10 +44,11 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-const NOT_FOUND = <span className="text-muted-foreground">Ozzy couldn&apos;t tell. Tap Change something to add it.</span>;
+const NOT_FOUND = <span className="text-muted-foreground">Ozzy couldn&apos;t tell. Add it below.</span>;
 
 /** What Ozzy found, in plain words and read-only: the whole check on one short card. Shows the live draft, so edits show here. */
-export function ConfirmSummary({ extraction, logoUrl, draft, footer }: { extraction: Extraction; logoUrl: string | null; draft: SummaryDraft; footer?: React.ReactNode }) {
+export function ConfirmSummary({ extraction, logoUrl, draft, footer, logoControl }: { extraction: Extraction; logoUrl: string | null; draft: SummaryDraft; footer?: React.ReactNode; logoControl?: React.ReactNode }) {
+  const notes = foundNotes(extraction, logoUrl);
   const worries = draft.pains.map((p) => p.trim()).filter(Boolean);
   const more = Math.max(0, worries.length - SHOWN_WORRIES);
   return (
@@ -58,6 +72,12 @@ export function ConfirmSummary({ extraction, logoUrl, draft, footer }: { extract
           </div>
         )}
       </div>
+      {(notes.length > 0 || logoControl) && (
+        <div className="space-y-2 border-b px-5 py-3 text-sm" data-testid="confirm-notes">
+          {notes.map((n) => <p key={n} className="text-muted-foreground">{n}</p>)}
+          {logoControl}
+        </div>
+      )}
       <dl className="divide-y px-5">
         <Row label="What you sell">{draft.mainOffer.trim() || NOT_FOUND}</Row>
         <Row label="Who it's for">{draft.audience.trim() || NOT_FOUND}</Row>

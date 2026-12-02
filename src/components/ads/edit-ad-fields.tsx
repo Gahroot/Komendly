@@ -166,13 +166,17 @@ export function ColourFields({ accent, brandColors, theme, onAccent, onTheme }: 
 }
 
 /** Show or hide the brand logo. */
-export function LogoField({ show, available, onChange }: { show: boolean; available: boolean; onChange: (show: boolean) => void }) {
+export function LogoField({ show, available, brandId, onChange }: { show: boolean; available: boolean; brandId?: string; onChange: (show: boolean) => void }) {
   return (
     <div className="flex items-start gap-2">
       <input id="edit-logo" type="checkbox" checked={show} disabled={!available} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 accent-[var(--primary)] disabled:cursor-not-allowed" />
       <div className="space-y-0.5">
         <Label htmlFor="edit-logo">Show my logo</Label>
-        {!available && <p className="text-xs text-muted-foreground">No logo is saved for this brand yet.</p>}
+        {!available && (
+          <p className="text-xs text-muted-foreground">
+            No logo is saved for this brand yet.{brandId && <> <a href={`/ads/brands/${brandId}`} className="font-medium text-primary underline underline-offset-2">Add your logo</a></>}
+          </p>
+        )}
       </div>
     </div>
   );

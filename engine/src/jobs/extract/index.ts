@@ -3,14 +3,15 @@
 import { isFreeRun, isGiftRun, isWeeklyRun } from "../gift-policy";
 import { markGiftGenerating } from "../gift";
 import type { Prisma } from "@prisma/client";
-import { CONFIRM_WINDOW_SECONDS, CorrectionsSchema } from "../../../../src/lib/ads/contracts";
+import { BLANK_CONFIRM_WINDOW_SECONDS, CONFIRM_WINDOW_SECONDS, CorrectionsSchema, extractionNeedsInput } from "../../../../src/lib/ads/contracts";
+import { describedFrom, nameFromDomain } from "../../../../src/lib/ads/described-site";
 import { looksLikeInjection } from "../../prompts/doctrine";
 import { runKey } from "../../storage/keys";
 import { PermanentJobError, type JobContext } from "../context";
 import { crawlSite, SiteUnreachableError, type CrawlResult } from "./crawl";
 import { shopifyStoreFrom } from "./shopify-store";
 import { llmExtract } from "./llm";
-import { assembleExtraction, crawlBrandSite, domainOf, editedFields, planBrandUploads, profileFieldsOf } from "./read-site";
+import { assembleExtraction, crawlBrandSite, domainOf, editedFields, planBrandUploads, profileFieldsOf, siteBasics } from "./read-site";
 
 export { domainOf, editedFields, logoVividColor } from "./read-site";
 
@@ -30,8 +31,9 @@ export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = cr
   const t0 = Date.now();
   let crawl: CrawlResult;
   const shopifyStore = shopifyStoreFrom(job.payload);
+  const described = describedFrom(job.payload); // "Tell Ozzy what you sell": the owner's own words for a site we couldn't read
   try {
-    crawl = await crawlBrandSite(crawlFn, run.url, shopifyStore, ctx.signal);
+    crawl = await crawlBrandSite(crawlFn, run.url, shopifyStore, ctx.signal, described);
   } catch (e) {
     if (e instanceof Error && e.name === "BlockedUrlError") throw new PermanentJobError(`This address can't be used (it isn't a public website): ${e.message}`);
     if (e instanceof SiteUnreachableError) throw new PermanentJobError(`${e.userMessage} (${e.message.slice(0, 300)})`);
@@ -73,8 +75,16 @@ export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = cr
   const t1 = Date.now();
   const llm = await llmExtract(ctx.provider, crawl, { goal: run.goal, correctionNote: note, signal: ctx.signal }, ctx.usage);
   const llmMs = Date.now() - t1;
+  // The AI sometimes answers with nothing on a plain WordPress site: the page's own title, site name and description still say who it is.
+  if (!llm.brandName?.trim() || !llm.mainOffer?.trim()) {
+    const basics = siteBasics(crawl);
+    if (!llm.brandName?.trim()) llm.brandName = basics.brandName;
+    if (!llm.mainOffer?.trim()) llm.mainOffer = basics.mainOffer;
+  }
   // Never plan ads from an empty profile (e.g. a bot wall slipped through): generic ads are worse than a clear failure.
   if (!llm.brandName?.trim() && !llm.mainOffer?.trim()) throw new PermanentJobError("We couldn't read what this business sells from its website. Try another page of the site, such as a services or about page.");
+
+  if (described && !llm.brandName?.trim()) llm.brandName = nameFromDomain(domainOf(crawl.finalUrl)); // a described business may not name itself; the owner can rename it on the brand page
 
   const { bp, domain, existing, keepProfile, logoKey, imageKeys, fonts, storeMs } = await uploads;
   const { extraction, logoAccent, dropped } = await assembleExtraction(ctx, crawl, llm, { domain, logoKey, imageKeys, fonts });
@@ -95,7 +105,8 @@ export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = cr
       brandProfileId: bp,
       resolvedGoal: goal,
       // Gifts skip the confirm screen: straight to queued (the confirm sweeper enqueues the plan job).
-      ...(autoConfirm ? { status: "queued" as const, confirmedAt: now } : { status: "awaiting_confirm" as const, confirmDeadline: new Date(now.getTime() + CONFIRM_WINDOW_SECONDS * 1000) }),
+      // No offer or audience found: nobody is rushed (the screen has no countdown), so the sweeper must not use up the free pack at 30 seconds.
+      ...(autoConfirm ? { status: "queued" as const, confirmedAt: now } : { status: "awaiting_confirm" as const, confirmDeadline: new Date(now.getTime() + (extractionNeedsInput(extraction) ? BLANK_CONFIRM_WINDOW_SECONDS : CONFIRM_WINDOW_SECONDS) * 1000) }),
     },
   });
   return {

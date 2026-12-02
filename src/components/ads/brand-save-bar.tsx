@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CheckCircle2, Loader2, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -27,7 +28,7 @@ export const SAVE_MESSAGES = {
   unsaved: "You have unsaved changes",
   invalid: "Fix the colour codes to save. A code looks like #1A2B3C.",
   saving: "Saving…",
-  saved: "Saved. New ads for this website will use it.",
+  saved: "New ads will use this. Your current ads stay as they are.",
 } as const;
 
 /** What the bar at the bottom shows. Nothing until something changes; "Saved" after a save; nothing again once that has been seen. */
@@ -40,7 +41,10 @@ export function saveBarState({ dirty, invalid, saving, justSaved }: SaveBarInput
 }
 
 /** Sticky at the bottom of the screen. The live region stays in the page so "Saved" is announced when it appears. */
-export function BrandSaveBar({ state, onSave, onDiscard }: { state: SaveBarState; onSave: () => void; onDiscard: () => void }) {
+export const MAKE_PACK_LABEL = "Make a new pack";
+
+/** `makeHref`: after a save, one tap starts a new pack that uses what was just saved (the current ads are not changed). */
+export function BrandSaveBar({ state, onSave, onDiscard, makeHref, onMake }: { state: SaveBarState; onSave: () => void; onDiscard: () => void; makeHref?: string; onMake?: () => void }) {
   return (
     <div
       data-save-bar={state.tone}
@@ -52,9 +56,12 @@ export function BrandSaveBar({ state, onSave, onDiscard }: { state: SaveBarState
         </p>
         <div className="flex shrink-0 gap-2">
           {state.canDiscard && <Button type="button" variant="ghost" className="h-11" onClick={onDiscard}>Discard</Button>}
-          <Button type="button" className="h-11" onClick={onSave} disabled={!state.canSave}>
-            {state.tone === "saving" ? <Loader2 className="animate-spin" aria-hidden /> : state.tone === "saved" ? <CheckCircle2 aria-hidden /> : <Save aria-hidden />} {state.buttonLabel}
-          </Button>
+          {state.tone === "saved" && makeHref && <Button asChild className="h-11"><Link href={makeHref} onClick={onMake}>{MAKE_PACK_LABEL}</Link></Button>}
+          {!(state.tone === "saved" && makeHref) && (
+            <Button type="button" className="h-11" onClick={onSave} disabled={!state.canSave}>
+              {state.tone === "saving" ? <Loader2 className="animate-spin" aria-hidden /> : state.tone === "saved" ? <CheckCircle2 aria-hidden /> : <Save aria-hidden />} {state.buttonLabel}
+            </Button>
+          )}
         </div>
       </div>
     </div>

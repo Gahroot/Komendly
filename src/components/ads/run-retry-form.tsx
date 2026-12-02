@@ -9,6 +9,7 @@ import { savePendingRun } from "@/lib/ads/run-client";
 import { SITE_RETRY_HINT } from "@/lib/ads/run-error";
 import { isValidSiteUrl, startHref } from "@/lib/ads/url-submit";
 import { track } from "@/lib/analytics/track";
+import { RunDescribeForm } from "./run-describe-form";
 
 /** Failed-run retry: the same website (or a more specific page) goes through the usual /ads/start path. */
 export function RunRetryForm({ url: initialUrl, runId, siteHint }: { url: string; runId: string; siteHint: boolean }) {
@@ -31,6 +32,7 @@ export function RunRetryForm({ url: initialUrl, runId, siteHint }: { url: string
   }
 
   return (
+    <div className="w-full space-y-4">
     <form onSubmit={submit} noValidate className="w-full space-y-2">
       {/* A website we couldn't read: the owner may point us at a better page. Any other failure: just one Try again. */}
       {siteHint ? (
@@ -49,5 +51,7 @@ export function RunRetryForm({ url: initialUrl, runId, siteHint }: { url: string
       )}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : siteHint ? <p className="text-xs text-muted-foreground">{SITE_RETRY_HINT}</p> : null}
     </form>
+    {siteHint && <RunDescribeForm url={initialUrl} runId={runId} />}
+    </div>
   );
 }

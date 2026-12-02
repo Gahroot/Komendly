@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { effectiveLogoKey } from "@/lib/ads/brand-logo";
 import { canEditAds } from "@/lib/ads/edit-access";
 import { editModeOf } from "@/lib/ads/edit-contract";
 import { EDIT_LAYOUTS } from "@/lib/ads/edit-layouts";
@@ -50,7 +51,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const { workspace, ad } = await requireAdMember(id);
     const [access, run, assets, pendingJob] = await Promise.all([
       canEditAds(workspace.id),
-      prisma.adRun.findUnique({ where: { id: ad.runId }, select: { extraction: true, brandProfile: { select: { colors: true, assets: true, logoKey: true } } } }),
+      prisma.adRun.findUnique({ where: { id: ad.runId }, select: { extraction: true, brandProfile: { select: { id: true, colors: true, assets: true, logoKey: true } } } }),
       prisma.adAsset.findMany({ where: { adId: ad.id }, select: { id: true, ratio: true, mime: true, width: true, height: true } }),
       findPendingEditJob(prisma, ad.id),
     ]);
@@ -82,7 +83,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       spec: { ...spec, overrides: overridesOf(ad.visualBrief) },
       layouts: [...EDIT_LAYOUTS],
       limits: EDIT_LIMITS,
-      brand: { colors, photos, hasLogo: Boolean(brand?.logoKey || extraction?.logoKey) },
+      brand: { colors, photos, hasLogo: Boolean(effectiveLogoKey(brand?.logoKey, extraction?.logoKey)), ...(brand ? { id: brand.id } : {}) },
       history: { count: ids.length, latestEditId: latestEditId(ad.visualBrief), canUndo: ids.length > 0 },
       pending: pendingJob ? { jobId: pendingJob.id, editId: editIdOfPayload(pendingJob.payload) ?? "" } : null,
       ad: adSnapshot({ ...ad, assets }),

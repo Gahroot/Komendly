@@ -48,7 +48,7 @@ export function GenerateMoreForm({ url, brandProfileId }: { url: string; brandPr
     <Card id="generate-more" className="scroll-mt-24 bg-card/70 backdrop-blur">
       <CardHeader>
         <CardTitle>Generate more</CardTitle>
-        <CardDescription>Uses what we already know about your business, so there&apos;s nothing to check first.</CardDescription>
+        <CardDescription>Uses what is saved for your business on your brand page. Your current ads stay as they are.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="max-w-40 space-y-2">
@@ -90,7 +90,7 @@ export function GenerateMoreForm({ url, brandProfileId }: { url: string; brandPr
         </p>
         <div className="flex gap-2">
           {needCredits && <Button asChild variant="outline"><Link href="/ads/billing">Top up</Link></Button>}
-          <Button onClick={() => void submit()} disabled={!valid || busy}>{busy && <Loader2 className="animate-spin" />} Generate {cost} credits</Button>
+          <Button onClick={() => void submit()} disabled={!valid || busy}>{busy && <Loader2 className="animate-spin" />} Make {count} more ads</Button>
         </div>
       </CardFooter>
     </Card>

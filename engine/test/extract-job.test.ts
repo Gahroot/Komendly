@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import { SiteUnreachableError } from "../src/jobs/extract/crawl";
 import { PermanentJobError } from "../src/jobs/context";
 import { extractJob } from "../src/jobs/extract/index";
+import { alternateHostUrl, siteBasics } from "../src/jobs/extract/read-site";
+import { BLANK_CONFIRM_WINDOW_SECONDS, CONFIRM_WINDOW_SECONDS } from "../../src/lib/ads/contracts";
+import { describedFrom, describedPayload } from "../../src/lib/ads/described-site";
 import { PAGE_TEXT, SITE, crawlOf, ctxOf, fakeProvider, logoPng, memStorage, reading, strictDb, type Reading } from "./helpers/site-fixtures";
 
 type Row = Record<string, unknown>;
@@ -93,7 +96,8 @@ describe("extract job", () => {
     const w = world();
     await expect(extractJob(w.ctx(), crawlWith(() => crawlOf({ pages: [{ url: SITE, title: "", description: "", og: {}, text: "Loading" }] })))).rejects.toThrow("site returned no readable content");
     const blank = world({ reading: reading({ strategy: { ...reading().strategy, brandName: "", mainOffer: " " } }) });
-    await expect(extractJob(blank.ctx(), crawlWith(() => crawlOf()))).rejects.toThrow(/couldn't read what this business sells/);
+    const bare = [{ url: SITE, title: "", description: "", og: {}, text: PAGE_TEXT }];
+    await expect(extractJob(blank.ctx(), crawlWith(() => crawlOf({ pages: bare })))).rejects.toThrow(/couldn't read what this business sells/);
     expect(blank.runUpdates).toEqual([]);
   });
 
@@ -110,5 +114,53 @@ describe("extract job", () => {
     const w = world({ run: { status: "canceled" } });
     expect(await extractJob(w.ctx(), crawlWith(() => crawlOf()))).toEqual({ skipped: "run status canceled" });
     expect(w.ai.state.calls).toBe(0);
+  });
+  it("when the AI finds nothing, falls back to the page's site name, title and description before giving up", async () => {
+    const empty = reading({ strategy: { ...reading().strategy, brandName: "", mainOffer: "" } });
+    const w = world({ reading: empty });
+    const pages = [{ url: SITE, title: "Home | Don Stripes Painting", description: "Line striping and parking lot painting for businesses across Ohio.", og: { "og:site_name": "Don Stripes" }, text: PAGE_TEXT }];
+    await extractJob(w.ctx(), crawlWith(() => crawlOf({ pages })));
+    const ex = w.runUpdates[0]!.extraction as { brandName: string; mainOffer: string };
+    expect(ex.brandName).toBe("Don Stripes");
+    expect(ex.mainOffer).toBe("Line striping and parking lot painting for businesses across Ohio.");
+    expect(siteBasics({ pages: [{ ...pages[0]!, og: {} }] }).brandName).toBe("Don Stripes Painting"); // "Home" is not a name
+  });
+
+  it("tries the other form of the host once (www. off, or on) when a site can't be opened; never for a bot wall", async () => {
+    const urls: string[] = [];
+    const w = world({ run: { url: "https://www.shop.myshopify.com/" } });
+    await extractJob(w.ctx(), ((u: string) => { urls.push(u); if (u.includes("www.")) throw new SiteUnreachableError("crawl failed: browser(3): ERR_FAILED"); return crawlOf({ finalUrl: u }); }) as never);
+    expect(urls).toEqual(["https://www.shop.myshopify.com/", "https://shop.myshopify.com/"]);
+    expect(alternateHostUrl("https://brightsmile.com/x")).toBe("https://www.brightsmile.com/x");
+    const wall: string[] = [];
+    const b = world();
+    const err = await extractJob(b.ctx(), ((u: string) => { wall.push(u); throw new SiteUnreachableError("crawl failed: browser(3): bot challenge page"); }) as never).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PermanentJobError);
+    expect(wall).toHaveLength(1);
+    const both: string[] = [];
+    const c = world();
+    const err2 = await extractJob(c.ctx(), ((u: string) => { both.push(u); throw new SiteUnreachableError("crawl failed: ERR_FAILED"); }) as never).catch((e: unknown) => e);
+    expect(err2).toBeInstanceOf(PermanentJobError);
+    expect(both).toHaveLength(2);
+  });
+
+  it("starts from the owner's own words when the site can't be read, and names the business from its address", async () => {
+    const w = world({ reading: reading({ strategy: { ...reading().strategy, brandName: "" } }) });
+    const ctx = ctxOf({ db: w.db, storage: w.mem.store, provider: w.ai.provider, job: { type: "extract", runId: "run1", workspaceId: "w1", payload: { url: SITE, ...describedPayload("Custom birthday cakes for families in Leeds") } } });
+    await extractJob(ctx, crawlWith(() => { throw new SiteUnreachableError("crawl failed: browser(3): bot challenge page"); }));
+    const u = w.runUpdates[0]!;
+    expect(u).toMatchObject({ status: "awaiting_confirm", brandProfileId: "bp1" });
+    expect((u.extraction as { brandName: string }).brandName).toBe("Brightsmile");
+    expect(describedFrom({ url: SITE })).toBeNull();
+  });
+
+  it("a site that gave no offer or audience gets a long review window, not 30 seconds (the free pack is never used up behind the owner)", async () => {
+    const thin = world({ reading: reading({ strategy: { ...reading().strategy, mainOffer: "", audience: "" } }) });
+    await extractJob(thin.ctx(), crawlWith(() => crawlOf({ pages: [{ url: SITE, title: "", description: "", og: {}, text: PAGE_TEXT }] })));
+    const now = new Date("2026-12-01T12:00:00Z").getTime();
+    expect((thin.runUpdates[0]!.confirmDeadline as Date).getTime() - now).toBe(BLANK_CONFIRM_WINDOW_SECONDS * 1000);
+    const full = world();
+    await extractJob(full.ctx(), crawlWith(() => crawlOf()));
+    expect((full.runUpdates[0]!.confirmDeadline as Date).getTime() - now).toBe(CONFIRM_WINDOW_SECONDS * 1000);
   });
 });

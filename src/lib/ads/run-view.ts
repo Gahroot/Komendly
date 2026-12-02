@@ -9,6 +9,7 @@ import { isBonusUnlockedById, isReferredWorkspace, trialBonusEnabled } from "./b
 import { studioBridgeEnabled } from "@/lib/studio/bridge-server";
 import { queueRestore, restoringAdIds } from "./delivery-server";
 import { describeRunError } from "./run-error";
+import { effectiveLogoKey, logoUrlFor } from "./brand-logo";
 import { editModeOf } from "./edit-contract";
 import { versionQuery } from "./edit-view";
 import { pickAdIds } from "./ad-picks";
@@ -99,7 +100,7 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
   const extraction = parseExtraction(run.extraction);
   const corrections = CorrectionsSchema.safeParse(run.corrections ?? {});
   const firstAdAt = await backfillFirstAd(run, ads);
-  const hasLogo = Boolean(extraction?.logoKey || run.brandProfile?.logoKey);
+  const logoKey = effectiveLogoKey(run.brandProfile?.logoKey, extraction?.logoKey);
   const [bridge, studioWs] = await Promise.all([studioBridgeEnabled(), prisma.adsWorkspace.findUnique({ where: { id: run.workspaceId }, select: { studioFreeVideos: true } })]);
   return {
     id: run.id,
@@ -113,7 +114,7 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
     motionCount: run.motionCount,
     extraction,
     corrections: corrections.success ? corrections.data : null,
-    logoUrl: hasLogo ? `/api/ads/runs/${run.id}/logo` : null,
+    logoUrl: logoKey ? logoUrlFor(`/api/ads/runs/${run.id}/logo`, logoKey) : null,
     brandProfileId: run.brandProfileId,
     confirmDeadline: run.confirmDeadline?.toISOString() ?? null,
     confirmedAt: run.confirmedAt?.toISOString() ?? null,

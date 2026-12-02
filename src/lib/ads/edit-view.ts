@@ -111,7 +111,7 @@ export interface EditOptionsView {
   spec: ReturnType<typeof currentSpecFields> & { overrides: EditOverridesView };
   layouts: EditLayout[];
   limits: typeof EDIT_LIMITS;
-  brand: { colors: { hex: string; role: string }[]; photos: EditBrandPhoto[]; hasLogo: boolean };
+  brand: { colors: { hex: string; role: string }[]; photos: EditBrandPhoto[]; hasLogo: boolean; id?: string };
   history: { count: number; latestEditId: string | null; canUndo: boolean };
   /** An edit that is queued or running right now (so a reopened panel can pick up where it left off). */
   pending: { jobId: string; editId: string } | null;

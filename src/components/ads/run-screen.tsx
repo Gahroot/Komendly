@@ -17,6 +17,7 @@ import { checkoutReturnMessage, type CheckoutReturnState } from "@/lib/ads/plan-
 import { CheckoutPendingRefresh } from "./checkout-pending-refresh";
 import { PackReturnBanner } from "./pack-return-banner";
 import { RunRetryForm } from "./run-retry-form";
+import { FixBrandLink } from "./fix-brand-link";
 import type { RunView } from "@/lib/ads/run-types";
 import { AdGallery } from "./ad-gallery";
 import { LaunchGuideCard } from "./launch-guide-card";
@@ -191,6 +192,7 @@ export function RunScreen({ initial, unlockCredit = false, returnState }: { init
               <Globe className="size-3.5" /><span className="truncate">{domain}</span>
               {run.isTrial && <span className="rounded-full border bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Free trial</span>}
             </p>
+            {done && run.brandProfileId && <FixBrandLink brandProfileId={run.brandProfileId} />}
           </div>
           {drawing && <div className="w-full sm:max-w-md"><RunCompanion /></div>}
         </div>

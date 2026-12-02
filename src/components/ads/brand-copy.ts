@@ -11,7 +11,7 @@ export const BRAND_FIELDS = {
   name: { label: "Business name", help: "How your name is written on your ads." },
   colors: { label: "Colours", help: "Tap a colour to change it. Ozzy uses these on your ads." },
   fonts: { label: "Fonts", help: "The style of lettering for your headlines and text." },
-  logo: { label: "Logo", help: "This logo comes from your website. Changed it there? Tap Update from my website at the top of this page." },
+  logo: { label: "Logo", help: "Ozzy puts this on your ads. If it isn't yours, add your own." },
   mainOffer: { label: "What you sell", help: "Your main product or service. Your ads lead with it." },
   audience: { label: "Who you sell to", help: "The people your ads talk to." },
   voice: { label: "How you sound", help: "A few words for your style, like friendly or professional. Your ad words follow it." },
@@ -20,6 +20,11 @@ export const BRAND_FIELDS = {
   proof: { label: "Reasons to trust you", help: "Reviews, results and awards from your site. Only add words your customers really said." },
   facts: { label: "Things your ads may say", help: "Ads only say what is on this list." },
 } as const;
+
+/** The help line under "Logo": says plainly when there is none. */
+export function logoHelp(hasLogo: boolean): string {
+  return hasLogo ? BRAND_FIELDS.logo.help : "We didn't find a logo, so your ads use your business name. Add yours to put it on your ads.";
+}
 
 export const PROOF_EMPTY = "No reviews or results found on your site. Add a real one from a customer if you have it.";
 

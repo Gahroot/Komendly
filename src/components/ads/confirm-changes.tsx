@@ -20,7 +20,7 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
 }
 
 /** Everything the owner can fix, in plain words. Only drawn after "Change something" is tapped. */
-export function ConfirmChanges({ draft, sources, onChange, onDone }: { draft: SummaryDraft; sources: Extraction["pains"]; onChange: <K extends keyof SummaryDraft>(key: K, value: SummaryDraft[K]) => void; onDone: () => void }) {
+export function ConfirmChanges({ draft, sources, onChange, onDone, landingError }: { draft: SummaryDraft; sources: Extraction["pains"]; onChange: <K extends keyof SummaryDraft>(key: K, value: SummaryDraft[K]) => void; onDone: () => void; landingError?: string | null }) {
   return (
     <section aria-label="Change something" data-testid="confirm-changes" className="space-y-5 rounded-2xl border bg-card/80 p-5 shadow-sm backdrop-blur">
       <Field id="offer" label="What you sell">
@@ -34,8 +34,9 @@ export function ConfirmChanges({ draft, sources, onChange, onDone }: { draft: Su
         <p className="text-xs text-muted-foreground">Each ad starts from one of these, taken from your website and reviews.</p>
         <PainListEditor value={draft.pains} sources={sources} onChange={(p) => onChange("pains", p)} />
       </div>
-      <Field id="landing" label="Page your ads send people to">
-        <Input id="landing" type="url" value={draft.landingPage} onChange={(e) => onChange("landingPage", e.target.value)} />
+      <Field id="landing" label="The page your ads send people to" hint="Where people land when they tap an ad, like mybakery.com/cakes.">
+        <Input id="landing" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={draft.landingPage} onChange={(e) => onChange("landingPage", e.target.value)} aria-invalid={Boolean(landingError)} aria-describedby={landingError ? "landing-error" : undefined} />
+        {landingError && <p id="landing-error" role="alert" className="text-sm text-destructive">{landingError}</p>}
       </Field>
       <div className="space-y-1.5">
         <p id="goal-label" className="text-sm font-medium">What your ads are for</p>

@@ -1,4 +1,5 @@
 import type { BrandProfile } from "@prisma/client";
+import { logoUrlFor } from "./brand-logo";
 import type { BrandSummary } from "./run-types";
 
 function colorsOf(value: unknown): { hex: string; role: string }[] {
@@ -15,7 +16,7 @@ export function brandSummary(b: BrandProfile, lastReadAt: string | null = null):
     url: b.url,
     colors: colorsOf(b.colors),
     updatedAt: b.updatedAt.toISOString(),
-    logoUrl: b.logoKey ? `/api/ads/brands/${b.id}/logo` : null,
+    logoUrl: b.logoKey ? logoUrlFor(`/api/ads/brands/${b.id}/logo`, b.logoKey) : null,
     lastReadAt,
   };
 }

@@ -1,6 +1,7 @@
 // "Generate more" skips extraction: rebuild the run's extraction from the saved brand profile
 // (user edits win), filling fields the profile doesn't store from the brand's latest extraction.
 import type { BrandProfile } from "@prisma/client";
+import { effectiveLogoKey } from "./brand-logo";
 import { ExtractionSchema, type Extraction } from "./contracts";
 
 type Goal = Extraction["suggestedGoal"];
@@ -27,7 +28,7 @@ export function extractionFromBrand(brand: BrandProfile, previous: unknown, url:
     voice: brand.voice ?? p?.voice,
     colors: arr(brand.colors, p?.colors ?? []),
     fonts: arr(brand.fonts, p?.fonts ?? []),
-    logoKey: brand.logoKey ?? p?.logoKey ?? null,
+    logoKey: effectiveLogoKey(brand.logoKey, p?.logoKey),
     assets: arr(brand.assets, p?.assets ?? []),
   };
   const parsed = ExtractionSchema.safeParse(candidate);

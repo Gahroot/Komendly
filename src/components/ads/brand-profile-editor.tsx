@@ -15,7 +15,8 @@ import { AdsApiError, postJson, savePendingRun } from "@/lib/ads/run-client";
 import { startHref } from "@/lib/ads/url-submit";
 import { BrandAvatar } from "./brand-avatar";
 import { BrandColorEditor } from "./brand-color-editor";
-import { BRAND_FIELDS, BRAND_SECTIONS, PROOF_EMPTY } from "./brand-copy";
+import { BRAND_FIELDS, BRAND_SECTIONS, logoHelp, PROOF_EMPTY } from "./brand-copy";
+import { BrandLogoControl } from "./brand-logo-control";
 import { BrandEditorSection } from "./brand-editor-section";
 import { BrandFieldLabel } from "./brand-field-label";
 import { BrandFontEditor } from "./brand-font-editor";
@@ -27,7 +28,7 @@ import { RefreshBrandButton } from "./refresh-brand-button";
 const proofKind = (k: string | undefined): ProofKind => PROOF_KINDS.find((p) => p === k) ?? "other";
 
 /** How long "Saved" stays on the bar. */
-const SAVED_SHOWN_MS = 4000;
+const SAVED_SHOWN_MS = 15000;
 
 export const KEPT_LINE = "Anything you change here is kept when Ozzy re-reads your site.";
 
@@ -94,8 +95,9 @@ export function BrandProfileForm({ brand, onSaved, onRefreshed }: { brand: Brand
       <div className="space-y-4">
         <BrandEditorSection title={BRAND_SECTIONS.look.title} description={BRAND_SECTIONS.look.help} contentClassName="space-y-6">
           <div className="space-y-2">
-            <BrandFieldLabel edited={false} help={BRAND_FIELDS.logo.help}>{BRAND_FIELDS.logo.label}</BrandFieldLabel>
+            <BrandFieldLabel edited={edited.has("logoKey")} help={logoHelp(Boolean(brand.logoUrl))}>{BRAND_FIELDS.logo.label}</BrandFieldLabel>
             <BrandAvatar name={shownName} logoUrl={brand.logoUrl} size="lg" />
+            <BrandLogoControl brandId={brand.id} hasLogo={Boolean(brand.logoUrl)} onChanged={onRefreshed} />
           </div>
           <div className="space-y-2">
             <BrandFieldLabel edited={edited.has("colors")} help={BRAND_FIELDS.colors.help}>{BRAND_FIELDS.colors.label}</BrandFieldLabel>
@@ -165,7 +167,7 @@ export function BrandProfileForm({ brand, onSaved, onRefreshed }: { brand: Brand
         </Button>
       </div>
 
-      <BrandSaveBar state={bar} onSave={() => void save()} onDiscard={() => { setJustSaved(false); setDraft(saved); }} />
+      <BrandSaveBar state={bar} onSave={() => void save()} onDiscard={() => { setJustSaved(false); setDraft(saved); }} makeHref={startHref(brand.url, "auto", true)} onMake={() => savePendingRun({ url: brand.url, goal: "auto" })} />
     </div>
   );
 }

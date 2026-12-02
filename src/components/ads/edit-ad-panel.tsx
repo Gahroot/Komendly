@@ -356,7 +356,7 @@ function PanelBody({ ad, initialRatio, source, dirtyRef, busyRef, actionsSlot, o
                 {wantsPhoto && !hasPhoto && <p className="text-xs text-muted-foreground">This style looks best with a photo. Add one on the Photo &amp; logo tab.</p>}
               </TabsContent>
               <TabsContent value="photo" forceMount className="space-y-6 data-[state=inactive]:hidden">
-                <LogoField show={showLogo} available={options.brand.hasLogo} onChange={(show) => change({ logo: show ? "show" : "hide" })} />
+                <LogoField show={showLogo} available={options.brand.hasLogo} brandId={options.brand.id} onChange={(show) => change({ logo: show ? "show" : "hide" })} />
                 <PhotoPicker
                   photos={options.brand.photos}
                   uploads={uploads}

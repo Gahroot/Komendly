@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { assertSafeTargetUrl, checkTrialEligibility, rateLimit, recordTrialClaim, trialHashes, type RequestFingerprint } from "./abuse";
 import { extractionFromBrand } from "./brand-extraction";
+import { describedPayload, DescribedTextSchema } from "./described-site";
 import { AD_GOALS, AWARENESS_LEVELS, RATIOS, TRIAL_AWARENESS_MIX, TRIAL_GRANT, TRIAL_RATIOS } from "./contracts";
 import { InsufficientCreditsError, markTrialUsed, reserveCredits } from "./credits";
 import { trackAdsEvent } from "./events";
@@ -30,6 +31,8 @@ export const StartRunSchema = z.object({
   brandProfileId: z.string().max(64).optional(),
   /** Force a fresh crawl even when a brand profile exists for this domain. */
   reextract: z.boolean().optional(),
+  /** "Tell Ozzy what you sell": the owner's own words for a website that couldn't be read. Always reads the site again and adds her words to what is found. */
+  described: DescribedTextSchema.optional(),
   /** Planning seed ("Make 5 more like the winner", Ozzy Ad Coach). Optional: older clients never send it. */
   seed: RunSeedSchema.optional(),
 });
@@ -64,6 +67,7 @@ export async function startRun(input: StartRunInput, ctx: { user: User; workspac
   const url = target.toString();
   const domain = domainOf(url);
   const goal = input.goal ?? "auto";
+  const extractExtra = { ...ctx.extractPayload, ...(input.described ? describedPayload(input.described) : {}) };
   const brand = input.brandProfileId
     ? await prisma.brandProfile.findFirst({ where: { id: input.brandProfileId, workspaceId: workspace.id } })
     : await prisma.brandProfile.findUnique({ where: { workspaceId_domain: { workspaceId: workspace.id, domain } } });
@@ -110,7 +114,7 @@ export async function startRun(input: StartRunInput, ctx: { user: User; workspac
         trialClaim: claimJson(trialHashes(user.email, target, fp)),
       },
     });
-    await enqueueJob({ type: "extract", runId: run.id, workspaceId: workspace.id, priority: PRIORITY.trial, payload: { ...ctx.extractPayload, url } });
+    await enqueueJob({ type: "extract", runId: run.id, workspaceId: workspace.id, priority: PRIORITY.trial, payload: { ...extractExtra, url } });
     await trackAdsEvent("trial_started", { workspaceId: workspace.id, userId: user.id, runId: run.id, props: { domain, goal } });
     await markGiftClaimed(workspace.id, user.id);
     return { runId: run.id, resumed: false };
@@ -137,7 +141,7 @@ export async function startRun(input: StartRunInput, ctx: { user: User; workspac
   }
   const cost = unlimited ? 0 : creditCost({ staticCount, ratios, motionCount });
   // Reuse the saved brand (explicit "Generate more" or same domain) unless a re-crawl was asked for.
-  const reused = brand && !input.reextract ? await reusedExtraction(brand, url, goal) : null;
+  const reused = brand && !input.reextract && !input.described ? await reusedExtraction(brand, url, goal) : null;
   const skipExtraction = reused !== null;
   const run = await prisma.adRun.create({
     data: {
@@ -183,7 +187,7 @@ export async function startRun(input: StartRunInput, ctx: { user: User; workspac
     runId: run.id,
     workspaceId: workspace.id,
     priority: PRIORITY.paid,
-    payload: { ...(skipExtraction ? {} : ctx.extractPayload), url, ...(input.seed ? { seed: input.seed } : {}) },
+    payload: { ...(skipExtraction ? {} : extractExtra), url, ...(input.seed ? { seed: input.seed } : {}) },
   });
   return { runId: run.id, resumed: false };
 }

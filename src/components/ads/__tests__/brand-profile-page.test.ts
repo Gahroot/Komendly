@@ -100,11 +100,21 @@ describe("profile page: sections and plain words", () => {
     expect(out.indexOf("Update from my website")).toBeLessThan(out.indexOf("About your business"));
   });
 
-  it("the logo is on a light tile and says in one line where it comes from; there is no upload control", () => {
+  it("the logo is on a light tile, with 'Not your logo? Add yours' (png/jpg/webp only) and 'Remove logo'", () => {
     const out = form();
     expect(out).toContain('data-tile="light"');
-    expect(text(out)).toContain("This logo comes from your website.");
-    expect(out).not.toMatch(/type="file"|Replace logo|Upload/i);
+    expect(text(out)).toContain("Not your logo? Add yours");
+    expect(text(out)).toContain("Remove logo");
+    expect(out).toContain('type="file"');
+    expect(out).toContain('accept="image/png,image/jpeg,image/webp"');
+    expect(out).not.toContain("image/svg");
+  });
+  it("with no logo found it says so, plainly, and offers 'Add your logo' (no Remove)", () => {
+    const out = form(brand({ logoUrl: null }));
+    expect(text(out)).toContain("We didn't find a logo, so your ads use your business name.");
+    expect(text(out)).not.toContain("comes from your website");
+    expect(text(out)).toContain("Add your logo");
+    expect(text(out)).not.toContain("Remove logo");
   });
 
   it("has no promised results, no 'unlimited', and no ' | Komendly' in any title", () => {
@@ -135,7 +145,7 @@ describe("bottom save bar", () => {
   });
   it("shows Saved after a save, and a new change takes over from it", () => {
     expect(saveBarState({ ...base, justSaved: true })).toMatchObject({ visible: true, tone: "saved", buttonLabel: "Saved", canSave: false });
-    expect(SAVE_MESSAGES.saved).toMatch(/^Saved/);
+    expect(SAVE_MESSAGES.saved).toBe("New ads will use this. Your current ads stay as they are.");
     expect(saveBarState({ ...base, justSaved: true, dirty: true }).tone).toBe("unsaved");
   });
   it("draws the bar sticky at the bottom, hidden when there is nothing to say", () => {
@@ -147,8 +157,12 @@ describe("bottom save bar", () => {
     expect(open).toContain("Save changes");
     expect(open).toContain("Discard");
     const saved = renderToStaticMarkup(createElement(BrandSaveBar, { state: saveBarState({ ...base, justSaved: true }), onSave: () => undefined, onDiscard: () => undefined }));
-    expect(saved).toContain("Saved");
+    expect(saved).toContain("New ads will use this. Your current ads stay as they are.");
     expect(saved).not.toContain("Discard");
+    // One tap to a new pack that uses what was just saved.
+    const withMake = renderToStaticMarkup(createElement(BrandSaveBar, { state: saveBarState({ ...base, justSaved: true }), onSave: () => undefined, onDiscard: () => undefined, makeHref: "/ads/start?url=x" }));
+    expect(withMake).toContain("Make a new pack");
+    expect(withMake).toContain('href="/ads/start?url=x"');
   });
   it("is wired into the page, which keeps the same save call (only the changed fields, PATCH)", () => {
     const s = src("src/components/ads/brand-profile-editor.tsx");

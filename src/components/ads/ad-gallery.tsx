@@ -32,7 +32,8 @@ import { MetaPublishDialog } from "./meta-publish-dialog";
 import { GooglePublishDialog } from "./google-publish-dialog";
 import { GoogleRunPanel } from "./google-publish-status";
 import { useGoogleStatus } from "./google-steps/use-google-status";
-import { leftOutLine, packShortfall } from "@/lib/ads/pack-shortfall";
+import { packShortfall } from "@/lib/ads/pack-shortfall";
+import { ShortPackCard } from "./short-pack-card";
 
 /** True while the element is on screen (an IntersectionObserver; stays false where the browser has none or on the server). */
 function useInView<T extends Element>(rootMargin = "0px"): [(el: T | null) => void, boolean] {
@@ -241,7 +242,7 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
           </div>
         </div>
       )}
-      {leftOut > 0 && !expired && (run.isTrial || failed.length === 0) && <p className="text-sm text-muted-foreground">{leftOutLine(leftOut)}</p>}
+      {leftOut > 0 && !expired && <ShortPackCard run={run} shortBy={leftOut} />}
       {failed.length > 0 && !run.isTrial && (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">{failed.length} {failed.length === 1 ? "ad" : "ads"} held back</p>

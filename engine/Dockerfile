@@ -24,6 +24,7 @@ WORKDIR /app
 # The engine imports ../src/lib/ads/contracts.ts and generates Prisma from ../prisma/schema.prisma.
 COPY prisma/schema.prisma prisma/schema.prisma
 COPY src/lib/ads/contracts.ts src/lib/ads/contracts.ts
+COPY src/lib/ads/described-site.ts src/lib/ads/described-site.ts
 COPY src/lib/ads/edit-contract.ts src/lib/ads/edit-contract.ts
 COPY src/lib/ads/edit-layouts.ts src/lib/ads/edit-layouts.ts
 COPY src/lib/ads/brand-refresh-contract.ts src/lib/ads/brand-refresh-contract.ts

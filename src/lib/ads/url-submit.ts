@@ -24,3 +24,17 @@ export function startHref(url: string, goal: AdGoalValue, signedIn: boolean): st
   const qs = new URLSearchParams({ url: url.trim(), goal }).toString();
   return signedIn ? `/ads/start?${qs}` : `/ads/signup?next=${encodeURIComponent(`/ads/start?${qs}`)}`;
 }
+
+export const PAGE_URL_PROBLEM = "That doesn't look like a web address. Try something like mybakery.com/cakes.";
+
+/** What an owner typed for "the page your ads send people to", as a full address (https:// added when missing); null when it isn't a web address. */
+export function normalizePageUrl(value: string): string | null {
+  const typed = value.trim();
+  if (!typed || /\s/.test(typed) || !isValidSiteUrl(typed)) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`);
+    return u.hostname.includes(".") ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}

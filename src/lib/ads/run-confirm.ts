@@ -4,6 +4,7 @@ import { parseTargetUrl, trialHashes, type RequestFingerprint } from "./abuse";
 import { finalizeConfirm, parseTrialClaim } from "./trial-confirm";
 import { CONFIRM_WINDOW_SECONDS, ExtractionSchema, MAX_EXTRACT_RETRIES, type Corrections, type Extraction } from "./contracts";
 import { markTrialUsed } from "./credits";
+import { describedFrom, describedPayload } from "./described-site";
 import { brandUpdateData, correctionsToBrandUpdate } from "./brand";
 import { trackAdsEvent } from "./events";
 import { enqueueJob } from "./jobs";
@@ -133,12 +134,15 @@ export async function retryExtraction(run: AdRun, ctx: { userId: string; note?: 
     data: { status: "extracting", confirmDeadline: null, error: null, corrections: ctx.note ? { note: ctx.note } : undefined },
   });
   if (updated.count !== 1) return;
+  // A run started from the owner's own words keeps them when Ozzy looks again.
+  const first = await prisma.adJob.findFirst({ where: { runId: run.id, type: "extract" }, orderBy: { createdAt: "asc" }, select: { payload: true } });
+  const described = describedFrom(first?.payload);
   await enqueueJob({
     type: "extract",
     runId: run.id,
     workspaceId: run.workspaceId,
     priority: run.isTrial ? PRIORITY.trial : PRIORITY.paid,
-    payload: { url: run.url, note: ctx.note ?? null, retry: true },
+    payload: { url: run.url, note: ctx.note ?? null, retry: true, ...(described ? describedPayload(described) : {}) },
   });
   await trackAdsEvent("extraction_retried", { workspaceId: run.workspaceId, userId: ctx.userId, runId: run.id, props: { hasNote: Boolean(ctx.note) } });
 }

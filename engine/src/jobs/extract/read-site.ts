@@ -15,6 +15,7 @@ import { SiteUnreachableError, type CrawlResult, type crawlSite } from "./crawl"
 import { needsStoreData, withStoreData } from "./shopify-store";
 import type { LlmExtraction } from "./llm";
 import type { ShopifyStoreData } from "../../../../src/lib/shopify/store-data";
+import { describedPage } from "../../../../src/lib/ads/described-site";
 
 const EXT: Record<string, string> = {
   "image/png": "png",
@@ -68,16 +69,77 @@ export function editedFields(userEdited: unknown): Set<string> {
  * Crawl the site; a Shopify store behind its password page (or an unreachable crawl with store data) is filled from the store data.
  * Errors come back as thrown (BlockedUrlError, SiteUnreachableError, ...): each caller words them for its own reader.
  */
-export async function crawlBrandSite(crawlFn: typeof crawlSite, url: string, shopifyStore: ShopifyStoreData | null, signal?: AbortSignal): Promise<CrawlResult> {
+export async function crawlBrandSite(crawlFn: typeof crawlSite, url: string, shopifyStore: ShopifyStoreData | null, signal?: AbortSignal, described?: string | null): Promise<CrawlResult> {
+  if (!described) return crawlOrStore(crawlFn, url, shopifyStore, signal);
+  // The owner described the business because the site couldn't be read (or said too little): read what can be read, then add her words
+  // as the first page. When nothing can be read, her words are all there is (no logo, colours or photos).
+  let crawl: CrawlResult | null = null;
+  try {
+    crawl = await crawlOrStore(crawlFn, url, shopifyStore, signal);
+  } catch (e) {
+    if (!(e instanceof SiteUnreachableError)) throw e;
+  }
+  const page = describedPage(url, described);
+  return crawl ? { ...crawl, pages: [page, ...crawl.pages] } : { finalUrl: url, pages: [page], colors: [], fonts: [], logo: null, images: [] };
+}
+
+/** The same address with "www." added or taken off (some hosts, like www.shop.myshopify.com, only answer one way); null when it has no usable host. */
+export function alternateHostUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    u.hostname = u.hostname.startsWith("www.") ? u.hostname.slice(4) : `www.${u.hostname}`;
+    return u.hostname.includes(".") ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One crawl, and when the site can't be opened, one more try on the other form of the host (a bot wall is never retried or worked around). */
+async function crawlWithHostRetry(crawlFn: typeof crawlSite, url: string, signal?: AbortSignal): Promise<CrawlResult> {
+  try {
+    return await crawlFn(url, undefined, signal);
+  } catch (e) {
+    const alt = e instanceof SiteUnreachableError && !/bot challenge/i.test(e.message) && !signal?.aborted ? alternateHostUrl(url) : null;
+    if (!alt) throw e;
+    try {
+      return await crawlFn(alt, undefined, signal);
+    } catch {
+      throw e; // report the address she gave us
+    }
+  }
+}
+
+async function crawlOrStore(crawlFn: typeof crawlSite, url: string, shopifyStore: ShopifyStoreData | null, signal?: AbortSignal): Promise<CrawlResult> {
   let crawl: CrawlResult;
   try {
-    crawl = await crawlFn(url, undefined, signal);
+    crawl = await crawlWithHostRetry(crawlFn, url, signal);
   } catch (e) {
     if (!(e instanceof SiteUnreachableError) || !shopifyStore) throw e;
     crawl = await withStoreData(null, shopifyStore, url, signal);
   }
   if (shopifyStore && needsStoreData(crawl)) crawl = await withStoreData(crawl, shopifyStore, url, signal);
   return crawl;
+}
+
+const GENERIC_TITLE = /^(home|homepage|welcome|index|untitled)$/i;
+
+/** A name and a one-line offer straight from the page's own title, site name and description, for when the AI came back empty-handed. */
+export function siteBasics(crawl: Pick<CrawlResult, "pages">): { brandName: string; mainOffer: string } {
+  const clip = (t: string, n: number) => t.replace(/\s+/g, " ").trim().slice(0, n);
+  let brandName = "";
+  let mainOffer = "";
+  for (const p of crawl.pages) {
+    if (!brandName) {
+      const site = clip(p.og["og:site_name"] ?? "", 80);
+      const titled = p.title.split(/\s+[|\-\u2013\u2014\u00b7:]\s+/).map((t) => clip(t, 80)).find((t) => t && !GENERIC_TITLE.test(t));
+      brandName = site || titled || "";
+    }
+    if (!mainOffer) {
+      const d = clip(p.og["og:description"] || p.description, 300);
+      if (d.length >= 20) mainOffer = d;
+    }
+  }
+  return { brandName, mainOffer };
 }
 
 /** Start storing the logo, photos and font files of a crawl under the brand's own keys. Resolves (all `puts`) when everything is stored. */

@@ -29,6 +29,8 @@ export type AdGoalValue = (typeof AD_GOALS)[number];
 
 /** Seconds the user has to review the extraction before generation auto-starts. */
 export const CONFIRM_WINDOW_SECONDS = 30;
+/** Seconds a review waits when Ozzy couldn't tell what the business sells or who it's for: nobody is rushed, and the free pack isn't used while it waits. */
+export const BLANK_CONFIRM_WINDOW_SECONDS = 24 * 60 * 60;
 /** Max agent re-extractions the user can request per run. */
 export const MAX_EXTRACT_RETRIES = 3;
 
@@ -70,6 +72,11 @@ export const ExtractionSchema = z.object({
   ),
 });
 export type Extraction = z.infer<typeof ExtractionSchema>;
+
+/** True when the confirm screen has no offer or no audience to show (a thin or "coming soon" site): the owner must add it, nothing starts by itself. */
+export function extractionNeedsInput(e: Pick<Extraction, "mainOffer" | "audience">): boolean {
+  return !e.mainOffer.trim() || !e.audience.trim();
+}
 
 /** User corrections from the confirm screen (only the editable strategy fields). */
 export const CorrectionsSchema = z.object({
