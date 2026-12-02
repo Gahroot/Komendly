@@ -75,6 +75,22 @@ describe("main checkout: $97 Ad Department first month", () => {
   });
 });
 
+describe("main checkout: $9 unlock and subscriptions", () => {
+  it("$9 unlock: cancel goes back to the pack, a receipt invoice is made, ads metadata kept", async () => {
+    const res = await POST(new NextRequest("http://x/api/ads-billing/checkout", { method: "POST", body: JSON.stringify({ kind: "topup", key: "unlock_pack", returnRunId: "run_9" }) }));
+    if (res.status !== 200) throw new Error(await res.text());
+    const p = stripe.checkout.sessions.create.mock.calls[0][0];
+    expect(p.mode).toBe("payment");
+    expect(p.cancel_url).toBe("https://www.komendly.com/ads/runs/run_9?checkout=canceled");
+    expect(p.success_url).toContain("/ads/runs/run_9?checkout=success&bought=unlock_pack");
+    expect(p.invoice_creation).toEqual({ enabled: true, invoice_data: { metadata: expect.objectContaining({ product: "ads" }) } });
+  });
+  it("subscriptions never get invoice_creation (Stripe makes their invoices itself)", async () => {
+    await POST(new NextRequest("http://x/api/ads-billing/checkout", { method: "POST", body: JSON.stringify(DEPT) }));
+    expect(stripe.checkout.sessions.create.mock.calls[0][0].invoice_creation).toBeUndefined();
+  });
+});
+
 describe("recovery resume route", () => {
   const resume = () => GET(new NextRequest("https://www.komendly.com/api/recovery/resume?t=x"));
   it("offer resume: same return URLs, saved card, and terms line as the main route", async () => {
@@ -92,8 +108,9 @@ describe("recovery resume route", () => {
     await resume();
     const p = stripe.checkout.sessions.create.mock.calls[0][0];
     expect(p.success_url).toContain("/ads/runs/run_9?checkout=success&bought=unlock_pack");
-    expect(p.cancel_url).toBe("https://www.komendly.com/ads/billing?checkout=canceled");
+    expect(p.cancel_url).toBe("https://www.komendly.com/ads/runs/run_9?checkout=canceled");
     expect(p.payment_intent_data.setup_future_usage).toBe("off_session");
+    expect(p.invoice_creation).toEqual({ enabled: true, invoice_data: { metadata: expect.objectContaining({ product: "ads", topup: "unlock_pack" }) } });
   });
 });
 

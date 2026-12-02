@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PublicPricing, viewerFromResponse, type PublicPricingProps, type PublicViewer } from "../_components/public-pricing";
-import { AUTOPILOT_GUARANTEE_LINE } from "@/lib/ads/public-offer";
+import { ADS_GUARANTEE } from "@/lib/ads/billing-config";
 
 const base: PublicPricingProps = { yearly: false, initialFirstMonth: { state: "after_free_ads" } };
 const html = (p: Partial<PublicPricingProps> = {}) => renderToStaticMarkup(createElement(PublicPricing, { ...base, ...p }));
@@ -27,7 +27,7 @@ describe("public /pricing: signed-out visitor (what the cached page renders)", (
   it("buttons go through sign-up and keep the plan; the free-ads link goes through sign-up too", () => {
     expect(h).toContain('href="/ads/signup?next=%2Fads%2Fbilling%3Fplan%3Dad_department"');
     expect(h).toContain('href="/ads/signup?next=%2Fads%2Fbilling%3Fplan%3Dstarter"');
-    expect(h).toContain('href="/ads/signup?next=%2Fstudio"');
+    expect(h).toContain('href="/ads/signup?next=%2Fads%2Fapp"');
   });
   it("ONE price card with ONE gold button, in order: card, what you get, all plans, questions", () => {
     expect(h.match(/spellbar__cta/g)).toHaveLength(1);
@@ -39,7 +39,8 @@ describe("public /pricing: signed-out visitor (what the cached page renders)", (
   it("cancel/refund is the first FAQ question; the exact guarantee and the no-promise line stay", () => {
     expect(t.indexOf("Can I cancel? What about a refund?")).toBeGreaterThan(t.indexOf("Questions"));
     expect(t.indexOf("Can I cancel? What about a refund?")).toBeLessThan(t.indexOf("Who posts the ads?"));
-    expect(t).toContain(AUTOPILOT_GUARANTEE_LINE);
+    expect(t).toContain(ADS_GUARANTEE);
+    expect(t).not.toContain("within 7 days of you connecting Meta");
     expect(t).toContain("We can't promise a number of leads or sales.");
     expect(t).toContain("Secure payment by Stripe. We never store your card.");
   });

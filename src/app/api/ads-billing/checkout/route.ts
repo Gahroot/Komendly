@@ -17,7 +17,7 @@ import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { workspaceTrade } from "@/lib/ads/trade-server";
 import { BFCM_ENDED_LINE, BFCM_PROMO, isBfcmActive } from "@/lib/ads/bfcm";
 import { bfcmAnnualFor } from "@/lib/ads/billing-config";
-import { checkoutReturnUrls, launchOfferTerms, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
+import { checkoutReturnUrls, launchOfferTerms, oneTimeInvoiceCreation, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
 import { canEditAds } from "@/lib/ads/edit-access";
 
 /** Shown when a stale page asks for Growth Autopilot while it is not for sale. */
@@ -157,7 +157,7 @@ export async function POST(request: NextRequest) {
       ...komendlyCheckoutText(checkoutTextKind(offer ? offer.plan : freeMonth ? "starter" : kind === "plan" ? key : null, recurring, kind === "topup" ? key : null), { terms: launchCoupon ? (offer ? launchOfferTerms(offer) : launchOfferTerms(LAUNCH_QUARTER, item.priceCents)) : null }),
       ...(recurring
         ? { subscription_data: { metadata, ...(freeMonth ? { trial_period_days: freeMonthCheckoutParams().trialDays } : {}) } }
-        : { payment_intent_data: oneTimePaymentIntentData(metadata) }),
+        : { payment_intent_data: oneTimePaymentIntentData(metadata), ...oneTimeInvoiceCreation(metadata) }),
       // Card on file (shared with the recovery resume route): the next purchase shows the saved card.
       ...savedCardOptions(),
       ...(launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : unlockCredit && couponId ? { discounts: [{ coupon: couponId }] } : {}),

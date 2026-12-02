@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { AdsPricing } from "@/components/billing/ads-pricing";
 import type { FirstMonthView } from "@/lib/ads/plan-checkout";
-import { planCheckoutPath } from "@/lib/ads/plan-checkout";
+import { freeAdsHref, planCheckoutPath } from "@/lib/ads/plan-checkout";
 
 export interface PublicViewer { signedIn: boolean; firstMonth: FirstMonthView; onPlan: boolean }
 
@@ -53,7 +53,7 @@ export function PublicPricing({ yearly, initialFirstMonth, cyber, viewer: fixed 
       yearly={yearly}
       basePath="/pricing"
       planHref={(plan, y = yearly) => (viewer.signedIn ? path(plan, y) : `/ads/signup?next=${encodeURIComponent(path(plan, y))}`)}
-      freeHref={viewer.signedIn ? "/studio" : "/ads/signup?next=%2Fstudio"}
+      freeHref={freeAdsHref(viewer.signedIn)}
       firstMonth={viewer.firstMonth}
       onPlan={viewer.onPlan}
       cyber={cyber}

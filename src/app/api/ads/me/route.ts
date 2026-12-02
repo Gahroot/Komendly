@@ -4,6 +4,7 @@ import { TRIAL_GRANT } from "@/lib/ads/contracts";
 import { expiringCredits, trialStaticCountFor } from "@/lib/ads/referrals";
 import type { WorkspaceView } from "@/lib/ads/run-types";
 import { unlimitedPassActive } from "@/lib/ads/billing-config";
+import { loadPurchaseState } from "@/lib/ads/billing-view-server";
 import { adsErrorResponse, getOrCreateWorkspace, isPaidWorkspace, requireUser } from "@/lib/ads/workspace";
 
 export async function GET() {
@@ -12,6 +13,7 @@ export async function GET() {
     const ws = await getOrCreateWorkspace(user);
     const isPaid = isPaidWorkspace(ws);
     const balance = await getBalance(ws.id);
+    const bought = isPaid ? null : await loadPurchaseState(ws.id); // a $9 / $19 buyer is not "Free"
     const view: WorkspaceView = {
       id: ws.id,
       name: ws.name,
@@ -24,6 +26,8 @@ export async function GET() {
       trialStatic: await trialStaticCountFor(ws.id, Number(process.env.ADS_TRIAL_STATIC_COUNT) || TRIAL_GRANT.static),
       expiring: await expiringCredits(ws.id, balance),
       unlimitedUntil: unlimitedPassActive(ws) && ws.unlimitedUntil ? ws.unlimitedUntil.toISOString() : null,
+      packUnlocked: Boolean(bought?.unlockedPack),
+      editPassUntil: bought?.editPassEnds ? bought.editPassEnds.toISOString() : null,
     };
     return NextResponse.json(view, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { DiyOffer, FIRST_MONTH_CONDITION, type DiyOfferProps } from "../diy-offer";
 import { LAUNCH_QUARTER } from "@/lib/ads/billing-config";
 import { DEPT_GETS } from "@/lib/ads/pricing-copy";
-import { AUTOPILOT_GUARANTEE_LINE } from "@/lib/ads/public-offer";
+import { AUTOPILOT_GUARANTEE_LINE, NO_GUARANTEE_LINE } from "@/lib/ads/public-offer";
+import { ADS_GUARANTEE } from "@/lib/ads/billing-config";
 
 const base: DiyOfferProps = { startHref: "/ads/signup?next=%2Fads%2Fbilling%3Fplan%3Dad_department", freeHref: "/#studio-url" };
 const html = (p: Partial<DiyOfferProps> = {}) => renderToStaticMarkup(createElement(DiyOffer, { ...base, ...p }));
@@ -66,8 +67,10 @@ describe("DiyOffer: one decision, plain words", () => {
       const h = html(p);
       const t = text(h);
       expect(h.match(/spellbar__cta/g)).toHaveLength(1);
-      expect(t).toContain(AUTOPILOT_GUARANTEE_LINE);
-      expect(t).toContain("We can't promise leads or sales.");
+      // The customer posts the ads herself and Autopilot is paused: the 30-day refund, never the Autopilot "live in 7 days" line.
+      expect(t).toContain(ADS_GUARANTEE);
+      expect(t).not.toContain("within 7 days of you connecting Meta");
+      expect(t).toContain(NO_GUARANTEE_LINE);
       for (const re of BANNED) expect(t).not.toMatch(re);
       for (const g of DEPT_GETS) expect(t).toContain(g);
     });

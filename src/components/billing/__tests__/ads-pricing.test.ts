@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AdsPricing, adsPricingFaq, firstMonthEndsLabel, type AdsPricingProps } from "../ads-pricing";
 import { DEPT_GETS, DEPT_STACK_LABELS } from "@/lib/ads/pricing-copy";
-import { AUTOPILOT_GUARANTEE_LINE } from "@/lib/ads/public-offer";
+import { ADS_GUARANTEE } from "@/lib/ads/billing-config";
 
 const planHref: AdsPricingProps["planHref"] = (plan, y) => (plan ? `/ads/billing?plan=${plan}${y ? "&billing=year" : ""}` : "/ads/billing");
 const base: AdsPricingProps = { yearly: false, basePath: "/ads/pricing", planHref, freeHref: "/ads/app", firstMonth: { state: "none" } };
@@ -69,7 +69,8 @@ describe("AdsPricing: one decision, price first", () => {
     expect(t.match(/Ozzy Ad Department/g)!.length).toBeLessThanOrEqual(6);
   });
   it("keeps the real guarantee, the no-promise line, the secure strip, and the exact prices", () => {
-    expect(t).toContain(AUTOPILOT_GUARANTEE_LINE);
+    expect(t).toContain(ADS_GUARANTEE);
+    expect(t).not.toContain("within 7 days of you connecting Meta");
     expect(t).toContain("We can't promise a number of leads or sales.");
     expect(t).toContain("Secure payment by Stripe. We never store your card.");
     expect(t).toContain("$49");

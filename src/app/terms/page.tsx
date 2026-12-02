@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/legal/legal-page";
 import { EDIT_PASS_DAYS } from "@/lib/ads/edit-contract";
-import { EDITOR_PASS, UNLIMITED_WEEK, UNLIMITED_WEEK_DAYS, ADS_PLANS, ADS_TOPUPS, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerFirstPaymentCents } from "@/lib/ads/billing-config";
+import { EDITOR_PASS, ADS_PLANS, ADS_TOPUPS, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerFirstPaymentCents } from "@/lib/ads/billing-config";
 import { FIRST_VIDEO_OFFER, formatUsd } from "@/lib/first-video-offer";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 
 // Static on purpose (no session read) so it is publicly cacheable per next.config.ts headers.
 export const metadata: Metadata = {
@@ -54,7 +55,6 @@ const SECTIONS: readonly LegalSection[] = [
     body: (
       <ul>
         <li>Komendly Ads plans: {plans}. Launch offer: within {LAUNCH_QUARTER.windowHours} hours of your free ads, the first month of the Ozzy Ad Department plan is {formatUsd(offerFirstPaymentCents(LAUNCH_QUARTER))}; it then renews at {formatUsd(LAUNCH_QUARTER.priceCents)}/month. {PLAN_TERMS} {PLAN_PRICE_LOCK} Growth Autopilot founding members keep their founding price for as long as they stay subscribed; founding spots are limited. Existing Launch Quarter subscribers keep their terms.</li>
-        <li>{UNLIMITED_WEEK.name} (add-on for paid plans): {formatUsd(UNLIMITED_WEEK.priceCents)} one-time for {UNLIMITED_WEEK_DAYS} days of Ad Packs and Ozzy Studio videos at no credit cost, one in progress at a time, for your own business (up to 10 brands on Agency). It does not renew. We may stop selling it at any time; a week you have already bought runs to its end. A refunded week ends when the refund is issued.</li>
         <li>{EDITOR_PASS.name}: {formatUsd(EDITOR_PASS.priceCents)} one-time for {EDIT_PASS_DAYS} days of changing the words, colours, layout and photo of your ads, across your workspace. Every paid plan includes editing, so you do not need the pass on a plan. It does not renew, and it adds no credits. We may stop selling it at any time; a pass you have already bought runs to its end. A refunded pass ends when the refund is issued.</li>
         <li>Subscriptions renew automatically at the end of each period and Stripe charges the card on file until you cancel. Prices are in US dollars, plus any tax shown at checkout.</li>
         <li>You can cancel any time from your billing page. Cancelling stops future renewals; you keep access until the end of the period you have paid for. Apart from the guarantees below, we do not refund part-used periods.</li>
@@ -159,7 +159,7 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms of Service"
-      intro={<p>The rules for using Komendly, in plain English. The refund policy is in <a href="#refunds" className="text-[var(--studio-gold)] underline underline-offset-2">section 5</a>.</p>}
+      intro={<p>The rules for using Komendly, in plain English. The refund policy is in <a href="#refunds" className="text-[var(--studio-gold)] underline underline-offset-2">section 5</a>. Questions? <a href={SUPPORT_MAILTO} className="text-[var(--studio-gold)] underline underline-offset-2">Write to us</a> at {SUPPORT_EMAIL}.</p>}
       sections={SECTIONS}
     />
   );

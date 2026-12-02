@@ -111,6 +111,10 @@ export interface WorkspaceView {
   expiring: { credits: number; expiresAt: string }[];
   /** Unlimited week pass end (ISO) while running, else null. */
   unlimitedUntil?: string | null;
+  /** The $9 unlock was paid (only read for an account with no plan: it says "Pack unlocked" instead of "Free plan"). */
+  packUnlocked?: boolean;
+  /** A $19 editor pass runs until this (ISO), else null. */
+  editPassUntil?: string | null;
 }
 
 export interface BrandSummary {

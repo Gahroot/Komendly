@@ -6,7 +6,7 @@ import { AdsNav } from "@/components/ads/ads-nav";
 import { AdsPricing } from "@/components/billing/ads-pricing";
 import { StudioFooter } from "@/components/studio/studio-footer";
 import { getCurrentUser } from "@/lib/auth";
-import { planCheckoutPath } from "@/lib/ads/plan-checkout";
+import { freeAdsHref, planCheckoutPath } from "@/lib/ads/plan-checkout";
 import { pricingViewer } from "@/lib/ads/first-month-viewer";
 import { AUTOPILOT_SELLING, HERO_HEADLINE, HERO_OUTCOME, HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { DIY_OFFER_LINE, DIY_OUTCOME, DREAM_HEADLINE } from "@/lib/ads/dream-copy";
@@ -44,7 +44,7 @@ export default async function AdsPricingPage({ searchParams }: { searchParams: P
           const path = plan ? planCheckoutPath(plan, y) : y ? "/ads/billing?billing=year" : "/ads/billing";
           return signedIn ? path : `/ads/signup?next=${encodeURIComponent(path)}`;
         }}
-        freeHref={signedIn ? "/studio" : "/ads/signup?next=%2Fstudio"}
+        freeHref={freeAdsHref(signedIn)}
         firstMonth={firstMonth}
         onPlan={onPlan}
         cyber={cyberYear ? { price: cyberYear.price, twelveMonthly: cyberYear.twelveMonthly, href: "/ads/bfcm" } : undefined}

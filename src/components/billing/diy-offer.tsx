@@ -7,12 +7,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Check, Lock, ShieldCheck, Wallet } from "lucide-react";
-import { LAUNCH_QUARTER, PLAN_PRICE_LOCK } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, LAUNCH_QUARTER, PLAN_PRICE_LOCK } from "@/lib/ads/billing-config";
 import { firstMonthEndsLabel } from "@/components/billing/ads-pricing";
 import { DIY_HEADLINE, DIY_HEADLINE_EM, DIY_OBJECTION_STACK, DIY_SUB } from "@/lib/ads/dream-copy";
 import { launchOfferTerms, type FirstMonthView } from "@/lib/ads/plan-checkout";
 import { DEPT_GETS, SECURE_PAYMENT_LINE } from "@/lib/ads/pricing-copy";
-import { AUTOPILOT_GUARANTEE_LINE, checkoutTerms, DIY_PLAN, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { checkoutTerms, NO_GUARANTEE_LINE, DIY_PLAN, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { cn } from "@/lib/utils";
 
 export interface DiyOfferProps {
@@ -96,7 +96,8 @@ export function DiyOffer({ startHref, freeHref, firstMonth = { state: "after_fre
 
         <ul className="mt-6 space-y-2 border-t border-border pt-4 text-xs text-muted-foreground">
           <li className="flex gap-2"><Wallet aria-hidden className="mt-0.5 size-3.5 shrink-0 text-[var(--studio-gold)]" />You post the ads yourself. If you boost them, you pay Meta directly.</li>
-          <li className="flex gap-2"><ShieldCheck aria-hidden className="mt-0.5 size-3.5 shrink-0 text-[var(--studio-gold)]" />{AUTOPILOT_GUARANTEE_LINE}</li>
+          <li className="flex gap-2"><ShieldCheck aria-hidden className="mt-0.5 size-3.5 shrink-0 text-[var(--studio-gold)]" />{ADS_GUARANTEE}</li>
+          <li className="flex gap-2"><Check aria-hidden className="mt-0.5 size-3.5 shrink-0 text-[var(--studio-gold)]" />{NO_GUARANTEE_LINE}</li>
         </ul>
       </div>
 

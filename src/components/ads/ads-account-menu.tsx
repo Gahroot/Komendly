@@ -6,6 +6,8 @@ import { Loader2, LogOut } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAdsWorkspace } from "@/hooks/useAdsWorkspace";
 import { accountMenuLinks, avatarInitial, planLabel } from "@/lib/ads/home-model";
+import { accountPlanLine } from "@/lib/ads/billing-view";
+import { SUPPORT_MAILTO } from "@/lib/support";
 import type { WorkspaceView } from "@/lib/ads/run-types";
 import { CreditsReadout } from "./ads-account-card";
 
@@ -23,7 +25,7 @@ export function AccountSummary({ email, data }: { email: string | null | undefin
       {data && (
         <div className="mx-1 mb-1 space-y-0.5 rounded-lg bg-muted/40 px-3 py-2" role="group" aria-label="Your credits">
           <CreditsReadout data={data} compact />
-          <p className="text-xs text-muted-foreground">{planLabel(data.plan, data.isPaid)} plan</p>
+          <p className="text-xs text-muted-foreground">{accountPlanLine({ planLabel: planLabel(data.plan, data.isPaid), isPaid: data.isPaid, packUnlocked: data.packUnlocked, editPassUntil: data.editPassUntil })}</p>
         </div>
       )}
     </>
@@ -63,6 +65,9 @@ export function AdsAccountMenu() {
             <Link href={l.href}>{l.label}</Link>
           </DropdownMenuItem>
         ))}
+        <DropdownMenuItem asChild className="min-h-11 px-3 text-sm">
+          <a href={SUPPORT_MAILTO}>Questions? Write to us</a>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={leaving} onSelect={(e) => { e.preventDefault(); void logout(); }} className="min-h-11 px-3 text-sm">
           {leaving ? <Loader2 className="animate-spin" aria-hidden /> : <LogOut aria-hidden />}

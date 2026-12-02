@@ -2,6 +2,7 @@ import Link from "next/link";
 import { OzzyLazy } from "@/components/ozzy/OzzyLazy";
 import { ridgeHeights, ridgePath } from "./pixel-art";
 import { BrandMark } from "@/components/brand-mark";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 
 const CELL = 8;
 const RIDGE = ridgeHeights(200, 29, 5, 3);
@@ -24,6 +25,7 @@ export function StudioFooter() {
             Komendly
           </p>
           <p className="max-w-xs text-sm text-muted-foreground">Ozzy turns your website into ads your customers see themselves in. Built under the southern sky.</p>
+          <p className="max-w-xs text-sm text-muted-foreground">Questions? <a href={SUPPORT_MAILTO} className="underline underline-offset-4 transition-colors hover:text-foreground">Write to us</a> at {SUPPORT_EMAIL}.</p>
         </div>
         {COLS.map((c) => (
           <nav key={c.title} aria-label={c.title} className="space-y-3">

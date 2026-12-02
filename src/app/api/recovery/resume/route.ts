@@ -12,7 +12,7 @@ import { findOfferUser, startFirstVideoCheckout } from "@/lib/first-video-server
 import { withSystemUtm } from "@/lib/growth/systems";
 import { discountActive, recoveryCouponParams, RECOVERY_SYSTEM, verifyResumeToken, type ResumePayload } from "@/lib/growth/checkout-recovery";
 import { ensureRecoveryCoupon } from "@/lib/growth/checkout-recovery-server";
-import { checkoutReturnUrls, launchOfferEndedTerms, launchOfferTerms, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
+import { checkoutReturnUrls, launchOfferEndedTerms, launchOfferTerms, oneTimeInvoiceCreation, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
 import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, LAUNCH_QUARTER, UNLOCK_PACK, type AdsLaunchOffer } from "@/lib/ads/billing-config";
 import { getLaunchOfferState } from "@/lib/ads/launch-offer";
 import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
@@ -109,7 +109,7 @@ async function resumeAds(p: ResumePayload, discount: boolean) {
     line_items: [{ price: priceId, quantity: 1 }],
     metadata,
     ...komendlyCheckoutText(checkoutTextKind(plan?.key ?? offer?.plan ?? null, recurring), { terms: launchTerms }),
-    ...(recurring ? { subscription_data: { metadata } } : { payment_intent_data: oneTimePaymentIntentData(metadata) }),
+    ...(recurring ? { subscription_data: { metadata } } : { payment_intent_data: oneTimePaymentIntentData(metadata), ...oneTimeInvoiceCreation(metadata) }),
     ...savedCardOptions(),
     ...(coupon ? { discounts: [{ coupon }] } : launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : {}),
     ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId }),

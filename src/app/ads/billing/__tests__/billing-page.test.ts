@@ -5,12 +5,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
-  creditLedger: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+  creditLedger: { findMany: vi.fn(async (_a?: unknown): Promise<unknown[]> => []), findFirst: vi.fn(async () => null) },
   adRun: { findMany: vi.fn(async (): Promise<unknown[]> => []), findFirst: vi.fn(async () => null) },
-  adsEvent: { findFirst: vi.fn(async () => null) },
+  adsEvent: { findFirst: vi.fn(async () => null), findMany: vi.fn(async (): Promise<unknown[]> => []) },
   ad: { findFirst: vi.fn(async () => null) },
 }));
-const state = vi.hoisted(() => ({ ws: {} as Record<string, unknown>, sync: "skipped" as string }));
+const state = vi.hoisted(() => ({ ws: {} as Record<string, unknown>, sync: "skipped" as string, stripe: null as unknown }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => ({ id: "u1", email: "a@b.co" }) }));
@@ -22,15 +22,15 @@ vi.mock("@/lib/ads/self-refund", () => ({ getSelfRefundEligibility: async () => 
 vi.mock("@/lib/ads/founding-spots", () => ({ foundingSpotsLeft: async () => 0 }));
 vi.mock("@/lib/ads/checkout-pixel", () => ({ loadCheckoutPixel: async () => null }));
 vi.mock("@/lib/ads/events", () => ({ trackAdsEvent: vi.fn() }));
-vi.mock("@/lib/ads/billing-stripe", () => ({ isBillingConfigured: () => true, getAdsStripe: () => null, appUrl: () => "https://x.test" }));
+vi.mock("@/lib/ads/billing-stripe", () => ({ isBillingConfigured: () => true, getAdsStripe: () => state.stripe, appUrl: () => "https://x.test" }));
 vi.mock("@/components/ads/ads-nav", () => ({ AdsNav: () => null }));
 vi.mock("@/components/ads/launch-guide-card", () => ({ LaunchGuideCard: () => null }));
-vi.mock("@/components/ads/unlock-pack-offer", () => ({ UnlockPackNext: () => null }));
+vi.mock("@/components/ads/unlock-pack-offer", () => ({ UnlockPackNext: () => "UNLOCKED_CARD" }));
 vi.mock("@/components/analytics/pricing-beacon", () => ({ PricingBeacon: () => null }));
 vi.mock("@/components/analytics/checkout-return-tracker", () => ({ CheckoutReturnTracker: () => null }));
 vi.mock("../_components/free-ads-card", () => ({ FreeAdsCard: () => null }));
 vi.mock("../_components/self-refund-button", () => ({ SelfRefundButton: () => null }));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect:${to}`); }, useRouter: () => ({}) }));
+vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect:${to}`); }, useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
 import AdsBillingPage from "../page";
@@ -59,6 +59,9 @@ beforeEach(() => {
   process.env.STRIPE_ADS_TOPUP_30_PRICE_ID = "price_t30";
   state.ws = { ...baseWs };
   state.sync = "skipped";
+  state.stripe = null;
+  db.creditLedger.findMany.mockImplementation(async () => []);
+  db.adsEvent.findMany.mockImplementation(async () => []);
   db.adRun.findMany.mockResolvedValue([]);
 });
 afterEach(() => vi.useRealTimers());
@@ -92,8 +95,8 @@ describe("/ads/billing hierarchy for a free workspace", () => {
   });
   it("keeps the real guarantee and the no-promise line", async () => {
     const t = text(await render());
-    expect(t).toContain("within 7 days of you connecting Meta, or your first month is refunded");
-    expect(t).toContain("30-day full refund");
+    expect(t).toContain("Post Ozzy's ads for 30 days. Not happy? One click, full refund.");
+    expect(t).not.toContain("within 7 days of you connecting Meta");
     expect(t).toContain("We can't promise a number of leads or sales.");
   });
   it("credit history is folded away, not a wall at the bottom", async () => {
@@ -131,7 +134,7 @@ describe("/ads/billing for a paying customer", () => {
     const h = await render();
     const t = text(h);
     expect(t).toContain("Ozzy Ad Department");
-    expect(t).toContain("Renews 2026-12-20");
+    expect(t).toContain("Renews Dec 20");
     expect(t).toContain("Manage subscription");
     expect(h).not.toContain("data-recommended-plan");
     expect(t).not.toContain("Other plans");
@@ -177,5 +180,108 @@ describe("/ads/billing return states", () => {
     expect(t).not.toContain("Just buy the ads");
     expect(t).not.toContain("Unlock this pack");
     expect(goldButtons(h)).toBe(1);
+  });
+});
+
+const unix = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
+const stripeWith = (sub: () => Promise<unknown>) => ({ subscriptions: { retrieve: vi.fn(sub) } });
+
+describe("/ads/billing plan card: cancelled subscriptions", () => {
+  beforeEach(() => { state.ws = { ...paidWs }; });
+  it("cancel_at_period_end: 'Ends Dec 20. You keep your plan until then.' and a way to resume, never 'Renews'", async () => {
+    state.stripe = stripeWith(async () => ({ cancel_at_period_end: true, cancel_at: unix("2026-12-20T00:00:00Z"), items: { data: [{ current_period_end: unix("2026-12-20T00:00:00Z") }] } }));
+    const t = text(await render());
+    expect(t).toContain("Ends Dec 20. You keep your plan until then.");
+    expect(t).not.toContain("Renews");
+    expect(t).toContain("Changed your mind? Tap Manage subscription to keep your plan.");
+  });
+  it("not cancelling: still 'Renews Dec 20'", async () => {
+    state.stripe = stripeWith(async () => ({ cancel_at_period_end: false, cancel_at: null, items: { data: [{ current_period_end: unix("2026-12-20T00:00:00Z") }] } }));
+    expect(text(await render())).toContain("Renews Dec 20");
+  });
+  it("Stripe unreachable: fails soft to today's text", async () => {
+    state.stripe = stripeWith(async () => { throw new Error("network"); });
+    const t = text(await render());
+    expect(t).toContain("Renews Dec 20");
+    expect(t).toContain("Manage subscription");
+  });
+  it("after it ended: 'Canceled on Dec 20.' (no plan card pretending to renew)", async () => {
+    state.ws = { ...paidWs, subscriptionStatus: "canceled", canceledAt: new Date("2026-12-20T00:00:00Z") };
+    const t = text(await render());
+    expect(t).toContain("Canceled on Dec 20.");
+    expect(t).not.toContain("Renews");
+  });
+});
+
+describe("/ads/billing plan card: people who paid once do not look unpaid", () => {
+  const ledgerFor = (rows: Record<string, unknown>[]) => db.creditLedger.findMany.mockImplementation(async (a?: unknown) => {
+    const reason = (a as { where?: { reason?: unknown } } | undefined)?.where?.reason as { in?: string[] } | string | undefined;
+    return typeof reason === "object" && reason?.in ? [] : rows;
+  });
+  it("$9 unlock: 'Pack unlocked', not 'Free plan'", async () => {
+    ledgerFor([{ id: "l1", note: "unlock_pack", delta: 3, balanceAfter: 13, reason: "topup", stripeRef: "checkout:cs_1", createdAt: new Date("2026-12-01T00:00:00Z") }]);
+    const t = text(await render());
+    expect(t).toContain("Pack unlocked");
+    expect(t).not.toContain("Free plan");
+    expect(t).not.toContain("Pick a plan below to make more ads and videos.");
+  });
+  it("$19 editor pass: 'Editor pass until <date>' from the ledger", async () => {
+    ledgerFor([{ id: "l2", note: "editor_pass", delta: 0, balanceAfter: 10, reason: "topup", stripeRef: "checkout:cs_2", createdAt: new Date("2026-12-01T00:00:00Z") }]);
+    const t = text(await render());
+    expect(t).toContain("Editor pass until Dec 31.");
+    expect(t).not.toContain("Free plan");
+  });
+  it("nothing bought: still the free plan", async () => {
+    expect(text(await render())).toContain("Free plan");
+  });
+});
+
+describe("/ads/billing payments", () => {
+  it("shows the dollar amount from the stored payment and a Receipt link, above the credit history", async () => {
+    db.adsEvent.findMany.mockResolvedValue([{ name: "purchased", createdAt: new Date("2026-12-01T00:00:00Z"), props: { checkoutSessionId: "cs_live_abc123", kind: "topup", key: "unlock_pack", amountCents: 900, currency: "usd" } }]);
+    const h = await render();
+    const t = text(h);
+    expect(t).toContain("Payments");
+    expect(t).toContain("Unlock this pack");
+    expect(t).toContain("$9");
+    expect(h).toContain('href="/api/ads-billing/receipt?session=cs_live_abc123"');
+    expect(h.indexOf('data-section="payments"')).toBeLessThan(h.indexOf('data-section="credit-history"'));
+  });
+  it("no payments: no payments section", async () => {
+    expect(await render()).not.toContain('data-section="payments"');
+  });
+  it("purchases are not pushed off by per-ad rows: money rows and per-ad rows are read separately", async () => {
+    await render();
+    const wheres = db.creditLedger.findMany.mock.calls.map((c) => JSON.stringify((c[0] as { where: unknown }).where));
+    expect(wheres.some((w) => w.includes('"notIn":["reserve","release"]'))).toBe(true);
+  });
+});
+
+describe("/ads/billing questions", () => {
+  it("has a 'Write to us' mailto with the support address", async () => {
+    const h = await render();
+    expect(h).toContain('href="mailto:hello@getkomendly.com"');
+    expect(text(h)).toContain("Questions? Write to us");
+  });
+});
+
+describe("/ads/billing: the 'unlocked' card is true", () => {
+  it("?bought=unlock_pack with no confirmed payment: no 'unlocked' card, a self-refreshing notice instead", async () => {
+    state.sync = "unpaid";
+    const t = text(await render({ checkout: "success", bought: "unlock_pack", session_id: "cs_test_123456789012345678901234" }));
+    expect(t).not.toContain("UNLOCKED_CARD");
+    expect(t).toContain("Stripe is still confirming your payment.");
+    expect(t).toContain("This page updates by itself.");
+  });
+  it("?bought=unlock_pack typed by hand (nothing to confirm): no unlocked card", async () => {
+    expect(text(await render({ checkout: "success", bought: "unlock_pack" }))).not.toContain("UNLOCKED_CARD");
+  });
+  it("paid and on the account: the card shows", async () => {
+    state.sync = "fulfilled";
+    db.creditLedger.findMany.mockImplementation(async (a?: unknown) => {
+      const reason = (a as { where?: { reason?: unknown } } | undefined)?.where?.reason as { in?: string[] } | string | undefined;
+      return typeof reason === "object" && reason?.in ? [] : [{ id: "l1", note: "unlock_pack", delta: 3, balanceAfter: 13, reason: "topup", stripeRef: "checkout:cs_1", createdAt: new Date("2026-12-02T00:00:00Z") }];
+    });
+    expect(text(await render({ checkout: "success", bought: "unlock_pack", session_id: "cs_test_123456789012345678901234" }))).toContain("UNLOCKED_CARD");
   });
 });

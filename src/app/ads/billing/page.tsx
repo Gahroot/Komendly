@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getCurrentUser } from "@/lib/auth";
-import { AUTOPILOT_ON_SALE, AUTOPILOT_STACK, ADS_PLANS, ADS_TOPUPS, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerCouponId, offerFirstPaymentCents, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, annualPriceIdFor, getPlan, priceIdFor, UNLOCK_PACK, unlockPackCouponId, planDisplayName, type AdsPlanTier } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, AUTOPILOT_ON_SALE, AUTOPILOT_STACK, ADS_PLANS, ADS_TOPUPS, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerCouponId, offerFirstPaymentCents, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, annualPriceIdFor, getPlan, priceIdFor, UNLOCK_PACK, unlockPackCouponId, planDisplayName, type AdsPlanTier } from "@/lib/ads/billing-config";
 import { UsageBar } from "@/components/ads/usage-bar";
 import { canBuyUnlimitedWeek, EDITOR_PASS_REFUNDED_NOTE, UNLIMITED_WEEK, UNLIMITED_WEEK_LINE, unlimitedPassActive, usageMeter } from "@/lib/ads/billing-config";
 import { EDIT_PASS_NOTE } from "@/lib/ads/edit-contract";
@@ -21,7 +21,7 @@ import { isBillingConfigured } from "@/lib/ads/billing-stripe";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { prisma } from "@/lib/prisma";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
-import { AUTOPILOT_GUARANTEE_LINE, checkoutTerms, NO_GUARANTEE_LINE } from "@/lib/ads/public-offer";
+import { checkoutTerms, NO_GUARANTEE_LINE } from "@/lib/ads/public-offer";
 import { expiringCredits } from "@/lib/ads/referrals";
 import { activeBoosts } from "@/lib/ads/subsuccess/boost-server";
 import { BOOST_NOTE } from "@/lib/ads/subsuccess/boost";
@@ -43,6 +43,10 @@ import { trackAdsEvent } from "@/lib/ads/events";
 import { getSelfRefundEligibility } from "@/lib/ads/self-refund";
 import { LaunchGuideCard } from "@/components/ads/launch-guide-card";
 import { SelfRefundButton } from "./_components/self-refund-button";
+import { CheckoutPendingRefresh } from "@/components/ads/checkout-pending-refresh";
+import { planCardView, shortDate } from "@/lib/ads/billing-view";
+import { loadLiveSubscription, loadPayments, loadPurchaseState } from "@/lib/ads/billing-view-server";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 
 export const metadata: Metadata = { title: { absolute: "Plan & billing" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -73,12 +77,24 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const sync = checkout === "success" ? await syncAdsCheckout(session_id, ws.id) : null;
   if (sync === "fulfilled") ws = await getOrCreateWorkspace(user);
   const returnState = sync ? checkoutReturnState(sync) : null;
-  const ledger = await prisma.creditLedger.findMany({ where: { workspaceId: ws.id }, orderBy: { createdAt: "desc" }, take: 50 });
+  // Credit history: money rows (packs, plans, refunds, bonuses) are read apart from the per-ad rows, so a busy month of ads can't push a purchase off the list.
+  const perAd: ("reserve" | "release")[] = ["reserve", "release"];
+  const [moneyRows, adRows] = await Promise.all([
+    prisma.creditLedger.findMany({ where: { workspaceId: ws.id, reason: { notIn: perAd } }, orderBy: { createdAt: "desc" }, take: 50 }),
+    prisma.creditLedger.findMany({ where: { workspaceId: ws.id, reason: { in: perAd } }, orderBy: { createdAt: "desc" }, take: 30 }),
+  ]);
+  const ledger = [...moneyRows, ...adRows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const payments = await loadPayments(ws.id);
+  const purchases = await loadPurchaseState(ws.id, now);
+  const paidByRef = new Map(payments.flatMap((p) => (p.ledgerRef ? [[p.ledgerRef, p.amountCents] as const] : [])));
   const expiring = await expiringCredits(ws.id, ws.creditBalance);
   const boosts = await activeBoosts(ws.id, now);
   const configured = isBillingConfigured();
   const paid = isPaidWorkspace(ws);
   const plan = getPlan(ws.adsPlan);
+  // The card reads the subscription from Stripe (cancel_at_period_end is not stored); if Stripe is slow or down it shows the stored text.
+  const live = paid && ws.stripeSubscriptionId ? await loadLiveSubscription(ws.stripeSubscriptionId) : null;
+  const card = planCardView({ paid, planName: plan ? planDisplayName(plan) : null, subscriptionStatus: ws.subscriptionStatus, currentPeriodEnd: ws.currentPeriodEnd, canceledAt: ws.canceledAt, trialUsedAt: ws.trialUsedAt, live, now, ...purchases });
   const launchOpen = !paid && !ws.suspendedAt && isStudioLaunchOfferOpen(ws.studioOfferReadyAt, now);
   if (launchOpen && offer === STUDIO_LAUNCH_OFFER.key && !checkout) await trackAdsEvent("studio_offer_viewed", { workspaceId: ws.id, userId: user.id, props: { offer: STUDIO_LAUNCH_OFFER.key } });
   const launchEndsAt = ws.studioOfferReadyAt ? new Date(ws.studioOfferReadyAt.getTime() + STUDIO_LAUNCH_OFFER.windowHours * 3_600_000) : null;
@@ -100,7 +116,8 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const passOn = unlimitedPassActive(ws, now);
   const passBuyable = canBuyUnlimitedWeek(ws) && Boolean(priceIdFor(UNLIMITED_WEEK));
   const refund = paid ? await getSelfRefundEligibility(ws, user, now) : null;
-  const unlockNext = checkout === "success" && bought === UNLOCK_PACK.key && !paid && !ws.suspendedAt;
+  // "Your pack is unlocked" only once Stripe confirmed the payment AND the unlock is on the account (not from ?bought= alone).
+  const unlockNext = checkout === "success" && bought === UNLOCK_PACK.key && !paid && !ws.suspendedAt && returnState === "paid" && purchases.unlockedPack;
   const autoKey = autoCheckoutPlan({ plan: pickedPlan, paid, checkout, suspended: Boolean(ws.suspendedAt), configured });
   const autoPlan = autoKey ? getPlan(autoKey) : null;
   const autoReady = autoPlan && (yearly ? annualPriceIdFor(autoPlan) : priceIdFor(autoPlan)) ? autoPlan : null;
@@ -140,7 +157,9 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
             {!unlockNext && <Button asChild><Link href="/ads/app">{nextAdsLabel}</Link></Button>}
           </div>
         )}
-        {returnState && returnState !== "paid" && <Notice tone={returnState === "failed" ? "warn" : "muted"}>{checkoutReturnMessage(returnState, false, bought)}</Notice>}
+        {returnState && returnState !== "paid" && (sync === "unpaid" || sync === "failed"
+          ? <CheckoutPendingRefresh message={checkoutReturnMessage(returnState, false, bought)} />
+          : <Notice tone={returnState === "failed" ? "warn" : "muted"}>{checkoutReturnMessage(returnState, false, bought)}</Notice>)}
         {joined && <LaunchGuideCard defaultOpen />}
         {ws.subscriptionStatus === "past_due" && ws.stripeCustomerId && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 p-4 text-sm">
@@ -152,17 +171,17 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
         {returnState === "paid" && !unlockNext && <FreeAdsCard block={freeAdsBlock({ referralCode: await ensureReferralCode(ws, user).catch(() => null), paid: true })} />}
         {checkout === "canceled" && !paid && <Notice tone="muted">Checkout canceled. Nothing was charged. Your plan is below whenever you&apos;re ready.</Notice>}
         {!configured && <Notice tone="warn">Billing isn&apos;t configured yet, so plans can&apos;t be bought right now. Your free ads still work.</Notice>}
-        {ws.suspendedAt && <Notice tone="warn">This workspace is suspended. Contact support.</Notice>}
+        {ws.suspendedAt && <Notice tone="warn">This workspace is suspended. <a className="underline underline-offset-4" href={SUPPORT_MAILTO}>Write to us at {SUPPORT_EMAIL}</a>.</Notice>}
         {offer === STUDIO_LAUNCH_OFFER.key && !launchOpen && <Notice tone="muted">{paid ? "You're already on a plan, so the Studio launch offer doesn't apply." : "The Studio launch offer has ended. The plans below are still here, with the same 30-day guarantee."}</Notice>}
 
         <Card data-section="current-plan">
           <CardHeader className="pb-2">
             <CardDescription>Your plan</CardDescription>
             <CardTitle className="flex flex-wrap items-center gap-2 text-2xl">
-              {plan ? planDisplayName(plan) : "Free plan"}
-              <Badge variant={paid ? "default" : "secondary"}>{paid ? (ws.subscriptionStatus === "past_due" ? "payment due" : ws.subscriptionStatus) : ws.trialUsedAt ? "free ads used" : "free ads"}</Badge>
+              {card.title}
+              <Badge variant={paid || card.badge === "paid" ? "default" : "secondary"}>{card.badge}</Badge>
             </CardTitle>
-            <p className="text-sm text-muted-foreground">{paid && ws.currentPeriodEnd ? `Renews ${formatDate(ws.currentPeriodEnd).slice(0, 10)}` : paid ? "Your plan is active." : "Pick a plan below to make more ads and videos."}</p>
+            <p className="text-sm text-muted-foreground">{card.line}</p>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <div>
@@ -175,7 +194,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
             {canManage && (
               <div className="space-y-1 pt-1">
                 <BillingActionButton endpoint="/api/ads-billing/portal" label="Manage subscription" variant={paid ? "default" : "outline"} />
-                <p className="text-center text-xs text-muted-foreground">Change your card, see invoices or cancel.</p>
+                <p className="text-center text-xs text-muted-foreground">{card.endingSoon ? "Changed your mind? Tap Manage subscription to keep your plan. You can also change your card or see invoices." : "Change your card, see invoices or cancel."}</p>
               </div>
             )}
             {refund?.ok && <SelfRefundButton amountLabel={formatCents(refund.amountCents)} endsLabel={formatDate(refund.endsAt).slice(0, 10)} />}
@@ -273,6 +292,27 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
           ))}
         </section>
 
+        {payments.length > 0 && (
+          <section className="space-y-2" aria-label="Payments" data-section="payments">
+            <h2 className="text-xl font-semibold">Payments</h2>
+            <div className="rounded-xl border border-border bg-card px-4 pb-2">
+              <Table>
+                <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>What</TableHead><TableHead className="text-right">Paid</TableHead><TableHead className="text-right">Receipt</TableHead></TableRow></TableHeader>
+                <TableBody>
+                  {payments.map((p) => (
+                    <TableRow key={`${p.at.toISOString()}-${p.ledgerRef ?? p.label}`}>
+                      <TableCell className="text-muted-foreground">{shortDate(p.at, now)}</TableCell>
+                      <TableCell>{p.label}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatCents(p.amountCents)}</TableCell>
+                      <TableCell className="text-right">{p.receiptHref ? <a className="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href={p.receiptHref} target="_blank" rel="noopener">Receipt</a> : null}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </section>
+        )}
+
         <details className="group rounded-xl border border-border bg-card" data-section="credit-history">
           <summary className="flex min-h-11 cursor-pointer items-center px-4 text-lg font-semibold">Credit history</summary>
           <div className="px-4 pb-4">
@@ -282,7 +322,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
                 {ledger.map((l) => (
                   <TableRow key={l.id}>
                     <TableCell className="text-muted-foreground">{formatDate(l.createdAt)}</TableCell>
-                    <TableCell>{l.reason === "topup" && l.note === EDIT_PASS_NOTE ? "Ad editor pass" : l.reason === "refund" && l.note === EDITOR_PASS_REFUNDED_NOTE ? "Ad editor pass refunded" : l.reason === "offer_bonus" && l.note === PROOF_REWARD_NOTE ? "Thank-you for your feedback" : l.reason === "offer_bonus" && l.note?.startsWith(BOOST_NOTE) ? "Bonus boost (expires)" : l.reason === "expire" && l.note?.startsWith(BOOST_NOTE) ? "Unused bonus boost expired" : REASON_LABELS[l.reason] ?? l.reason}</TableCell>
+                    <TableCell>{l.reason === "topup" && l.note === EDIT_PASS_NOTE ? "Ad editor pass" : l.reason === "refund" && l.note === EDITOR_PASS_REFUNDED_NOTE ? "Ad editor pass refunded" : l.reason === "offer_bonus" && l.note === PROOF_REWARD_NOTE ? "Thank-you for your feedback" : l.reason === "offer_bonus" && l.note?.startsWith(BOOST_NOTE) ? "Bonus boost (expires)" : l.reason === "expire" && l.note?.startsWith(BOOST_NOTE) ? "Unused bonus boost expired" : REASON_LABELS[l.reason] ?? l.reason}{l.stripeRef && paidByRef.has(l.stripeRef) ? <span className="block text-xs text-muted-foreground">{formatCents(paidByRef.get(l.stripeRef)!)} paid</span> : null}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.delta > 0 ? `+${l.delta}` : l.delta}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.balanceAfter}</TableCell>
                   </TableRow>
@@ -292,6 +332,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
             </Table>
           </div>
         </details>
+        <p className="text-center text-sm text-muted-foreground">Questions? <a className="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href={SUPPORT_MAILTO}>Write to us</a> at {SUPPORT_EMAIL}.</p>
       </main>
     </div>
   );
@@ -327,7 +368,7 @@ function RecommendedPlan({ plan, yearly, item, now, disabled }: { plan: AdsPlanT
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <ul className="space-y-2">{DEPT_GETS.slice(0, 4).map((g) => <li key={g} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" />{g}</li>)}</ul>
-        <p className="flex gap-2 border-t border-border pt-3 text-muted-foreground"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />{AUTOPILOT_GUARANTEE_LINE}</p>
+        <p className="flex gap-2 border-t border-border pt-3 text-muted-foreground"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />{ADS_GUARANTEE}</p>
       </CardContent>
       <CardFooter className="flex-col items-stretch gap-2">
         {item ? (

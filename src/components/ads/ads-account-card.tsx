@@ -7,6 +7,7 @@ import { UsageBar } from "@/components/ads/usage-bar";
 import { usageMeter } from "@/lib/ads/billing-config";
 import { freeTrialAdsFor, REFERRED_FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { planLabel } from "@/lib/ads/home-model";
+import { accountPlanChip } from "@/lib/ads/billing-view";
 import type { WorkspaceView } from "@/lib/ads/run-types";
 
 /** The credit balance in one place: used by the home row and the account menu (same numbers, same words). */
@@ -40,7 +41,7 @@ export function AdsAccountCard() {
         <CreditsReadout data={data} />
         {!data.isPaid && data.trialAvailable && <p className="mt-1 text-sm text-muted-foreground">Your free pack is ready: {freeTrialAdsFor(data.trialStatic >= REFERRED_FREE_TRIAL_ADS)} free ads for one website.</p>}
       </div>
-      <span className="shrink-0 rounded-full border px-2.5 py-1 text-xs text-muted-foreground">{planLabel(data.plan, data.isPaid)}</span>
+      <span className="shrink-0 rounded-full border px-2.5 py-1 text-xs text-muted-foreground">{accountPlanChip({ planLabel: planLabel(data.plan, data.isPaid), isPaid: data.isPaid, packUnlocked: data.packUnlocked, editPassUntil: data.editPassUntil })}</span>
     </section>
   );
 }

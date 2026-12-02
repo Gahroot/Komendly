@@ -13,7 +13,8 @@ import { useOzzyRunSync } from "@/hooks/useOzzyRunSync";
 import { RunCompanion } from "./run-companion";
 import { currentProgressStep } from "@/lib/ads/run-progress-copy";
 import { parsePackReturn, RETURN_PARAMS } from "@/lib/ads/pack-return";
-import type { CheckoutReturnState } from "@/lib/ads/plan-checkout";
+import { checkoutReturnMessage, type CheckoutReturnState } from "@/lib/ads/plan-checkout";
+import { CheckoutPendingRefresh } from "./checkout-pending-refresh";
 import { PackReturnBanner } from "./pack-return-banner";
 import { RunRetryForm } from "./run-retry-form";
 import type { RunView } from "@/lib/ads/run-types";
@@ -99,6 +100,10 @@ export function RunScreen({ initial, unlockCredit = false, returnState }: { init
   }, [landing]);
   // The $9 unlock lands back here with ?bought=unlock_pack.
   const justUnlocked = new URLSearchParams(query).get("bought") === "unlock_pack";
+  // "Your pack is unlocked" only when it really is: Stripe confirmed the payment on this load and no ad is still locked.
+  // Otherwise a plain "still confirming" notice that re-checks by itself (never the thank-you beside blurred ads).
+  const unlockPending = justUnlocked && returnState !== undefined && returnState !== "paid";
+  const unlockConfirmed = justUnlocked && !unlockPending && !run.ads.some((a) => a.locked);
   // Back from buying the editor pass for one ad: open that ad's editor straight away (it is unlocked by now: this page synced the checkout).
   const qs = new URLSearchParams(query);
   const openEditAdId = qs.get("bought") === "editor_pass" ? qs.get("ad") : null;
@@ -189,13 +194,14 @@ export function RunScreen({ initial, unlockCredit = false, returnState }: { init
           </div>
           {drawing && <div className="w-full sm:max-w-md"><RunCompanion /></div>}
         </div>
+        {unlockPending && returnState && <CheckoutPendingRefresh message={checkoutReturnMessage(returnState, false, "unlock_pack")} onTick={refresh} />}
         {packReturn && !returnClosed && <PackReturnBanner ret={packReturn} state={returnState} onClose={() => setReturnClosed(true)} />}
         <div id="pack-ads" className="scroll-mt-4">{body}</div>
         {done && readyMain > 0 && <LaunchGuideCard runId={run.id} ready={readyMain} defaultOpen={false} />}
         {bfcm && <BfcmOffer state={bfcm} placement="bfcm_run" />}
         {offerReady && stage === "autopilot" && <AutopilotOfferCard runId={run.id} spotsLeft={offer.spotsLeft} launch={Boolean(offer.autopilotLaunch)} onDecline={declineAutopilot} />}
         {showEarlyOffer && <OfferNudge runId={run.id} ready={readyMain} bonus={run.bonus ?? null} remainingMs={offer.remainingMs} onDismiss={dismissNudge} valueLine={valueLine} />}
-        {offerReady && done && trialUnpaid && justUnlocked && <UnlockPackNext couponReady={unlockCredit} adsLink={false} runId={run.id} />}
+        {offerReady && done && trialUnpaid && unlockConfirmed && <UnlockPackNext couponReady={unlockCredit} adsLink={false} runId={run.id} />}
         {offerReady && oneOffer && <PlansLink runId={run.id} />}
         {!offer.open && apLaunchCard}
         {plansOn && <TrialUpsell runId={run.id} bonus={run.bonus ?? null} offerOpen={offer.open} remainingMs={offer.remainingMs} onDecline={dismissLaunch} valueLine={valueLine} />}

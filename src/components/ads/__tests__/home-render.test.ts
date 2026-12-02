@@ -113,6 +113,14 @@ describe("account menu", () => {
     expect(out).toContain("credits");
     expect(out).toContain("Free plan");
   });
+  it("a $9 or $19 buyer is not 'Free plan': the menu says what they bought", () => {
+    const unlocked = renderToStaticMarkup(createElement(AccountSummary, { email: "a@b.co", data: me({ packUnlocked: true }) }));
+    expect(unlocked).toContain("Pack unlocked");
+    expect(unlocked).not.toContain("Free plan");
+    expect(renderToStaticMarkup(createElement(AccountSummary, { email: "a@b.co", data: me({ editPassUntil: "2026-12-20T00:00:00.000Z" }) }))).toMatch(/Editor pass until Dec 20/);
+    hooks.me.data = me({ packUnlocked: true });
+    expect(renderToStaticMarkup(createElement(AdsAccountCard))).toContain("Pack unlocked");
+  });
   it("shows the real 'Unlimited until' line in the menu too", () => {
     const out = renderToStaticMarkup(createElement(AccountSummary, { email: "a@b.co", data: me({ unlimitedUntil: "2026-12-08T12:00:00.000Z" }) }));
     expect(out).toMatch(/Unlimited until/);

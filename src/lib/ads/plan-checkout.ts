@@ -25,7 +25,8 @@ export function signedOutBillingRedirect(plan: string | undefined, yearly: boole
 /**
  * Stripe success/cancel URLs for every ads Checkout (main route and the recovery-email resume route).
  * Success: hiring Ozzy's team (Growth Autopilot / Agency) lands on the team page, the $9 unlock on the pack it unlocked,
- * everything else (Ad Department too) on billing. Cancel: billing with `declined=<key>` so it can show the open offer.
+ * everything else (Ad Department too) on billing. Cancel: the $9 unlock and the editor pass go back to the pack/ad they came
+ * from; everything else to billing with `declined=<key>` so it can show the open offer.
  */
 export function checkoutReturnUrls(i: { base: string; kind: string; key: string; offerPlan?: string | null; unlockRunId?: string | null; freeMonth?: boolean; editReturn?: { runId: string; adId?: string | null } | null }): { success_url: string; cancel_url: string } {
   const unlock = i.kind === "topup" && i.key === UNLOCK_PACK.key;
@@ -39,7 +40,8 @@ export function checkoutReturnUrls(i: { base: string; kind: string; key: string;
   const path = hiresTeam(i.kind, i.kind === "offer" ? i.offerPlan : i.key) ? "/ads/team" : unlock && i.unlockRunId ? `/ads/runs/${i.unlockRunId}` : "/ads/billing";
   return {
     success_url: `${i.base}${path}?checkout=success${unlock ? `&bought=${UNLOCK_PACK.key}` : editPass ? `&bought=${EDITOR_PASS.key}` : ""}&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${i.base}/ads/billing?checkout=canceled${i.kind === "topup" || i.freeMonth ? "" : `&declined=${encodeURIComponent(i.key)}`}`,
+    // The $9 unlock: a cancel goes back to the pack (the pack page says "No payment was made"), never to the $97/$197 plans.
+    cancel_url: unlock && i.unlockRunId ? `${i.base}/ads/runs/${i.unlockRunId}?checkout=canceled` : `${i.base}/ads/billing?checkout=canceled${i.kind === "topup" || i.freeMonth ? "" : `&declined=${encodeURIComponent(i.key)}`}`,
   };
 }
 
@@ -48,9 +50,19 @@ export function savedCardOptions() {
   return { saved_payment_method_options: { allow_redisplay_filters: ["always" as const, "limited" as const, "unspecified" as const] } };
 }
 
+/** Where "See your free ads first" goes: the ads home (signed in), or sign-up that lands there. Never the video chat. */
+export function freeAdsHref(signedIn: boolean): string {
+  return signedIn ? "/ads/app" : `/ads/signup?next=${encodeURIComponent("/ads/app")}`;
+}
+
 /** One-time payments save the card on the customer (subscriptions save it anyway). */
 export function oneTimePaymentIntentData<M extends Record<string, string>>(metadata: M) {
   return { metadata, setup_future_usage: "off_session" as const };
+}
+
+/** One-time (payment-mode) Checkouts also make a Stripe invoice, so $9/$19 buyers get a receipt. Same metadata (product "ads") so webhooks route it. */
+export function oneTimeInvoiceCreation<M extends Record<string, string>>(metadata: M) {
+  return { invoice_creation: { enabled: true, invoice_data: { metadata } } };
 }
 
 /** "$97 today, then $197/month, renews monthly. ..." from config. `planPriceCents` = the price the coupon rides on. */

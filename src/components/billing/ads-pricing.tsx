@@ -5,13 +5,13 @@
 // Growth Autopilot (done for you) is paused for new buyers (AUTOPILOT_ON_SALE) and is not advertised here.
 import Link from "next/link";
 import { Check, Lock, ShieldCheck } from "lucide-react";
-import { ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, getPlan, LAUNCH_QUARTER, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, getPlan, LAUNCH_QUARTER, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
 import { formatCents } from "@/lib/ads/billing-format";
 import { BFCM_DEADLINE_LINE } from "@/lib/ads/bfcm";
 import { ProofCard } from "@/components/proof/proof-card";
 import { DEPT_GETS, planOneLine, SECURE_PAYMENT_LINE } from "@/lib/ads/pricing-copy";
 import { launchOfferTerms, type FirstMonthView } from "@/lib/ads/plan-checkout";
-import { AUTOPILOT_GUARANTEE_LINE, checkoutTerms, DIY_PLAN, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { checkoutTerms, DIY_PLAN, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { STUDIO_PRICE } from "@/lib/studio/contracts";
 import { cn } from "@/lib/utils";
 
@@ -110,7 +110,7 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
         <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground"><Lock aria-hidden className="size-3.5 shrink-0" />{SECURE_PAYMENT_LINE}</p>
         {!onPlan && firstMonth.state !== "open" ? <p className="mt-3 text-center text-sm"><Link href={freeHref} data-pricing-plan="free" className="inline-flex min-h-11 items-center text-[var(--studio-gold)] underline underline-offset-4">Not sure yet? See your {PUBLIC_OFFER.freeAds} free ads first</Link></p> : null}
 
-        <p className="mt-4 flex gap-2 border-t border-border pt-4 text-sm"><ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" />{AUTOPILOT_GUARANTEE_LINE}</p>
+        <p className="mt-4 flex gap-2 border-t border-border pt-4 text-sm"><ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" />{ADS_GUARANTEE}</p>
       </section>
 
       <section aria-labelledby="gets-h" className="mt-10">

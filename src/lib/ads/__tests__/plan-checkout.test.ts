@@ -26,7 +26,7 @@ describe("plan checkout handoff", () => {
 });
 
 import { AUTOPILOT_LAUNCH, LAUNCH_QUARTER } from "../billing-config";
-import { billingLaunchOffers, checkoutReturnMessage, checkoutReturnState, checkoutReturnUrls, joinedRunHref, launchOfferTerms, oneTimePaymentIntentData, savedCardOptions } from "../plan-checkout";
+import { billingLaunchOffers, freeAdsHref, oneTimeInvoiceCreation, checkoutReturnMessage, checkoutReturnState, checkoutReturnUrls, joinedRunHref, launchOfferTerms, oneTimePaymentIntentData, savedCardOptions } from "../plan-checkout";
 
 describe("shared checkout return URLs (main route + recovery resume)", () => {
   const base = "https://www.komendly.com";
@@ -39,7 +39,7 @@ describe("shared checkout return URLs (main route + recovery resume)", () => {
     expect(checkoutReturnUrls({ base, kind: "offer", key: "autopilot_launch", offerPlan: "autopilot" }).success_url).toContain("/ads/team?checkout=success");
     const unlock = checkoutReturnUrls({ base, kind: "topup", key: "unlock_pack", unlockRunId: "run_1" });
     expect(unlock.success_url).toBe(`${base}/ads/runs/run_1?checkout=success&bought=unlock_pack&session_id={CHECKOUT_SESSION_ID}`);
-    expect(unlock.cancel_url).toBe(`${base}/ads/billing?checkout=canceled`);
+    expect(unlock.cancel_url).toBe(`${base}/ads/runs/run_1?checkout=canceled`);
     expect(checkoutReturnUrls({ base, kind: "free_month", key: "starter", freeMonth: true }).cancel_url).not.toContain("declined");
   });
   it("saved-card options are the same everywhere", () => {
@@ -91,5 +91,49 @@ describe("checkout return notice", () => {
     expect(joinedRunHref({ id: "r1", createdAt: new Date("2026-11-29T10:05:00Z") }, since)).toBe("/ads/runs/r1");
     expect(joinedRunHref({ id: "r0", createdAt: new Date("2026-11-20T10:00:00Z") }, since)).toBe("/ads/app");
     expect(joinedRunHref(null, since)).toBe("/ads/app");
+  });
+});
+
+describe("cancel returns to where the buyer was (RF-008)", () => {
+  const base = "https://www.komendly.com";
+  it("$9 unlock: back to the pack, not the $97/$197 plans", () => {
+    expect(checkoutReturnUrls({ base, kind: "topup", key: "unlock_pack", unlockRunId: "run_1" }).cancel_url).toBe(`${base}/ads/runs/run_1?checkout=canceled`);
+  });
+  it("$9 unlock with no pack found: billing, as before", () => {
+    expect(checkoutReturnUrls({ base, kind: "topup", key: "unlock_pack", unlockRunId: null }).cancel_url).toBe(`${base}/ads/billing?checkout=canceled`);
+  });
+  it("editor pass bought from an ad: back to that ad's pack; plans still cancel to billing with declined", () => {
+    expect(checkoutReturnUrls({ base, kind: "topup", key: "editor_pass", editReturn: { runId: "run_2", adId: "ad_3" } }).cancel_url).toBe(`${base}/ads/runs/run_2?checkout=canceled&ad=ad_3`);
+    expect(checkoutReturnUrls({ base, kind: "plan", key: "starter" }).cancel_url).toBe(`${base}/ads/billing?checkout=canceled&declined=starter`);
+  });
+  it("the pack page says 'No payment was made' for that return", async () => {
+    const { parsePackReturn, CANCELED_LINE } = await import("../pack-return");
+    expect(parsePackReturn("?checkout=canceled")).toEqual({ type: "canceled" });
+    expect(CANCELED_LINE).toBe("No payment was made. Your ads are still here.");
+  });
+});
+
+describe("free ads link (RF-007)", () => {
+  it("signed in: the ads home; signed out: sign-up that lands on the ads home; never the video chat", () => {
+    expect(freeAdsHref(true)).toBe("/ads/app");
+    expect(freeAdsHref(false)).toBe("/ads/signup?next=%2Fads%2Fapp");
+    expect(freeAdsHref(true) + freeAdsHref(false)).not.toContain("studio");
+  });
+});
+
+describe("one-time receipts (RF-013)", () => {
+  it("payment-mode checkouts make a Stripe invoice that carries the ads metadata", () => {
+    expect(oneTimeInvoiceCreation({ product: "ads" })).toEqual({ invoice_creation: { enabled: true, invoice_data: { metadata: { product: "ads" } } } });
+  });
+});
+
+describe("both pricing pages use the free-ads link (RF-007)", () => {
+  it("no 'free ads' link points at the video chat", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["src/app/ads/pricing/page.tsx", "src/app/pricing/_components/public-pricing.tsx"]) {
+      const code = readFileSync(f, "utf8");
+      expect(code).toContain("freeHref={freeAdsHref(");
+      expect(code).not.toMatch(/freeHref=\{[^}]*studio/);
+    }
   });
 });
