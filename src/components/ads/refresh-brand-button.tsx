@@ -135,11 +135,13 @@ export function useBrandRefresh({ brandId, checkOnMount = false, onUpdated }: { 
     return () => { live = false; };
   }, [brandId, checkOnMount, follow]);
 
-  // One key per ask, so an old answer is never mistaken for the new one.
+  // One key per ask, so an old answer is never mistaken for the new one. The interval is fixed while we follow (the key goes null
+  // the moment we stop): a function of the latest answer would never start, because this hook does not read `data`, so SWR would not
+  // re-render when the first answer arrives and its polling effect would keep the "no answer yet" interval of 0.
   useSWR<BrandRefreshView>(polling ? ["brand-refresh", brandId, attempt] : null, () => adsFetcher<BrandRefreshView>(refreshUrl(brandId)), {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
-    refreshInterval: (d) => (d?.state === "pending" ? REFRESH_POLL_MS : 0),
+    refreshInterval: REFRESH_POLL_MS,
     onSuccess: (view) => {
       if (view.state !== "pending") finish(view);
     },
