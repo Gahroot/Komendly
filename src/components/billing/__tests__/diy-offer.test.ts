@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { DiyOffer, FIRST_MONTH_CONDITION, type DiyOfferProps } from "../diy-offer";
 import { LAUNCH_QUARTER } from "@/lib/ads/billing-config";
 import { DEPT_GETS } from "@/lib/ads/pricing-copy";
-import { AUTOPILOT_GUARANTEE_LINE, NO_GUARANTEE_LINE } from "@/lib/ads/public-offer";
+import { NO_GUARANTEE_LINE } from "@/lib/ads/public-offer";
 import { ADS_GUARANTEE } from "@/lib/ads/billing-config";
 
 const base: DiyOfferProps = { startHref: "/ads/signup?next=%2Fads%2Fbilling%3Fplan%3Dad_department", freeHref: "/#studio-url" };
