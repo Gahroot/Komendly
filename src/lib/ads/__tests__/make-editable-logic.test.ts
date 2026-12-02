@@ -6,7 +6,7 @@ describe("copy", () => {
   it("says what the brief says, in everyday words", () => {
     expect(CARD_COPY.title).toBe("Make this ad editable");
     expect(CARD_COPY.button).toBe("Make it editable");
-    expect(CARD_COPY.blurb).toBe("Ozzy will clean the words off this picture and put them back as text you can change. Takes about a minute. You can undo it.");
+    expect(CARD_COPY.blurb).toBe("Ozzy will clean the words off this picture and put them back as text you can change. You can undo it.");
     expect(CARD_COPY.working).toBe("Ozzy is working on it...");
     expect(CARD_COPY.slow).toBe("Still working. You can close this and come back.");
     for (const t of Object.values(CARD_COPY)) expect(t).not.toMatch(/plate|layer|render|unlimited|guarantee/i);

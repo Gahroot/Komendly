@@ -6,7 +6,7 @@ import { Loader2 } from "lucide-react";
 import { AuthCard } from "@/components/testimonials/auth-card";
 import { TextField } from "@/components/hub/auth-fields";
 import { AdsApiError, postJson } from "@/lib/ads/run-client";
-import { PROOF_LIMITS, PROOF_REWARD, PROOF_REWARD_LINE, PROOF_REWARD_LINE_FEEDBACK, PROOF_VIDEO, proofInputProblem, type ProofAnswer } from "@/lib/ads/proof-loop";
+import { PROOF_LIMITS, PROOF_REWARD, PROOF_REWARD_LINE, PROOF_REWARD_LINE_FEEDBACK, PROOF_VIDEO, proofInputProblem, shareNext, type ProofAnswer } from "@/lib/ads/proof-loop";
 
 const AREA =
   "w-full rounded-xl border border-input bg-[oklch(0.12_0.05_290/0.7)] px-3 py-3 text-base text-foreground placeholder:text-muted-foreground/80 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-60";
@@ -18,7 +18,7 @@ type Stage = "form" | "done";
  * /ads/share, after the "How did your ads do?" tap. results = tell the story (may be shown on our site, only with a ticked
  * consent); not_right = private feedback (never shown); the other two answers just get a thank-you. `answer` null = dead link.
  */
-export function OzzyShare({ answer, firstName, brand, already }: { answer: ProofAnswer | null; firstName: string; brand: string; already: boolean }) {
+export function OzzyShare({ answer, firstName, brand, runId = null, already }: { answer: ProofAnswer | null; firstName: string; brand: string; /** Newest finished pack (server-read); null = none. */ runId?: string | null; already: boolean }) {
   const [stage, setStage] = useState<Stage>("form");
   const [business, setBusiness] = useState(brand);
   const [made, setMade] = useState("");
@@ -39,14 +39,24 @@ export function OzzyShare({ answer, firstName, brand, already }: { answer: Proof
       </AuthCard>
     );
   }
+  const next = shareNext(answer, runId);
   if (answer === "early") {
     return (
       <AuthCard title="Thanks, that helps" description="Give it a little time. If you get a call or a lead, I'd love to hear about it: just reply to my email." mood={{ form: "classic", expression: "happy", motion: "wave", line: "Good luck!" }}>
         <Link href="/ads/app" className={GOLD}>Back to my ads</Link>
+        {next ? <Link href={next.href} className="mt-3 flex min-h-11 items-center justify-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">{next.label}</Link> : null}
       </AuthCard>
     );
   }
   if (answer === "not_posted") {
+    // One gold button to the posting guide on her newest pack. No finished pack: the old screen with Back to my ads.
+    if (next) {
+      return (
+        <AuthCard title="Here's how to post them" description="Posting is the hardest part, so I put the steps in one place. It walks you through it one step at a time. Stuck? Reply to my email and I'll read it myself." mood={{ form: "classic", expression: "happy", motion: "wave" }}>
+          <Link href={next.href} className={GOLD}>{next.label}</Link>
+        </AuthCard>
+      );
+    }
     return (
       <AuthCard title="Thanks for telling me" description="Posting is the hardest part. If you're stuck, just reply to my email and I'll read it myself." mood={{ form: "classic", expression: "happy", motion: "wave" }}>
         <Link href="/ads/app" className={GOLD}>Back to my ads</Link>

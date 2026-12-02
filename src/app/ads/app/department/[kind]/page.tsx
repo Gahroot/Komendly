@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { BONUS_META, BonusKindSchema, type AdPlan, type AdsBonusKind, type HookLibrary, type WebsiteCheckup } from "@/lib/ads/bonuses/contracts";
+import { currentPlanWeek } from "@/lib/ads/bonuses/plan-week";
 import { loadBonusDetail, trackBonusViewed } from "@/lib/ads/bonuses/server";
 import { AdsNav } from "@/components/ads/ads-nav";
 import { departmentState } from "@/components/ads/ad-department/department-copy";
@@ -55,7 +56,7 @@ export default async function BonusPage({ params }: { params: Promise<{ kind: st
     } else if (kind === "ad_plan") {
       const plan = detail.data as AdPlan;
       const ads = await prisma.ad.findMany({ where: { workspaceId: ws.id, id: { in: plan.weeks.map((w) => w.adId) } }, select: { id: true, runId: true } });
-      result = { kind, data: plan, runIdByAd: Object.fromEntries(ads.map((a) => [a.id, a.runId])) };
+      result = { kind, data: plan, runIdByAd: Object.fromEntries(ads.map((a) => [a.id, a.runId])), currentWeek: currentPlanWeek(detail.generatedAt, new Date()) };
     } else {
       result = { kind, data: detail.data as HookLibrary };
     }

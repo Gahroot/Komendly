@@ -18,7 +18,7 @@ export function pollDelay(elapsedMs: number): number | null {
 
 export const CARD_COPY = {
   title: "Make this ad editable",
-  blurb: "Ozzy will clean the words off this picture and put them back as text you can change. Takes about a minute. You can undo it.",
+  blurb: "Ozzy will clean the words off this picture and put them back as text you can change. You can undo it.",
   button: "Make it editable",
   working: "Ozzy is working on it...",
   slow: "Still working. You can close this and come back.",

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { applyCreditMutation, grantEditorPass } from "@/lib/ads/credits";
 import { gatewayText } from "@/lib/ai-gateway/client";
 import { presignGet } from "@/lib/ads/storage";
+import { newestFinishedRunId } from "@/lib/ads/newest-pack-server";
 import {
   PROOF_CHECK_SCHEMA, PROOF_CHECK_SYSTEM, PROOF_REWARD, PROOF_REWARD_NOTE, proofCheckPrompt, proofPassRef, proofRewardRef, verdictApproves, wantsAutoCheck,
   type ProofAnswer, type ProofDecider, type ProofDecision, type ProofInput,
@@ -18,14 +19,14 @@ type Props = Record<string, unknown>;
 const propsOf = (v: unknown): Props => (v && typeof v === "object" ? (v as Props) : {});
 const s = (v: unknown): string => (typeof v === "string" ? v : "");
 
-/** The customer's workspace and what we know to prefill (first name, brand). Null = no such user. */
-export async function proofPerson(userId: string): Promise<{ userId: string; workspaceId: string; firstName: string; brand: string } | null> {
+/** The customer's workspace and what we know to prefill (first name, brand) and their newest finished pack. Null = no such user. */
+export async function proofPerson(userId: string): Promise<{ userId: string; workspaceId: string; firstName: string; brand: string; runId: string | null } | null> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true } });
   if (!user) return null;
   const ws = await prisma.adsWorkspace.findFirst({ where: { ownerId: userId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } });
   if (!ws) return null;
   const brand = await prisma.brandProfile.findFirst({ where: { workspaceId: ws.id }, orderBy: { createdAt: "asc" }, select: { name: true } }).catch(() => null);
-  return { userId, workspaceId: ws.id, firstName: (user.name ?? "").trim().split(/\s+/)[0] ?? "", brand: (brand?.name ?? ws.name ?? "").trim() };
+  return { userId, workspaceId: ws.id, firstName: (user.name ?? "").trim().split(/\s+/)[0] ?? "", brand: (brand?.name ?? ws.name ?? "").trim(), runId: await newestFinishedRunId(ws.id) };
 }
 
 /** One tap on the four answers. The latest one is what counts; the first one stops the reminder. */

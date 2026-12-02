@@ -8,7 +8,7 @@ import { AUTOPILOT_UPGRADE_HREF } from "@/lib/ads/autopilot";
 import { AUTOPILOT_ON_SALE } from "@/lib/ads/billing-config";
 import { loadAutopilot } from "@/lib/ads/autopilot-server";
 import { WEEKLY_FAIL_COPY, WEEKLY_TEASER } from "@/lib/ads/weekly-drop";
-import { loadWeeklyFail } from "@/lib/ads/weekly-drop-server";
+import { loadWeeklyFail, weeklyStageFor } from "@/lib/ads/weekly-drop-server";
 import { WEEKLY_SWAP_STEPS, WEEKLY_SWAP_TITLE } from "@/lib/ads/launch-guide";
 import { AutopilotControls } from "./autopilot-controls";
 import { ResultsSummary } from "./results-summary";
@@ -33,6 +33,8 @@ export async function WeeklyDropCard({ workspace }: { workspace: { id: string; a
   }
   const d = ap.lastDrop;
   const done = d ? ["completed", "partial", "failed", "canceled"].includes(d.status) : false;
+  // The Monday swap only for someone who downloaded last week's ads; everyone else is pointed to the posting guide first.
+  const stage = d && d.ads.length > 0 ? await weeklyStageFor(workspace.id, d.runId).catch(() => "download" as const) : null;
   const fail = d && d.ads.length === 0 ? await loadWeeklyFail(workspace.id, d.runId).catch(() => null) : null;
   return (
     <Card id="weekly-drop" className="scroll-mt-20">
@@ -71,16 +73,23 @@ export async function WeeklyDropCard({ workspace }: { workspace: { id: string; a
             ) : null}
           </div>
         )}
-        <details className="rounded-lg border p-3">
-          <summary className="cursor-pointer text-sm font-medium">{WEEKLY_SWAP_TITLE}</summary>
-          <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
-            {WEEKLY_SWAP_STEPS.map((s) => <li key={s.title}><span className="font-medium text-foreground">{s.title}.</span> {s.text}</li>)}
-          </ol>
-          <div className="mt-3 flex flex-wrap gap-3 text-sm">
-            <Link href="/ads/coach" className="font-medium text-primary hover:underline">Open Ozzy Ad Coach</Link>
-            <a href="https://adsmanager.facebook.com/" target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">Open Meta Ads Manager</a>
-          </div>
-        </details>
+        {stage === "swap" ? (
+          <details className="rounded-lg border p-3">
+            <summary className="cursor-pointer text-sm font-medium">{WEEKLY_SWAP_TITLE}</summary>
+            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+              {WEEKLY_SWAP_STEPS.map((s) => <li key={s.title}><span className="font-medium text-foreground">{s.title}.</span> {s.text}</li>)}
+            </ol>
+            <div className="mt-3 flex flex-wrap gap-3 text-sm">
+              <Link href="/ads/coach" className="font-medium text-primary hover:underline">Open Ozzy Ad Coach</Link>
+              <a href="https://adsmanager.facebook.com/" target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">Open Meta Ads Manager</a>
+            </div>
+          </details>
+        ) : d && stage ? (
+          <p className="text-sm">
+            <span className="text-muted-foreground">{stage === "first" ? "Your first ads are ready. Download them, then post them with the guide. " : "Download one and post it. "}</span>
+            <Link href={`${d.url}#launch-guide`} className="font-medium text-primary hover:underline">Here&apos;s how to post them</Link>
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   );

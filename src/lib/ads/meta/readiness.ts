@@ -52,7 +52,7 @@ export function accountReadiness(account: MetaAdAccount | null | undefined, page
     }
   }
   if (pages && pages.length === 0) {
-    issues.push({ code: "no_page", text: "Ads run from a Facebook Page. Create one for your business (it takes 2 minutes).", fixLabel: "Create a Page", fixUrl: META_LINKS.createPage });
+    issues.push({ code: "no_page", text: "Ads run from a Facebook Page. Create one for your business.", fixLabel: "Create a Page", fixUrl: META_LINKS.createPage });
   }
   return { ok: issues.length === 0, issues };
 }

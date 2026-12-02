@@ -3,6 +3,7 @@
 // Pure, shared by the engine scheduler (engine/src/jobs/weekly.ts) and the web (dashboard card, runs list).
 import { hasAdDepartment } from "./billing-config";
 import type { Awareness } from "./contracts";
+import { WEEKLY_SWAP_TITLE } from "./launch-guide";
 
 export const WEEKLY_KIND = "weekly";
 export const WEEKLY_EMAIL_KIND = "weekly_drop";
@@ -110,25 +111,56 @@ export function weeklyDropTitle(createdAt: Date, tz?: string | null): string {
   return `Weekly Drop · ${createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: validTz(tz) })}`;
 }
 
+/**
+ * Which Monday email this person gets. "first" = their first drop ever (download, then post with the guide); "download" = last
+ * week's drop was never downloaded (download one and post it, no swap talk); "swap" = they downloaded last week's ads, so the
+ * Monday swap makes sense. `lastWeekDownloaded` null/undefined (unknown) is treated as not downloaded: never the swap.
+ */
+export type WeeklyEmailStage = "first" | "download" | "swap";
+export function weeklyEmailStage(i: { priorDrops: number; lastWeekDownloaded?: boolean | null }): WeeklyEmailStage {
+  if (i.priorDrops <= 0) return "first";
+  return i.lastWeekDownloaded === true ? "swap" : "download";
+}
+
+/** The guide on the pack page (the page opens it on this anchor). */
+export const WEEKLY_GUIDE_ANCHOR = "#launch-guide";
+/** Where the Monday email's button goes: the swap stage opens the pack, the other two open the pack with the posting guide. */
+export function weeklyEmailPath(runId: string, stage: WeeklyEmailStage): string {
+  return stage === "swap" ? `/ads/runs/${runId}` : `/ads/runs/${runId}${WEEKLY_GUIDE_ANCHOR}`;
+}
+
 /** Fixed Ozzy-voice copy for the "your new ads are ready" email. */
-export function weeklyDropEmailCopy(o: { firstName: string | null; brandName: string | null; ready: number; focus?: string | null; videoReady?: boolean }): { subject: string; preheader: string; paragraphs: string[]; ctaLabel: string } {
+export function weeklyDropEmailCopy(o: { firstName: string | null; brandName: string | null; ready: number; focus?: string | null; videoReady?: boolean; stage?: WeeklyEmailStage }): { subject: string; preheader: string; paragraphs: string[]; ctaLabel: string } {
   const hi = o.firstName ? `Hi ${o.firstName},` : "Hi,";
   const n = o.ready === 1 ? "1 new ad" : `${o.ready} new ads`;
   const brand = o.brandName?.trim();
   const focus = o.focus?.trim();
   const made = o.videoReady ? `${n} and a new video` : n;
+  const stage: WeeklyEmailStage = o.stage ?? "download";
+  const first = stage === "first";
+  const lead = first
+    ? `${hi} it's Ozzy. Your first ads are ready: ${made}${brand ? ` for ${brand}` : ""}, made from your brand.`
+    : `${hi} it's Ozzy. Your Weekly Drop is in: ${made}${brand ? ` for ${brand}` : ""}, made from your brand with angles you haven't run yet.`;
+  const step =
+    stage === "swap"
+      ? `${WEEKLY_SWAP_TITLE}: upload last week's Ads Manager results to Ozzy Ad Coach and he'll tell you which ads to turn off. Then add 2 or 3 of these new ones to the same ad set.`
+      : first
+        ? "Your next step: download the ones you like, then post them on Facebook and Instagram. The guide on your ads page walks you through it."
+        : "Last week's ads haven't been downloaded yet. Download one and post it. The guide on your ads page walks you through it, one step at a time.";
   return {
-    subject: o.videoReady ? "Your new ads and video are ready" : "Your new ads are ready",
-    preheader: `Ozzy made ${made}${brand ? ` for ${brand}` : ""} this week. Fresh angles, ready for Meta.`,
+    subject: first ? "Your first ads are ready" : o.videoReady ? "Your new ads and video are ready" : "Your new ads are ready",
+    preheader: first
+      ? `Ozzy made ${made}${brand ? ` for ${brand}` : ""}. Download them, then post them with the guide.`
+      : `Ozzy made ${made}${brand ? ` for ${brand}` : ""} this week. Fresh angles, ready for Meta.`,
     paragraphs: [
-      `${hi} it's Ozzy. Your Weekly Drop is in: ${made}${brand ? ` for ${brand}` : ""}, made from your brand with angles you haven't run yet.`,
+      lead,
       ...(focus ? [`This week's focus: ${focus}`] : []),
       ...(o.videoReady ? ["Your Monday video is waiting in Ozzy Studio. Ask him for changes any time."] : []),
-      "Your 5-minute Monday swap: upload last week's Ads Manager results to Ozzy Ad Coach and he'll tell you which ads to turn off. Then add 2 or 3 of these new ones to the same ad set.",
+      step,
       "Want to change a word or a colour on any ad? Open it and tap \"Edit words & colours\".",
       "Want a different focus next week? Change it on your dashboard in one sentence.",
     ],
-    ctaLabel: "See this week's ads",
+    ctaLabel: stage === "swap" ? "See this week's ads" : first ? "Download and post my ads" : "Download one and post it",
   };
 }
 

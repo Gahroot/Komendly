@@ -34,7 +34,7 @@ export function ConfirmStep({
       <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-center text-sm" aria-live="polite">
         <Loader2 className="size-6 animate-spin text-primary" />
         <p className="font-medium">Creating your paused campaign in Google Ads…</p>
-        <p className="text-muted-foreground">This usually takes about a minute. You can close this window. We keep going.</p>
+        <p className="text-muted-foreground">You can close this window. We keep going.</p>
       </div>
     );
   }

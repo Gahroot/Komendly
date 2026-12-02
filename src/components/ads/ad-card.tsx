@@ -88,7 +88,7 @@ export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView;
   const view = { ...ad, angle: cleanAngle(ad.angle) };
   const canEdit = showEditButton(ad);
   return (
-    <figure className="group space-y-2.5">
+    <figure id={`ad-${ad.id}`} className="group scroll-mt-24 space-y-2.5">
       <div className="relative overflow-hidden rounded-2xl border bg-muted shadow-sm transition duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-md">
         {asset && (isMotion ? (
           <AdMedia asset={asset} poster={poster} alt={ad.headline} />

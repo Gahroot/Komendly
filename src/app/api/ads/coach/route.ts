@@ -7,6 +7,7 @@ import { adsErrorResponse, AdsHttpError, getOrCreateWorkspace, requireUser } fro
 import { coachUploadKey, COACH_LIMITS, normalizeMime, uploadKind } from "@/lib/ads/coach/contracts";
 import { loadCoachAccess, reviewView, seedTarget } from "@/lib/ads/coach/server";
 import type { CoachHome } from "@/lib/ads/coach/view";
+import { newestFinishedRunId } from "@/lib/ads/newest-pack-server";
 import { presignPut } from "@/lib/studio/storage";
 
 /** Coach home: access mode, past check-ups, default website for "Make 5 more". */
@@ -14,15 +15,16 @@ export async function GET() {
   try {
     const user = await requireUser();
     const ws = await getOrCreateWorkspace(user);
-    const [access, rows, target] = await Promise.all([
+    const [access, rows, target, guideRun] = await Promise.all([
       loadCoachAccess(ws, new Date()),
       prisma.adCoachReview.findMany({ where: { workspaceId: ws.id, status: { not: "uploading" } }, orderBy: { createdAt: "desc" }, take: 20 }),
       seedTarget(ws, null),
+      newestFinishedRunId(ws.id),
     ]);
     if (!access.canReview && access.reason !== "daily_limit") {
       await trackAdsEvent("coach_upsell_shown", { workspaceId: ws.id, userId: user.id, props: { reason: access.reason } });
     }
-    const body: CoachHome = { access, reviews: rows.map(reviewView), defaultUrl: target?.url ?? null };
+    const body: CoachHome = { access, reviews: rows.map(reviewView), defaultUrl: target?.url ?? null, guideHref: guideRun ? `/ads/runs/${guideRun}#launch-guide` : null };
     return NextResponse.json(body);
   } catch (error) {
     return adsErrorResponse(error);

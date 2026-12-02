@@ -21,10 +21,10 @@ const GOALS: AdGoalValue[] = ["auto", ...AD_GOALS.filter((g) => g !== "auto")];
  * `variant="home"` (signed-in /ads/app): plain goal words behind a "Choose a goal" button, Ozzy only from `sm` up so a phone
  * keeps the bar at the top of the screen. Same ids, same events, same submit.
  */
-export function StudioUrlForm({ signedIn, cta = "Make my ads", variant = "hero" }: { signedIn: boolean; cta?: string; variant?: "hero" | "home" }) {
+export function StudioUrlForm({ signedIn, cta = "Make my ads", variant = "hero", initialUrl }: { signedIn: boolean; cta?: string; variant?: "hero" | "home"; /** Home only: the saved brand's website, so a returning customer just taps the button. */ initialUrl?: string }) {
   const router = useRouter();
   const { setSpell } = useSpell();
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl ?? "");
   const [goal, setGoal] = useState<AdGoalValue>("auto");
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<"idle" | "valid" | "invalid" | "cast">("idle");

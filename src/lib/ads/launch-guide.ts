@@ -21,9 +21,9 @@ export const LAUNCH_GUIDE_STEPS: readonly GuideStep[] = [
 
 /**
  * The weekly half of the offer ("losers replaced every week"), done by hand until Meta approves direct publishing.
- * Shown on the Weekly Drop card and in the Monday email. Same rules as step 5 above.
+ * Shown on the Weekly Drop card and in the Monday email, only to someone who downloaded last week's ads. Same rules as step 5 above.
  */
-export const WEEKLY_SWAP_TITLE = "Your 5-minute Monday swap";
+export const WEEKLY_SWAP_TITLE = "Your Monday swap";
 
 export const WEEKLY_SWAP_STEPS: readonly GuideStep[] = [
   { title: "Ask Ozzy which ads lost", text: "In Ads Manager, export last week's results (Reports, Export table data), or take a screenshot of your ads table. Upload it to Ozzy Ad Coach: he says which ads to keep and which to turn off." },

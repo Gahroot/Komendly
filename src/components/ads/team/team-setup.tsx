@@ -250,7 +250,7 @@ function AuthorizeStep({ status, form, limitMinor, zips, onBack, refresh }: { st
           <li>· Shown to adults in {zips.length} ZIP code{zips.length === 1 ? "" : "s"}: {zips.slice(0, 8).join(", ")}{zips.length > 8 ? "…" : ""}.</li>
           <li>· At most <b>{formatMoney(limitMinor, currency)}</b> a month (about {formatMoney(daily, currency)} a day), charged by Meta to your card. Your Komendly plan is billed separately.</li>
           <li>· New leads go to <b>{form.leadEmail}</b> within a minute.</li>
-          <li>· The team sets up your lead form and campaign within about 15 minutes, then reports here what it did.</li>
+          <li>· The team sets up your lead form and campaign, then reports here what it did.</li>
         </ul>
         <blockquote className="rounded-xl border border-[var(--studio-gold)]/40 bg-[var(--studio-gold)]/5 p-4 font-display text-base leading-relaxed">{text}</blockquote>
         <label className="flex cursor-pointer items-start gap-3">

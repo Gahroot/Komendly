@@ -151,7 +151,7 @@ describe("30-day plan result", () => {
     expect((out.match(/aria-label="Copy the week \d headline"/g) ?? []).length).toBe(4);
   });
   it("a link to the ad when it still exists, and no Run again (the plan is refreshed by Ozzy, and says so)", () => {
-    expect(out).toContain('href="/ads/runs/runA"');
+    expect(out).toContain('href="/ads/runs/runA?ad=ad1"'); // opens that ad inside the pack, not just the pack
     expect((out.match(/>See this ad</g) ?? []).length).toBe(1);
     expect(out).not.toContain("Run again");
     expect(out).toContain(esc(DEPARTMENT_COPY.ad_plan.resultNote));

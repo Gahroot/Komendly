@@ -19,6 +19,7 @@ import { RunRetryForm } from "./run-retry-form";
 import type { RunView } from "@/lib/ads/run-types";
 import { AdGallery } from "./ad-gallery";
 import { LaunchGuideCard } from "./launch-guide-card";
+import { useFocusAd } from "./use-focus-ad";
 import { ExtractionReview } from "./extraction-review";
 import { GenerateMoreForm } from "./generate-more-form";
 import { RunProgress } from "./run-progress";
@@ -101,6 +102,8 @@ export function RunScreen({ initial, unlockCredit = false, returnState }: { init
   // Back from buying the editor pass for one ad: open that ad's editor straight away (it is unlocked by now: this page synced the checkout).
   const qs = new URLSearchParams(query);
   const openEditAdId = qs.get("bought") === "editor_pass" ? qs.get("ad") : null;
+  // Any other ?ad= (the Ad Plan's "See this ad"): scroll to that ad and highlight it. The editor stays shut.
+  useFocusAd(qs.get("bought") === "editor_pass" ? null : qs.get("ad"), run.ads.length > 0);
   // Roofer workspaces lead with Growth Autopilot; "No thanks" hands over to the usual order (src/lib/ads/roofer-offer.ts).
   // While it is paused (AUTOPILOT_SELLING false) offer.autopilot/autopilotLaunch are always false (useLaunchOffer), so
   // roofers get the Ad Department launch offer first, then the $9 unlock.

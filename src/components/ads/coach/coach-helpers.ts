@@ -29,6 +29,8 @@ export function plainWords(text: string): string {
 export const COACH_COPY = {
   title: "How are your ads doing?",
   line: "Show Ozzy a screenshot of your ad results. He tells you, in plain words, which ads to keep and which to switch off.",
+  notPostedLine: "Haven't posted yet?",
+  notPostedLink: "Here's how",
   steps: ["Open your ad results in Meta Ads Manager.", "Take a screenshot (or export a CSV or Excel report).", "Add it here and Ozzy reads it for you."],
   sampleLocked: "Daily check-ups for your own ads come with Ozzy Ad Department.",
   exampleToggle: "See an example check-up",

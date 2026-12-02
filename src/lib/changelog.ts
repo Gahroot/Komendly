@@ -86,7 +86,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "A clearer free pack",
     items: [
       "Your free pack shows your first 3 ads. Want the rest? Unlock them for `$9` when you download.",
-      "Every week your new ads come with `Your 5-minute Monday swap`, a short guide to which ads to switch out, with links to `Ozzy Ad Coach` and Meta Ads Manager.",
+      "Every week your new ads come with `Your Monday swap`, a short guide to which ads to switch out, with links to `Ozzy Ad Coach` and Meta Ads Manager.",
       "Picking a plan on the pricing page now takes you through sign-up and straight to checkout for that plan.",
       "A free ad idea library for local businesses: playbooks for 45 trades, plus pages of hooks, ad copy, offers and seasonal ideas.",
     ],

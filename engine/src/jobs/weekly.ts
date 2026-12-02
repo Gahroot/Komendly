@@ -11,7 +11,7 @@ import { withUtm } from "../../../src/lib/ads/lifecycle/studio-drop";
 import {
   isAdDepartment, WEEKLY_EMAIL_KIND, WEEKLY_EXTRACTION_MAX_AGE_MS, WEEKLY_KIND, WEEKLY_MOTION, WEEKLY_RATIOS, WEEKLY_STARTED, WEEKLY_STATICS,
   weeklyAttempts, weeklyAvoidList, weeklyAwarenessMix, weeklyDropDecision, weeklyDropEmailCopy, weeklyDropEnabled, weeklyDropFailedEmailCopy,
-  weeklyFailState, weeklyRetryDue, type WeeklyRunState,
+  weeklyEmailPath, weeklyEmailStage, weeklyFailState, weeklyRetryDue, type WeeklyRunState,
 } from "../../../src/lib/ads/weekly-drop";
 import {
   autopilotPlanPrompt, autopilotSettings, cleanFocus, EVIDENCE_FOCUS_DAYS, evidenceFocus, FOCUS_STEERED_KIND, steeredFocus, upcomingMoments, type EvidenceFocus,
@@ -257,7 +257,7 @@ export async function weeklyEmailTick(deps: WeeklyDeps): Promise<WeeklyEmailResu
     where: { kind: WEEKLY_KIND, status: { in: ["completed", "partial"] }, completedAt: { gte: new Date(now.getTime() - 7 * 86_400_000) } },
     orderBy: { completedAt: "asc" },
     take: 100,
-    select: { id: true, userId: true, workspaceId: true, brandProfileId: true, completedAt: true, user: { select: { email: true, name: true } } },
+    select: { id: true, userId: true, workspaceId: true, brandProfileId: true, createdAt: true, completedAt: true, user: { select: { email: true, name: true } } },
   });
   const out: WeeklyEmailResult[] = [];
   for (const r of runs) {
@@ -279,8 +279,12 @@ export async function weeklyEmailTick(deps: WeeklyDeps): Promise<WeeklyEmailResu
       const busy = await deps.db.studioSession.count({ where: { workspaceId: r.workspaceId, autopilotWeek: week, status: { in: ["queued", "working"] } } });
       if (busy > 0) continue;
     }
-    const copy = weeklyDropEmailCopy({ firstName: r.user.name?.trim().split(/\s+/)[0] ?? null, brandName: best.brandName, ready, focus: typeof sp.focus === "string" ? sp.focus : null, videoReady });
-    const path = withUtm(`/ads/runs/${r.id}`, WEEKLY_EMAIL_KIND);
+    // First drop, or last week's drop not downloaded: lead with "download one and post it" + the guide. The swap only after a download.
+    const prior = await deps.db.adRun.findFirst({ where: { workspaceId: r.workspaceId, kind: WEEKLY_KIND, status: { in: ["completed", "partial"] }, createdAt: { lt: r.createdAt }, id: { not: r.id } }, orderBy: { createdAt: "desc" }, select: { id: true } });
+    const priorDownloads = prior ? await deps.db.adsEvent.count({ where: { name: "export_downloaded", workspaceId: r.workspaceId, runId: prior.id } }) : 0;
+    const stage = weeklyEmailStage({ priorDrops: prior ? 1 : 0, lastWeekDownloaded: priorDownloads > 0 });
+    const copy = weeklyDropEmailCopy({ firstName: r.user.name?.trim().split(/\s+/)[0] ?? null, brandName: best.brandName, ready, focus: typeof sp.focus === "string" ? sp.focus : null, videoReady, stage });
+    const path = withUtm(weeklyEmailPath(r.id, stage), WEEKLY_EMAIL_KIND);
     const href = env.LIFECYCLE_CLICK_TRACKING === "1" ? `${base}/api/ads/email-click/${signEmailToken({ p: "click", u: r.userId, k: WEEKLY_EMAIL_KIND, l: path }, secret)}` : `${base}${path}`;
     const unsubscribeUrl = `${base}/api/ads/email-unsubscribe?t=${signEmailToken({ p: "unsub", u: r.userId }, secret)}`;
     const input: LifecycleEmailInput = {

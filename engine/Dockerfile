@@ -40,6 +40,7 @@ COPY src/lib/ads/self-refund-rules.ts src/lib/ads/self-refund-rules.ts
 COPY src/lib/ads/bfcm.ts src/lib/ads/bfcm.ts
 COPY src/lib/ads/public-offer.ts src/lib/ads/public-offer.ts
 COPY src/lib/ads/weekly-drop.ts src/lib/ads/weekly-drop.ts
+COPY src/lib/ads/launch-guide.ts src/lib/ads/launch-guide.ts
 COPY src/lib/ads/autopilot.ts src/lib/ads/autopilot.ts
 COPY src/lib/ads/lifecycle/ src/lib/ads/lifecycle/
 COPY src/lib/ads/bonus-access.ts src/lib/ads/bonus-access.ts

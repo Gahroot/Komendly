@@ -18,7 +18,7 @@ export default async function AdsSharePage({ searchParams }: { searchParams: Pro
   const already = person ? await alreadySubmitted(person.workspaceId) : false;
   return (
     <AuthShell>
-      <OzzyShare answer={person ? answer : null} firstName={person?.firstName ?? ""} brand={person?.brand ?? ""} already={already} />
+      <OzzyShare answer={person ? answer : null} firstName={person?.firstName ?? ""} brand={person?.brand ?? ""} runId={person?.runId ?? null} already={already} />
     </AuthShell>
   );
 }

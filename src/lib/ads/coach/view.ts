@@ -19,4 +19,6 @@ export interface CoachHome {
   reviews: CoachReviewView[];
   /** Website used for "Make 5 more" when the winner isn't one of their Komendly ads; null = ask. */
   defaultUrl: string | null;
+  /** The posting guide on their newest finished pack ("/ads/runs/<id>#launch-guide"); null/absent = no finished pack. */
+  guideHref?: string | null;
 }

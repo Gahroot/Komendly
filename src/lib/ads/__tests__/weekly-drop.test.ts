@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  isAdDepartment, isoWeekKey, weeklyAttempts, weeklyAvoidList, weeklyAwarenessMix, weeklyDropDecision, weeklyDropEmailCopy, weeklyDropFailedEmailCopy, weeklyDropTitle,
+  isAdDepartment, isoWeekKey, weeklyAttempts, weeklyAvoidList, weeklyAwarenessMix, weeklyDropDecision, weeklyDropEmailCopy, weeklyDropFailedEmailCopy, weeklyEmailPath, weeklyEmailStage, weeklyDropTitle,
   weeklyFailState, weeklyRetryCheck, weeklyRetryDue, WEEKLY_FAIL_COPY,
 } from "../weekly-drop";
 
@@ -50,6 +50,47 @@ describe("weekly drop content", () => {
     expect(v.subject).toBe("Your new ads and video are ready");
     expect(v.paragraphs).toContain("This week's focus: push the Black Friday sale");
     expect(v.paragraphs.join(" ")).toContain("Monday video");
+  });
+});
+
+describe("Monday email stages", () => {
+  const copy = (stage: "first" | "download" | "swap") => weeklyDropEmailCopy({ firstName: "Ana", brandName: "Brew", ready: 6, stage });
+  it("first drop, last week not downloaded, last week downloaded", () => {
+    expect(weeklyEmailStage({ priorDrops: 0 })).toBe("first");
+    expect(weeklyEmailStage({ priorDrops: 0, lastWeekDownloaded: true })).toBe("first");
+    expect(weeklyEmailStage({ priorDrops: 3, lastWeekDownloaded: false })).toBe("download");
+    expect(weeklyEmailStage({ priorDrops: 3 })).toBe("download");
+    expect(weeklyEmailStage({ priorDrops: 3, lastWeekDownloaded: true })).toBe("swap");
+  });
+  it("first: 'Your first ads are ready', download then post with the guide; no swap", () => {
+    const c = copy("first");
+    expect(c.subject).toBe("Your first ads are ready");
+    expect(c.paragraphs.join(" ")).toMatch(/download the ones you like, then post them/);
+    expect(c.paragraphs.join(" ")).not.toMatch(/swap|turn off/i);
+  });
+  it("not downloaded: leads with 'Download one and post it', no swap", () => {
+    const c = copy("download");
+    expect(c.ctaLabel).toBe("Download one and post it");
+    expect(c.paragraphs.join(" ")).toContain("Download one and post it");
+    expect(c.paragraphs.join(" ")).not.toMatch(/swap|turn off|Ad Coach/i);
+  });
+  it("downloaded: the swap, titled without an unmeasured time claim, same title as the dashboard card", async () => {
+    const { WEEKLY_SWAP_TITLE } = await import("../launch-guide");
+    const c = copy("swap");
+    expect(WEEKLY_SWAP_TITLE).toBe("Your Monday swap");
+    expect(c.paragraphs.join(" ")).toContain(`${WEEKLY_SWAP_TITLE}: upload last week's Ads Manager results`);
+  });
+  it("no unmeasured time claim or promise in any stage", () => {
+    for (const st of ["first", "download", "swap"] as const) {
+      const c = copy(st);
+      expect(`${c.subject} ${c.preheader} ${c.paragraphs.join(" ")} ${c.ctaLabel}`).not.toMatch(/\d-?\s?minutes?|unlimited|one-click|guarantee/i);
+    }
+  });
+  it("button: guide for first/download, plain pack for the swap; unknown = never the swap", () => {
+    expect(weeklyEmailPath("r1", "first")).toBe("/ads/runs/r1#launch-guide");
+    expect(weeklyEmailPath("r1", "download")).toBe("/ads/runs/r1#launch-guide");
+    expect(weeklyEmailPath("r1", "swap")).toBe("/ads/runs/r1");
+    expect(weeklyDropEmailCopy({ firstName: null, brandName: null, ready: 1 }).paragraphs.join(" ")).not.toMatch(/swap/i);
   });
 });
 

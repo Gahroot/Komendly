@@ -19,16 +19,42 @@ export interface CustomerState {
   /** Cost of a normal weekly drop, to tell "low" from "enough". */
   dropCost?: number;
   daysSinceLastPack?: number | null;
+  /** Newest pack's id when it is finished (completed/partial). Links go to this pack; without it they fall back to /ads/app. */
+  finishedRunId?: string | null;
+  /** Something shows the person actually posted: an ad went live from Komendly, or they answered the check-in "I posted them". */
+  posted?: boolean;
 }
 
 export interface NextAction { id: string; title: string; body: string; cta: string; href: string }
 
 const A = (id: string, title: string, body: string, cta: string, href: string): NextAction => ({ id, title, body, cta, href });
 
+/** A spot on the newest finished pack: "#pack-ads" = the ads to choose from, "#launch-guide" = how to post them (the page opens the guide there). */
+function packLink(s: CustomerState, hash: "pack-ads" | "launch-guide"): string {
+  return s.finishedRunId ? `/ads/runs/${s.finishedRunId}#${hash}` : "/ads/app";
+}
+
+/**
+ * After a week with no new pack. Someone who downloaded ads but has nothing saying they posted them is shown the posting guide
+ * first: "Time for fresh ads" would tell a person who never posted to buy more. "Make this week's" only when a post is on record.
+ */
+function freshOrGuide(s: CustomerState): NextAction {
+  if (s.posted || s.adsLive) return A("fresh_drop", "Posted your last ads? Make this week's", "Ozzy can make a new set from your website. New ads are a good thing to try after a week.", "Make this week's ads", "/ads/app#studio-url");
+  return A("post_ads", "Post your ads", "Download your favourites and post them on Facebook and Instagram. The guide walks you through it.", "Show me how", packLink(s, "launch-guide"));
+}
+
+/** The one card at the top of the signed-in home: for a finished newest pack only, no feature flag. Null = nothing to say (no pack, or Ozzy is still working). */
+export function homeNextStep(s: CustomerState): NextAction | null {
+  if (!s.finishedRunId || (s.readyAds ?? 0) < 1) return null;
+  if (!s.downloaded) return A("choose_ads", "Your ads are ready", "Pick the ones you like and download them. They're yours to use.", "Choose your ads", packLink(s, "pack-ads"));
+  if ((s.daysSinceLastPack ?? 0) >= 7 && s.posted) return freshOrGuide(s);
+  return A("post_ads", "Post them: here's how", "You've downloaded your ads. The guide shows how to post them on Facebook and Instagram, one step at a time.", "Show me how", packLink(s, "launch-guide"));
+}
+
 /** Priority order matters: the first rule that fits wins, so there is exactly one step. */
 export function nextBestAction(s: CustomerState): NextAction {
   const run = s.runStatus ?? null;
-  if (!run) return A("make_first_pack", "Make your first ad pack", "Paste your website and Ozzy writes the ads from it. It takes about a minute to set up.", "Make my ads", "/ads/start");
+  if (!run) return A("make_first_pack", "Make your first ad pack", "Paste your website and Ozzy writes the ads from it.", "Make my ads", "/ads/start");
   if (run === "failed") return A("retry_pack", "That pack didn't finish", "Nothing was lost. Try again with the same website; if it fails twice, write to us and we'll fix it.", "Try again", "/ads/start");
   if (["extracting", "awaiting_confirm", "queued", "generating"].includes(run)) {
     return run === "awaiting_confirm"
@@ -40,18 +66,18 @@ export function nextBestAction(s: CustomerState): NextAction {
   if (!s.paid) {
     return s.downloaded
       ? A("unlock_more", "Want ads like these every week?", "Pick a plan and Ozzy makes a fresh set each Monday, ready for Meta.", "See plans", "/ads/pricing")
-      : A("download_first", "Download the ads you like", "Pick your favourites and download them. They're yours to use.", "Choose my ads", "/ads/app");
+      : A("download_first", "Download the ads you like", "Pick your favourites and download them. They're yours to use.", "Choose my ads", packLink(s, "pack-ads"));
   }
   const metaSteps = AUTOPILOT_ON_SALE || !!s.metaConnected;
-  if (!s.downloaded && (s.readyAds ?? 0) > 0 && !s.adsLive) return A("use_ads", "Pick the ads you'll use", metaSteps ? "Download your favourites, or send them straight to Meta." : "Download your favourites and post them on Facebook and Instagram.", "Choose my ads", "/ads/app");
+  if (!s.downloaded && (s.readyAds ?? 0) > 0 && !s.adsLive) return A("use_ads", "Pick the ads you'll use", metaSteps ? "Download your favourites, or send them straight to Meta." : "Download your favourites and post them on Facebook and Instagram.", "Choose my ads", packLink(s, "pack-ads"));
   if (!metaSteps) {
     if (s.dropCost != null && s.credits != null && s.credits < s.dropCost) return A("top_up", "You're low on credits for next week's ads", "Top up so the Monday drop isn't skipped.", "See credits", "/ads/billing");
-    if ((s.daysSinceLastPack ?? 0) >= 7) return A("fresh_drop", "Time for fresh ads", "New angles keep the same audience from seeing the same ad again.", "Make this week's ads", "/ads/app");
-    return A("post_ads", "Post this week's ads", "Download your favourites and post them on Facebook and Instagram. The guide walks you through it.", "Open the guide", "/ads/billing#launch-guide");
+    if ((s.daysSinceLastPack ?? 0) >= 7) return freshOrGuide(s);
+    return A("post_ads", "Post this week's ads", "Download your favourites and post them on Facebook and Instagram. The guide walks you through it.", "Open the guide", packLink(s, "launch-guide"));
   }
   if (!s.metaConnected) return A("connect_meta", "Connect Meta to put your ads live", "One secure connection and Ozzy can set them up for you to approve. You stay in control of spend.", "Connect Meta", "/ads/team");
   if (!s.adsLive) return A("go_live", "Choose your budget and go live", "Pick a daily budget you're comfortable with. You approve it before anything spends.", "Set it up", "/ads/team");
   if (s.dropCost != null && s.credits != null && s.credits < s.dropCost) return A("top_up", "You're low on credits for next week's ads", "Top up so the Monday drop isn't skipped.", "See credits", "/ads/billing");
-  if ((s.daysSinceLastPack ?? 0) >= 7) return A("fresh_drop", "Time for fresh ads", "New angles keep the same audience from seeing the same ad again.", "Make this week's ads", "/ads/app");
+  if ((s.daysSinceLastPack ?? 0) >= 7) return freshOrGuide(s);
   return A("review_results", "Check how your ads are doing", "See what Meta measured this week and which ads to keep.", "See results", "/ads/team");
 }

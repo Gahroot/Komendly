@@ -270,6 +270,11 @@ export function CoachScreen(p: CoachScreenProps) {
         </section>
       ) : access.canReview ? (
         <section className="space-y-6">
+          {home.guideHref ? (
+            <p className="text-[15px] leading-snug">
+              {COACH_COPY.notPostedLine} <Link href={home.guideHref} className="inline-flex min-h-11 items-center font-medium text-[var(--studio-gold)] underline underline-offset-4">{COACH_COPY.notPostedLink}</Link>
+            </p>
+          ) : null}
           <ol className="space-y-2.5">
             {COACH_COPY.steps.map((s, i) => (
               <li key={s} className="flex items-start gap-3 text-[15px] leading-snug">

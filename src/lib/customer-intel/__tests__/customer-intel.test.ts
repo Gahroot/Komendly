@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildMemory, formatPromptContext, mergeFacts, parseMemory, stripPii, PROMPT_CONTEXT_MAX_CHARS, type Fact } from "../memory";
 import { learnGuidance, leadsWithOffer, weeklyLearned, MIN_SAMPLE, type AdSignal } from "../learning";
-import { nextBestAction } from "../next-action";
+import { homeNextStep, nextBestAction } from "../next-action";
 import { clientRows, dueForDrop, exportFileName, planBulkDrop, weekKey, type ClientRow } from "../agency";
 import { getCustomerMemory, purgeCustomerMemory, saveCustomerMemory } from "../server";
 import { getSystem } from "@/lib/growth/systems";
@@ -84,13 +84,37 @@ describe("next best action", () => {
     expect(nextBestAction({ paid: false, runStatus: "completed", downloaded: true }).id).toBe("unlock_more");
     // Growth Autopilot paused (AUTOPILOT_ON_SALE false): no Meta connection = do-it-yourself, so "post them yourself", never "connect Meta".
     expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true }).id).toBe("post_ads");
-    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true, credits: 99, dropCost: 15, daysSinceLastPack: 8 }).id).toBe("fresh_drop");
+    // A week on, downloaded but nothing says they posted: the guide first, never "Time for fresh ads".
+    const stale = { paid: true, runStatus: "completed", readyAds: 5, downloaded: true, credits: 99, dropCost: 15, daysSinceLastPack: 8, finishedRunId: "run1" } as const;
+    expect(nextBestAction(stale)).toMatchObject({ id: "post_ads", href: "/ads/runs/run1#launch-guide" });
+    expect(nextBestAction({ ...stale, posted: true })).toMatchObject({ id: "fresh_drop", title: "Posted your last ads? Make this week's" });
     expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5 }).body).not.toMatch(/straight to Meta/);
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true }).id).toBe("go_live");
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true, adsLive: true, credits: 1, dropCost: 15 }).id).toBe("top_up");
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true, adsLive: true, credits: 99, dropCost: 15, daysSinceLastPack: 8 }).id).toBe("fresh_drop");
     expect(nextBestAction({ paid: true, runStatus: "failed" }).id).toBe("retry_pack");
     expect(nextBestAction({ paid: true, runStatus: "completed", changesRequested: true }).id).toBe("apply_changes");
+  });
+  it("links go to the newest pack, never the home page or the billing page", () => {
+    const run = { finishedRunId: "run1", runStatus: "completed", readyAds: 5 } as const;
+    expect(nextBestAction({ paid: false, ...run }).href).toBe("/ads/runs/run1#pack-ads");
+    expect(nextBestAction({ paid: true, ...run }).href).toBe("/ads/runs/run1#pack-ads");
+    expect(nextBestAction({ paid: true, ...run, downloaded: true }).href).toBe("/ads/runs/run1#launch-guide");
+    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true }).href).not.toMatch(/billing/);
+  });
+  it("home card: one step for a finished pack, no flag", () => {
+    const run = { finishedRunId: "run1", runStatus: "completed", readyAds: 5, paid: true } as const;
+    expect(homeNextStep({ paid: true, runStatus: "generating" })).toBeNull();
+    expect(homeNextStep({ paid: true, runStatus: "completed", readyAds: 5 })).toBeNull();
+    expect(homeNextStep({ ...run })).toMatchObject({ id: "choose_ads", cta: "Choose your ads", href: "/ads/runs/run1#pack-ads" });
+    expect(homeNextStep({ ...run, downloaded: true })).toMatchObject({ id: "post_ads", title: "Post them: here's how", href: "/ads/runs/run1#launch-guide" });
+    // A week later, downloaded, nothing says posted: still the guide.
+    expect(homeNextStep({ ...run, downloaded: true, daysSinceLastPack: 9 })).toMatchObject({ id: "post_ads", href: "/ads/runs/run1#launch-guide" });
+    expect(homeNextStep({ ...run, downloaded: true, daysSinceLastPack: 9, posted: true })).toMatchObject({ id: "fresh_drop", title: "Posted your last ads? Make this week's" });
+    for (const s of [{ ...run }, { ...run, downloaded: true }, { ...run, downloaded: true, daysSinceLastPack: 9, posted: true }]) {
+      const a = homeNextStep(s)!;
+      expect(`${a.title} ${a.body} ${a.cta}`).not.toMatch(/guarantee|more (leads|sales)|double|unlimited|minute|\d+x|one-click/i);
+    }
   });
   it("never promises results", () => {
     for (const s of [{ paid: false }, { paid: true, runStatus: "completed", metaConnected: true, adsLive: true }] as const) {

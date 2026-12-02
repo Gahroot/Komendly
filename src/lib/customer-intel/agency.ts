@@ -22,6 +22,7 @@ export function clientRows(rows: ClientRow[], now: Date, ctx: { credits: number;
       paid: true, runStatus: r.latestRun?.status ?? null, readyAds: r.latestRun?.readyAds ?? 0, downloaded: true,
       approvalPending: r.approval === "waiting", changesRequested: r.approval === "changes", metaConnected: r.metaConnected, adsLive: r.adsLive,
       credits: ctx.credits, dropCost: ctx.dropCost, daysSinceLastPack: ageDays,
+      finishedRunId: r.latestRun && ["completed", "partial"].includes(r.latestRun.status) ? r.latestRun.id : null,
     });
     return { ...r, next, ageDays };
   });

@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import type { AdPlan, AdsBonusKind, HookLibrary, WebsiteCheckup } from "@/lib/ads/bonuses/contracts";
 import { HOOK_LEVEL_LABELS, HOOK_LEVELS } from "@/lib/ads/bonuses/contracts";
+import { planAdHref } from "@/lib/ads/bonuses/plan-week";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { GOLD_BUTTON, OZZY_IMAGES, OzzyPageHeader, PANEL, QUIET_BUTTON, WorkingBar } from "../ozzy-page-ui";
@@ -12,7 +13,7 @@ import { AREA_LABELS, DEPARTMENT_COPY, HOOK_LEVEL_EXPLAIN, LOCKED_LINE, NEEDS_FI
 
 export type DepartmentData =
   | { kind: "website_checkup"; data: WebsiteCheckup & { checkedUrl?: string }; rerunOn: string | null }
-  | { kind: "ad_plan"; data: AdPlan; runIdByAd: Record<string, string> }
+  | { kind: "ad_plan"; data: AdPlan; runIdByAd: Record<string, string>; /** Which of the 4 weeks is today (null = none to mark). */ currentWeek?: number | null }
   | { kind: "hook_library"; data: HookLibrary };
 
 export interface DepartmentViewProps {
@@ -108,7 +109,7 @@ function RefreshingBanner({ kind }: { kind: AdsBonusKind }) {
 
 function Result({ result, madeOn, refreshing }: { result: DepartmentData; madeOn: string | null; refreshing: boolean }) {
   if (result.kind === "website_checkup") return <CheckupResult data={result.data} rerunOn={result.rerunOn} madeOn={madeOn} refreshing={refreshing} />;
-  if (result.kind === "ad_plan") return <PlanResult data={result.data} runIdByAd={result.runIdByAd} madeOn={madeOn} />;
+  if (result.kind === "ad_plan") return <PlanResult data={result.data} runIdByAd={result.runIdByAd} currentWeek={result.currentWeek ?? null} madeOn={madeOn} />;
   return <HooksResult data={result.data} madeOn={madeOn} />;
 }
 
@@ -159,7 +160,7 @@ function CheckupResult({ data, rerunOn, madeOn, refreshing }: { data: WebsiteChe
   );
 }
 
-function PlanResult({ data, runIdByAd, madeOn }: { data: AdPlan; runIdByAd: Record<string, string>; madeOn: string | null }) {
+function PlanResult({ data, runIdByAd, currentWeek, madeOn }: { data: AdPlan; runIdByAd: Record<string, string>; currentWeek: number | null; madeOn: string | null }) {
   return (
     <div className="space-y-5">
       <section className={cn(PANEL, "space-y-3 p-5")}>
@@ -171,9 +172,9 @@ function PlanResult({ data, runIdByAd, madeOn }: { data: AdPlan; runIdByAd: Reco
         {data.weeks.map((w) => {
           const runId = runIdByAd[w.adId];
           return (
-            <li key={w.week} className={cn(PANEL, "break-inside-avoid space-y-3 p-4 sm:p-5")}>
+            <li key={w.week} className={cn(PANEL, "break-inside-avoid space-y-3 p-4 sm:p-5", w.week === currentWeek && "border-[var(--studio-gold)]/60")} aria-current={w.week === currentWeek ? "step" : undefined}>
               <div>
-                <Label>Week {w.week}</Label>
+                <Label>Week {w.week}{w.week === currentWeek ? " · This week" : ""}</Label>
                 <h2 className="font-display mt-0.5 text-xl font-medium leading-snug">{w.adHeadline}</h2>
               </div>
               <p className="text-[15px] leading-relaxed"><span className="font-medium">Why this ad: </span>{w.why}</p>
@@ -181,7 +182,7 @@ function PlanResult({ data, runIdByAd, madeOn }: { data: AdPlan; runIdByAd: Reco
               <CopyBox label="Post text" text={w.primaryText} what={`the week ${w.week} post text`} />
               <CopyBox label="Headline" text={w.headline} what={`the week ${w.week} headline`} />
               <p className="text-[15px] leading-relaxed"><span className="font-medium">When to judge it: </span>{w.judgeWhen}</p>
-              {runId ? <Link href={`/ads/runs/${runId}`} className={cn(QUIET_BUTTON, "print:hidden")}>See this ad</Link> : null}
+              {runId ? <Link href={planAdHref(runId, w.adId)} className={cn(QUIET_BUTTON, "print:hidden")}>See this ad</Link> : null}
             </li>
           );
         })}

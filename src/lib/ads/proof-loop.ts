@@ -19,6 +19,17 @@ export function opensForm(a: ProofAnswer): boolean {
   return a === "results" || a === "not_right";
 }
 
+/**
+ * Where the "I haven't posted them yet" / "too early" screens send the person. `runId` = their newest finished pack (null = none).
+ * not_posted: the posting guide, open, on that pack. early: the pack itself, no guide. No pack: nothing extra (Back to my ads).
+ */
+export function shareNext(answer: ProofAnswer, runId: string | null): { href: string; label: string } | null {
+  if (!runId) return null;
+  if (answer === "not_posted") return { href: `/ads/runs/${runId}#launch-guide`, label: "Show me how" };
+  if (answer === "early") return { href: `/ads/runs/${runId}`, label: "See my newest ads" };
+  return null;
+}
+
 /** The check-in link's signed token is kept in this HttpOnly cookie after the tap (never in a page address Meta/GA could read). */
 export const PROOF_COOKIE = "kmd_proof";
 export const PROOF_COOKIE_SECONDS = 7 * 24 * 3600;

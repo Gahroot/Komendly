@@ -17,6 +17,9 @@ import { DeviceCookie } from "@/components/ads/device-cookie";
 import { AdDepartmentSection } from "@/components/ads/ad-department/ad-department-section";
 import { HomeMoreTools } from "@/components/ads/home-more-tools";
 import { loadAdDepartment } from "@/lib/ads/bonuses/server";
+import { HomeNextStepCard } from "@/components/ads/home-next-step-card";
+import { homeNextStep } from "@/lib/customer-intel/next-action";
+import { loadCustomerState } from "@/lib/customer-intel/state-server";
 import { WeeklyDropCard } from "@/components/ads/weekly-drop-card";
 import { adWatchEnabled } from "@/lib/growth/ad-watch-server";
 
@@ -34,22 +37,30 @@ export default async function AdsAppPage({ searchParams }: { searchParams: Promi
   const paid = isPaidWorkspace(ws);
   // New account, free pack unused: the page leads with the website box and the free pack (nav "Try free" lands here).
   const freePack = runCount === 0 && !ws.trialUsedAt && !paid ? freeTrialAdsFor(await isReferredWorkspace(ws.id)) : null;
+  // One "do this next" card for someone with a finished pack (not behind the sys_simplicity flag). Never blocks the page.
+  const nextStep = runCount > 0 ? await loadCustomerState(ws).then(homeNextStep).catch(() => null) : null;
+  // Returning customer: their latest saved website is already in the box (a new person's box stays empty for the free pack).
+  const lastBrand = runCount > 0 && !freePack
+    ? await prisma.brandProfile.findFirst({ where: { workspaceId: ws.id, runs: { some: { kind: { notIn: ["gift", "nurture"] } } } }, orderBy: { updatedAt: "desc" }, select: { domain: true, name: true } }).catch(() => null)
+    : null;
   const sections = homeSections({ runCount, paid, member: department.member, hasBridge: Boolean(bridge), autopilotOnSale: AUTOPILOT_ON_SALE });
   return (
     <div className="min-h-screen bg-background text-foreground">
       <DeviceCookie />
       <AdsNav signedIn />
       <main className="mx-auto max-w-3xl space-y-8 px-4 pb-16 pt-8 sm:px-6 sm:pt-10">
+        {nextStep ? <HomeNextStepCard action={nextStep} /> : null}
+
         <section aria-labelledby="home-title" className="text-center">
           <h1 id="home-title" className="font-display text-balance text-[2rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-5xl">
             {freePack ? `Get ${freePack} free ads` : "Make new ads"}
           </h1>
           {/* Room for Ozzy, who perches on the box from `sm` up (hidden on a phone to keep the box high). */}
           <div className="mt-5 sm:mt-28">
-            <StudioUrlForm signedIn variant="home" cta={freePack ? `Get ${freePack} free ads` : undefined} />
+            <StudioUrlForm signedIn variant="home" cta={freePack ? `Get ${freePack} free ads` : lastBrand ? "Make more ads" : undefined} initialUrl={lastBrand?.domain} />
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            {freePack ? "No card needed. " : ""}Ozzy reads your site, shows you what he found, then designs your ads.
+            {freePack ? "No card needed. " : ""}{lastBrand ? `This is ${lastBrand.name?.trim() || lastBrand.domain}. Type another website to make ads for a different business.` : "Ozzy reads your site, shows you what he found, then designs your ads."}
           </p>
         </section>
 
