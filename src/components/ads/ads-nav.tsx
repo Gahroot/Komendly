@@ -4,6 +4,7 @@ import { navLinks, type AdsNavLink } from "@/lib/ads/home-model";
 import { AdsAccountMenu } from "./ads-account-menu";
 import { AdsDesktopLinks, AdsMobileMenu } from "./ads-mobile-menu";
 import { BrandMark } from "@/components/brand-mark";
+import { HideInShell } from "@/components/hub/shell-context";
 
 const TRY: AdsNavLink = { href: "/ads/signup", label: "Try free" };
 
@@ -14,6 +15,7 @@ const TRY: AdsNavLink = { href: "/ads/signup", label: "Try free" };
 export function AdsNav({ signedIn, extraLinks = [] }: { signedIn: boolean; extraLinks?: AdsNavLink[] }) {
   const links = navLinks(signedIn, extraLinks);
   return (
+    <HideInShell>
     <header className="sticky top-0 z-40 border-b bg-background/70 backdrop-blur-xl">
       <nav aria-label="Main" className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link href={signedIn ? "/ads/app" : "/"} className="flex min-h-11 items-center gap-2 font-[family-name:var(--font-fraunces)] text-lg font-semibold tracking-tight">
@@ -28,5 +30,6 @@ export function AdsNav({ signedIn, extraLinks = [] }: { signedIn: boolean; extra
         </div>
       </nav>
     </header>
+    </HideInShell>
   );
 }

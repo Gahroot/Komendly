@@ -77,7 +77,7 @@ export function SessionRail({ sessions, activeId, active, onInvite }: { sessions
   const list = active ? (rows.some((x) => x.id === active.id) ? rows.map((x) => (x.id === active.id ? { ...x, title: active.title, status: active.status } : x)) : [active, ...rows]) : rows;
   return (
     <nav aria-label="Studio chats" className="flex h-full flex-col gap-3 p-3">
-      <Link href="/dashboard" className="px-2 text-xs text-[oklch(0.8_0.03_80)] hover:text-[var(--studio-gold)]">← All apps</Link>
+      <Link href="/dashboard" className="px-2 text-xs text-[oklch(0.8_0.03_80)] hover:text-[var(--studio-gold)]">← Home</Link>
       <Link href="/dashboard" className="px-2 pt-1 font-display text-lg text-[oklch(0.97_0.03_80)]">Ozzy <span className="italic text-[var(--studio-gold)]">Studio</span></Link>
       <Link href="/studio" className="studio-chip justify-center"><MessageSquarePlus className="size-4" aria-hidden />New video</Link>
       <p className="px-2 pt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[oklch(0.72_0.04_290)]">Your chats</p>

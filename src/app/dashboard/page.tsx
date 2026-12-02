@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, Megaphone, Sparkles, Video, Lock } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
@@ -13,8 +14,7 @@ import { AdsUrlForm } from "@/components/ads/ads-url-form";
 import { hasAdDepartment } from "@/lib/ads/billing-config";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { CoachCard } from "@/components/ads/coach/coach-card";
-import { AdsHubHome } from "@/components/hub/ads-hub-home";
-import { isAdsOnly } from "@/lib/hub/customer-kind";
+import { ADS_HOME, isAdsOnly } from "@/lib/hub/customer-kind";
 import { getCustomerKind } from "@/lib/hub/customer-kind-server";
 import { WeeklyDropCard } from "@/components/ads/weekly-drop-card";
 
@@ -27,8 +27,8 @@ export default async function HubHome() {
   const user = await getCurrentUser();
   if (!user) return null; // layout redirects
   const ws = await getOrCreateWorkspace(user);
-  // An ads customer (no testimonial plan or videos) gets one short page with one button; testimonial customers keep the full hub.
-  if (isAdsOnly(await getCustomerKind(user, ws))) return <AdsHubHome />;
+  // An ads customer (no testimonial plan or videos) has ONE home: /ads/app. Testimonial customers keep the full hub.
+  if (isAdsOnly(await getCustomerKind(user, ws))) redirect(ADS_HOME);
   const s = await loadHubSummary(user, ws, new Date());
   return (
     <div className="space-y-10">

@@ -169,7 +169,7 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
   return (
     <FeatureProvider runId={run.id}>
     <section className="space-y-8">
-      <div className="glass-float z-20 space-y-3 rounded-2xl p-4 sm:sticky sm:top-16" data-testid="pack-hero">
+      <div className="glass-float z-20 space-y-3 rounded-2xl p-4 sm:sticky sm:top-16 lg:top-4" data-testid="pack-hero">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-2">
             <h2 className="text-xl font-semibold tracking-tight">{packHeadline({ done, ready: readyOpen, expired })}</h2>

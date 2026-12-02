@@ -19,7 +19,6 @@ vi.mock("@/lib/hub/load-summary", () => ({ loadHubItems: async () => m.items, lo
 import LibraryPage from "@/app/dashboard/library/page";
 import HubHome from "@/app/dashboard/page";
 import { AdsLibrary } from "../ads-library";
-import { AdsHubHome } from "../ads-hub-home";
 
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 const page = async (el: Promise<React.ReactElement | null>) => renderToStaticMarkup((await el) as React.ReactElement);
@@ -39,18 +38,11 @@ beforeEach(() => {
 });
 
 describe("/dashboard hub", () => {
-  it("an ads customer gets 'Your ads live here' with ONE button to /ads/app and links to brands and library", async () => {
-    const h = await page(HubHome());
-    const t = text(h);
-    expect(t).toContain("Your ads live here");
-    expect(h).toMatch(/<a [^>]*href="\/ads\/app"[^>]*>Go to my ads/);
-    expect((h.match(/spellbar__cta/g) ?? []).length).toBe(1);
-    expect(h).toContain('href="/ads/brands"');
-    expect(h).toContain('href="/dashboard/library"');
-    expect(t).not.toMatch(/Testimonial|Premium|What do you want to make/);
-  });
-  it("the component alone has no price, promise or 'unlimited'", () => {
-    expect(text(renderToStaticMarkup(createElement(AdsHubHome)))).not.toMatch(/\$|unlimited|leads|sales|guarantee/i);
+  it("an ads customer has ONE home, /ads/app: /dashboard sends them there", async () => {
+    let target = "";
+    try { await HubHome(); } catch (e) { target = String((e as { digest?: string }).digest ?? e); }
+    expect(target).toContain("NEXT_REDIRECT");
+    expect(target).toContain("/ads/app");
   });
 });
 

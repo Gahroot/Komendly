@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Sparkles, Megaphone, Video, Library, Gift, CreditCard, Settings, KeyRound, LogOut, Store, type LucideIcon } from "lucide-react";
+import { Home, Sparkles, Megaphone, Video, Library, Gift, CreditCard, Settings, KeyRound, LogOut, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUser } from "@/hooks/useUser";
 import { BrandMark } from "@/components/brand-mark";
@@ -30,12 +30,13 @@ const APPS: NavItem[] = [
   { label: "Testimonials", href: "/dashboard/testimonials", icon: Video, also: ["/dashboard/create-fal", "/dashboard/create", "/dashboard/videos"] },
   { label: "Library", href: "/dashboard/library", icon: Library },
 ];
-/** Ads customers: plain names, and no testimonial or agent pages (those pages send them to /ads/app anyway). */
+/**
+ * Ads customers: three plain places. Home is where ads are made (/ads/app) and where the brands, coach and gifts live as cards;
+ * every page of theirs that is not its own item lights up Home.
+ */
 const ADS_APPS: NavItem[] = [
-  { label: "Home", href: "/dashboard", icon: Home, exact: true },
-  { label: "Make ads", href: "/ads/app", icon: Megaphone, also: ["/ads/runs", "/ads/start"] },
+  { label: "Home", href: "/ads/app", icon: Home, also: ["/ads/runs", "/ads/start", "/ads/brands", "/ads/coach", "/ads/gifts", "/ads/showcase", "/ads/team", "/ads/agency", "/ads/partner", "/ads/pricing", "/ads/bfcm", "/ads/jobber"] },
   { label: "My ads", href: "/dashboard/library", icon: Library },
-  { label: "Your brands", href: "/ads/brands", icon: Store },
   { label: "Ozzy Studio", href: "/studio", icon: Sparkles, badge: "New" },
 ];
 /** Billing is one link, but two pages: ads customers get /ads/billing; people who bought testimonial videos keep /dashboard/billing (billingHomeHref). */
@@ -76,8 +77,8 @@ function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: stri
   );
 }
 
-/** The Ozzy app switcher: one nav for every app, one wallet in the footer. */
-export function Sidebar({ wallet, billingHref = "/ads/billing", adsOnly = false, onNavigate }: { wallet?: SidebarWallet; billingHref?: string; adsOnly?: boolean; onNavigate?: () => void }) {
+/** The Ozzy app switcher: one nav for every app, one wallet in the footer. `homeHref` is where the logo goes (ads customers: /ads/app). */
+export function Sidebar({ wallet, billingHref = "/ads/billing", adsOnly = false, homeHref = "/dashboard", onNavigate }: { wallet?: SidebarWallet; billingHref?: string; adsOnly?: boolean; homeHref?: string; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { user, logout } = useUser();
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
@@ -85,7 +86,7 @@ export function Sidebar({ wallet, billingHref = "/ads/billing", adsOnly = false,
   return (
     <div className="flex h-full flex-col text-foreground">
       <div className="flex h-16 items-center px-6">
-        <Link href="/dashboard" onClick={onNavigate} className="font-display flex items-center gap-2 text-xl font-semibold tracking-tight">
+        <Link href={homeHref} onClick={onNavigate} className="font-display flex items-center gap-2 text-xl font-semibold tracking-tight">
           <BrandMark className="size-7" />
           Komendly
         </Link>
