@@ -16,8 +16,9 @@ image:
   alt: "Illustration of a gate sorting ad cards by fit to show how to address Facebook ads low quality leads."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads low quality leads"
 secondary_keywords:
   - "improve facebook lead quality"
