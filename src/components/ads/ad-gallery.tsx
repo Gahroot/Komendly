@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { Download, RefreshCw, TimerOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -13,12 +14,18 @@ import { notifyAdDownloaded } from "@/lib/ads/offer-session";
 import { buildingLine, downloadableCount, packHeadline, showStickyDownload } from "@/lib/ads/pack-download";
 import { ratioLabel } from "@/lib/ads/run-labels";
 import { cn } from "@/lib/utils";
+import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
+import { EXPIRED_LINE } from "@/lib/ads/pack-expiry";
+import { UNLOCK_BUTTON_LABEL } from "@/lib/ads/run-labels";
+import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { AdCard } from "./ad-card";
 import { useDownloadGate } from "./download-gate";
 import { FeatureProvider } from "./feature-ad";
 import { BonusSection } from "./locked-bonus-section";
 import { LockedPackSection } from "./locked-pack-section";
 import { AdFailedCard } from "./ad-failed-card";
+import { openLaunchGuide } from "./launch-guide-card";
+import { PostNextCard } from "./post-next-card";
 import { AwarenessGroupHeader } from "./awareness-group-header";
 import { AdSkeletonCard } from "./ad-skeleton-card";
 import { MetaPublishDialog } from "./meta-publish-dialog";
@@ -99,6 +106,30 @@ function RunTheseAds({ runId, adIds }: { runId: string; adIds: string[] }) {
   );
 }
 
+/**
+ * A free pack whose files the 35-day sweep removed: one plain line and one way forward, never a spinner. Only a buyer gets the
+ * files back (a paid workspace's ads are re-created from the saved copy and design: run-view.ts queueRestore), so the $9 unlock
+ * is offered only while the server says it is on sale; otherwise the way forward is a new pack.
+ */
+function ExpiredPack({ unlock }: { unlock: boolean }) {
+  return (
+    <div role="status" data-testid="pack-expired" className="space-y-3 rounded-2xl border bg-card/60 p-4 sm:p-5">
+      <div className="flex items-start gap-3">
+        <TimerOff className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
+        <div className="space-y-1">
+          <p className="font-medium">{EXPIRED_LINE}</p>
+          <p className="text-sm text-muted-foreground">{unlock ? `Unlock for $${UNLOCK_PACK.priceCents / 100} and we'll re-create your ads from the ones we already made. One payment, no subscription.` : "Make a new pack and you'll get fresh ads from your website."}</p>
+        </div>
+      </div>
+      {unlock ? (
+        <div className="sm:max-w-xs"><BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "topup", key: UNLOCK_PACK.key, placement: "unlock_pack" }} label={UNLOCK_BUTTON_LABEL} /></div>
+      ) : (
+        <Button asChild size="lg" className="h-12 w-full sm:w-auto"><Link href="/ads/app">Make a new pack</Link></Button>
+      )}
+    </div>
+  );
+}
+
 export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPack = false, offerReady = true, unlockAvailable = false, lockedUpsell = true, openEditAdId = null, stickyStacked = false }: { run: RunView; offerOpen?: boolean; remainingMs?: number | null; unlockPack?: boolean; offerReady?: boolean; unlockAvailable?: boolean; lockedUpsell?: boolean; openEditAdId?: string | null; /** Another fixed bar (the buy bar) sits at the bottom of phones: the Download all bar rides above it. */ stickyStacked?: boolean }) {
   const ratios = RATIOS.filter((r) => run.ratios.includes(r));
   const [ratio, setRatio] = useState<Ratio>(ratios.includes("4:5") ? "4:5" : (ratios[0] ?? "4:5"));
@@ -120,12 +151,16 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
   const total = freshOnly ? mainAds.length : run.staticCount + run.motionCount;
   const missing = Math.max(0, total - mainAds.length);
   const done = ["completed", "partial", "failed", "canceled"].includes(run.status);
+  // The free files were swept (35 days): no cards, no spinners, no Download all.
+  const expired = run.expired === true;
   const isFailed = (a: RunView["ads"][number]) => a.status === "failed_qc" || a.status === "failed";
   const rank = (a: RunView["ads"][number]) => (a.status === "ready" ? 0 : 1);
   // Trial ads past the free pack limit get their own locked section below the free ones.
   const packLocked = mainAds.filter((a) => a.locked && !isFailed(a)).sort((a, b) => a.index - b.index);
   const live = mainAds.filter((a) => !isFailed(a) && !a.locked).sort((a, b) => rank(a) - rank(b) || a.index - b.index);
-  const groups = AWARENESS_LEVELS.map((l) => [l, live.filter((a) => a.awareness === l)] as const).filter(([, ads]) => ads.length > 0);
+  // Ozzy's picks (the same ranking as the "my favourite" email) float above the awareness groups.
+  const picks = live.filter((a) => a.pick && a.status === "ready");
+  const groups = AWARENESS_LEVELS.map((l) => [l, live.filter((a) => a.awareness === l && !picks.includes(a))] as const).filter(([, ads]) => ads.length > 0);
   const failed = mainAds.filter(isFailed).sort((a, b) => a.index - b.index);
   // Once the run ends, promised ads that never made it (failed QC, or never planned) get one plain line.
   const leftOut = done ? packShortfall({ total, ready, inProgress: mainAds.filter((a) => a.status !== "ready" && !isFailed(a)).length }) : 0;
@@ -136,7 +171,7 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
       <div className="glass-float z-20 space-y-3 rounded-2xl p-4 sm:sticky sm:top-16" data-testid="pack-hero">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-2">
-            <h2 className="text-xl font-semibold tracking-tight">{packHeadline({ done, ready: readyOpen })}</h2>
+            <h2 className="text-xl font-semibold tracking-tight">{packHeadline({ done, ready: readyOpen, expired })}</h2>
             {!done && total > 0 && <div className="flex items-center gap-3" aria-live="polite">
               <Progress value={total ? (ready / total) * 100 : 0} className="h-1.5 w-28" />
               <p className="text-sm tabular-nums text-muted-foreground">{buildingLine(ready, total)}</p>
@@ -157,8 +192,14 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
             )}
           </div>
         </div>
-        {["completed", "partial"].includes(run.status) && ready > 0 && <p className="text-sm"><a href="#launch-guide" className="text-primary underline-offset-4 hover:underline">How to run these on Facebook</a></p>}
+        {["completed", "partial"].includes(run.status) && ready > 0 && !expired && (
+          <Button asChild variant="outline" className="h-auto min-h-11 w-full text-base sm:w-auto">
+            <a href="#launch-guide" onClick={(e) => { e.preventDefault(); openLaunchGuide(run.id, "pack_header"); }}>How to run these on Facebook</a>
+          </Button>
+        )}
       </div>
+      {!expired && <PostNextCard runId={run.id} />}
+      {expired && <ExpiredPack unlock={offerReady && unlockAvailable} />}
       {restoring > 0 && (
         <div role="status" className="flex items-start gap-3 rounded-2xl border bg-primary/5 p-4 text-sm">
           <RefreshCw className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
@@ -170,21 +211,29 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
       )}
       {done && <GoogleRunPanel runId={run.id} />}
       {run.status === "failed" && <p className="text-sm text-destructive">{run.error ?? "We couldn't finish your ads. Unused credits were refunded."}</p>}
-      {groups.length > 0 && (
+      {!expired && groups.length + picks.length > 0 && (
         <div ref={gridRef} className="space-y-8">
+          {picks.length > 0 && (
+            <div className="space-y-4" data-testid="ozzy-picks">
+              <h3 className="text-base font-semibold tracking-tight">Ozzy&apos;s picks: start here</h3>
+              <div className="grid grid-cols-2 items-start gap-x-3 gap-y-5 sm:gap-x-5 sm:gap-y-6 lg:grid-cols-3">
+                {picks.map((ad) => <AdCard key={ad.id} ad={ad} ratio={ratio} runId={run.id} siteUrl={run.url} autoOpenEdit={ad.id === openEditAdId} />)}
+              </div>
+            </div>
+          )}
           {groups.map(([level, ads]) => (
             <div key={level} className="space-y-4">
               <AwarenessGroupHeader level={level} count={ads.length} />
               <div className="grid grid-cols-2 items-start gap-x-3 gap-y-5 sm:gap-x-5 sm:gap-y-6 lg:grid-cols-3">
-                {ads.map((ad) => <AdCard key={ad.id} ad={ad} ratio={ratio} runId={run.id} autoOpenEdit={ad.id === openEditAdId} />)}
+                {ads.map((ad) => <AdCard key={ad.id} ad={ad} ratio={ratio} runId={run.id} siteUrl={run.url} autoOpenEdit={ad.id === openEditAdId} />)}
               </div>
             </div>
           ))}
         </div>
       )}
-      {offerReady && <LockedPackSection runId={run.id} ads={packLocked} unlockAvailable={unlockAvailable} freeAds={run.freeAds} upsellLine={lockedUpsell} />}
-      <BonusSection runId={run.id} ads={bonusAds} bonus={bonus} ratio={ratio} offerOpen={offerOpen} remainingMs={remainingMs} unlockPack={unlockPack} offerReady={offerReady} />
-      {!done && missing > 0 && (
+      {offerReady && !expired && <LockedPackSection runId={run.id} ads={packLocked} unlockAvailable={unlockAvailable} freeAds={run.freeAds} upsellLine={lockedUpsell} />}
+      {!expired && <BonusSection runId={run.id} ads={bonusAds} bonus={bonus} ratio={ratio} offerOpen={offerOpen} remainingMs={remainingMs} unlockPack={unlockPack} offerReady={offerReady} />}
+      {!done && !expired && missing > 0 && (
         <div className="space-y-4">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">On the way · {missing}</p>
           <div className="grid grid-cols-2 items-start gap-x-3 gap-y-5 sm:gap-x-5 sm:gap-y-6 lg:grid-cols-3">
@@ -192,14 +241,14 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
           </div>
         </div>
       )}
-      {leftOut > 0 && (run.isTrial || failed.length === 0) && <p className="text-sm text-muted-foreground">{leftOutLine(leftOut)}</p>}
+      {leftOut > 0 && !expired && (run.isTrial || failed.length === 0) && <p className="text-sm text-muted-foreground">{leftOutLine(leftOut)}</p>}
       {failed.length > 0 && !run.isTrial && (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">{failed.length} {failed.length === 1 ? "ad" : "ads"} held back</p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{failed.map((ad) => <AdFailedCard key={ad.id} ad={ad} />)}</div>
         </div>
       )}
-      {done && ready > 0 && <RunTheseAds runId={run.id} adIds={live.filter((a) => a.status === "ready").map((a) => a.id)} />}
+      {done && ready > 0 && !expired && <RunTheseAds runId={run.id} adIds={live.filter((a) => a.status === "ready").map((a) => a.id)} />}
       {showStickyDownload({ status: run.status, downloadable: downloadableAds }) && <StickyDownloadBar runId={run.id} ready={ready} visible={gridInView && !topInView} stacked={stickyStacked} />}
     </section>
     </FeatureProvider>

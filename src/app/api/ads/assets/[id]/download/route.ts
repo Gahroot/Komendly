@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { trackAdsEvent } from "@/lib/ads/events";
+import { saveFileName } from "@/lib/ads/export-names";
 import { extensionForMime, objectExists, presignGet } from "@/lib/ads/storage";
 import { recordDeliveryIssue, restoreForMissingAsset } from "@/lib/ads/delivery-server";
 import { adsErrorResponse, AdsHttpError, requireWorkspaceMember } from "@/lib/ads/workspace";
@@ -13,7 +14,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     const { id } = await params;
     const { user, workspace } = await requireWorkspaceMember({ assetId: id });
-    const asset = await prisma.adAsset.findUniqueOrThrow({ where: { id }, include: { ad: { select: { index: true, runId: true, awareness: true, visualBrief: true, run: { select: { isTrial: true } } } } } });
+    const asset = await prisma.adAsset.findUniqueOrThrow({ where: { id }, include: { ad: { select: { index: true, runId: true, headline: true, awareness: true, visualBrief: true, run: { select: { isTrial: true } } } } } });
     ctx = { workspaceId: workspace.id, userId: user.id, runId: asset.ad.runId };
     assertCanDownload(user, workspace, asset.ad.run);
     const unlocked = await isBonusUnlocked(workspace);
@@ -25,7 +26,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       await trackAdsEvent("locked_asset_refused", { workspaceId: workspace.id, userId: user.id, runId: asset.ad.runId, props: { assetId: id, kind: "pack_limit" } });
       throw new AdsHttpError(403, "locked", "Unlock the rest of your pack for $9, or with any paid plan.");
     }
-    const name = `ad-${String(asset.ad.index + 1).padStart(2, "0")}-${asset.ad.awareness}-${asset.ratio.replace(":", "x")}.${extensionForMime(asset.mime)}`;
+    const name = saveFileName({ headline: asset.ad.headline, ratio: asset.ratio, ext: extensionForMime(asset.mime), adNumber: asset.ad.index + 1 });
     // A deleted object would hand the buyer an S3 error page: check first (one HEAD, user-initiated), then re-create it.
     if (!(await objectExists(asset.storageKey))) {
       const restoring = await restoreForMissingAsset({ assetId: id, adId: asset.adId, runId: asset.ad.runId, workspaceId: workspace.id, userId: user.id, source: "asset_download" });

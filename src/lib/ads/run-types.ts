@@ -34,6 +34,8 @@ export interface AdView {
   restoring?: boolean;
   /** Ready still ad that can be opened in the Edit panel: "live" = words/colours/layout/photo can change, "redo" = one flat picture (explainer only). Absent for motion, bonus, locked or unfinished ads. */
   editMode?: "live" | "redo";
+  /** One of Ozzy's picks for this pack (the same ranking as the "my favourite" email). Absent otherwise. */
+  pick?: boolean;
 }
 
 export interface RunBonusView {
@@ -78,6 +80,8 @@ export interface RunView {
   bonusPending: boolean;
   /** Ads being re-created because their files were lost; keep polling and show the re-creating notice. */
   restoring?: number;
+  /** The free files were removed (older than the 35-day limit and nothing is being re-created): show "expired", not "Preparing". */
+  expired?: boolean;
   /** Ads -> Ozzy Studio bridge (flag studio_bridge, default off). */
   studio?: { bridge: boolean; freeVideosLeft: number };
 }

@@ -51,6 +51,16 @@ export function recordModalShown(runId: string, state = "default"): void {
   write("session", `kmd_offer_modal_count:${state}`, String(modalShowsThisSession(state) + 1));
 }
 
+/** The "Saved. Next: post them" card on the pack page: "open" after the first download, "closed" once dismissed. Remembered per run in this browser. */
+export type PostNextState = "open" | "closed" | null;
+export function postNextState(runId: string): PostNextState {
+  const v = read("local", `kmd_post_next:${runId}`);
+  return v === "open" || v === "closed" ? v : null;
+}
+export function setPostNextState(runId: string, state: "open" | "closed"): void {
+  write("local", `kmd_post_next:${runId}`, state);
+}
+
 export function dismissedInSession(key: string): boolean {
   return Boolean(read("session", `kmd_offer_dismissed:${key}`));
 }

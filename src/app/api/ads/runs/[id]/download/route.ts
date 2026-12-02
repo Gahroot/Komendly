@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { trackAdsEvent } from "@/lib/ads/events";
 import { domainOf } from "@/lib/ads/run";
 import { adTextFile } from "@/lib/ads/launch-guide";
+import { zipEntryName } from "@/lib/ads/export-names";
 import { exportableAssets } from "@/lib/ads/bonus-access";
 import { isBonusUnlocked, trialLockedIdsForRun } from "@/lib/ads/bonus-unlock";
 import { assertCanDownload } from "@/lib/ads/download-gate-server";
@@ -44,6 +45,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const agencyNames = (await agencyEnabled().catch(() => false)) && isAgencyWorkspace(workspace);
     const clientName = (run.extraction as { brandName?: string } | null)?.brandName ?? domainOf(run.url);
     const week = weekKey(run.createdAt);
+    // Everyone else: folders by size and the headline as the file name (unique per folder).
+    const taken = new Set<string>();
     const perAd = run.ads.filter((ad) => !packLocked.has(ad.id)).map((ad) => ({
       ad,
       files: exportableAssets(ad, unlocked).map((asset) => ({
@@ -51,7 +54,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         key: asset.storageKey,
         name: agencyNames
           ? exportFileName(clientName, week, ad.index + 1, asset.ratio, extensionForMime(asset.mime))
-          : `ad-${String(ad.index + 1).padStart(2, "0")}-${ad.awareness}-${asset.ratio.replace(":", "x")}.${extensionForMime(asset.mime)}`,
+          : zipEntryName({ headline: ad.headline, ratio: asset.ratio, mime: asset.mime, ext: extensionForMime(asset.mime), adNumber: ad.index + 1 }, taken),
       })),
     }));
     const files = perAd.flatMap((p) => p.files);
@@ -67,7 +70,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const signal = request.signal;
     async function* entries() {
       const brand = (run.extraction as { brandName?: string } | null)?.brandName ?? domainOf(run.url);
-      yield { name: "ad-text.txt", input: adTextFile(brand, perAd.map((p) => ({ files: p.files.map((f) => f.name), headline: p.ad.headline, body: p.ad.body, cta: p.ad.cta }))) };
+      yield { name: "ad-text.txt", input: adTextFile(brand, perAd.map((p) => ({ files: p.files.map((f) => f.name), headline: p.ad.headline, body: p.ad.body, cta: p.ad.cta })), { goal: run.goal, resolvedGoal: run.resolvedGoal, url: run.url }) };
       const missing: Array<(typeof files)[number] & { error: unknown }> = [];
       for (const file of files) {
         let input: ReadableStream<Uint8Array> | null = null;

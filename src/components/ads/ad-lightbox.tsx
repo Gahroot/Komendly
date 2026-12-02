@@ -12,10 +12,11 @@ import { ratioLabel } from "@/lib/ads/run-labels";
 import { AdMedia } from "./ad-media";
 import { useDownloadGate } from "./download-gate";
 import { AwarenessBadge } from "./awareness-badge";
+import { CopyButtons } from "./copy-buttons";
 import { StudioBridgeAction } from "./studio-bridge";
 
 /** Full-size view of one ad, with ratio tabs when it has several. */
-export function AdLightbox({ ad, initialRatio, open, onOpenChange, onEdit }: { ad: AdView; initialRatio: Ratio; open: boolean; onOpenChange: (o: boolean) => void; onEdit?: (ratio: Ratio) => void }) {
+export function AdLightbox({ ad, initialRatio, siteUrl, open, onOpenChange, onEdit }: { ad: AdView; initialRatio: Ratio; siteUrl?: string | null; open: boolean; onOpenChange: (o: boolean) => void; onEdit?: (ratio: Ratio) => void }) {
   const [ratio, setRatio] = useState<Ratio>(initialRatio);
   const gate = useDownloadGate();
   const images = ad.assets.filter((a) => a.mime.startsWith("image/"));
@@ -51,6 +52,7 @@ export function AdLightbox({ ad, initialRatio, open, onOpenChange, onEdit }: { a
             }}><Download /> Download {isMotion ? "video" : ratioLabel(asset.ratio)}</a>
           </Button>
         )}
+        {!ad.locked && <CopyButtons ad={ad} siteUrl={siteUrl} />}
         {onEdit && !isMotion && (
           <Button type="button" variant="outline" onClick={() => onEdit(asset?.ratio ?? ratio)}>
             <Pencil aria-hidden /> Edit this ad

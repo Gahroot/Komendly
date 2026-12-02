@@ -197,7 +197,7 @@ export function RunScreen({ initial, unlockCredit = false, returnState }: { init
         {unlockPending && returnState && <CheckoutPendingRefresh message={checkoutReturnMessage(returnState, false, "unlock_pack")} onTick={refresh} />}
         {packReturn && !returnClosed && <PackReturnBanner ret={packReturn} state={returnState} onClose={() => setReturnClosed(true)} />}
         <div id="pack-ads" className="scroll-mt-4">{body}</div>
-        {done && readyMain > 0 && <LaunchGuideCard runId={run.id} ready={readyMain} defaultOpen={false} />}
+        {done && readyMain > 0 && !run.expired && <LaunchGuideCard runId={run.id} ready={readyMain} goal={run.goal} resolvedGoal={run.resolvedGoal} url={run.url} />}
         {bfcm && <BfcmOffer state={bfcm} placement="bfcm_run" />}
         {offerReady && stage === "autopilot" && <AutopilotOfferCard runId={run.id} spotsLeft={offer.spotsLeft} launch={Boolean(offer.autopilotLaunch)} onDecline={declineAutopilot} />}
         {showEarlyOffer && <OfferNudge runId={run.id} ready={readyMain} bonus={run.bonus ?? null} remainingMs={offer.remainingMs} onDismiss={dismissNudge} valueLine={valueLine} />}

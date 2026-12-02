@@ -11,13 +11,15 @@ import { queueRestore, restoringAdIds } from "./delivery-server";
 import { describeRunError } from "./run-error";
 import { editModeOf } from "./edit-contract";
 import { versionQuery } from "./edit-view";
+import { pickAdIds } from "./ad-picks";
+import { packExpired } from "./pack-expiry";
 
 /** `version` ("?v=<edit id>") only on ads that were edited: the preview redirect is browser-cached for 5 minutes, so an edited ad needs a new URL. */
 function assetUrls(id: string, version = "") {
   return { previewUrl: `/api/ads/assets/${id}/preview${version}`, downloadUrl: `/api/ads/assets/${id}/download` };
 }
 
-function adView(ad: Ad & { assets: AdAsset[] }, unlocked: boolean, packLocked = false, restoring = false): AdView {
+function adView(ad: Ad & { assets: AdAsset[] }, unlocked: boolean, packLocked = false, restoring = false, pick = false): AdView {
   const bonus = parseBonus(ad.visualBrief);
   const locked = (Boolean(bonus) && !unlocked) || packLocked;
   const preview = ad.assets.find((a) => a.ratio === PREVIEW_RATIO);
@@ -36,6 +38,7 @@ function adView(ad: Ad & { assets: AdAsset[] }, unlocked: boolean, packLocked = 
     cta: ad.cta,
     status: ad.status,
     ...(restoring ? { restoring: true } : {}),
+    ...(pick ? { pick: true } : {}),
     ...(editMode !== "none" ? { editMode } : {}),
     ...(bonus ? { bonusKind: bonus.bonusKind, locked, lockedPreviewUrl: locked && preview ? assetUrls(preview.id).previewUrl : null } : {}),
     ...(packLocked && !bonus ? { locked: true, lockedPreviewUrl: still ? `${assetUrls(still.id).previewUrl}?blur=1` : null } : {}),
@@ -82,7 +85,10 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
   const unlocked = hasBonusRows || run.isTrial ? await isBonusUnlockedById(run.workspaceId) : false;
   const freeAds = run.isTrial && !unlocked ? freeTrialAdsFor(await isReferredWorkspace(run.workspaceId)) : null;
   const packLocked = freeAds === null ? new Set<string>() : trialLockedAdIds(run, visible, unlocked, freeAds);
-  const ads = visible.map((a) => adView(a, unlocked, packLocked.has(a.id), restoring.has(a.id) && a.status !== "ready"));
+  const picks = pickAdIds(visible.map((a) => ({ id: a.id, index: a.index, kind: a.kind, status: a.status, qcReport: a.qcReport, qcAttempts: a.qcAttempts, bonus: Boolean(parseBonus(a.visualBrief)), locked: packLocked.has(a.id), assetCount: a.assets.filter((x) => x.ratio !== PREVIEW_RATIO).length })));
+  const ads = visible.map((a) => adView(a, unlocked, packLocked.has(a.id), restoring.has(a.id) && a.status !== "ready", picks.has(a.id)));
+  // Free files swept after the 35-day limit (same condition the engine's cleanup uses): no ready ad has a file and nothing is being re-created.
+  const expired = packExpired({ status: run.status, ads: visible.map((a) => ({ status: a.status, assetCount: a.assets.length })), restoring: restoring.size, since: run.completedAt ?? run.createdAt, now: new Date() });
   const bonusEnabled = trialBonusEnabled();
   const settled = ["completed", "partial"].includes(run.status);
   const bonusReadyLogged =
@@ -127,6 +133,7 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
     bonusPending:
       settled && shouldAwaitBonus({ enabled: bonusEnabled, isTrial: run.isTrial, completedAt: run.completedAt, bonusReadyLogged, pendingBonusAds, now: new Date() }),
     restoring: ads.filter((a) => a.restoring).length,
+    ...(expired ? { expired: true } : {}),
     studio: { bridge, freeVideosLeft: studioWs?.studioFreeVideos ?? 0 },
   };
 }

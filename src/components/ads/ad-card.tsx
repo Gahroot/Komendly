@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Download, Film, Maximize2, Pencil } from "lucide-react";
+import { Download, Film, Maximize2, Pencil, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Ratio } from "@/lib/ads/contracts";
 import type { AdView } from "@/lib/ads/run-types";
-import { adCopyText } from "@/lib/ads/launch-guide";
 import { notifyAdDownloaded } from "@/lib/ads/offer-session";
 import { showEditButton } from "@/lib/ads/edit-panel-logic";
 import { AdLightbox } from "./ad-lightbox";
+import { CopyButtons } from "./copy-buttons";
+import { SaveToPhoneButton } from "./save-to-phone";
 import { useDownloadGate } from "./download-gate";
 import { AdMedia } from "./ad-media";
 import { EditAdPanel } from "./edit-ad-panel";
@@ -21,49 +22,16 @@ function cleanAngle(angle: string): string {
   return angle.replace(/^\s*[a-z]+_[a-z_]+\s*[—–:-]+\s*/, "");
 }
 
-/** Clipboard API first; older phone browsers (or no permission) fall back to a hidden textarea + execCommand. */
-async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
-  } catch { /* fall through */ }
-  try {
-    const el = document.createElement("textarea");
-    el.value = text;
-    el.setAttribute("readonly", "");
-    el.style.position = "fixed";
-    el.style.opacity = "0";
-    document.body.appendChild(el);
-    el.select();
-    el.setSelectionRange(0, text.length);
-    const ok = document.execCommand("copy");
-    el.remove();
-    return ok;
-  } catch { return false; }
-}
-
-/** "Copy text": primary text + headline, ready to paste into Meta from a phone. If copying fails, shows the text to select by hand. */
-function CopyTextButton({ ad, extra }: { ad: Pick<AdView, "headline" | "body">; extra?: React.ReactNode }) {
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
-  const text = adCopyText(ad);
-  const copy = async () => {
-    const ok = await copyToClipboard(text);
-    setState(ok ? "copied" : "failed");
-    if (ok) setTimeout(() => setState("idle"), 2000);
-  };
+/** The ad's main text under the headline: three lines, then "Show more". */
+function Caption({ body }: { body: string }) {
+  const [more, setMore] = useState(false);
   return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <button type="button" onClick={() => void copy()} className="-ml-0.5 inline-flex items-center gap-1 rounded px-0.5 text-xs font-medium text-primary hover:underline" aria-live="polite">
-          {state === "copied" ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-          {state === "copied" ? "Copied" : "Copy text"}
+    <div>
+      <p className={`whitespace-pre-line text-sm leading-snug text-muted-foreground ${more ? "" : "line-clamp-3"}`}>{body}</p>
+      {body.length > 80 && (
+        <button type="button" onClick={() => setMore((m) => !m)} className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline" aria-expanded={more}>
+          {more ? "Show less" : "Show more"}
         </button>
-        {extra}
-      </div>
-      {state === "failed" && (
-        <>
-          <p className="text-xs text-muted-foreground">Couldn&apos;t copy. Press and hold the text to select it.</p>
-          <textarea readOnly value={text} rows={4} className="w-full rounded-md border bg-background p-2 text-xs" onFocus={(e) => e.currentTarget.select()} />
-        </>
       )}
     </div>
   );
@@ -72,7 +40,7 @@ function CopyTextButton({ ad, extra }: { ad: Pick<AdView, "headline" | "body">; 
 const ACTION = "size-8 rounded-full border bg-background/85 shadow-sm backdrop-blur hover:bg-background";
 
 /** Creative-first tile: the ad dominates; a labelled Download button always sits under it (the hover icons are extras only). */
-export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView; ratio: Ratio; runId?: string; /** Open the Edit panel once on arrival (the buyer of the editor pass lands on the ad they were editing). */ autoOpenEdit?: boolean }) {
+export function AdCard({ ad, ratio, runId, siteUrl, autoOpenEdit = false }: { ad: AdView; ratio: Ratio; runId?: string; /** The pack's website, for "Copy my website link". */ siteUrl?: string | null; /** Open the Edit panel once on arrival (the buyer of the editor pass lands on the ad they were editing). */ autoOpenEdit?: boolean }) {
   const [open, setOpen] = useState(false);
   // Edit panel: opened from the card or from the full-size view (which closes first); remembers the size the customer was looking at.
   const [edit, setEdit] = useState<{ ratio: Ratio; source: "button" | "purchase" } | null>(autoOpenEdit && ad.editMode ? { ratio, source: "purchase" } : null);
@@ -103,6 +71,11 @@ export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView;
           </span>
         )}
         <FeaturedBadge adId={ad.id} />
+        {ad.pick && (
+          <span data-testid="ozzy-pick" className="pointer-events-none absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full border bg-background/90 px-2.5 py-1 text-xs font-medium shadow-sm backdrop-blur">
+            <Sparkles className="size-3 text-primary" aria-hidden /> Ozzy&apos;s pick, start here
+          </span>
+        )}
         <div className="absolute right-3 top-3 flex gap-1.5 transition duration-200 ease-out sm:translate-y-1 sm:opacity-0 sm:group-focus-within:translate-y-0 sm:group-focus-within:opacity-100 sm:group-hover:translate-y-0 sm:group-hover:opacity-100">
           <FeatureAdButton adId={ad.id} />
           {!isMotion && (
@@ -121,23 +94,21 @@ export function AdCard({ ad, ratio, runId, autoOpenEdit = false }: { ad: AdView;
           notifyAdDownloaded(runId);
         }} aria-label={`Download ${ad.headline}`}><Download aria-hidden /> {isMotion ? "Download video" : "Download"}</a>
       </Button>
-      <figcaption className="space-y-0.5 px-1">
+      {!ad.locked && <SaveToPhoneButton asset={asset} headline={ad.headline} adNumber={ad.index + 1} runId={runId} />}
+      <figcaption className="space-y-1 px-1">
         <p className="line-clamp-2 text-sm font-medium leading-snug">{ad.headline}</p>
+        {ad.body?.trim() && <Caption body={ad.body.trim()} />}
         <p className="line-clamp-1 hidden text-xs text-muted-foreground sm:block">{view.angle}</p>
-        {!ad.locked && (
-          <CopyTextButton
-            ad={ad}
-            extra={canEdit && (
-              <button type="button" onClick={() => setEdit({ ratio, source: "button" })} className="inline-flex items-center gap-1 rounded px-0.5 text-xs font-medium text-primary hover:underline" aria-label={`Edit ${ad.headline}`}>
-                <Pencil className="size-3.5" aria-hidden /> Edit words &amp; colours
-              </button>
-            )}
-          />
+        {!ad.locked && <CopyButtons ad={ad} siteUrl={siteUrl} className="pt-1" />}
+        {!ad.locked && canEdit && (
+          <button type="button" onClick={() => setEdit({ ratio, source: "button" })} className="inline-flex min-h-11 items-center gap-1 rounded px-0.5 text-sm font-medium text-primary hover:underline" aria-label={`Edit ${ad.headline}`}>
+            <Pencil className="size-3.5" aria-hidden /> Edit words &amp; colours
+          </button>
         )}
         {!ad.locked && <StudioBridgeAction adId={ad.id} motion={isMotion} placement="ad_card" className="-ml-0.5" />}
       </figcaption>
       {!isMotion && open && (
-        <AdLightbox ad={view} initialRatio={ratio} open={open} onOpenChange={setOpen} onEdit={canEdit ? (r) => { setOpen(false); setEdit({ ratio: r, source: "button" }); } : undefined} />
+        <AdLightbox ad={view} initialRatio={ratio} siteUrl={siteUrl} open={open} onOpenChange={setOpen} onEdit={canEdit ? (r) => { setOpen(false); setEdit({ ratio: r, source: "button" }); } : undefined} />
       )}
       {canEdit && edit && <EditAdPanel ad={ad} ratio={edit.ratio} source={edit.source} open onOpenChange={(o) => { if (!o) setEdit(null); }} />}
     </figure>

@@ -67,8 +67,8 @@ describe("GET /api/ads/runs/[id]/download", () => {
     const res = await call();
     expect(res.status).toBe(200);
     const names = JSON.parse(await res.text()) as string[];
-    expect(names).toContain("ad-01-unaware-4x5.png");
-    expect(names).not.toContain("ad-02-unaware-4x5.png");
+    expect(names).toContain("Feed-4x5/h.png");
+    expect(names).not.toContain("Feed-4x5/h-2.png");
     expect(names.at(-1)).toBe("missing-files.txt");
     expect(h.restoreCalls.at(-1)).toMatchObject({ source: "zip_missing_object", missing: new Set(["a2"]) });
     expect(h.issues[0]).toMatchObject({ name: "delivery_zip_partial", props: { missing: ["k/x2"], included: 1 } });
@@ -95,7 +95,7 @@ describe("GET /api/ads/runs/[id]/download", () => {
   it("all files present: a clean ZIP with no missing-files note", async () => {
     h.ads = [ad("a1", 0, [asset("x1")])];
     const names = JSON.parse(await (await call()).text()) as string[];
-    expect(names).toEqual(["ad-text.txt", "ad-01-unaware-4x5.png"]);
+    expect(names).toEqual(["ad-text.txt", "Feed-4x5/h.png"]);
     expect(h.issues).toEqual([]);
   });
 });

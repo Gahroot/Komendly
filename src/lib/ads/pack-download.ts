@@ -16,8 +16,9 @@ export function showStickyDownload(a: { status: RunStatus; downloadable: number 
   return !isBuilding(a.status) && a.downloadable > 0;
 }
 
-/** Hero title: while ads are being made, "Building your ads"; once done, the count the customer can open. */
-export function packHeadline(a: { done: boolean; ready: number }): string {
+/** Hero title: while ads are being made, "Building your ads"; once done, the count the customer can open (or, when the free files were removed, that they expired). */
+export function packHeadline(a: { done: boolean; ready: number; expired?: boolean }): string {
+  if (a.expired) return "Your ads have expired";
   if (!a.done) return "Building your ads";
   if (a.ready <= 0) return "Your ads";
   return a.ready === 1 ? "Your ad is ready" : `Your ${a.ready} ads are ready`;

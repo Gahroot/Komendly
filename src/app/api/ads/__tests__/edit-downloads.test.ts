@@ -34,7 +34,7 @@ vi.mock("@/lib/prisma", () => ({
       findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => {
         const a = h.assets.find((x) => x.id === where.id);
         if (!a) throw new Error("No AdAsset found");
-        return { ...a, ad: { index: 0, runId: "r1", awareness: "unaware", visualBrief: {}, run: { isTrial: false } } };
+        return { ...a, ad: { index: 0, runId: "r1", headline: h.headline, awareness: "unaware", visualBrief: {}, run: { isTrial: false } } };
       }),
     },
     adsBrandingSetting: { findUnique: vi.fn(async () => null) },
@@ -140,6 +140,16 @@ describe("downloads after an edit swaps the ad's files", () => {
     expect(res.headers.get("location")).toContain("4x5-v2.png");
     // the redirect may be cached for 5 minutes by the browser, which is why an edited ad's preview URL carries a new ?v= each time
     expect(res.headers.get("cache-control")).toBe("private, max-age=300");
+  });
+
+  it("the ZIP puts files in size folders named after the headline, and ad-text.txt uses the same names", async () => {
+    h.assets = [asset("x1", "k/4x5.png", "4:5"), asset("x2", "k/9x16.png", "9:16")];
+    await zip();
+    const names = h.zipEntries.map((e) => e.name);
+    expect(names).toEqual(["ad-text.txt", "Feed-4x5/fresh-bread-daily.png", "Stories-9x16/fresh-bread-daily.png"]);
+    const text = h.zipEntries.find((e) => e.name === "ad-text.txt")?.text ?? "";
+    expect(text).toContain("START HERE");
+    expect(text).toContain("--- Feed-4x5/fresh-bread-daily.png, Stories-9x16/fresh-bread-daily.png");
   });
 
   it("the ZIP's ad-text.txt comes from the Ad row's text columns: the engine must update them with the edit", async () => {
