@@ -3,6 +3,7 @@ import { Check, ShieldCheck } from "lucide-react";
 import { DeviceCookie } from "@/components/ads/device-cookie";
 import { FreeAdsUrlForm } from "@/components/ads/free-ads-url-form";
 import { BfcmBanner } from "@/components/ads/bfcm-offer";
+import { ProofCard } from "@/components/proof/proof-card";
 import { TrackOnMount } from "@/components/analytics/track-on-mount";
 import { fraunces } from "@/components/studio/fonts";
 import { StudioFooter } from "@/components/studio/studio-footer";
@@ -55,6 +56,8 @@ export default async function BlackFridayPage() {
           <div id="start" className="mt-6 w-full max-w-2xl"><FreeAdsUrlForm id="bf-hero" cta={`Get my ${FREE_TRIAL_ADS} free ads`} /></div>
           {active && <BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={now.toISOString()} text={`After your free ads: unlock the rest of your pack for $${UNLOCK_PACK.priceCents / 100}. You get ${unlockCredits} credits for new ads (normally ${UNLOCK_PACK.credits}).`} />}
         </section>
+
+        <section className="mx-auto max-w-3xl px-4 pb-12 sm:px-6" aria-label="A customer on video"><ProofCard who="max" placement="black_friday_under_hero" /></section>
 
         {active && (
           <section className="mx-auto max-w-3xl px-4 pb-16 sm:px-6" aria-labelledby="bf-offer">
