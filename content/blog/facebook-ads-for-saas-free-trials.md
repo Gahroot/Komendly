@@ -16,8 +16,9 @@ image:
   alt: "Illustration of Facebook ads for SaaS free trials with a clear task card, software screen, phone, and open doorway."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads for saas free trials"
 secondary_keywords:
   - "saas trial ads"
