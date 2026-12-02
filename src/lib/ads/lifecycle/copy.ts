@@ -269,7 +269,7 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
           subject: `Fresh ads for ${ctx.brandName ?? "your brand"}?`.slice(0, MAX_SUBJECT),
           preheader: "Ozzy can make new ads from your current website.",
           paragraphs: [hi, `Your website may have changed since your free ads for ${brand}. Ozzy can make fresh ads from it in a few minutes.`, `${st}, or ${usd(topup?.priceCents ?? 2900)} for ${topup?.credits ?? 10} credits, no subscription.`, ...(last ? ["This is the last one I'll send."] : [])],
-          ctaLabel: "See plans",
+          ctaLabel: "Make fresh ads",
         };
   }
   switch (ctx.kind) {
@@ -277,14 +277,14 @@ export function fallbackCopy(ctx: CopyContext, now: Date = new Date()): EmailCop
       return {
         subject: `Your Komendly code: ${ctx.code ?? ""}`.trim(),
         preheader: "One quick step to keep your account safe.",
-        paragraphs: [hi, `Please confirm your email. Type the code below on the "Confirm your email" screen, or tap the button.`, `Your free ads work either way. Still need to paste your website? ${dreamLine(ctx.tradeTerm)}: paste your site. No card needed.`],
+        paragraphs: [hi, `Please confirm your email. Tap the button below, then tap "Continue to my ads".`, `Your free ads work either way. Still need to paste your website? ${dreamLine(ctx.tradeTerm)}: paste your site. No card needed.`],
         ctaLabel: "Confirm my email",
       };
     case "verify_nudge_2":
       return {
         subject: `Your Komendly code: ${ctx.code ?? ""}`.trim().slice(0, MAX_SUBJECT),
         preheader: "Last reminder: confirm your email.",
-        paragraphs: [hi, `You still need to confirm your email. Type the code below on the "Confirm your email" screen, or tap the button.`, "This is the last reminder. No card needed."],
+        paragraphs: [hi, `You still need to confirm your email. Tap the button below, then tap "Continue to my ads".`, "This is the last reminder. No card needed."],
         ctaLabel: "Confirm my email",
       };
     case "pack_failed":

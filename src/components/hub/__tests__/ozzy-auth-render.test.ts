@@ -89,7 +89,9 @@ describe("the all-apps front door (/login, /register) still works", () => {
     const signup = html(createElement(OzzyAuth, { mode: "signup" }));
     expect(signup).toContain('id="name"');
     expect(hrefs(signup)).toContain("/login");
-    expect(text(signup)).toContain("Meet Ozzy");
+    expect(text(signup)).toContain("Create your free account");
+    expect(text(signup)).toContain("free ads");
+    expect(text(signup)).not.toContain("videos and testimonials");
   });
   it("carries ?next to /register", () => {
     nav.params = new URLSearchParams({ next: "/studio?remix=abc" });

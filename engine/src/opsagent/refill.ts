@@ -45,7 +45,7 @@ export async function qcRefill(db: Db, dry: boolean, now: Date): Promise<{ reque
     let ok = true;
     if (!dry) {
       // Shared, status-guarded requeue (also used by subscriber success): only one of the two can move the ad.
-      ok = await requeueAd(db, { id: ad.id, kind: ad.kind, runId: ad.runId, workspaceId: ad.workspaceId }, [ad.status as "failed" | "failed_qc"], "ops-agent qc refill");
+      ok = await requeueAd(db, { id: ad.id, kind: ad.kind, runId: ad.runId, workspaceId: ad.workspaceId, visualBrief: ad.visualBrief }, [ad.status as "failed" | "failed_qc"], "ops-agent qc refill");
     }
     await db.adsEvent.create({ data: { name: OPS_ACTION_EVENT, workspaceId: ad.workspaceId, userId: ad.run.userId, props: { key: `qc:${ad.id}`, build: currentBuild(), tool: "requeue_ad", args: { adId: ad.id, runId: ad.runId, reason: why }, ok, dry, blocked: null, result: dry ? `DRY: would re-render ${ad.kind} ad with a fresh QC budget (${why})` : ok ? "re-render queued with a fresh QC budget" : "ad changed meanwhile" } as unknown as Prisma.InputJsonValue } });
     if (ok) requeued++;

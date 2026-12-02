@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  DELIVERY_ALERT_TO, alertEmail, detectDeadJobs, detectMissingObjects, detectNoAssets, detectStuckAds, detectStuckRuns,
+  DELIVERY_ALERT_TO, alertEmail, isStorySourceDeath, requeueAd, detectDeadJobs, detectMissingObjects, detectNoAssets, detectStuckAds, detectStuckRuns,
   detectUndeliveredCheckouts, processFindings, type Finding,
 } from "../src/jobs/delivery-watch";
 
@@ -77,6 +77,35 @@ describe("delivery watch detectors", () => {
     const [x] = await detectDeadJobs({ db: f.db, now }, ["w"]);
     expect(x).toMatchObject({ kind: "dead_job", workspaceId: "w", jobId: "j1", detail: "render_static dead: boom" });
     expect(x!.heal).toBeUndefined();
+  });
+
+  it("(d) a locked bonus story waiting for its source image is neither alerted nor re-queued", async () => {
+    const f = fakeDb();
+    const story = { locked: true, bonusKind: "story", bonusOf: "src1" };
+    f.raw.ad!.findMany!.mockResolvedValue([{ ...ad, status: "planned", visualBrief: story, qcReport: null }]);
+    expect(await detectStuckAds({ db: f.db, now }, ["w"])).toEqual([]); // source has 0 assets (count mock = 0)
+    expect(f.raw.ad!.updateMany!).not.toHaveBeenCalled();
+  });
+
+  it("requeueAd refuses a bonus story whose source has no image, but re-queues a normal ad", async () => {
+    const f = fakeDb();
+    const story = { locked: true, bonusKind: "story", bonusOf: "src1" };
+    expect(await requeueAd(f.db, { ...ad, visualBrief: story }, ["failed"], "ops-agent qc refill")).toBe(false);
+    expect(f.jobs).toHaveLength(0);
+    expect(await requeueAd(f.db, { ...ad, visualBrief: {} }, ["failed"], "ops-agent qc refill")).toBe(true);
+    expect(f.jobs).toHaveLength(1);
+  });
+
+  it("(e) dead jobs from a bonus story giving up on its source image are not reported", async () => {
+    const f = fakeDb();
+    f.raw.adJob!.findMany!.mockResolvedValue([
+      { id: "j1", type: "render_static", runId: "r1", adId: "a1", workspaceId: null, lastError: "bonus story source s1 has no image yet (planned) (gave up after 60 waits)", run: { workspaceId: "w" } },
+      { id: "j2", type: "render_static", runId: "r1", adId: "a2", workspaceId: null, lastError: "bonus story source ended failed_qc", run: { workspaceId: "w" } },
+      { id: "j3", type: "render_static", runId: "r1", adId: "a3", workspaceId: null, lastError: "boom", run: { workspaceId: "w" } },
+    ]);
+    expect((await detectDeadJobs({ db: f.db, now }, ["w"])).map((x) => x.jobId)).toEqual(["j3"]);
+    expect(isStorySourceDeath("bonus story source x has no image yet")).toBe(true);
+    expect(isStorySourceDeath("render_static failed: bonus story source")).toBe(false);
   });
 
   it("(f) purchase with no completed run with ready ads", async () => {

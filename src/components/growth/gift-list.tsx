@@ -8,7 +8,8 @@ import { adsFetcher } from "@/lib/ads/run-client";
 import { giftLink, postGiftShared, type GiftListResponse, type GiftView } from "@/lib/ads/gift-client";
 import { PreviewImage } from "@/components/ads/ad-media";
 import { GiftStatusBadge } from "./gift-status";
-import { GIFT_UNVERIFIED, opensText } from "./gift-model";
+import { opensText } from "./gift-model";
+import { GiftVerifyPrompt } from "./gift-verify-prompt";
 import { LoadError } from "./load-error";
 import { useCopy } from "./link-share";
 import { COPY_LABEL } from "./share-model";
@@ -69,7 +70,7 @@ export function GiftsTop({ data }: { data: GiftListResponse }) {
       </section>
     );
   }
-  if (!data.emailVerified) return <p data-gift-state="unverified" className="glass rounded-3xl p-5 text-sm text-muted-foreground">{GIFT_UNVERIFIED}</p>;
+  if (!data.emailVerified) return <GiftVerifyPrompt />;
   return (
     <Link href="/ads/gifts/new" data-gift-state="can-send" className="spellbar__cta inline-flex h-14 w-full items-center justify-center gap-2 rounded-xl px-5 text-base font-semibold">
       <Gift className="size-5" aria-hidden />Send a gift

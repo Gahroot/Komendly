@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     index: false,
   },
   openGraph: {
-    title: "Sign In | Komendly",
+    title: "Sign in",
     description: "Sign in to your Komendly account",
     type: "website",
   },

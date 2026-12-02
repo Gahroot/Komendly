@@ -62,10 +62,12 @@ export interface WatchResult {
   errors: string[];
 }
 
-type AdLite = { id: string; kind: string; runId: string; workspaceId: string };
+type AdLite = { id: string; kind: string; runId: string; workspaceId: string; /** When known, a bonus story whose source has no image is never re-queued. */ visualBrief?: unknown };
 
 /** Moves an ad back to planned (only from the given statuses) and queues a paid-priority render. */
 export async function requeueAd(db: Db, ad: AdLite, from: readonly ("ready" | "planned" | "rendering" | "qc" | "failed" | "failed_qc")[], reason: string): Promise<boolean> {
+  // A locked bonus story with no source image would only snooze for a day and die again (a dead job + an alert each time).
+  if (ad.visualBrief !== undefined && (await storyWaiting(db, ad.visualBrief))) return false;
   return db.$transaction(async (tx) => {
     // A re-render must get a fresh QC budget, or an ad that used its attempts fails QC on the first nit.
     const moved = await tx.ad.updateMany({ where: { id: ad.id, status: { in: [...from] } }, data: { status: "planned", qcAttempts: 0 } });
@@ -80,6 +82,11 @@ async function storyWaiting(db: Db, visualBrief: unknown): Promise<boolean> {
   if (bonusKindOf(visualBrief) !== "story") return false;
   const src = (visualBrief as { bonusOf?: unknown } | null)?.bonusOf;
   return typeof src !== "string" || (await db.adAsset.count({ where: { adId: src } })) === 0;
+}
+
+/** A dead job that is just a bonus story giving up on its source image: expected and terminal (the story ad stays failed). */
+export function isStorySourceDeath(lastError: string | null | undefined): boolean {
+  return /^bonus story source\b/.test(lastError ?? "");
 }
 
 const replaced = (q: unknown) => Boolean(q && typeof q === "object" && (q as { replacedBy?: unknown }).replacedBy);
@@ -159,11 +166,13 @@ export async function detectStuckAds(d: WatchDeps, paid: string[], limit = 50): 
   for (const ad of ads) {
     if (replaced(ad.qcReport)) continue;
     if ((await d.db.adJob.count({ where: { adId: ad.id, status: { in: [...OPEN_JOB] } } })) > 0) continue;
-    const waiting = await storyWaiting(d.db, ad.visualBrief);
+    // A locked bonus story waiting for its source image is not a delivery problem (like detectNoAssets): the source ad
+    // is reported/healed first, and the story is built once it has files. No alert, no re-queue.
+    if (await storyWaiting(d.db, ad.visualBrief)) continue;
     out.push({
       kind: "stuck_ad", key: `stuck_ad:${ad.id}`, workspaceId: ad.workspaceId, adId: ad.id, runId: ad.runId,
-      detail: `ad ${ad.status} > 30 min with no open job${waiting ? " (story waiting for its source image)" : ""}`,
-      ...(waiting ? {} : { heal: () => requeueAd(d.db, ad, UNFINISHED_AD, "delivery_watch_stuck") }),
+      detail: `ad ${ad.status} > 30 min with no open job`,
+      heal: () => requeueAd(d.db, ad, UNFINISHED_AD, "delivery_watch_stuck"),
     });
   }
   return out;
@@ -185,7 +194,7 @@ export async function detectDeadJobs(d: WatchDeps, paid: string[]): Promise<Find
     orderBy: { createdAt: "desc" },
     take: 50,
   });
-  return jobs.map((j) => ({
+  return jobs.filter((j) => !isStorySourceDeath(j.lastError)).map((j) => ({
     kind: "dead_job" as const, key: `dead_job:${j.id}`, workspaceId: j.workspaceId ?? j.run?.workspaceId ?? "",
     jobId: j.id, ...(j.runId ? { runId: j.runId } : {}), ...(j.adId ? { adId: j.adId } : {}),
     detail: `${j.type} dead: ${(j.lastError ?? "").slice(0, 200)}`,

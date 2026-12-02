@@ -1,23 +1,18 @@
 import type { Metadata } from "next";
-import { FIRST_VIDEO_OFFER } from "@/lib/first-video-offer";
-import { PLAN_CONFIG } from "@/lib/stripe-config";
-const KIT = FIRST_VIDEO_OFFER.priceCents / 100;
-const KIT_LINE = `Start with the ${FIRST_VIDEO_OFFER.name}: ${FIRST_VIDEO_OFFER.minutes} videos for $${KIT}, one time.`;
-const FROM = PLAN_CONFIG.starter.monthlyPrice;
 import { TestiStudio } from "@/components/testimonials/testi-studio";
 
 export const metadata: Metadata = {
   title: "Create your account",
   robots: { index: false, follow: true },
-  description: `Create your Komendly account and turn a customer review into an AI video testimonial. ${KIT_LINE}`,
+  description: "Create your free Komendly account. Paste your website and Ozzy makes ready-to-run ads from it. No card needed.",
   openGraph: {
-    title: "Create your account | Komendly",
-    description: "Turn a customer review into an AI video testimonial",
+    title: "Create your account",
+    description: "Paste your website and Ozzy makes ready-to-run ads from it",
     type: "website",
   },
   twitter: {
-    title: "Create your account | Komendly",
-    description: "Turn a customer review into an AI video testimonial",
+    title: "Create your account",
+    description: "Paste your website and Ozzy makes ready-to-run ads from it",
     card: "summary_large_image",
   },
 };

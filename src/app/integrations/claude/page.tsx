@@ -72,7 +72,7 @@ export default function ClaudeIntegration() {
         <Prompts prompts={PROMPTS} />
       </Section>
       <Faq items={FAQ} />
-      <FinalCta title="Give Claude a creative team." line="A new account starts with a free ad pack and a free Ozzy Studio video." cta={<CtaButton href="/register">Create your free account</CtaButton>} />
+      <FinalCta title="Give Claude a creative team." line="A new account starts with a free ad pack and a free Ozzy Studio video." cta={<CtaButton href="/ads/signup?next=%2Fads%2Fapp">Create your free account</CtaButton>} />
     </Shell>
   );
 }

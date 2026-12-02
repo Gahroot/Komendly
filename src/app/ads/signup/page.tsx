@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { ADS_HOME, adsSafeNext } from "@/lib/ads/auth-flow";
 import { AuthShell } from "@/components/hub/auth-shell";
 import { OzzyAuth } from "@/components/hub/ozzy-auth";
 import { REFERRAL_COOKIE, REFERRED_TRIAL_STATIC, lookupReferralCode } from "@/lib/ads/referrals";
@@ -16,7 +17,8 @@ export const metadata = { title: { absolute: "Create your free account" }, robot
 export default async function AdsSignupPage({ searchParams }: { searchParams: Promise<{ next?: string; ref?: string }> }) {
   // Cached landing pages (e.g. /free-ads) can't know the session, so they send everyone here; skip signup if signed in.
   const { next, ref } = await searchParams;
-  if (next?.startsWith("/ads/start?") && (await getCurrentUser())) redirect(next);
+  // Signed in already: no form, straight to where they were going (same-site paths only) or the Ad Packs home.
+  if (await getCurrentUser()) redirect(adsSafeNext(next, ADS_HOME));
   // Referred visitors (kmd_ref from /r/<code>, or ?ref=) see the 20-ad referral offer.
   const jar = await cookies();
   const code = jar.get(REFERRAL_COOKIE)?.value ?? ref?.toLowerCase();

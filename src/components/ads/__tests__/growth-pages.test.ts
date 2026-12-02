@@ -235,7 +235,10 @@ describe("/ads/gifts/new", () => {
     const out = html(createElement(GiftNewBody, { data: data({ quota: { ok: false, reason: "quota_used", perk: "trial", message: "You've sent your free gift pack. Paid plans include 1 gift pack every month." } }) }));
     expect(out).toContain('data-gift-state="used"');
     expect(out).not.toContain("gift-url");
-    expect(html(createElement(GiftNewBody, { data: data({ emailVerified: false }) }))).toContain("Confirm your email first");
+    const unverified = html(createElement(GiftNewBody, { data: data({ emailVerified: false }) }));
+    expect(unverified).toContain("Confirm your email first");
+    expect(unverified).toContain("Send me the confirmation email"); // the fix is right there, not a dead end
+    expect(html(createElement(GiftListBody, { data: data({ emailVerified: false }) }))).toContain("Send me the confirmation email");
   });
   it("admin outreach keeps its own button and says nothing about 'unlimited'", () => {
     const out = html(createElement(GiftNewBody, { data: data({ quota: { ok: true, source: "admin_outreach", remaining: null } }), admin: true }));

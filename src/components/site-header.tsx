@@ -29,9 +29,9 @@ export function SiteHeader({ cta = true }: { cta?: boolean }) {
           ))}
           <Link href="/login" className="hidden rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:text-foreground sm:inline-block">Sign in</Link>
           {cta ? (
-            <Link href="/testimonials#start" className="hidden rounded-lg border border-border px-3 py-2 font-medium text-foreground transition-colors hover:bg-accent sm:inline-block">Make my video</Link>
+            <Link href="/free-ads" className="hidden rounded-lg border border-border px-3 py-2 font-medium text-foreground transition-colors hover:bg-accent sm:inline-block">Get my free ads</Link>
           ) : null}
-          <AdsMobileMenu links={[...LINKS, { href: "/login", label: "Sign in" }]} cta={{ href: "/testimonials#start", label: "Make my first video" }} />
+          <AdsMobileMenu links={[...LINKS, { href: "/login", label: "Sign in" }]} cta={{ href: "/free-ads", label: "Get my free ads" }} />
         </div>
       </nav>
     </header>

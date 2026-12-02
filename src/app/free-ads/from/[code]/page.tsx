@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
 import { Check, Gift } from "lucide-react";
 import { DeviceCookie } from "@/components/ads/device-cookie";
 import { TrackOnMount } from "@/components/analytics/track-on-mount";
@@ -13,8 +14,8 @@ import { REFERRED_TRIAL_STATIC, lookupReferralCode } from "@/lib/ads/referrals";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import "@/components/studio/studio.css";
 
-// Referral landing (/r/<code> redirects here after setting kmd_ref). Per-code content only: safe to cache publicly.
-export const revalidate = 3600;
+// Referral landing (/r/<code> redirects here after setting kmd_ref). Reads the session so signed-in people go straight to their ads.
+export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ code: string }> };
 
@@ -38,12 +39,13 @@ const SAMPLES = [
 export default async function ReferralLandingPage({ params }: Props) {
   const ref = await lookupReferralCode((await params).code.toLowerCase());
   if (!ref) redirect("/free-ads");
+  const signedIn = Boolean(await getCurrentUser());
   const perks = [`${REFERRED_TRIAL_STATIC} on-brand static ads, free (the usual free pack is ${FREE_TRIAL_ADS})`, "Ad text in your customers' own words", "No card, nothing to cancel"];
   return (
     <StudioRoot className={`${fraunces.variable} min-h-screen bg-[#0c0820]`}>
       <DeviceCookie />
       <TrackOnMount event="landing_view" params={{ page: "referral" }} />
-      <StudioNav signedIn={false} />
+      <StudioNav signedIn={signedIn} />
       <main>
         <section className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-12 pt-8 text-center sm:px-6 sm:pt-14" aria-labelledby="ref-title">
           <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-[var(--studio-gold)] text-[#2a0f10] shadow-[0_10px_30px_-6px_#ffcf4a99]"><Gift className="size-7" aria-hidden /></span>
@@ -57,7 +59,7 @@ export default async function ReferralLandingPage({ params }: Props) {
             Paste your website. Ozzy makes you {REFERRED_TRIAL_STATIC} ready-to-run Facebook &amp; Instagram ads, free. The normal free pack is {FREE_TRIAL_ADS}. You get more because a friend sent you.
           </p>
           <div className="w-full max-w-2xl pt-28 sm:pt-20">
-            <StudioUrlForm signedIn={false} cta={`Get my ${REFERRED_TRIAL_STATIC} free ads`} />
+            <StudioUrlForm signedIn={signedIn} cta={`Get my ${REFERRED_TRIAL_STATIC} free ads`} />
           </div>
           <ul className="mt-6 grid w-full max-w-xl gap-2 text-left sm:grid-cols-2">
             {perks.map((p) => (

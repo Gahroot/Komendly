@@ -62,6 +62,32 @@ export interface Check {
   detail?: string;
 }
 
+/**
+ * True when the brand has no usable logo (pure): the profile/extraction has no logo file, or the render fell back to a
+ * brand-name wordmark (blank placeholder icon, favicon or too small: brandkit/logo-source drop it). Then there is no
+ * logo for the judge to find, so `vision_logo_present` is not required (the ad still carries the brand name).
+ */
+export function noUsableLogo(profile: { logoKey?: string | null } | null | undefined, extraction: unknown, visualBrief: unknown): boolean {
+  const fileKey = profile?.logoKey ?? (extraction as { logoKey?: unknown } | null)?.logoKey ?? null;
+  if (!fileKey) return true;
+  return (visualBrief as { render?: { logo?: { kind?: unknown } } } | null)?.render?.logo?.kind === "wordmark";
+}
+
+/** Vision checks a text-safe (typographic) re-render can fix: photo problems and a layout that crowds or cuts the copy. */
+const TYPE_FIXABLE = new Set(["vision_image_relevant", "vision_no_cut_text", "vision_one_idea", "vision_offer_clear", "vision_headline_readable"]);
+
+/**
+ * Trial/free static, not yet retyped: re-render ONCE typographic (copy kept, no photo, no AI-drawn text) when it failed
+ * only on the photo (image_relevant), or on cut/garbled text (no_cut_text) with at most layout-level companions.
+ * Never when copy, grounding or policy checks failed: a re-render of the same words would fail the same way.
+ */
+export function wantsTypeRetry(o: { kind: string; locked: boolean; trialOrFree: boolean; alreadyType: boolean; failed: Check[] }): boolean {
+  if (o.kind !== "static" || o.locked || !o.trialOrFree || o.alreadyType || o.failed.length === 0) return false;
+  const names = o.failed.map((c) => c.name);
+  if (names.every((n) => n === "vision_image_relevant")) return true;
+  return names.includes("vision_no_cut_text") && names.every((n) => TYPE_FIXABLE.has(n));
+}
+
 /** Technical checks on stored assets (pure). */
 export function technicalChecks(
   assets: Array<{ ratio: string; mime: string; width: number; height: number; bytes: number }>,
@@ -159,9 +185,15 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
       },
       ctx.usage,
     );
+    const logoless = noUsableLogo(brand, run.extraction, ad.visualBrief);
     for (const c of v.checks) {
       // A video's poster is its end card (brand + CTA): the buyer's moment lives in its opening, judged below.
       if (onScreen.length && (c.name === "buyer_moment" || c.name === "audience_callout")) continue;
+      // No usable logo file: nothing for the judge to find. Recorded as a pass so the report says why.
+      if (c.name === "logo_present" && logoless && !c.pass) {
+        checks.push({ name: "vision_logo_present", pass: true, detail: `not required: brand has no usable logo (${c.detail})` });
+        continue;
+      }
       checks.push({ name: `vision_${c.name}`, pass: c.pass, detail: c.detail });
     }
     if (onScreen.length) {
@@ -227,9 +259,9 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
     let next = spec;
     const vb = (ad.visualBrief as { triedAssets?: string[]; fallback?: string } | null) ?? {};
     const offTopic = failed.some((c) => c.name === "vision_image_relevant");
-    // Trial/gift static that failed ONLY on image relevance: keep the (approved) copy, drop the photo/scene and
-    // re-render it typographic (cheap, no image gen; image_relevant cannot fail without a photo).
-    const imageOnly = ad.kind === "static" && !isLocked(ad.visualBrief) && (run.isTrial || isFreeRun(run)) && failed.length > 0 && failed.every((c) => c.name === "vision_image_relevant") && vb.fallback !== "type";
+    // Trial/gift static that failed ONLY on image relevance, or on cut/garbled text (no_cut_text): keep the (approved)
+    // copy, drop the photo/scene and re-render it typographic once (cheap, no image gen, no AI-drawn text).
+    const imageOnly = wantsTypeRetry({ kind: ad.kind, locked: isLocked(ad.visualBrief), trialOrFree: run.isTrial || isFreeRun(run), alreadyType: vb.fallback === "type", failed });
     // Capped: past maxTypeAds the ad keeps a photo and gets a different one (swapImage below) instead.
     const retype = imageOnly && countTypeAds(await db.ad.findMany({ where: { runId: run.id, id: { not: ad.id } }, select: { status: true, visualBrief: true, kind: true } })) < maxTypeAds(run);
     if (offTopic && spec.visual.assetKeys.length) {

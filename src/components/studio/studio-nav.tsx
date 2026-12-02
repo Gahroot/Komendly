@@ -47,12 +47,12 @@ export function StudioNav({ signedIn, minimal = false }: { signedIn: boolean; /*
           ) : (
             <>
               <Link href="/login" className={`${LINK} sm:inline-block`}>Sign in</Link>
-              <Link href="/register" className="hidden rounded-lg border border-border px-3 py-2 font-medium text-foreground transition-colors hover:bg-accent sm:inline-block">Try free</Link>
+              <Link href="/free-ads" className="hidden rounded-lg border border-border px-3 py-2 font-medium text-foreground transition-colors hover:bg-accent sm:inline-block">Try free</Link>
             </>
           )}
           <AdsMobileMenu
             links={signedIn ? [{ href: "/dashboard", label: "Dashboard" }, ...links] : [...links, { href: "/login", label: "Sign in" }]}
-            cta={signedIn ? undefined : { href: "/register", label: "Try free" }}
+            cta={signedIn ? undefined : { href: "/free-ads", label: "Try free" }}
           />
         </div>
       </nav>

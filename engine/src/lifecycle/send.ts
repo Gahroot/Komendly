@@ -214,7 +214,10 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
     : kind === "day7_downsell" || kind === "day14_tip" || kind === "day30_checkin" ? "/ads/pricing"
     : kind === "day10_free_ads" || kind === "free_ads_ways" ? "/ads/refer"
     : kind === "day21_examples" ? "/ad-examples"
-    : isFreshKind(kind) ? (fresh ? `/ads/runs/${fresh.runId}` : "/ads/pricing")
+    // No ready fresh ad: the email says Ozzy can make fresh ads from the site, so the button opens the website box.
+    : isFreshKind(kind) ? (fresh ? `/ads/runs/${fresh.runId}` : "/ads/app")
+    // The launch offer card sits on the run page (#trial-upsell). A link only: checkout starts on the person's own tap.
+    : (kind === "offer_24h" || kind === "last_chance") && runId ? `/ads/runs/${runId}#trial-upsell`
     : kind === "how_to_run" && runId ? `/ads/runs/${runId}#launch-guide`
     : runId ? `/ads/runs/${runId}` : "/ads/app";
   const link = (p: string) => (verify ? linkFor(base, p, kind) : trackedLink(base, secret, c.userId, kind, p, env));

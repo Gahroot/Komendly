@@ -78,7 +78,7 @@ export function OzzyAuth({ mode, ads = false, referrerName, freeStatic = FREE_TR
       ? `${referrerName} sent you free ads`
       : ads
       ? "Get your free ads"
-      : "Meet Ozzy"
+      : "Create your free account"
     : "Welcome back";
   const description = isSignup
     ? site
@@ -89,7 +89,7 @@ export function OzzyAuth({ mode, ads = false, referrerName, freeStatic = FREE_TR
       ? `${freeStatic} free ads from your website. No card needed.`
       : ads
       ? `Paste your website next and Ozzy makes ${freeStatic} ads from it. No card needed.`
-      : "Ozzy makes your ads, videos and testimonials. Start free: a pack of ads and your first Studio video, no card needed."
+      : `Ozzy makes ads from your website. Paste it next and get ${freeStatic} free ads. No card needed.`
     : params.get("verified") === "1"
       ? "Your email is confirmed. Sign in and Ozzy will get cracking."
       : ads

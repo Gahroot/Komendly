@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ApprovePanel } from "@/components/hubs/approve-panel";
 import { HubShell } from "@/components/hubs/hub-shell";
 import { prisma } from "@/lib/prisma";
@@ -13,7 +12,8 @@ export const metadata: Metadata = { title: "Review these ads", robots: { index: 
 export default async function Page({ params }: { params: Promise<{ token: string }> }) {
   const token = (await params).token;
   const pack = (await hubsEnabled()) ? await approvePack(token) : null;
-  if (!pack) notFound();
+  // A link that lapsed (60 days) or a switched-off feature: one plain card, never a bare 404 for someone who was sent this.
+  if (!pack) return <HubShell title="This link has ended" lead="Ask the sender for a new one." />;
   // White-label: an Agency plan owner's clients see no Komendly promo on their approval page.
   const whiteLabel = (await prisma.adRun.findUnique({ where: { id: pack.runId }, select: { workspace: { select: { adsPlan: true } } } }).catch(() => null))?.workspace.adsPlan === "agency";
   return (

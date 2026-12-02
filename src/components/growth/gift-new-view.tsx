@@ -8,7 +8,8 @@ import { adsFetcher } from "@/lib/ads/run-client";
 import type { GiftListResponse } from "@/lib/ads/gift-client";
 import { GiftForm } from "./gift-form";
 import { GiftPreview } from "./gift-preview";
-import { GIFT_EXPLAIN, GIFT_EXPLAIN_MORE, GIFT_UNVERIFIED, quotaBadge, quotaHint, siteDomain, type GiftFormValues } from "./gift-model";
+import { GiftVerifyPrompt } from "./gift-verify-prompt";
+import { GIFT_EXPLAIN, GIFT_EXPLAIN_MORE, quotaBadge, quotaHint, siteDomain, type GiftFormValues } from "./gift-model";
 import { GrowthHeader } from "./growth-header";
 import { LoadError } from "./load-error";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,7 +27,7 @@ export function GiftNewBody({ data, admin = false }: { data: GiftListResponse; a
       </section>
     );
   }
-  if (!data.emailVerified) return <p data-gift-state="unverified" className="glass rounded-3xl p-5 text-sm text-muted-foreground">{GIFT_UNVERIFIED}</p>;
+  if (!data.emailVerified) return <GiftVerifyPrompt />;
   return (
     <div className="space-y-6" data-gift-state="form">
       <section className="studio-frame rounded-3xl p-5 sm:p-7" aria-label={admin ? "Make an outreach pack" : "Send a gift"}>

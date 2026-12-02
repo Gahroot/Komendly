@@ -68,7 +68,7 @@ export default function AgentsPage() {
           <p className="mx-auto mt-5 max-w-2xl text-pretty text-base text-muted-foreground sm:text-lg">
             Let Claude, Cursor, ChatGPT or your own scripts make videos and ad packs with Ozzy. Same account, same plan, same credits. Your agent does the clicking.
           </p>
-          <div className="mt-8 flex justify-center"><CtaButton href="/register">Create your free account</CtaButton></div>
+          <div className="mt-8 flex justify-center"><CtaButton href="/ads/signup?next=%2Fads%2Fapp">Create your free account</CtaButton></div>
         </section>
 
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20" aria-labelledby="can-title">
@@ -168,7 +168,7 @@ export default function AgentsPage() {
         <section className="mx-auto max-w-3xl px-4 pb-16 pt-8 text-center sm:px-6" aria-labelledby="final-title">
           <h2 id="final-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Give your agent a creative team.</h2>
           <p className="mt-3 text-muted-foreground">Start free: one Studio video and one ad pack, no card required.</p>
-          <div className="mt-6 flex justify-center"><CtaButton href="/register">Sign up free</CtaButton></div>
+          <div className="mt-6 flex justify-center"><CtaButton href="/ads/signup?next=%2Fads%2Fapp">Sign up free</CtaButton></div>
         </section>
       </main>
       <StudioFooter />

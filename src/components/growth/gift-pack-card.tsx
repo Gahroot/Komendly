@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { adsFetcher } from "@/lib/ads/run-client";
 import type { GiftListResponse } from "@/lib/ads/gift-client";
 import { GiftForm } from "./gift-form";
+import { GiftVerifyPrompt } from "./gift-verify-prompt";
 
 /** Results page: "Know an owner who needs ads?" Shown only while the workspace has a gift left. */
 export function GiftPackCard() {
@@ -25,7 +26,7 @@ export function GiftPackCard() {
         {data.emailVerified ? (
           <GiftForm defaultSender={data.senderName} />
         ) : (
-          <p className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">Confirm your email first, then you can send a gift pack.</p>
+          <GiftVerifyPrompt className="rounded-2xl border border-border p-4 text-sm text-muted-foreground" state="card-unverified" />
         )}
       </div>
     </section>
