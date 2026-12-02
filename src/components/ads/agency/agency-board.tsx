@@ -27,10 +27,10 @@ export function AgencyBoard(p: { rows: RowView[]; due: string[]; credits: number
   return (
     <div className="space-y-4">
       <Card><CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
-        <div><b>{p.unlimited ? "Unlimited week active" : `${p.credits} credits in your pool`}</b><span className="text-muted-foreground"> · {p.pooled30d} used on clients in the last 30 days · one drop costs about {p.unlimited ? 0 : p.dropCost} credits per client</span></div>
+        <div><b>{p.unlimited ? "Weekly batches use no credits right now" : `${p.credits} credits left on your plan`}</b><span className="text-muted-foreground"> · clients used {p.pooled30d} in the last 30 days{p.unlimited ? "" : ` · a weekly batch costs about ${p.dropCost} credits per client`}</span></div>
         <div className="flex items-center gap-3">
           <span className="text-muted-foreground">{sel.size} selected{cost ? ` · ${cost} credits` : ""}</span>
-          <Button disabled={busy || sel.size === 0} onClick={run}>{busy ? "Starting…" : `Make this week's drop for ${sel.size} client${sel.size === 1 ? "" : "s"}`}</Button>
+          <Button variant="outline" disabled={busy || sel.size === 0} onClick={run}>{busy ? "Starting…" : `Make this week's ads for ${sel.size} client${sel.size === 1 ? "" : "s"}`}</Button>
         </div>
       </CardContent></Card>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

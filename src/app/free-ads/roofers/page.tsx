@@ -14,8 +14,10 @@ import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
-import { UNLOCK_PACK } from "@/lib/ads/billing-config";
-import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE, AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
+import { PLAN_PRICE_LOCK, UNLOCK_PACK } from "@/lib/ads/billing-config";
+import { FIRST_MONTH_CONDITION } from "@/components/billing/diy-offer";
+import { DEPT_GETS } from "@/lib/ads/pricing-copy";
+import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_NOTE, AUTOPILOT_SELLING, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { autopilotOfferCopy, rooferDiyOfferCopy } from "@/lib/ads/roofer-offer";
 import { ROOFERS } from "@/lib/ads/trade";
@@ -105,7 +107,10 @@ function MaxQuote() {
   );
 }
 
-/** After the free ads, while Growth Autopilot is not for sale: the Ad Department launch offer, then the $9 unlock. */
+/**
+ * After the free ads, while Growth Autopilot is not for sale: Ozzy Ad Department at its real price, then the $9 unlock.
+ * Nobody here has made free ads yet, so the $97 first month is only the honest condition, never "available now".
+ */
 function DiyNext() {
   const diy = rooferDiyOfferCopy();
   return (
@@ -115,14 +120,14 @@ function DiyNext() {
       <p className="mt-2 text-lg text-foreground/90">{diy.intro} You see this offer once your ads are ready. Nothing to decide today.</p>
       <div className="mt-6 rounded-2xl border border-[var(--studio-gold)]/50 bg-white/[0.04] p-5 sm:p-6">
         <ul className="space-y-3">
-          {diy.features.map((f) => (
+          {DEPT_GETS.slice(0, 5).map((f) => (
             <li key={f} className="flex items-start gap-3 text-base sm:text-lg"><Check aria-hidden className="mt-1 size-5 shrink-0 text-[var(--studio-gold)]" />{f}</li>
           ))}
         </ul>
         <div className="mt-5 border-t border-border pt-5">
-          <p className="text-2xl font-semibold text-[var(--studio-gold)]">{diy.price}</p>
-          <p className="mt-1 text-base text-foreground/80">{diy.priceNote}</p>
-          <p className="mt-3 flex items-start gap-2 text-base text-foreground/90"><ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--studio-gold)]" />{diy.guarantee}</p>
+          <p className="text-2xl font-semibold text-[var(--studio-gold)]">{PUBLIC_OFFER.diyPrice}/month</p>
+          <p className="mt-1 text-base text-foreground/80">{FIRST_MONTH_CONDITION} {PLAN_PRICE_LOCK} Cancel anytime.</p>
+          <p className="mt-3 flex items-start gap-2 text-base text-foreground/90"><ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--studio-gold)]" />{AUTOPILOT_GUARANTEE_LINE}</p>
           <p className="mt-3 text-base text-foreground/80">{diy.unlock}</p>
         </div>
       </div>
@@ -215,7 +220,7 @@ export default function FreeAdsRoofersPage() {
         <section className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-24 text-center sm:px-6" aria-labelledby="close-title">
           <h2 id="close-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">See your roofing ads before you spend a cent</h2>
           <div id="start-bottom" className="mt-6 flex w-full justify-center"><Cta id="bottom" /></div>
-          <p className="mt-6 text-lg text-foreground/90">{AUTOPILOT_SELLING ? "Want Ozzy to run them for you? The founding offer for roofing companies opens once your ads are ready." : `Want fresh ones every week? The ${rooferDiyOfferCopy().price} opens once your ads are ready.`}</p>
+          <p className="mt-6 text-lg text-foreground/90">{AUTOPILOT_SELLING ? "Want Ozzy to run them for you? The founding offer for roofing companies opens once your ads are ready." : `Want fresh ones every week? ${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month. Start within ${PUBLIC_OFFER.launchWindowHours} hours of getting your free ads and the first month is ${PUBLIC_OFFER.diyFirstMonth}.`}</p>
           <p className="mt-4 text-base text-foreground/80">See more <Link href="/ad-examples/roofers" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">roofing ad examples</Link> or our <Link href="/pricing" className="text-[var(--studio-gold)] underline-offset-4 hover:underline">plans</Link>.</p>
         </section>
       </main>

@@ -100,7 +100,7 @@ export function StartRunRunner() {
       <OzzyLazy size={128} perch="ground" speech={false} />
       <div className="space-y-1">
         <p className="flex items-center justify-center gap-2 font-semibold"><Loader2 className="size-4 animate-spin" />Starting your ads…</p>
-        <p className="text-sm text-muted-foreground">Ozzy is opening your website.</p>
+        <p className="text-sm text-muted-foreground">Ozzy is opening your website. Next, you check what he found.</p>
       </div>
     </div>
   );

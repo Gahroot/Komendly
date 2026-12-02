@@ -17,6 +17,7 @@ import { graph, jsonLdString, softwareApplicationJsonLd } from "@/lib/seo/jsonld
 import { AUTOPILOT_SELLING, DIY_PLAN, HERO_PLAN, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { DIY_OUTCOME, DREAM_HEADLINE } from "@/lib/ads/dream-copy";
 import { planCheckoutPath } from "@/lib/ads/plan-checkout";
+import { pricingViewer, type PricingViewer } from "@/lib/ads/first-month-viewer";
 import { TeamOffer } from "@/components/billing/team-offer";
 import { DiyOffer } from "@/components/billing/diy-offer";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
@@ -42,6 +43,9 @@ const withSignup = (signedIn: boolean, path: string) => (signedIn ? path : `/ads
 export default async function HomePage() {
   const [user, heroVariant, spotsLeft, offerExp] = await Promise.all([getCurrentUser(), getVariant("home_hero"), AUTOPILOT_SELLING ? foundingSpotsLeft(prisma).catch(() => null) : null, AUTOPILOT_SELLING ? serveVariantForVisitor("home_headline_outcome_vs_free_first") : null]);
   const signedIn = Boolean(user);
+  // The $97 first month is shown only to a viewer who can really buy it (same server facts the checkout enforces).
+  // If the lookup fails, say nothing about $97 rather than guess.
+  const viewer: PricingViewer = AUTOPILOT_SELLING ? { firstMonth: { state: "none" }, onPlan: false } : await pricingViewer(user).catch(() => ({ firstMonth: { state: "none" }, onPlan: false }));
   return (
     <StudioRoot className={`${fraunces.variable} min-h-screen`}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }} />
@@ -54,7 +58,7 @@ export default async function HomePage() {
         <div className="relative bg-[linear-gradient(180deg,#140818,#0c0820_30%)]">
           {isBfcmActive() && <div className="px-4 pt-6"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} href="/black-friday" cta="Get my free ads" text={`Cyber Week: ${PUBLIC_OFFER.freeAds} free ads from your website. Then get the rest of your pack for $${UNLOCK_PACK.priceCents / 100} with ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits for new ads (normally ${UNLOCK_PACK.credits}).`} /></div>}
           <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 sm:pt-20">
-            {AUTOPILOT_SELLING ? <TeamOffer hireHref={withSignup(signedIn, hirePath)} freeHref="/#studio-url" spotsLeft={spotsLeft} /> : <DiyOffer startHref={withSignup(signedIn, diyPath)} freeHref="/#studio-url" />}
+            {AUTOPILOT_SELLING ? <TeamOffer hireHref={withSignup(signedIn, hirePath)} freeHref="/#studio-url" spotsLeft={spotsLeft} /> : <DiyOffer startHref={withSignup(signedIn, diyPath)} freeHref="/#studio-url" firstMonth={viewer.firstMonth} onPlan={viewer.onPlan} />}
           </section>
           <StudioJourney />
           <StudioTeaser />

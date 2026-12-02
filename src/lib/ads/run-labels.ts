@@ -27,8 +27,17 @@ export const GOAL_LABELS: Record<AdGoalValue, string> = {
   app_installs: "App installs",
 };
 
+/** The goal in the owner's words, for the "check what Ozzy found" screen (the keys stay the internal goal values). */
+export const GOAL_PLAIN: Record<AdGoalValue, string> = {
+  auto: "Let Ozzy choose",
+  leads: "Get enquiries",
+  sales: "Sell online",
+  awareness: "Be seen",
+  traffic: "Send visitors to your site",
+  app_installs: "Get app installs",
+};
+
 export const TRIAL_REASON_MESSAGES: Record<string, string> = {
-  email_unverified: "Confirm your email to download. We just sent you a link.",
   domain_used: "Someone at your company already used the free ad pack for this website. It's one free pack per business. Log in to that account, or pick a plan to make more ads for it.",
   device_used: "A free trial was already used on this device. Pick a plan to keep going.",
   ip_used: "A free trial was already used from this network. Pick a plan to keep going.",

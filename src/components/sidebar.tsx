@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Sparkles, Megaphone, Video, Library, Gift, CreditCard, Settings, KeyRound, LogOut, type LucideIcon } from "lucide-react";
+import { Home, Sparkles, Megaphone, Video, Library, Gift, CreditCard, Settings, KeyRound, LogOut, Store, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUser } from "@/hooks/useUser";
 import { BrandMark } from "@/components/brand-mark";
@@ -30,13 +30,21 @@ const APPS: NavItem[] = [
   { label: "Testimonials", href: "/dashboard/testimonials", icon: Video, also: ["/dashboard/create-fal", "/dashboard/create", "/dashboard/videos"] },
   { label: "Library", href: "/dashboard/library", icon: Library },
 ];
+/** Ads customers: plain names, and no testimonial or agent pages (those pages send them to /ads/app anyway). */
+const ADS_APPS: NavItem[] = [
+  { label: "Home", href: "/dashboard", icon: Home, exact: true },
+  { label: "Make ads", href: "/ads/app", icon: Megaphone, also: ["/ads/runs", "/ads/start"] },
+  { label: "My ads", href: "/dashboard/library", icon: Library },
+  { label: "Your brands", href: "/ads/brands", icon: Store },
+  { label: "Ozzy Studio", href: "/studio", icon: Sparkles, badge: "New" },
+];
 /** Billing is one link, but two pages: ads customers get /ads/billing; people who bought testimonial videos keep /dashboard/billing (billingHomeHref). */
-function accountItems(billingHref: string): NavItem[] {
+function accountItems(billingHref: string, adsOnly = false): NavItem[] {
   return [
     { label: "Refer & earn", href: "/ads/refer", icon: Gift },
     { label: "Billing", href: billingHref, icon: CreditCard },
     { label: "Settings", href: "/dashboard/settings", icon: Settings },
-    { label: "Ozzy for agents", href: "/dashboard/api", icon: KeyRound },
+    ...(adsOnly ? [] : [{ label: "Ozzy for agents", href: "/dashboard/api", icon: KeyRound }]),
   ];
 }
 
@@ -69,7 +77,7 @@ function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: stri
 }
 
 /** The Ozzy app switcher: one nav for every app, one wallet in the footer. */
-export function Sidebar({ wallet, billingHref = "/ads/billing", onNavigate }: { wallet?: SidebarWallet; billingHref?: string; onNavigate?: () => void }) {
+export function Sidebar({ wallet, billingHref = "/ads/billing", adsOnly = false, onNavigate }: { wallet?: SidebarWallet; billingHref?: string; adsOnly?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { user, logout } = useUser();
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
@@ -85,11 +93,11 @@ export function Sidebar({ wallet, billingHref = "/ads/billing", onNavigate }: { 
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-3" aria-label="Apps">
         <div className="space-y-1">
-          {APPS.map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
+          {(adsOnly ? ADS_APPS : APPS).map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
         </div>
         <div className="space-y-1">
           <p className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Account</p>
-          {accountItems(billingHref).map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
+          {accountItems(billingHref, adsOnly).map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
         </div>
       </nav>
 

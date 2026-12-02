@@ -13,7 +13,7 @@ export const RUN_ERROR_COPY = {
   notPublic: "That address isn't a public website.",
   site: "We couldn't read this website.",
   noAds: "None of the ads passed our quality check, so we left them out.",
-  stopped: "This run stopped before it finished. We refunded any credits we held for it.",
+  stopped: "Your ads stopped before they finished. We refunded any credits we held for them.",
   other: "Something went wrong on our side. We refunded any credits we held for it.",
 } as const;
 

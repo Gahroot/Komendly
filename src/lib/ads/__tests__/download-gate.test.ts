@@ -15,7 +15,8 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 const { checkTrialEligibility } = await import("../abuse");
-const { downloadNeedsVerifiedEmail, DOWNLOAD_GATE_MESSAGE } = await import("../download-gate");
+const gateModule = await import("../download-gate");
+const { downloadNeedsVerifiedEmail } = gateModule;
 const { assertCanDownload } = await import("../download-gate-server");
 const { AdsHttpError } = await import("../workspace");
 const { freelancerValueLine } = await import("../offer-value");
@@ -50,7 +51,8 @@ describe("download gate", () => {
     }
     expect(() => assertCanDownload({ emailVerifiedAt: null }, trialWs, { isTrial: true })).not.toThrow();
     expect(() => assertCanDownload({ emailVerifiedAt: null }, paidWs, { isTrial: true })).not.toThrow();
-    expect(typeof DOWNLOAD_GATE_MESSAGE).toBe("string");
+    // The old "Confirm your email to download" line is gone for good: nothing can show it.
+    expect(Object.keys(gateModule)).toEqual(["downloadNeedsVerifiedEmail"]);
     expect(AdsHttpError).toBeTypeOf("function");
   });
 });

@@ -9,7 +9,8 @@ const DESC = AUTOPILOT_SELLING
   : `${DIY_OUTCOME} ${DIY_OFFER_LINE}. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`;
 
 export const metadata: Metadata = {
-  title: "Pricing: Facebook ads for local businesses",
+  // absolute: the root title template would append " | Komendly".
+  title: { absolute: "Pricing: Facebook ads for local businesses" },
   description: DESC,
   openGraph: { title: DREAM_HEADLINE, description: DESC, type: "website", url: "https://www.komendly.com/pricing" },
   alternates: { canonical: "/pricing" },

@@ -11,7 +11,7 @@ import { unlimitedPassActive, usageMeter } from "@/lib/ads/billing-config";
 import { loadRunView } from "@/lib/ads/run-view";
 import { canServeAsset } from "@/lib/ads/bonus-access";
 import { isBonusUnlocked } from "@/lib/ads/bonus-unlock";
-import { downloadNeedsVerifiedEmail, DOWNLOAD_GATE_MESSAGE } from "@/lib/ads/download-gate";
+import { downloadNeedsVerifiedEmail } from "@/lib/ads/download-gate";
 import { STUDIO_UPLOAD_LIMITS } from "@/lib/studio/contracts";
 import { requireStudioSession, studioAccess, workspaceOwnsKey } from "@/lib/studio/server";
 import { POST as createSessionRoute, GET as listSessionsRoute } from "@/app/api/studio/sessions/route";
@@ -358,7 +358,7 @@ async function runOut(info: McpRequestInfo, runId: string) {
     const confirmed = await callRoute(confirmRunRoute, { ...route(info), method: "POST", path: `/api/ads/runs/${runId}/confirm`, body: { corrections: {} }, params: { id: runId } });
     if (confirmed.status >= 400) throw routeFailure(confirmed);
   }
-  const { view, gated, landingUrl, ads, paid } = await packAds(runId);
+  const { view, landingUrl, ads, paid } = await packAds(runId);
   const ready = view.ads.filter((a) => a.status === "ready").length;
   const failed = view.ads.filter((a) => a.status === "failed" || a.status === "failed_qc").length;
   const total = view.staticCount + view.motionCount;
@@ -370,7 +370,6 @@ async function runOut(info: McpRequestInfo, runId: string) {
     status: view.status,
     progress: { ready, total, ...(failed ? { failed } : {}) },
     ...(view.error ? { error: "This pack ran into a problem. Open it on Komendly to retry." } : {}),
-    ...(gated && ready > 0 ? { download_note: DOWNLOAD_GATE_MESSAGE } : {}),
     ...(view.ads.some((a) => a.locked) ? { upgrade_url: upgradeUrlForAgent() } : {}),
     links_expire_at: expiresAt(),
     ads,

@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Sparkles } from "lucide-react";
-import { ShareButtons } from "./share-buttons";
+import { LinkShare } from "./link-share";
 
+/** Your link + a big Copy button + the phone's Share button. The message that gets sent is unchanged. */
 export function ReferShare({ link }: { link: string }) {
   const text = `I make my Facebook & Instagram ads with Komendly: paste your website and it designs them for you. This link gets you 20 free ads (the normal free pack is 10): ${link}`;
-  return <ShareButtons link={link} text={text} subject="20 free ads for your business" />;
+  return <LinkShare link={link} label="Your link" shareTitle="20 free ads for your business" subject="20 free ads for your business" shareText={text} />;
 }
 
 /** Free month of Starter: Stripe Checkout with a 30-day trial (card required). */

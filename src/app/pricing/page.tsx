@@ -1,44 +1,46 @@
-// The ONE Ozzy pricing page: leads with "Hire Ozzy's AI Marketing Team" (Growth Autopilot) while it is on sale (else
-// Ozzy Ad Department, the do-it-yourself plan), then Ad Department (DIY), Starter/Agency, Studio and Testimonials. Public and CDN-cached: no session reads on the
-// server; per-user parts (grandfathered plan notice, Launch Kit claim after registration) are client components.
+// The public Ozzy pricing page: ONE decision, same layout as the signed-in /ads/pricing (short heading, one Ozzy Ad
+// Department price card with one primary button, plain "What you get", compact "All plans", one FAQ with cancel/refund
+// first). Public and CDN-cached: no session reads on the server. It is rendered for a signed-out visitor (real $197 price,
+// the $97 first month only as the honest condition); <PublicPricing> asks one read-only endpoint whether a signed-in
+// visitor can really buy the $97 and shows it only then. Growth Autopilot (done for you) is paused and not advertised.
 import { Suspense } from "react";
-import { ShieldCheck } from "lucide-react";
 import { BfcmBanner } from "@/components/ads/bfcm-offer";
-import { BFCM_ENDS_AT, bfcmPricingLine, isBfcmActive } from "@/lib/ads/bfcm";
+import { BFCM_ENDS_AT, bfcmAnnualViewsForSale, isBfcmActive } from "@/lib/ads/bfcm";
 import { PricingBeacon } from "@/components/analytics/pricing-beacon";
-import { OzzyPricing } from "@/components/billing/ozzy-pricing";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { PriceSurvey } from "@/components/testimonials/price-survey";
-import { planCheckoutPath } from "@/lib/ads/plan-checkout";
-import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
-import { AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
-import { prisma } from "@/lib/prisma";
+import { pricingViewer } from "@/lib/ads/first-month-viewer";
+import { FIRST_VIDEO_OFFER } from "@/lib/first-video-offer";
+import { formatCents } from "@/lib/ads/billing-format";
 import { LaunchKitActions, LegacyPlanNotice } from "./_components/pricing-client";
+import { PublicPricing } from "./_components/public-pricing";
 
-export default async function PricingPage({ searchParams }: { searchParams: Promise<{ billing?: string }> }) {
-  const yearly = (await searchParams).billing === "year";
-  // Founding spots (not per user): a DB count; checkout enforces the real limit if a cached page is stale.
-  const spotsLeft = AUTOPILOT_SELLING ? await foundingSpotsLeft(prisma).catch(() => null) : null;
-  const billingPath = yearly ? "/ads/billing?billing=year" : "/ads/billing";
+type Search = { billing?: string; userId?: string; email?: string };
+
+export default async function PricingPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const sp = await searchParams;
+  const yearly = sp.billing === "year";
+  const cyberYear = isBfcmActive() ? bfcmAnnualViewsForSale().find((v) => v.plan === "ad_department") : undefined;
+  // Signed-out answer only (no user read here): "after_free_ads", or "none" when the first month is not for sale at all.
+  const { firstMonth } = await pricingViewer(null);
+  // Only people just sent back from the testimonial-video sign-up or checkout (?userId&email) see that one-time offer.
+  const claimingKit = Boolean(sp.userId && sp.email);
   return (
     <div className="min-h-screen text-foreground">
-      <SiteHeader />
+      <SiteHeader cta={false} />
       <PricingBeacon page="/pricing" />
       {/* CDN-cached page: the strip hides itself at the deadline; the checkout enforces it. */}
-      {isBfcmActive() && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={bfcmPricingLine()} href="/ads/bfcm" cta="See the Cyber Week prices" /></div>}
-      <OzzyPricing
-        yearly={yearly}
-        basePath="/pricing"
-        planHref={(plan, y = yearly) => (plan ? planCheckoutPath(plan, y) : billingPath)}
-        freeHref="/ads/signup?next=%2Fstudio"
-        spotsLeft={spotsLeft}
-        notice={<Suspense fallback={null}><LegacyPlanNotice /></Suspense>}
-        testimonialActions={<Suspense fallback={null}><LaunchKitActions /></Suspense>}
-      />
-      <p className="-mt-16 mb-16 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-        <ShieldCheck aria-hidden className="size-4" /> Stripe keeps your payment secure. We never store your card.
-      </p>
+      {cyberYear && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={`Pay for a year of ${cyberYear.name}: ${cyberYear.price} instead of ${cyberYear.twelveMonthly} for 12 monthly payments.`} href="/ads/bfcm" cta="See the Cyber Week price" /></div>}
+      <div className="mx-auto max-w-2xl px-4 pt-6 empty:hidden sm:px-6"><Suspense fallback={null}><LegacyPlanNotice /></Suspense></div>
+      <PublicPricing yearly={yearly} initialFirstMonth={firstMonth} cyber={cyberYear ? { price: cyberYear.price, twelveMonthly: cyberYear.twelveMonthly, href: "/ads/bfcm" } : undefined} />
+      {claimingKit && (
+        <section id="testimonial-packs" aria-labelledby="packs-h" className="glass mx-auto -mt-10 mb-16 max-w-2xl rounded-2xl p-5 sm:p-6">
+          <h2 id="packs-h" className="font-display text-xl font-medium">Your testimonial video offer</h2>
+          <p className="mt-1 text-sm text-muted-foreground">A separate product from the ad plans above: {FIRST_VIDEO_OFFER.name}, {FIRST_VIDEO_OFFER.minutes} AI video testimonials from your real reviews, {formatCents(FIRST_VIDEO_OFFER.priceCents)} once.</p>
+          <div className="mt-4 flex flex-wrap gap-3"><Suspense fallback={null}><LaunchKitActions /></Suspense></div>
+        </section>
+      )}
       <SiteFooter />
       <PriceSurvey placement="pricing" trigger="visitor" />
     </div>

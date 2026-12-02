@@ -1,23 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ExternalLink, Gift, Link2, Loader2, MessageSquareQuote, Palette, Target, Users } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { useAdCountdown } from "@/hooks/useAdCountdown";
 import type { AdGoalValue, Corrections, Extraction } from "@/lib/ads/contracts";
 import { AdsApiError, postJson } from "@/lib/ads/run-client";
 import { track } from "@/lib/analytics/track";
 import { ozzy } from "@/components/ozzy/store";
 import type { RunView } from "@/lib/ads/run-types";
-import { BrandKitPreview } from "./brand-kit-preview";
+import { ConfirmChanges } from "./confirm-changes";
 import { ConfirmCountdown } from "./confirm-countdown";
-import { GoalChips } from "./goal-chips";
-import { PainListEditor } from "./pain-list-editor";
+import { ConfirmSummary } from "./confirm-summary";
 import { RetryExtractionDialog } from "./retry-extraction-dialog";
-import { ReviewSectionCard } from "./review-section-card";
 
 const HOLD_EVERY_MS = 10_000;
 
@@ -50,9 +46,12 @@ export function ExtractionReview({ run, extraction, onChanged }: { run: RunView;
   const [draft, setDraft] = useState<Draft>(base);
   const [focused, setFocused] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [changing, setChanging] = useState(false);
+  // "Pause", or opening "Change something": the owner has taken control, so only the button starts the ads.
+  const [paused, setPaused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const confirming = useRef(false);
-  const editing = focused || dialogOpen;
+  const editing = focused || dialogOpen || changing || paused;
   const seconds = useAdCountdown(run.confirmDeadline, run.serverNow, editing);
 
   useEffect(() => {
@@ -91,7 +90,7 @@ export function ExtractionReview({ run, extraction, onChanged }: { run: RunView;
         }
         confirming.current = false;
         setSubmitting(false);
-        toast.error(err instanceof Error ? err.message : "Couldn't start generation.");
+        toast.error(err instanceof AdsApiError ? err.message : "Ozzy couldn't start your ads. Please try again.");
       }
     },
     [draft, base, run.id, onChanged],
@@ -117,53 +116,47 @@ export function ExtractionReview({ run, extraction, onChanged }: { run: RunView;
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
+  const toggleChanging = () => {
+    setChanging((c) => !c);
+    setPaused(true);
+  };
+
   return (
     <div
-      className="w-full space-y-6"
+      className="mx-auto w-full max-w-2xl space-y-6 pb-36 md:pb-0"
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
       }}
     >
-      <div className="glass md:sticky md:top-16 md:z-10 flex flex-col gap-4 rounded-2xl p-4 sm:p-5 md:flex-row md:items-center md:justify-between">
-        <div className="space-y-3">
-          <div>
-            <h2 className="font-[family-name:var(--font-fraunces)] text-2xl font-medium">Here&apos;s what Ozzy found</h2>
-            <p className="text-sm text-muted-foreground">Check it, fix anything that&apos;s off, and he&apos;ll build your ads from it.</p>
-          </div>
-          <ConfirmCountdown seconds={seconds} paused={editing} />
-        </div>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row md:shrink-0">
-          <RetryExtractionDialog runId={run.id} retriesLeft={run.retriesLeft} onDone={onChanged} onOpenChange={setDialogOpen} />
-          <Button size="lg" onClick={() => void confirm(false)} disabled={submitting}>
+      <header className="space-y-2 text-center">
+        <h2 className="font-[family-name:var(--font-fraunces)] text-3xl font-medium tracking-tight sm:text-4xl">Here&apos;s what Ozzy found</h2>
+        <p className="text-base text-muted-foreground">Does this look right? If it does, Ozzy makes your ads.</p>
+      </header>
+      <ConfirmSummary
+        extraction={extraction}
+        logoUrl={run.logoUrl}
+        draft={draft}
+        footer={
+          <>
+            <button type="button" aria-expanded={changing} onClick={toggleChanging} className="rounded-sm text-sm font-medium underline underline-offset-4 hover:text-primary">
+              Change something
+            </button>
+            <RetryExtractionDialog runId={run.id} retriesLeft={run.retriesLeft} onDone={onChanged} onOpenChange={setDialogOpen} />
+          </>
+        }
+      />
+      {changing && <ConfirmChanges draft={draft} sources={extraction.pains} onChange={set} onDone={() => setChanging(false)} />}
+      <div
+        data-testid="confirm-bar"
+        className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur md:static md:z-auto md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-none"
+      >
+        <div className="mx-auto flex max-w-2xl flex-col gap-2 md:items-center">
+          <Button size="lg" data-testid="confirm-primary" className="h-12 w-full text-base md:w-auto md:min-w-72" onClick={() => void confirm(false)} disabled={submitting}>
             {submitting ? <Loader2 className="animate-spin" /> : null} Looks right, make my ads <ArrowRight />
           </Button>
+          <ConfirmCountdown seconds={seconds} paused={editing} onPause={() => setPaused(true)} />
         </div>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <ReviewSectionCard icon={Users} title="Audience" description="Who the ads speak to.">
-          <Textarea id="audience" aria-label="Audience" rows={3} maxLength={500} value={draft.audience} onChange={(e) => set("audience", e.target.value)} />
-        </ReviewSectionCard>
-        <ReviewSectionCard icon={Gift} title="Main offer" description="What you want people to buy or try.">
-          <Textarea id="offer" aria-label="Main offer" rows={3} maxLength={500} value={draft.mainOffer} onChange={(e) => set("mainOffer", e.target.value)} />
-        </ReviewSectionCard>
-        <ReviewSectionCard icon={MessageSquareQuote} title="Top pains" description="From your site and reviews. Each ad leads with one." className="md:col-span-2">
-          <PainListEditor value={draft.pains} sources={extraction.pains} onChange={(p) => set("pains", p)} />
-        </ReviewSectionCard>
-        <ReviewSectionCard icon={Link2} title="Landing page" description="Where every ad sends clicks.">
-          <div className="flex items-center gap-2">
-            <Input id="landing" aria-label="Landing page" type="url" value={draft.landingPage} onChange={(e) => set("landingPage", e.target.value)} />
-            <Button asChild variant="outline" size="icon" aria-label="Open landing page">
-              <a href={draft.landingPage} target="_blank" rel="noopener noreferrer"><ExternalLink /></a>
-            </Button>
-          </div>
-        </ReviewSectionCard>
-        <ReviewSectionCard icon={Target} title="Goal" description={run.goal === "auto" ? "Detected from your site. Change it if needed." : "What the ads should drive."}>
-          <GoalChips value={draft.goal} onChange={(g) => set("goal", g)} />
-        </ReviewSectionCard>
-        <ReviewSectionCard icon={Palette} title="Brand kit" description="Logo, colours and fonts used in every ad." className="md:col-span-2">
-          <BrandKitPreview extraction={extraction} logoUrl={run.logoUrl} />
-        </ReviewSectionCard>
       </div>
     </div>
   );

@@ -14,6 +14,7 @@ import { loadCheckoutPixel } from "@/lib/ads/checkout-pixel";
 import { syncAdsCheckout } from "@/lib/ads/billing-sync";
 import { withQuery } from "@/lib/hub/safe-next";
 import { unlockPackCouponId } from "@/lib/ads/billing-config";
+import { checkoutReturnState } from "@/lib/ads/plan-checkout";
 
 export const metadata = { title: "Your ads", robots: { index: false, follow: false } };
 
@@ -41,7 +42,7 @@ export default async function AdRunPage({ params, searchParams }: { params: Prom
   }
   // The $9 unlock returns here: fulfil the session now (idempotent with the webhook) so the pack opens on first paint
   // even when the webhook is late. loadRunView then sees the payment and re-creates any files that had expired.
-  if (checkout === "success") await syncAdsCheckout(session_id, member.workspace.id);
+  const sync = checkout === "success" ? await syncAdsCheckout(session_id, member.workspace.id) : null;
   const run = await loadRunView(id);
   if (!run) notFound();
   // Outcome verification reads `pack_opened` ("Opened" tier). Nothing wrote it before. One row per run, finished packs only,
@@ -60,7 +61,7 @@ export default async function AdRunPage({ params, searchParams }: { params: Prom
         {next && <NextStepBanner action={next} />}
         {/* The $9 unlock returns here: browser Purchase with the same event_id as the webhook's CAPI event (dedup). */}
         {checkout === "success" && <CheckoutReturnTracker outcome="success" pixel={await loadCheckoutPixel(session_id, member.workspace.id)} />}
-        <RunScreen initial={run} unlockCredit={Boolean(unlockPackCouponId()) && !member.workspace.stripeSubscriptionId} />
+        <RunScreen initial={run} unlockCredit={Boolean(unlockPackCouponId()) && !member.workspace.stripeSubscriptionId} returnState={sync ? checkoutReturnState(sync) : undefined} />
         <RunShareCard runId={id} />
       </main>
     </div>

@@ -50,7 +50,9 @@ const publicPrefixes = [
   "/api/stripe/webhooks",  // Stripe webhooks must be public
   "/api/stripe/checkout",  // Checkout API for unauthenticated users
   "/checkout/",            // Checkout pages
-  "/api/ads/auth/",        // Website2ads sign-up / login
+  "/api/ads/auth/",        // Website2ads sign-up / login / forgot + reset password (rate-limited; reset checks a signed one-hour token)
+  "/ads/forgot-password",  // Password reset pages (signed-out people): request a link, then choose a new password
+  "/ads/reset-password",
   "/api/ads/device",
   "/api/ads/trial-check",  // Pre-sign-up "website already had its free pack?" check (rate-limited)
   "/api/ads/pricing-event", // Pricing page view / plan click beacon (anonymous too, rate-limited)

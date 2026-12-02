@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
   SortDesc,
   SortAsc,
-  Video,
   Plus,
   Loader2,
   Film,
@@ -23,7 +23,10 @@ import {
 import { VideoCard } from "@/components/video-card";
 import { VideoModal } from "@/components/video-modal";
 import { useVideos, deleteVideo, type Video as VideoType } from "@/hooks/useVideos";
-import { PageHeader } from "@/components/page-header";
+import { PageHeader } from "@/components/ui/page-header";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InlineError } from "@/components/ui/inline-error";
+import { primaryActionClass } from "@/components/ui/action-styles";
 import { LaunchUpsell } from "@/components/testimonials/create/offer-gate";
 import { useUser } from "@/hooks/useUser";
 
@@ -106,20 +109,23 @@ export default function VideosPage() {
         {/* Header */}
         <PageHeader
           className="mb-8"
-          eyebrow="Library"
           title="Your videos"
-          description={`${videos.length} testimonial${videos.length !== 1 ? "s" : ""} generated`}
-          actions={
-            <a href="/dashboard/create-fal" className="spellbar__cta inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold">
-              <Plus aria-hidden className="size-4" />
-              Make a video
-            </a>
+          description={`${videos.length} testimonial${videos.length !== 1 ? "s" : ""} made`}
+          action={
+            // One gold button per screen: with no videos the empty state below carries it.
+            videos.length > 0 ? (
+              <Link href="/dashboard/create-fal" className={`${primaryActionClass} min-h-11`}>
+                <Plus aria-hidden className="size-4" />
+                Make a video
+              </Link>
+            ) : undefined
           }
         />
 
         {videos.length > 0 ? <div className="mb-8"><LaunchUpsell user={user} placement="videos" /></div> : null}
 
-        {/* Filters */}
+        {/* Filters: only once there is something to filter */}
+        {videos.length > 0 ? (
         <div className="flex flex-col sm:flex-row gap-4 mb-8">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -160,6 +166,7 @@ export default function VideosPage() {
             </SelectContent>
           </Select>
         </div>
+        ) : null}
 
         {/* Content */}
         <div>
@@ -171,24 +178,7 @@ export default function VideosPage() {
             </div>
           ) : error ? (
             // Error State
-            <div className="flex flex-col items-center justify-center py-20">
-              <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center mb-4">
-                <Video className="w-8 h-8 text-destructive" />
-              </div>
-              <h3 className="text-lg font-medium text-foreground mb-2">
-                Failed to load videos
-              </h3>
-              <p className="text-muted-foreground mb-4">
-                Something went wrong while fetching your videos.
-              </p>
-              <Button
-                variant="outline"
-                onClick={() => refresh()}
-                className="border-input text-foreground hover:bg-secondary"
-              >
-                Try Again
-              </Button>
-            </div>
+            <InlineError message="We couldn't load your videos just now." onRetry={() => refresh()} />
           ) : filteredVideos.length === 0 ? (
             // Empty State
             <motion.div
@@ -196,9 +186,6 @@ export default function VideosPage() {
               animate={{ opacity: 1, y: 0 }}
               className="flex flex-col items-center justify-center py-20"
             >
-              <div className="pixel-frame w-20 h-20 bg-[linear-gradient(160deg,#3a2266,#1c0f36)] flex items-center justify-center mb-6">
-                <Film aria-hidden className="w-10 h-10 text-[var(--studio-gold)]" />
-              </div>
               {searchQuery ? (
                 <>
                   <h3 className="font-display text-2xl font-medium text-foreground mb-2">
@@ -217,19 +204,13 @@ export default function VideosPage() {
                   </Button>
                 </>
               ) : (
-                <>
-                  <h3 className="font-display text-2xl font-medium text-foreground mb-2">
-                    No videos yet
-                  </h3>
-                  <p className="text-muted-foreground text-center max-w-md mb-6">
-                    Paste a customer review, pick a presenter, and your first
-                    testimonial lands here in a few minutes.
-                  </p>
-                  <a href="/dashboard/create-fal" className="spellbar__cta inline-flex h-12 items-center gap-2 rounded-xl px-6 font-semibold">
-                    <Plus aria-hidden className="size-4" />
-                    Make my first video
-                  </a>
-                </>
+                <EmptyState
+                  className="w-full border-0 py-0"
+                  icon={Film}
+                  title="No videos yet."
+                  description="Paste a customer review, pick a presenter, and your first testimonial lands here."
+                  action={{ label: "Make my first video", href: "/dashboard/create-fal" }}
+                />
               )}
             </motion.div>
           ) : (

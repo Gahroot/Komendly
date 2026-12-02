@@ -7,7 +7,7 @@ import { giftView } from "@/lib/ads/gifts";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { prisma } from "@/lib/prisma";
 
-export const metadata: Metadata = { title: "Gift pack", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Your gift" }, robots: { index: false, follow: false } };
 
 export default async function GiftProgressPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,7 +19,7 @@ export default async function GiftProgressPage({ params }: { params: Promise<{ i
   return (
     <div className="min-h-screen bg-background text-foreground">
       <AdsNav signedIn />
-      <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-10">
         <GiftProgress initial={await giftView(gift)} />
       </main>
     </div>

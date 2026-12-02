@@ -9,9 +9,9 @@ export const SAMPLE_VERDICT: CoachVerdict = {
   source: "table",
   ads: [
     { name: "Stop losing Saturday bookings", verdict: "keep", reason: "Cheapest bookings in the account and still climbing.", keyNumber: "$11.40 per booking" },
-    { name: "Spring offer 20% off", verdict: "watch", reason: "People click, but few book yet. Give it 3 more days.", keyNumber: "2.1% CTR" },
+    { name: "Spring offer 20% off", verdict: "watch", reason: "People click, but few book yet. Give it 3 more days.", keyNumber: "2.1% click rate" },
     { name: "Meet the team video", verdict: "kill", reason: "Spent the most and brought one booking.", keyNumber: "$64 per booking" },
-    { name: "Before / after carousel", verdict: "kill", reason: "The same people have seen it 4+ times; it's worn out.", keyNumber: "4.6x frequency" },
+    { name: "Before / after carousel", verdict: "kill", reason: "The same people have seen it 4+ times; it's worn out.", keyNumber: "Seen 4.6 times by each person" },
   ],
   actions: [
     { kind: "pause", text: "Switch off “Meet the team video” and “Before / after carousel” today." },

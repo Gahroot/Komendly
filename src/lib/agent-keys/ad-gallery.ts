@@ -135,7 +135,7 @@ function card(ad,gated){
  if(shape&&shape.width&&shape.height)thumb.style.aspectRatio=shape.width+"/"+shape.height;
  if(a&&String(a.mime).indexOf("video/")===0){var v=el("video",{src:safeUrl(a.url),muted:true,autoplay:true,loop:true,playsinline:true});v.muted=true;thumb.appendChild(v);}
  else if(a)thumb.appendChild(el("img",{src:safeUrl(a.url),alt:ad.headline||"Ad",loading:"lazy"}));
- else thumb.appendChild(el("span",{text:ad.locked?"Locked: upgrade to unlock":ad.status==="ready"?(gated?"Verify your email to download":"Preview on Komendly"):label(ad.status)+"…"}));
+ else thumb.appendChild(el("span",{text:ad.locked?"Locked: upgrade to unlock":ad.status==="ready"?"Preview on Komendly":label(ad.status)+"…"}));
  thumb.appendChild(el("span",{class:"badge",text:ad.locked?"Locked":label(ad.status)}));
  var dl=el("button",{text:"Download",disabled:!a,title:a?(a.filename||"Download"):"Not downloadable yet",onclick:function(){if(a)openLink(a.url);}});
  return el("div",{class:"card"},[thumb,el("div",{class:"body"},[el("div",{class:"hl",text:ad.headline||"Untitled ad"}),ad.primary_text?el("div",{class:"copy",text:ad.primary_text}):null,el("div",{class:"row"},[dl])])]);

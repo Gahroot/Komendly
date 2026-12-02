@@ -3,6 +3,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { isLegacyTestimonialPlan, isPaidOzzyPlan, walletView } from "@/lib/hub/summary";
 import { billingHomeHref } from "@/lib/ads/plan-checkout";
+import { isAdsOnly } from "@/lib/hub/customer-kind";
+import { getCustomerKind } from "@/lib/hub/customer-kind-server";
 import { HubShell } from "@/components/hub/hub-shell";
 import { fraunces } from "@/components/studio/fonts";
 import { StudioBackdrop } from "@/components/studio/studio-backdrop";
@@ -18,10 +20,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const ws = await getOrCreateWorkspace(user);
   const wallet = walletView(user, ws);
   const billingHref = billingHomeHref({ paidOzzyPlan: isPaidOzzyPlan(ws), legacyTestimonialPlan: isLegacyTestimonialPlan(user), testimonialMinutes: user.bonusMinutes });
+  // Ads customers get a shorter menu (no testimonial or agent pages); anyone unsure keeps the full one.
+  const adsOnly = isAdsOnly(await getCustomerKind(user, ws));
   return (
     <StudioRoot className={`${fraunces.variable} studio-app relative isolate min-h-screen`}>
       <StudioBackdrop />
-      <HubShell wallet={wallet} billingHref={billingHref}>{children}</HubShell>
+      <HubShell wallet={wallet} billingHref={billingHref} adsOnly={adsOnly}>{children}</HubShell>
     </StudioRoot>
   );
 }

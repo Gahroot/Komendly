@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CalendarClock, Download, Gift, MousePointerClick, Sparkles, UserPlus, Wallet } from "lucide-react";
+import { CalendarClock, Check, Download, Gift, MousePointerClick, Sparkles, UserPlus, Wallet } from "lucide-react";
 import { AdsNav } from "@/components/ads/ads-nav";
+import { PageFaq } from "@/components/ads/page-faq";
 import { CopyTextButton } from "@/components/growth/copy-text-button";
 import { ShareButtons } from "@/components/growth/share-buttons";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { PARTNER_TERMS } from "@/lib/ads/partner";
 import { loadPartnerDashboard } from "@/lib/ads/partner-admin";
 import { prisma } from "@/lib/prisma";
 import { cn } from "@/lib/utils";
+import { partnerBlurbs, partnerFaq, partnerTerms } from "./_copy";
 
 export const metadata: Metadata = { title: "Partner dashboard", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -33,14 +35,6 @@ const KIT_SAMPLES = [
   { src: "/ads/samples/nightshift-ad-1-4x5.jpg", name: "nightshift-ad-4x5.jpg" },
 ];
 
-function blurbs(link: string) {
-  return [
-    { t: "Short (social / DM)", b: `Need ads for your business? Komendly turns your website into 10 ready-to-run Facebook & Instagram ads in minutes, free to try: ${link}` },
-    { t: "Client email", b: `Hi! A quick idea for your ads. Komendly reads your website and makes on-brand Facebook & Instagram ads from it in a few minutes. Try it free (no card) here: ${link}\n\nI can help you pick the best ones.` },
-    { t: "Newsletter", b: `A tool I recommend: Komendly. Paste your website. Get a pack of ready-to-run ads in your customers' own words, plus an animated one. Free to try: ${link}` },
-  ];
-}
-
 export default async function PartnerDashboardPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/ads/login?next=/ads/partner");
@@ -49,10 +43,12 @@ export default async function PartnerDashboardPage() {
   const d = await loadPartnerDashboard(partner);
   const link = d.link ?? "";
   const s = d.summary;
+  const terms = partnerTerms(partner);
+  const faq = partnerFaq(partner, user.email);
   const stats = [
     { icon: MousePointerClick, k: d.stats.clicks, v: "Link clicks" },
     { icon: UserPlus, k: d.stats.signups, v: "Sign-ups" },
-    { icon: Sparkles, k: d.stats.trials, v: "Free ads done" },
+    { icon: Sparkles, k: d.stats.trials, v: "Made their free ads" },
     { icon: Wallet, k: d.stats.paying, v: "Paying clients" },
   ];
 
@@ -66,13 +62,20 @@ export default async function PartnerDashboardPage() {
             <div className="flex items-start gap-4">
               <Image src="/brand/ozzy-adventurer-cool.png" alt="" width={88} height={88} unoptimized className="size-16 shrink-0 [image-rendering:pixelated] sm:size-20" />
               <div className="min-w-0">
-                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Partner dashboard</p>
-                <h1 className="font-display mt-2 text-balance text-[1.9rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-4xl">Your link earns {partner.commissionPct}% for {partner.commissionMonths} months</h1>
-                <p className="mt-2 text-sm text-muted-foreground">Clients who sign up through it within {PARTNER_TERMS.attributionDays} days count as yours.</p>
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Partner program</p>
+                <h1 className="font-display mt-2 text-balance text-[1.9rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-4xl">Share your link. Earn {partner.commissionPct}% for {partner.commissionMonths} months.</h1>
+                <p className="mt-2 text-sm text-muted-foreground">When a business you send pays for a plan, you earn {partner.commissionPct}% of what they pay for {partner.commissionMonths} months. Anyone who signs up through your link within {PARTNER_TERMS.attributionDays} days counts as yours.</p>
               </div>
             </div>
-            {link ? <ShareButtons link={link} subject="Ads made from your website" text={blurbs(link)[0]?.b ?? link} /> : <p className="text-sm text-muted-foreground">We&apos;re setting up your link. Refresh in a minute.</p>}
+            {link ? <ShareButtons link={link} subject="Ads made from your website" text={partnerBlurbs(link)[0]?.b ?? link} /> : <p className="text-sm text-muted-foreground">We&apos;re setting up your link. Refresh in a minute.</p>}
           </div>
+        </section>
+
+        <section aria-labelledby="terms-title" className="glass rounded-3xl p-5 sm:p-6">
+          <h2 id="terms-title" className="text-lg font-semibold">The terms</h2>
+          <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+            {terms.map((t) => <li key={t} className="flex gap-2"><Check aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" />{t}</li>)}
+          </ul>
         </section>
 
         <section aria-label="Your referrals" className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -123,12 +126,12 @@ export default async function PartnerDashboardPage() {
             <h2 className="mt-3 text-lg font-semibold">Demo packs</h2>
             <p className="mt-1 text-sm text-muted-foreground">Make 3 ads from a client&apos;s own website and send them the link. The fastest way to a yes.</p>
             <p className="mt-4 text-3xl font-semibold tabular-nums">{d.giftsLeft}<span className="text-base font-normal text-muted-foreground"> of {partner.demoGiftsPerMonth} left this month</span></p>
-            <Button asChild className="mt-4 w-full" disabled={!d.giftsLeft}><Link href="/ads/gifts">{d.giftsLeft ? "Make a demo pack" : "See my demo packs"}</Link></Button>
+            <Button asChild variant="outline" className="mt-4 w-full" disabled={!d.giftsLeft}><Link href="/ads/gifts">{d.giftsLeft ? "Make a demo pack" : "See my demo packs"}</Link></Button>
           </div>
           <div className="glass rounded-3xl p-5 sm:p-6">
             <h2 className="text-lg font-semibold">Marketing kit</h2>
             <ul className="mt-3 space-y-3">
-              {blurbs(link).map((b) => (
+              {partnerBlurbs(link).map((b) => (
                 <li key={b.t} className="rounded-xl border border-border p-3">
                   <div className="flex items-center justify-between gap-2"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{b.t}</p><CopyTextButton text={b.b} /></div>
                   <p className="mt-1.5 whitespace-pre-line text-sm">{b.b}</p>
@@ -146,7 +149,8 @@ export default async function PartnerDashboardPage() {
             </div>
           </div>
         </section>
-        <p className="text-center text-xs text-muted-foreground">Payouts: monthly via {partner.payoutMethod ?? "PayPal/Wise"} to {partner.payoutEmail ?? user.email}, minimum {formatCents(PARTNER_TERMS.minPayoutCents)}. Questions? Reply to any Komendly email.</p>
+        <PageFaq items={faq} />
+        <p className="text-center text-xs text-muted-foreground">Questions? Reply to any Komendly email.</p>
       </main>
     </div>
   );

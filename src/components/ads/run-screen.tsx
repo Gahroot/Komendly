@@ -11,6 +11,10 @@ import { useAdsWorkspace } from "@/hooks/useAdsWorkspace";
 import { useRunFunnelTracking } from "@/hooks/useRunFunnelTracking";
 import { useOzzyRunSync } from "@/hooks/useOzzyRunSync";
 import { RunCompanion } from "./run-companion";
+import { currentProgressStep } from "@/lib/ads/run-progress-copy";
+import { parsePackReturn, RETURN_PARAMS } from "@/lib/ads/pack-return";
+import type { CheckoutReturnState } from "@/lib/ads/plan-checkout";
+import { PackReturnBanner } from "./pack-return-banner";
 import { RunRetryForm } from "./run-retry-form";
 import type { RunView } from "@/lib/ads/run-types";
 import { AdGallery } from "./ad-gallery";
@@ -35,9 +39,12 @@ import { StudioBridgeCard, StudioBridgeProvider } from "./studio-bridge";
 
 /** Live run: extracting → review (30 s window) → generating → gallery. */
 const readQuery = (): string => (typeof window === "undefined" ? "" : window.location.search);
+const alwaysTrue = () => true;
+const alwaysFalse = () => false;
 
 /** `unlockCredit` = the $9 unlock counts toward the first Starter month (server: coupon set, never subscribed). */
-export function RunScreen({ initial, unlockCredit = false }: { initial: RunView; unlockCredit?: boolean }) {
+/** `returnState` = what the server found when it checked the Stripe session on this page load (only set on a ?checkout=success return). */
+export function RunScreen({ initial, unlockCredit = false, returnState }: { initial: RunView; unlockCredit?: boolean; returnState?: CheckoutReturnState }) {
   const { data, mutate } = useAdRun(initial.id, initial);
   const { data: ws, mutate: mutateWs } = useAdsWorkspace();
   const recheckWs = useCallback(() => void mutateWs(), [mutateWs]);
@@ -74,8 +81,22 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
     dismissInSession(nudgeKey);
     setNudgeDismissed(true);
   }, [nudgeKey]);
+  // The query the page was opened with. Read once per visit: the Stripe return params are cleared from the address bar below,
+  // and the page must keep acting on them (the editor opens, the banner shows) until the owner leaves or refreshes.
+  const hydrated = useSyncExternalStore(noopSubscribe, alwaysTrue, alwaysFalse);
+  const [landing] = useState(readQuery);
+  const query = hydrated ? landing : "";
+  const packReturn = parsePackReturn(query);
+  const [returnClosed, setReturnClosed] = useState(false);
+  // A banner is for one look: drop its params from the address bar so a refresh (or a shared link) does not show it again.
+  // ?bought=unlock_pack stays as it was (its thank-you card below reads it).
+  useEffect(() => {
+    if (!parsePackReturn(landing)) return;
+    const url = new URL(window.location.href);
+    for (const k of RETURN_PARAMS) url.searchParams.delete(k);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [landing]);
   // The $9 unlock lands back here with ?bought=unlock_pack.
-  const query = useSyncExternalStore(noopSubscribe, readQuery, () => "");
   const justUnlocked = new URLSearchParams(query).get("bought") === "unlock_pack";
   // Back from buying the editor pass for one ad: open that ad's editor straight away (it is unlocked by now: this page synced the checkout).
   const qs = new URLSearchParams(query);
@@ -110,12 +131,15 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
   const bridgeOn = bridgeVisible({ flag: run.studio?.bridge === true, runStatus: run.status, readyAds: readyMain });
   const bridgeAd = bridgeOn ? pickBridgeAd(run.ads) : null;
 
+  // Ozzy beside the steps only while ads are filling in; before that the progress block is the one status, and on the check screen there is none.
+  const drawing = currentProgressStep(run) === "drawing";
+
   let body: React.ReactNode;
-  if (run.status === "extracting") body = <RunProgress phase="extracting" domain={domain} />;
+  if (run.status === "extracting") body = <RunProgress phase="extracting" domain={domain} since={run.createdAt} />;
   else if (run.status === "awaiting_confirm" && run.extraction) {
     body = <ExtractionReview key={`${run.retriesLeft}`} run={run} extraction={run.extraction} onChanged={refresh} />;
-  } else if (run.status === "awaiting_confirm") body = <RunProgress phase="extracting" domain={domain} />;
-  else if (run.status === "queued" && run.ads.length === 0) body = <RunProgress phase="planning" domain={domain} />;
+  } else if (run.status === "awaiting_confirm") body = <RunProgress phase="extracting" domain={domain} since={run.createdAt} />;
+  else if (run.status === "queued" && run.ads.length === 0) body = <RunProgress phase="planning" domain={domain} since={run.confirmedAt ?? run.createdAt} />;
   else if ((run.status === "failed" || run.status === "canceled") && !run.ads.some((a) => a.status === "ready")) {
     // run.error is already plain copy (run-error.ts). Failures before confirm never use the free pack; after
     // confirm with 0 ready ads the engine gives it back (finalize.ts restoreTrialAfterFailure).
@@ -147,7 +171,7 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
   return (
     <TooltipProvider>
       <StudioBridgeProvider enabled={bridgeOn}>
-      <DownloadGateProvider isTrial={run.isTrial} isPaid={ws?.isPaid} emailVerified={ws?.emailVerified} email={ws?.email} recheck={recheckWs}>
+      <DownloadGateProvider isTrial={run.isTrial} isPaid={ws?.isPaid} emailVerified={ws?.emailVerified} recheck={recheckWs}>
       <div className="space-y-8">
         <div className="flex flex-col gap-3 border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0 space-y-1">
@@ -160,8 +184,9 @@ export function RunScreen({ initial, unlockCredit = false }: { initial: RunView;
               {run.isTrial && <span className="rounded-full border bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Free trial</span>}
             </p>
           </div>
-          {!done && <div className="w-full sm:max-w-md"><RunCompanion run={run} domain={domain} /></div>}
+          {drawing && <div className="w-full sm:max-w-md"><RunCompanion /></div>}
         </div>
+        {packReturn && !returnClosed && <PackReturnBanner ret={packReturn} state={returnState} onClose={() => setReturnClosed(true)} />}
         <div id="pack-ads" className="scroll-mt-4">{body}</div>
         {done && readyMain > 0 && <LaunchGuideCard runId={run.id} ready={readyMain} defaultOpen={false} />}
         {bfcm && <BfcmOffer state={bfcm} placement="bfcm_run" />}

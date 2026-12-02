@@ -12,7 +12,7 @@ const TITLES: Record<string, string> = {
   insufficient_credits: "You're out of credits",
 };
 
-const PERKS = ["Monthly ad credits", "Every ratio: 4:5, 1:1 and 9:16", "All five awareness levels", "Animated video ads"];
+const PERKS = ["Monthly ad credits", "Every ratio: 4:5, 1:1 and 9:16", "Ads for every kind of customer", "Animated video ads"];
 
 /** Shown when starting a run hits a 402 (trial used, device used, out of credits). */
 export function StartRunUpsell({ code, message }: { code: string; message: string }) {

@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Info, Loader2, Save } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 import { useAdBrand } from "@/hooks/useAdBrand";
 import { changedFields, editedKeys, isHex, PROOF_KINDS, rebaseDraft, toBrandForm, type BrandForm, type ProofKind } from "@/lib/ads/brand-form";
 import type { BrandDetail } from "@/lib/ads/brand-view";
@@ -16,15 +15,24 @@ import { AdsApiError, postJson, savePendingRun } from "@/lib/ads/run-client";
 import { startHref } from "@/lib/ads/url-submit";
 import { BrandAvatar } from "./brand-avatar";
 import { BrandColorEditor } from "./brand-color-editor";
+import { BRAND_FIELDS, BRAND_SECTIONS, PROOF_EMPTY } from "./brand-copy";
 import { BrandEditorSection } from "./brand-editor-section";
 import { BrandFieldLabel } from "./brand-field-label";
 import { BrandFontEditor } from "./brand-font-editor";
+import { BrandLeaveGuard } from "./brand-leave-guard";
+import { BrandSaveBar, saveBarState } from "./brand-save-bar";
 import { BrandSourcedListEditor, type SourcedRow } from "./brand-sourced-list-editor";
 import { RefreshBrandButton } from "./refresh-brand-button";
 
 const proofKind = (k: string | undefined): ProofKind => PROOF_KINDS.find((p) => p === k) ?? "other";
 
-function Editor({ brand, onSaved, onRefreshed }: { brand: BrandDetail; onSaved: (b: BrandDetail) => void; onRefreshed: () => void }) {
+/** How long "Saved" stays on the bar. */
+const SAVED_SHOWN_MS = 4000;
+
+export const KEPT_LINE = "Anything you change here is kept when Ozzy re-reads your site.";
+
+/** The profile page for one loaded brand: header, three sections (Look open first), the Make ads card and the bottom save bar. */
+export function BrandProfileForm({ brand, onSaved, onRefreshed }: { brand: BrandDetail; onSaved: (b: BrandDetail) => void; onRefreshed: () => void }) {
   const saved = useMemo(() => toBrandForm(brand), [brand]);
   const [draft, setDraft] = useState<BrandForm>(saved);
   // A refresh from the website can land while the form is open: parts they have not touched take the new values, what they typed stays.
@@ -36,12 +44,23 @@ function Editor({ brand, onSaved, onRefreshed }: { brand: BrandDetail; onSaved: 
     setDraft((d) => rebaseDraft(prev, d, saved));
   }, [saved]);
   const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  useEffect(() => {
+    if (!justSaved) return;
+    const t = setTimeout(() => setJustSaved(false), SAVED_SHOWN_MS);
+    return () => clearTimeout(t);
+  }, [justSaved]);
   const edited = editedKeys(brand);
   const changes = changedFields(saved, draft);
   const dirty = Object.keys(changes).length > 0;
   const invalid = draft.colors.some((c) => !isHex(c.hex));
-  const set = <K extends keyof BrandForm>(key: K, value: BrandForm[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  const bar = saveBarState({ dirty, invalid, saving, justSaved });
+  const set = <K extends keyof BrandForm>(key: K, value: BrandForm[K]) => {
+    setJustSaved(false);
+    setDraft((d) => ({ ...d, [key]: value }));
+  };
   const fallbackSource = brand.url;
+  const shownName = brand.name ?? brand.domain;
 
   async function save() {
     setSaving(true);
@@ -49,7 +68,7 @@ function Editor({ brand, onSaved, onRefreshed }: { brand: BrandDetail; onSaved: 
       const updated = await postJson<BrandDetail>(`/api/ads/brands/${brand.id}`, changes, "PATCH");
       onSaved(updated);
       setDraft(toBrandForm(updated));
-      toast.success("Brand profile saved. Your next run for this site will use it.");
+      setJustSaved(true);
     } catch (err) {
       toast.error(err instanceof AdsApiError ? err.message : "Couldn't save. Please try again.");
     } finally {
@@ -59,82 +78,80 @@ function Editor({ brand, onSaved, onRefreshed }: { brand: BrandDetail; onSaved: 
 
   return (
     <div className="space-y-6 pb-4">
-      <div className="flex items-center gap-4">
-        <BrandAvatar name={brand.name ?? brand.domain} logoUrl={brand.logoUrl} size="lg" />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-3xl font-semibold tracking-tight">{brand.name ?? brand.domain}</h1>
-          <a href={brand.url} target="_blank" rel="noopener noreferrer" className="text-sm text-muted-foreground hover:text-primary">{brand.domain}</a>
+      <BrandLeaveGuard dirty={dirty} />
+      <div className="space-y-3">
+        <div className="flex items-center gap-4">
+          <BrandAvatar name={shownName} logoUrl={brand.logoUrl} size="lg" />
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">{shownName}</h1>
+            <a href={brand.url} target="_blank" rel="noopener noreferrer" className="text-sm text-muted-foreground hover:text-primary">{brand.domain}</a>
+          </div>
         </div>
+        <p className="text-xs text-muted-foreground">{KEPT_LINE}</p>
       </div>
       <RefreshBrandButton brandId={brand.id} domain={brand.domain} lastReadAt={brand.lastReadAt} checkOnMount onUpdated={onRefreshed} />
 
-      <div className="glass-subtle flex gap-3 rounded-xl p-4 text-sm">
-        <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-        <p className="text-muted-foreground">
-          This is what we know about <span className="font-medium text-foreground">{brand.domain}</span>. Every new run for this website reuses it, so your fixes here carry over and we don&apos;t re-guess them. Ads only make claims listed under Facts.
-        </p>
-      </div>
+      <div className="space-y-4">
+        <BrandEditorSection title={BRAND_SECTIONS.look.title} description={BRAND_SECTIONS.look.help} contentClassName="space-y-6">
+          <div className="space-y-2">
+            <BrandFieldLabel edited={false} help={BRAND_FIELDS.logo.help}>{BRAND_FIELDS.logo.label}</BrandFieldLabel>
+            <BrandAvatar name={shownName} logoUrl={brand.logoUrl} size="lg" />
+          </div>
+          <div className="space-y-2">
+            <BrandFieldLabel edited={edited.has("colors")} help={BRAND_FIELDS.colors.help}>{BRAND_FIELDS.colors.label}</BrandFieldLabel>
+            <BrandColorEditor colors={draft.colors} onChange={(v) => set("colors", v)} />
+          </div>
+          <div className="space-y-2">
+            <BrandFieldLabel edited={edited.has("fonts")} help={BRAND_FIELDS.fonts.help}>{BRAND_FIELDS.fonts.label}</BrandFieldLabel>
+            <BrandFontEditor fonts={draft.fonts} onChange={(v) => set("fonts", v)} />
+          </div>
+        </BrandEditorSection>
 
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <BrandEditorSection title="Look" description="Colours, fonts and logo used on your ads." contentClassName="space-y-6">
-            <div className="space-y-2">
-              <BrandFieldLabel htmlFor="brand-name" edited={edited.has("name")}>Brand name</BrandFieldLabel>
-              <Input id="brand-name" value={draft.name} onChange={(e) => set("name", e.target.value)} maxLength={120} />
-            </div>
-            <div className="space-y-2">
-              <BrandFieldLabel edited={edited.has("colors")}>Colours</BrandFieldLabel>
-              <BrandColorEditor colors={draft.colors} onChange={(v) => set("colors", v)} />
-            </div>
-            <div className="space-y-2">
-              <BrandFieldLabel edited={edited.has("fonts")}>Fonts</BrandFieldLabel>
-              <BrandFontEditor fonts={draft.fonts} onChange={(v) => set("fonts", v)} />
-            </div>
-            <div className="space-y-2">
-              <BrandFieldLabel edited={false} help="Taken from your website. Changed your logo? Use Update from my website at the top of this page.">Logo</BrandFieldLabel>
-              <BrandAvatar name={brand.name ?? brand.domain} logoUrl={brand.logoUrl} size="lg" />
-            </div>
-          </BrandEditorSection>
+        <BrandEditorSection title={BRAND_SECTIONS.about.title} description={BRAND_SECTIONS.about.help} contentClassName="space-y-6" defaultOpen={false}>
+          <div className="space-y-2">
+            <BrandFieldLabel htmlFor="brand-name" edited={edited.has("name")} help={BRAND_FIELDS.name.help}>{BRAND_FIELDS.name.label}</BrandFieldLabel>
+            <Input id="brand-name" className="h-11" value={draft.name} onChange={(e) => set("name", e.target.value)} maxLength={120} />
+          </div>
+          <div className="space-y-2">
+            <BrandFieldLabel htmlFor="brand-offer" edited={edited.has("mainOffer")} help={BRAND_FIELDS.mainOffer.help}>{BRAND_FIELDS.mainOffer.label}</BrandFieldLabel>
+            <Textarea id="brand-offer" value={draft.mainOffer} onChange={(e) => set("mainOffer", e.target.value)} rows={3} maxLength={500} />
+          </div>
+          <div className="space-y-2">
+            <BrandFieldLabel htmlFor="brand-audience" edited={edited.has("audience")} help={BRAND_FIELDS.audience.help}>{BRAND_FIELDS.audience.label}</BrandFieldLabel>
+            <Textarea id="brand-audience" value={draft.audience} onChange={(e) => set("audience", e.target.value)} rows={3} maxLength={500} />
+          </div>
+          <div className="space-y-2">
+            <BrandFieldLabel htmlFor="brand-voice" edited={edited.has("voice")} help={BRAND_FIELDS.voice.help}>{BRAND_FIELDS.voice.label}</BrandFieldLabel>
+            <Textarea id="brand-voice" value={draft.voice} onChange={(e) => set("voice", e.target.value)} rows={2} maxLength={500} />
+          </div>
+          <div className="space-y-2">
+            <BrandFieldLabel htmlFor="brand-landing" edited={edited.has("landingPage")} help={BRAND_FIELDS.landingPage.help}>{BRAND_FIELDS.landingPage.label}</BrandFieldLabel>
+            <Input id="brand-landing" className="h-11" type="url" value={draft.landingPage} onChange={(e) => set("landingPage", e.target.value)} maxLength={2048} />
+          </div>
+          <div className="space-y-2">
+            <BrandFieldLabel edited={edited.has("pains")} help={BRAND_FIELDS.pains.help}>{BRAND_FIELDS.pains.label} ({draft.pains.length} of 8)</BrandFieldLabel>
+            <BrandSourcedListEditor label="Problem" addLabel="Add a problem" max={8} showQuote defaultSource={fallbackSource} rows={draft.pains} onChange={(rows) => set("pains", rows.map((r) => ({ text: r.text, sourceUrl: r.sourceUrl, quote: r.quote || undefined })))} />
+          </div>
+        </BrandEditorSection>
 
-        <BrandEditorSection title="Who you sell to" description="The agent writes every ad from these." contentClassName="space-y-6">
-            <div className="space-y-2">
-              <BrandFieldLabel htmlFor="brand-audience" edited={edited.has("audience")}>Audience</BrandFieldLabel>
-              <Textarea id="brand-audience" value={draft.audience} onChange={(e) => set("audience", e.target.value)} rows={3} maxLength={500} />
-            </div>
-            <div className="space-y-2">
-              <BrandFieldLabel htmlFor="brand-offer" edited={edited.has("mainOffer")}>Main offer</BrandFieldLabel>
-              <Textarea id="brand-offer" value={draft.mainOffer} onChange={(e) => set("mainOffer", e.target.value)} rows={3} maxLength={500} />
-            </div>
-            <div className="space-y-2">
-              <BrandFieldLabel htmlFor="brand-landing" edited={edited.has("landingPage")} help="Where people go when they click an ad.">Landing page</BrandFieldLabel>
-              <Input id="brand-landing" type="url" value={draft.landingPage} onChange={(e) => set("landingPage", e.target.value)} maxLength={2048} />
-            </div>
-            <div className="space-y-2">
-              <BrandFieldLabel htmlFor="brand-voice" edited={edited.has("voice")}>Voice</BrandFieldLabel>
-              <Input id="brand-voice" value={draft.voice} onChange={(e) => set("voice", e.target.value)} maxLength={500} />
-            </div>
-          </BrandEditorSection>
-
-        <BrandEditorSection title="Pains" description="The moments your buyers feel, in their words." contentClassName="space-y-2" meta={`${draft.pains.length}/8`} defaultOpen={false}>
-            <BrandFieldLabel edited={edited.has("pains")}>Pains ({draft.pains.length}/8)</BrandFieldLabel>
-            <BrandSourcedListEditor label="Pain" max={8} showQuote defaultSource={fallbackSource} rows={draft.pains} onChange={(rows) => set("pains", rows.map((r) => ({ text: r.text, sourceUrl: r.sourceUrl, quote: r.quote || undefined })))} />
-          </BrandEditorSection>
-
-        <BrandEditorSection title="Proof" description="Testimonials, numbers and awards from your site." contentClassName="space-y-2" meta={`${draft.proof.length}`} defaultOpen={false}>
-            <BrandFieldLabel edited={edited.has("proof")}>Proof</BrandFieldLabel>
-            <BrandSourcedListEditor label="Proof" max={20} kinds={PROOF_KINDS} defaultSource={fallbackSource} rows={draft.proof} onChange={(rows) => set("proof", rows.map((r) => ({ text: r.text, sourceUrl: r.sourceUrl, kind: proofKind(r.kind) })))} />
-          </BrandEditorSection>
-
-        <BrandEditorSection title="Facts" description="The only claims ads may make. Each one links to where your site says it." className="lg:col-span-2" contentClassName="space-y-2" meta={`${draft.facts.length}`} defaultOpen={false}>
-            <BrandFieldLabel edited={edited.has("facts")}>Facts</BrandFieldLabel>
+        <BrandEditorSection title={BRAND_SECTIONS.facts.title} description={BRAND_SECTIONS.facts.help} contentClassName="space-y-6" defaultOpen={false}>
+          <div className="space-y-2">
+            <BrandFieldLabel edited={edited.has("facts")} help={BRAND_FIELDS.facts.help}>{BRAND_FIELDS.facts.label} ({draft.facts.length})</BrandFieldLabel>
             <BrandSourcedListEditor
               label="Fact"
+              addLabel="Add something your ads may say"
               max={40}
               showQuote
               defaultSource={fallbackSource}
               rows={draft.facts.map((f): SourcedRow => ({ text: f.claim, sourceUrl: f.sourceUrl, quote: f.quote }))}
               onChange={(rows) => set("facts", rows.map((r) => ({ claim: r.text, sourceUrl: r.sourceUrl, quote: r.quote ?? "" })))}
             />
-          </BrandEditorSection>
+          </div>
+          <div className="space-y-2">
+            <BrandFieldLabel edited={edited.has("proof")} help={BRAND_FIELDS.proof.help}>{BRAND_FIELDS.proof.label} ({draft.proof.length})</BrandFieldLabel>
+            <BrandSourcedListEditor label="Reason" addLabel="Add a reason to trust you" emptyText={PROOF_EMPTY} max={20} kinds={PROOF_KINDS} defaultSource={fallbackSource} rows={draft.proof} onChange={(rows) => set("proof", rows.map((r) => ({ text: r.text, sourceUrl: r.sourceUrl, kind: proofKind(r.kind) })))} />
+          </div>
+        </BrandEditorSection>
       </div>
 
       <div className="glass-subtle flex flex-col gap-3 rounded-2xl p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -142,40 +159,40 @@ function Editor({ brand, onSaved, onRefreshed }: { brand: BrandDetail; onSaved: 
           <h2 className="text-base font-semibold">Ready to make ads for {brand.domain}?</h2>
           <p className="text-sm text-muted-foreground">We&apos;ll use what is saved here.</p>
         </div>
-        <Button asChild className="w-full sm:w-auto">
+        <Button asChild className="h-11 w-full sm:w-auto">
           {/* Saved first, as the home form does: the start page reads a saved request before the address in the link. */}
           <Link href={startHref(brand.url, "auto", true)} onClick={() => savePendingRun({ url: brand.url, goal: "auto" })}>Make ads for this website <ArrowRight aria-hidden /></Link>
         </Button>
       </div>
 
-      <div className={cn("glass-float sticky bottom-3 z-30 rounded-2xl sm:bottom-4", !dirty && !invalid && "hidden")}>
-        <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            {invalid ? "Fix the colour hex codes to save." : dirty ? `${Object.keys(changes).length} section(s) changed` : "All changes saved"}
-          </p>
-          <div className="flex gap-2">
-            {dirty && <Button type="button" variant="ghost" onClick={() => setDraft(saved)} disabled={saving}>Discard</Button>}
-            <Button type="button" onClick={save} disabled={!dirty || invalid || saving}>
-              {saving ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />} Save
-            </Button>
-          </div>
-        </div>
-      </div>
+      <BrandSaveBar state={bar} onSave={() => void save()} onDiscard={() => { setJustSaved(false); setDraft(saved); }} />
     </div>
   );
 }
 
 export function BrandProfileEditor({ id }: { id: string }) {
   const { data, error, mutate } = useAdBrand(id);
+  const notFound = error instanceof AdsApiError && error.status === 404;
   return (
     <div className="space-y-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2"><Link href="/ads/brands"><ArrowLeft aria-hidden /> All brands</Link></Button>
+      <Button asChild variant="ghost" size="sm" className="-ml-2 h-11"><Link href="/ads/brands"><ArrowLeft aria-hidden /> Your brands</Link></Button>
       {error ? (
-        <p className="text-sm text-destructive">{error instanceof AdsApiError && error.status === 404 ? "This brand profile doesn't exist." : "Couldn't load this brand profile. Refresh to try again."}</p>
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed p-8 text-center" role="alert">
+          <p className="font-medium">{notFound ? "We can't find this brand." : "We couldn't load this brand."}</p>
+          {notFound ? (
+            <Button asChild className="h-11"><Link href="/ads/brands">Back to my brands</Link></Button>
+          ) : (
+            <Button type="button" className="h-11" onClick={() => void mutate()}>Try again</Button>
+          )}
+        </div>
       ) : !data ? (
-        <div className="grid gap-6 lg:grid-cols-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-72 rounded-2xl" />)}</div>
+        <div className="space-y-6" aria-busy="true" aria-label="Loading your brand">
+          <div className="flex items-center gap-4"><Skeleton className="h-14 w-14 rounded-xl" /><div className="flex-1 space-y-2"><Skeleton className="h-7 w-48" /><Skeleton className="h-4 w-32" /></div></div>
+          <Skeleton className="h-8 w-56" />
+          <div className="space-y-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}</div>
+        </div>
       ) : (
-        <Editor key={data.id} brand={data} onSaved={(b) => void mutate(b, { revalidate: false })} onRefreshed={() => void mutate()} />
+        <BrandProfileForm key={data.id} brand={data} onSaved={(b) => void mutate(b, { revalidate: false })} onRefreshed={() => void mutate()} />
       )}
     </div>
   );

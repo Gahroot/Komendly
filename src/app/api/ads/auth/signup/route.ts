@@ -1,6 +1,7 @@
 import { recordOfferConversions, VISITOR_COOKIE } from "@/lib/offer-intel/server";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { passwordSchema } from "@/lib/ads/password-rules";
 import { createSession, createUser, getUserByEmail, setSessionCookie } from "@/lib/auth";
 import { rateLimit } from "@/lib/ads/abuse";
 import { fingerprintFrom } from "@/lib/ads/run";
@@ -26,7 +27,7 @@ const BodySchema = z.object({
   /** Optional: the landing sign-up asks only for email + password. Emails greet "Hi there" without it. */
   name: z.string().trim().max(100).optional().transform((v) => v || null),
   email: z.string().trim().email().max(254),
-  password: z.string().min(8).max(200),
+  password: passwordSchema,
   /** Referral code from the landing URL (?ref=), used when the kmd_ref cookie is missing. */
   ref: z.string().max(40).optional(),
 });

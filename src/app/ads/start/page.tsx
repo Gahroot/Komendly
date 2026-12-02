@@ -6,13 +6,14 @@ import { StartRunRunner } from "@/components/ads/start-run-runner";
 import { BfcmBanner } from "@/components/ads/bfcm-offer";
 import { BFCM_ENDS_AT, BFCM_UNLOCK_BONUS_CREDITS, isBfcmActive } from "@/lib/ads/bfcm";
 import { UNLOCK_PACK } from "@/lib/ads/billing-config";
+import { signedOutStartHref } from "@/lib/ads/auth-flow";
 
 export const metadata = { title: "Starting your ads", robots: { index: false, follow: false } };
 
 export default async function AdsStartPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   if (!(await getCurrentUser())) {
-    const qs = new URLSearchParams(Object.entries(await searchParams).filter((e): e is [string, string] => typeof e[1] === "string"));
-    redirect(`/ads/login?next=${encodeURIComponent(`/ads/start?${qs.toString()}`)}`);
+    // New people arrive here from ads and shared links: sign-up first (it resumes /ads/start?url=... afterwards).
+    redirect(signedOutStartHref(await searchParams));
   }
   return (
     <div className="min-h-screen bg-background text-foreground">

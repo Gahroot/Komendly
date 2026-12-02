@@ -6,7 +6,7 @@ import { AUTOPILOT_GUARANTEE_LINE } from "../ads/public-offer";
 import { autopilotOfferCopy } from "../ads/roofer-offer";
 
 const BANNED = [/guarantee[ds]? (leads|sales|revenue|roi)/i, /\bget \d+ (leads|customers|sign-?ups|appointments)/i, /one[- ]click/i];
-const FILES = ["src/app/page.tsx", "src/app/pricing/layout.tsx", "src/app/free-ads/page.tsx", "src/app/free-ads/roofers/page.tsx", "src/components/billing/team-offer.tsx", "src/components/billing/ozzy-pricing.tsx", "src/components/ads/team/team-offer.tsx", "src/components/ads/autopilot-offer-card.tsx", "src/components/ads/offer-nudge.tsx", "src/components/ads/offer-download-modal.tsx", "src/components/studio/studio-hero.tsx", "src/components/studio/studio-closing.tsx"];
+const FILES = ["src/app/page.tsx", "src/app/pricing/layout.tsx", "src/app/free-ads/page.tsx", "src/app/free-ads/roofers/page.tsx", "src/components/billing/team-offer.tsx", "src/components/billing/ozzy-pricing.tsx", "src/components/billing/diy-offer.tsx", "src/app/pricing/_components/public-pricing.tsx", "src/components/ads/team/team-paused.tsx", "src/components/ads/agency/agency-info.tsx", "src/app/ads/partner/_copy.ts", "src/components/ads/team/team-offer.tsx", "src/components/ads/autopilot-offer-card.tsx", "src/components/ads/offer-nudge.tsx", "src/components/ads/offer-download-modal.tsx", "src/components/studio/studio-hero.tsx", "src/components/studio/studio-closing.tsx"];
 
 describe("public offer copy lint", () => {
   const strings = [DREAM_HEADLINE, DREAM_SUB, DREAM_PROCESS, AUTOPILOT_GUARANTEE_LINE, ...OBJECTION_STACK.flatMap((o) => [o.worry, o.answer]), JSON.stringify(autopilotOfferCopy(3))];

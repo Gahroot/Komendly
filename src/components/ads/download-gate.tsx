@@ -1,9 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { DOWNLOAD_GATE_MESSAGE, downloadNeedsVerifiedEmail } from "@/lib/ads/download-gate";
-import { VerifyEmailNotice } from "./verify-email-notice";
+import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
+import { downloadNeedsVerifiedEmail } from "@/lib/ads/download-gate";
 
 interface GateState {
   locked: boolean;
@@ -12,7 +10,7 @@ interface GateState {
 
 const GateContext = createContext<GateState>({ locked: false, open: () => undefined });
 
-/** Download buttons on a run consult this: while locked they open the confirm-email dialog instead of downloading. */
+/** Download buttons on a run consult this. Email confirmation does not block downloads, so `locked` is false today. */
 export function useDownloadGate(): GateState {
   return useContext(GateContext);
 }
@@ -20,12 +18,11 @@ export function useDownloadGate(): GateState {
 const POLL_MS = 10_000;
 
 /**
- * Unverified, unpaid users can see their free trial ads but not download them (the API answers 403 email_unverified).
- * While locked, re-checks the workspace on focus and every 10 s so clicking the email link unlocks downloads here.
+ * Keeps one call site for a download gate. `downloadNeedsVerifiedEmail` is false for everyone (unconfirmed owners still
+ * get their ads), so nothing here asks for an email or shows a dialog. If a gate is ever switched on, it must bring its own copy.
  */
-export function DownloadGateProvider({ isTrial, isPaid, emailVerified, email, recheck, children }: { isTrial: boolean; isPaid: boolean | undefined; emailVerified: boolean | undefined; email?: string; recheck: () => void; children: React.ReactNode }) {
+export function DownloadGateProvider({ isTrial, isPaid, emailVerified, recheck, children }: { isTrial: boolean; isPaid: boolean | undefined; emailVerified: boolean | undefined; recheck: () => void; children: React.ReactNode }) {
   const locked = isPaid !== undefined && emailVerified !== undefined && downloadNeedsVerifiedEmail({ isTrial, isPaid, emailVerified });
-  const [dialog, setDialog] = useState(false);
   useEffect(() => {
     if (!locked) return;
     const onFocus = () => recheck();
@@ -36,21 +33,7 @@ export function DownloadGateProvider({ isTrial, isPaid, emailVerified, email, re
       window.clearInterval(t);
     };
   }, [locked, recheck]);
-  const open = useCallback(() => setDialog(true), []);
+  const open = useCallback(() => undefined, []);
   const value = useMemo(() => ({ locked, open }), [locked, open]);
-  return (
-    <GateContext.Provider value={value}>
-      {children}
-      {locked && (
-        <Dialog open={dialog} onOpenChange={setDialog}>
-          <DialogContent className="max-h-[95dvh] overflow-y-auto rounded-3xl p-0 sm:max-w-md">
-            <DialogTitle className="sr-only">Confirm your email</DialogTitle>
-            <DialogDescription className="sr-only">{DOWNLOAD_GATE_MESSAGE}</DialogDescription>
-            <p className="px-6 pt-6 text-center text-sm font-medium">{DOWNLOAD_GATE_MESSAGE}</p>
-            <VerifyEmailNotice email={email} title="Confirm your email" purpose="to download your ads" onContinue={recheck} />
-          </DialogContent>
-        </Dialog>
-      )}
-    </GateContext.Provider>
-  );
+  return <GateContext.Provider value={value}>{children}</GateContext.Provider>;
 }

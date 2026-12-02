@@ -9,12 +9,12 @@ import { Sidebar, type SidebarWallet } from "@/components/sidebar";
 import { BrandMark } from "@/components/brand-mark";
 
 /** Hub chrome: app-switcher sidebar on desktop, sheet on mobile. */
-export function HubShell({ wallet, billingHref, children }: { wallet: SidebarWallet; billingHref?: string; children: React.ReactNode }) {
+export function HubShell({ wallet, billingHref, adsOnly, children }: { wallet: SidebarWallet; billingHref?: string; adsOnly?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex h-dvh">
       <aside className="hidden w-64 shrink-0 border-r border-border bg-[oklch(0.14_0.06_290/0.6)] backdrop-blur-xl lg:block">
-        <Sidebar wallet={wallet} billingHref={billingHref} />
+        <Sidebar wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border px-4 lg:hidden">
@@ -31,7 +31,7 @@ export function HubShell({ wallet, billingHref, children }: { wallet: SidebarWal
             </SheetTrigger>
             <SheetContent side="left" className="w-72 p-0">
               <SheetTitle className="sr-only">Menu</SheetTitle>
-              <Sidebar wallet={wallet} billingHref={billingHref} onNavigate={() => setOpen(false)} />
+              <Sidebar wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} onNavigate={() => setOpen(false)} />
             </SheetContent>
           </Sheet>
         </header>

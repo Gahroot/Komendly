@@ -11,9 +11,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { User, Mail, Loader2, Check, AlertCircle } from "lucide-react";
+import { User, Mail, Loader2, Check } from "lucide-react";
 import { useUser } from "@/hooks/useUser";
-import { PageHeader } from "@/components/page-header";
+import { PageHeader } from "@/components/ui/page-header";
+import { InlineError } from "@/components/ui/inline-error";
+import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { FIRST_VIDEO_OFFER } from "@/lib/first-video-offer";
 import { useAdsWorkspace } from "@/hooks/useAdsWorkspace";
 import { getPlan, planDisplayName, usageMeter } from "@/lib/ads/billing-config";
@@ -50,14 +52,14 @@ export default function SettingsPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Failed to update profile");
+        throw new Error(data.error || "We couldn't save your name. Please try again.");
       }
 
       setSuccess(true);
       refresh();
       setTimeout(() => setSuccess(false), 3000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(err instanceof Error ? err.message : "We couldn't save your name. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -69,23 +71,14 @@ export default function SettingsPage() {
   const billingHref = billingHomeHref({ paidOzzyPlan: Boolean(ads?.isPaid), legacyTestimonialPlan: showTestimonials && testimonialPlan, testimonialMinutes: user?.bonusMinutes ?? 0 });
 
   if (userLoading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 aria-hidden className="h-8 w-8 animate-spin text-[var(--studio-gold)]" />
-      </div>
-    );
+    return <PageSkeleton layout="list" count={2} className="max-w-3xl" />;
   }
 
   return (
     <div className="max-w-3xl space-y-6">
-      <PageHeader eyebrow="Account" title="Settings" description="Your name and account details." />
+      <PageHeader title="Settings" description="Your name and account details." />
 
-      {error && (
-        <div role="alert" className="flex items-center gap-2 rounded-xl border border-[oklch(0.7_0.17_25/0.5)] bg-[oklch(0.7_0.17_25/0.12)] p-3 text-sm text-[oklch(0.86_0.1_25)]">
-          <AlertCircle className="h-5 w-5 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <InlineError message={error} />}
 
       {success && (
         <div role="status" className="flex items-center gap-2 rounded-xl border border-[oklch(0.84_0.14_78/0.45)] bg-[oklch(0.84_0.14_78/0.1)] p-3 text-sm text-[var(--studio-gold)]">

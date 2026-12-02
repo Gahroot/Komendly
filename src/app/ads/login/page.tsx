@@ -1,17 +1,17 @@
 import { Suspense } from "react";
-import { SiteHeader } from "@/components/site-header";
+import { AuthShell } from "@/components/hub/auth-shell";
 import { OzzyAuth } from "@/components/hub/ozzy-auth";
 
-export const metadata = { title: "Sign in", robots: { index: false, follow: true } };
+// `absolute`: the root template would add " | Komendly".
+export const metadata = { title: { absolute: "Sign in" }, robots: { index: false, follow: true } };
 
-/** Same Ozzy front door as /login (kept for old links and ?next=/ads/... flows). */
+/** The ads sign-in: "Create an account" goes to /ads/signup and, with no ?next, you land on /ads/app. */
 export default function AdsLoginPage() {
   return (
-    <div className="min-h-screen text-foreground">
-      <SiteHeader cta={false} />
+    <AuthShell>
       <Suspense fallback={<div className="min-h-[60vh]" />}>
-        <OzzyAuth mode="login" />
+        <OzzyAuth mode="login" ads />
       </Suspense>
-    </div>
+    </AuthShell>
   );
 }

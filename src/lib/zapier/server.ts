@@ -7,7 +7,7 @@ import { loadRunView } from "@/lib/ads/run-view";
 import { presignShareable } from "@/lib/ads/storage";
 import { canServeAsset } from "@/lib/ads/bonus-access";
 import { isBonusUnlocked } from "@/lib/ads/bonus-unlock";
-import { downloadNeedsVerifiedEmail, DOWNLOAD_GATE_MESSAGE } from "@/lib/ads/download-gate";
+import { downloadNeedsVerifiedEmail } from "@/lib/ads/download-gate";
 import { SHARE_LINK_SECONDS } from "@/lib/agent-keys/meta-kit";
 import { isDeliverable, zapierRun, type ZapierAd, type ZapierRun } from "./format";
 
@@ -31,8 +31,7 @@ async function buildRun(runId: string, access: { user: User; workspace: AdsWorks
   }
   const landingUrl = runRow?.brandProfile?.landingPage || runRow?.brandProfile?.url || view.url;
   const expiresAt = new Date(Date.now() + SHARE_LINK_SECONDS * 1000).toISOString();
-  const readyCount = view.ads.filter((a) => a.status === "ready").length;
-  return zapierRun(view, { landingUrl, urls, expiresAt, origin, gateNote: gated && readyCount > 0 ? DOWNLOAD_GATE_MESSAGE : null });
+  return zapierRun(view, { landingUrl, urls, expiresAt, origin, gateNote: null });
 }
 
 /** One Ad Pack of the caller's workspace (404 otherwise). */

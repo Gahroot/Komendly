@@ -1,30 +1,23 @@
 "use client";
 
-import { Pause } from "lucide-react";
-import { CONFIRM_WINDOW_SECONDS } from "@/lib/ads/contracts";
-
-const R = 22;
-const C = 2 * Math.PI * R;
-
-/** Ring countdown for the confirm window; pauses while the user edits. */
-export function ConfirmCountdown({ seconds, paused }: { seconds: number | null; paused: boolean }) {
-  const s = Math.min(CONFIRM_WINDOW_SECONDS, Math.max(0, seconds ?? CONFIRM_WINDOW_SECONDS));
-  const pct = s / CONFIRM_WINDOW_SECONDS;
+/**
+ * One calm line under the confirm button: "Starting in 24s. Pause". Pausing is one way on purpose: once the owner
+ * has taken control, only the button starts the ads. The server still waits only while the page keeps asking it to.
+ */
+export function ConfirmCountdown({ seconds, paused, onPause }: { seconds: number | null; paused: boolean; onPause: () => void }) {
+  if (seconds === null && !paused) return null;
   return (
-    <div className="flex items-center gap-3" aria-live="polite">
-      <div className="relative size-14 shrink-0">
-        <svg viewBox="0 0 56 56" className="size-14 -rotate-90">
-          <circle cx="28" cy="28" r={R} fill="none" strokeWidth="4" className="stroke-muted" />
-          <circle cx="28" cy="28" r={R} fill="none" strokeWidth="4" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - pct)} className={paused ? "stroke-muted-foreground" : "stroke-primary transition-[stroke-dashoffset] duration-1000 ease-linear"} />
-        </svg>
-        <span className="absolute inset-0 flex items-center justify-center font-mono text-sm font-semibold tabular-nums">
-          {paused ? <Pause className="size-4 text-muted-foreground" /> : `${s}s`}
-        </span>
-      </div>
-      <div className="text-sm">
-        <p className="font-medium">{paused ? "Paused while you edit" : `Starting in ${s} seconds`}</p>
-        <p className="text-xs text-muted-foreground">{paused ? "We'll wait until you're done." : "Edit anything below to pause the timer."}</p>
-      </div>
-    </div>
+    <p className="text-center text-xs text-muted-foreground" aria-live="polite" data-testid="confirm-countdown">
+      {paused ? (
+        "Paused. Tap the button when you're ready."
+      ) : (
+        <>
+          Starting in {seconds}s.{" "}
+          <button type="button" onClick={onPause} className="rounded-sm font-medium text-foreground underline underline-offset-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2">
+            Pause
+          </button>
+        </>
+      )}
+    </p>
   );
 }

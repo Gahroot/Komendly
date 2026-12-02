@@ -13,9 +13,12 @@ import { AdsUrlForm } from "@/components/ads/ads-url-form";
 import { hasAdDepartment } from "@/lib/ads/billing-config";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { CoachCard } from "@/components/ads/coach/coach-card";
+import { AdsHubHome } from "@/components/hub/ads-hub-home";
+import { isAdsOnly } from "@/lib/hub/customer-kind";
+import { getCustomerKind } from "@/lib/hub/customer-kind-server";
 import { WeeklyDropCard } from "@/components/ads/weekly-drop-card";
 
-export const metadata: Metadata = { title: "Home" };
+export const metadata: Metadata = { title: { absolute: "Home" } };
 export const dynamic = "force-dynamic";
 
 const card = "rounded-3xl border border-border bg-[oklch(0.16_0.06_290/0.6)] backdrop-blur-xl";
@@ -24,6 +27,8 @@ export default async function HubHome() {
   const user = await getCurrentUser();
   if (!user) return null; // layout redirects
   const ws = await getOrCreateWorkspace(user);
+  // An ads customer (no testimonial plan or videos) gets one short page with one button; testimonial customers keep the full hub.
+  if (isAdsOnly(await getCustomerKind(user, ws))) return <AdsHubHome />;
   const s = await loadHubSummary(user, ws, new Date());
   return (
     <div className="space-y-10">

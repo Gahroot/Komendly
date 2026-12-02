@@ -41,7 +41,6 @@ vi.mock("@/lib/ads/run-view", () => ({ loadRunView: async (id: string) => state.
 vi.mock("@/lib/ads/storage", () => ({ presignShareable: async (key: string) => `https://s3.example.com/${key}?X-Amz-Expires=604800` }));
 vi.mock("@/lib/ads/bonus-unlock", () => ({ isBonusUnlocked: async () => true }));
 vi.mock("@/lib/ads/download-gate", () => ({
-  DOWNLOAD_GATE_MESSAGE: "Confirm your email to download.",
   downloadNeedsVerifiedEmail: (a: { isTrial: boolean; isPaid: boolean; emailVerified: boolean }) => a.isTrial && !a.isPaid && !a.emailVerified,
 }));
 
@@ -104,13 +103,13 @@ describe("GET /api/zapier/runs/:id", () => {
     expect(Date.parse(body.links_expire_at) - Date.now()).toBeGreaterThan(6 * 86400_000);
   });
 
-  it("gives no links while the email gate applies, with a note", async () => {
+  it("gives no links while a download gate applies (simulated: the real one is off), and never talks about confirming email", async () => {
     state.paid = false;
     state.user = { id: "u1", emailVerifiedAt: null };
     state.views = { r1: view("r1", { isTrial: true }) };
     const body = await (await runGET(call("/api/zapier/runs/r1"), { params: Promise.resolve({ id: "r1" }) })).json();
     expect(body.image_urls).toEqual([]);
-    expect(body.download_note).toMatch(/Confirm your email/);
+    expect(body.download_note).toBeNull();
   });
 
   it("keeps polling while a bonus is pending, 404s for other workspaces, 401s without a key", async () => {

@@ -1,4 +1,4 @@
-// "Post your ads on Meta in 5 minutes": one source for the results-page guide, the billing page (Ad Department),
+// "How to post your ads on Meta": one source for the results-page guide, the billing page (Ad Department),
 // the ZIP's ad-text.txt and emails. Pure, no imports. Steps describe Meta Ads Manager as it works for a small
 // business; no promises about results.
 
@@ -9,7 +9,7 @@ export interface GuideStep {
   fileNote?: string;
 }
 
-export const LAUNCH_GUIDE_TITLE = "Post your ads on Meta in 5 minutes";
+export const LAUNCH_GUIDE_TITLE = "How to post your ads on Meta";
 
 export const LAUNCH_GUIDE_STEPS: readonly GuideStep[] = [
   { title: "Download your ads", text: "Use Download all. The ZIP has every ad image plus ad-text.txt with the headline and text to paste for each ad. On a phone, tap Copy text under each ad instead." },
