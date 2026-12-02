@@ -227,6 +227,40 @@ export function canStartStudioTurn(o: { priorRenders: number; sessionFree: boole
   return o.balance >= STUDIO_PRICE.revision ? { ok: true } : { ok: false, code: "no_credits", neededCredits: STUDIO_PRICE.revision };
 }
 
+/** Pure: what the NEXT video of this chat costs this account (credits are taken only when a video is finished; 0 = free). */
+export function studioNextPrice(o: { priorRenders: number; freeVideosLeft: number; isPaidWorkspace: boolean; unlimited?: boolean; autopilot?: boolean }): { credits: number; free: boolean; kind: "new" | "revision" } {
+  const c = o.autopilot ? { kind: o.priorRenders === 0 ? ("new" as const) : ("revision" as const), credits: 0 } : studioCharge({ priorRenders: o.priorRenders, seconds: 0, sessionFree: false, freeVideosLeft: o.freeVideosLeft, isPaidWorkspace: o.isPaidWorkspace, unlimited: o.unlimited });
+  return { credits: c.credits, free: c.credits === 0, kind: c.kind };
+}
+
+/** "This one is free" / "This costs 5 credits": the price line before sending. */
+export function studioPriceLine(p: { credits: number; free: boolean }): string {
+  return p.free ? "This one is free." : `This costs ${p.credits} credit${p.credits === 1 ? "" : "s"}, taken only when your video is done.`;
+}
+
+/** "Make it again (free)" / "Make it again (5 credits)". */
+export function studioRetryLabel(p: { credits: number; free: boolean }): string {
+  return `Make it again (${p.free ? "free" : `${p.credits} credit${p.credits === 1 ? "" : "s"}`})`;
+}
+
+/** Pure: may the last reply be redone with "Make it again"? Failed or stopped replies; the Monday video also when it ended with no video. */
+export function canRetryStudioTurn(o: { replyStatus: string; autopilot: boolean; renders: number }): boolean {
+  if (o.replyStatus === "error" || o.replyStatus === "cancelled") return true;
+  return o.autopilot && o.renders === 0 && o.replyStatus === "done";
+}
+
+/**
+ * What we tell people to expect. "10 to 15 minutes" only once the engine is building/rendering a NEW motion video (the engine
+ * documents 12-16 min for motion renders, engine/src/runner.ts jobTimeoutMs, inside a 25 min turn limit, studio/turn.ts
+ * studioTurnTimeoutMs). Before that, or for a change/answer, we don't put a number on it.
+ */
+export function studioWaitLine(motionRender: boolean): string {
+  return motionRender ? "This can take about 10 to 15 minutes. You can close this page; your video will be here." : "This can take a few minutes.";
+}
+
+/** No sign of progress for this long: say so and offer "Start over". */
+export const STUDIO_STALL_MS = 20 * 60_000;
+
 /** Referral: give a friend 2 free Studio videos; sender earns +1 free video when the friend signs up. */
 export const STUDIO_INVITE = { friendFreeVideos: 2, senderRewardVideos: 1, maxRewardsPerMonth: 5 } as const;
 
@@ -258,6 +292,21 @@ export const STUDIO_STARTERS = [
   { id: "launch", title: "Launch video for a new product", prompt: "Make a launch video for my new product: " },
   { id: "testimonial", title: "Turn a review into a motion graphic", prompt: "Turn this customer review into a bold motion graphic: " },
 ] as const;
+
+/** The 3 big buttons on the empty Studio. They START the video with her saved brand ({site} = her brand), no typing. */
+export const STUDIO_BIG_STARTS = [
+  { id: "promo", label: "Promo video", hint: "A short video about your business", prompt: "Make a 15-second promo video for {site}." },
+  { id: "hype", label: "Hype ad", hint: "Fast, bold and energetic", prompt: "Make a hype video ad for {site}: super fast cuts and energetic." },
+  { id: "demo", label: "Product demo", hint: "Shows how it works", prompt: "Make a product demonstration video for {site} that shows how it works, step by step." },
+] as const;
+
+/** The big-button request for a brand or website; with no site yet it says "my business" (the engine still loads the saved brand). */
+export function bigStartPrompt(id: string, site: string | null | undefined): string {
+  const t = STUDIO_BIG_STARTS.find((x) => x.id === id);
+  if (!t) return "";
+  const s = (site ?? "").trim();
+  return t.prompt.replaceAll("{site}", s || "my business");
+}
 
 /**
  * Small "kind of video" chips under a prompt box: they PREFILL the box (never send), so typing stays primary.

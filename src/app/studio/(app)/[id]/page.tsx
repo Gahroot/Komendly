@@ -1,16 +1,20 @@
 import { notFound } from "next/navigation";
 import { StudioChat } from "@/components/studio-chat/studio-chat";
+import { syncAdsCheckout } from "@/lib/ads/billing-sync";
 import { AdsHttpError } from "@/lib/ads/workspace";
 import { railData } from "@/lib/studio/page-data";
 import { loadStudioThread, requireStudioSession } from "@/lib/studio/server";
 
-export default async function StudioSessionPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StudioSessionPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ checkout?: string; session_id?: string }> }) {
   const { id } = await params;
+  const { checkout, session_id } = await searchParams;
   const access = await requireStudioSession(id).catch((e: unknown) => {
     if (e instanceof AdsHttpError) return null;
     throw e;
   });
   if (!access) notFound();
+  // Back from paying at the Studio paywall: fulfil now (idempotent with the webhook) so the new credits show before she sends again.
+  if (checkout === "success") await syncAdsCheckout(session_id, access.workspace.id);
   const [thread, rail] = await Promise.all([loadStudioThread(access.session, access.workspace), railData(access.workspace)]);
   return <StudioChat key={id} initial={thread} sessions={rail.sessions} />;
 }

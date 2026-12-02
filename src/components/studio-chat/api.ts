@@ -32,8 +32,8 @@ export function mediaUrl(o: { render?: string; key?: string; kind?: "poster" | "
 }
 
 /** Start a Stripe checkout via the existing ads billing endpoint. */
-export async function startCheckout(body: Record<string, unknown>): Promise<string | null> {
-  const r = await api<{ url?: string }>("/api/ads-billing/checkout", { body });
+export async function startCheckout(body: Record<string, unknown>, opts: { studioId?: string } = {}): Promise<string | null> {
+  const r = await api<{ url?: string }>("/api/ads-billing/checkout", { body: opts.studioId ? { ...body, returnStudioId: opts.studioId } : body });
   if (r.ok && r.data.url) {
     window.location.href = r.data.url;
     return null;

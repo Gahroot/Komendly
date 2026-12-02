@@ -45,7 +45,7 @@ export async function getCustomerKind(user: User, ws: AdsWorkspace | null): Prom
  * `keepIfAgentConnected` (the /dashboard/api page): someone with a connected agent keeps the page to manage it.
  * Signed-out visitors and everyone unsure fall through to the page, which has its own sign-in handling.
  */
-export async function redirectAdsCustomersToAds(opts: { keepIfAgentConnected?: boolean } = {}): Promise<void> {
+export async function redirectAdsCustomersToAds(opts: { keepIfAgentConnected?: boolean; to?: string } = {}): Promise<void> {
   let away = false;
   try {
     const user = await getCurrentUser();
@@ -55,5 +55,5 @@ export async function redirectAdsCustomersToAds(opts: { keepIfAgentConnected?: b
   } catch {
     away = false;
   }
-  if (away) redirect(ADS_HOME);
+  if (away) redirect(opts.to ?? ADS_HOME);
 }

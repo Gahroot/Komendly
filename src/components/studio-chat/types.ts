@@ -7,6 +7,8 @@ export interface SessionSummary {
   freeVideo: boolean;
   lastActivityAt: string;
   archived: boolean;
+  /** Ozzy's weekly "Monday video": never needs credits. */
+  autopilot?: boolean;
 }
 
 export interface ThreadData {
@@ -16,6 +18,8 @@ export interface ThreadData {
   uploads: UploadView[];
   events: ThreadEvent[];
   lastEventId: string;
+  /** When the newest progress event was written (stall check after a reload). */
+  lastEventAt?: string | null;
   account: StudioAccountView;
 }
 

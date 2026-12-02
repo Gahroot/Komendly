@@ -8,6 +8,7 @@ import { AssistantMessage, UserMessage } from "./message";
 import { LaunchOfferCard, PaywallCard } from "./offer-card";
 import { OzzyPerch } from "./ozzy-perch";
 import { StudioShell } from "./shell";
+import { studioNextPrice, studioPriceLine, studioRetryLabel, studioWaitLine } from "@/lib/studio/contracts";
 import { pendingKey } from "./studio-home";
 import type { SessionSummary, ThreadData } from "./types";
 import { useStickToBottom } from "./use-stick-to-bottom";
@@ -22,6 +23,29 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
   const uploads = useUploads({ sessionId: initial.session.id, onUploaded: (u) => t.addUploads([u]), onError: (m) => toast.error(m) });
   const { scrollRef, contentRef, atBottom, scrollToBottom } = useStickToBottom();
   const sentPending = useRef(false);
+  const draftKey = `studio-draft:${initial.session.id}`;
+
+  // Paid at the paywall and came back: the request she typed is still in the box.
+  useEffect(() => {
+    try {
+      const draft = localStorage.getItem(draftKey);
+      if (!draft) return;
+      localStorage.removeItem(draftKey);
+      setTimeout(() => setValue((v) => v || draft), 0);
+      if (new URLSearchParams(window.location.search).get("checkout") === "success") toast.success("Payment received. Your request is back in the box. Tap send.");
+    } catch {
+      /* private mode: nothing to restore */
+    }
+  }, [draftKey]);
+  // Remember what she typed while the paywall is open (the page is left for Stripe).
+  useEffect(() => {
+    if (!t.paywall) return;
+    try {
+      if (value.trim()) localStorage.setItem(draftKey, value);
+    } catch {
+      /* ignore */
+    }
+  }, [t.paywall, value, draftKey]);
 
   const submit = useCallback(
     async (text: string, ids: string[] = []) => {
@@ -68,6 +92,10 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
 
   const lastIdx = t.messages.length - 1;
   const lastUserIdx = t.messages.map((m) => m.role).lastIndexOf("user");
+  const price = studioNextPrice({ priorRenders: t.renders.length, freeVideosLeft: t.account.freeVideosLeft, isPaidWorkspace: t.account.paid, unlimited: t.account.unlimited, autopilot: t.session.autopilot });
+  const lastReply = t.messages[lastIdx];
+  const failedLast = lastReply?.role === "assistant" && lastReply.status === "error";
+  const regenLabel = `Make another version${price.free ? "" : ` (${price.credits} credit${price.credits === 1 ? "" : "s"})`}`;
   const watermarkedDelivered = t.renders.some((r) => r.free || r.watermarked);
 
   return (
@@ -90,12 +118,12 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
                 {m.role === "user" ? (
                   <UserMessage m={m} uploads={t.uploads} canEdit={i === lastUserIdx && !t.active} onEdit={() => prefill(m.content)} />
                 ) : (
-                  <AssistantMessage m={m} sessionId={t.session.id} renders={t.renders} isLast={i === lastIdx} busy={t.active} onSend={(x) => void submit(x)} onPrefill={prefill} onRegenerate={() => void t.regenerate()} />
+                  <AssistantMessage m={m} sessionId={t.session.id} renders={t.renders} isLast={i === lastIdx} busy={t.active} onSend={(x) => void submit(x)} onPrefill={prefill} onRegenerate={() => void t.regenerate()} retryLabel={failedLast ? studioRetryLabel(price) : undefined} onRetry={() => void t.makeAgain().then((r) => { if (!r.ok && !r.paywall) toast.error(r.error); })} regenLabel={regenLabel} waitLine={studioWaitLine(t.renders.length === 0 && ["building", "rendering", "reviewing"].includes(m.phase ?? ""))} stalled={t.stalled} onStartOver={() => void t.startOver().then((r) => { if (!r.ok && !r.paywall) toast.error(r.error); })} />
                 )}
               </div>
             ))}
-            {watermarkedDelivered && !t.active && !t.paywall && <LaunchOfferCard account={t.account} placement="studio_chat" />}
-            {t.paywall && <PaywallCard account={t.account} neededCredits={t.paywall.neededCredits} onClose={() => t.setPaywall(null)} />}
+            {watermarkedDelivered && !t.active && !t.paywall && <LaunchOfferCard account={t.account} placement="studio_chat" studioId={t.session.id} />}
+            {t.paywall && <PaywallCard account={t.account} studioId={t.session.id} neededCredits={t.paywall.neededCredits} onClose={() => { try { localStorage.removeItem(draftKey); } catch { /* ignore */ } t.setPaywall(null); }} />}
           </div>
         </div>
         {!atBottom && (
@@ -119,7 +147,7 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
             placeholder={t.messages.length ? "Ask for changes, or a new version…" : undefined}
           />
           <p className="mt-1.5 text-center text-[11px] text-[oklch(0.7_0.03_290)]">
-            {t.connection === "reconnecting" ? "Reconnecting to Ozzy…" : "New video 5 credits (8 over 30s) · 3 revisions included · Enter to send, Shift+Enter for a new line"}
+            {t.connection === "reconnecting" ? "Reconnecting to Ozzy…" : studioPriceLine(price)}
           </p>
         </div>
       </div>

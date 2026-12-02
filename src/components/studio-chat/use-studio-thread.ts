@@ -2,6 +2,7 @@
 // The chat engine of Ozzy Studio: optimistic sends, SSE tail with Last-Event-ID resume, stop, regenerate.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ozzy } from "@/components/ozzy";
+import { STUDIO_STALL_MS } from "@/lib/studio/contracts";
 import { applyEvent, applyEvents, isActiveStatus, ozzyEventFor, type RenderView, type ThreadEvent, type ThreadMessage, type UploadView } from "@/lib/studio/thread";
 import { api } from "./api";
 import type { Paywall, SessionSummary, ThreadData } from "./types";
@@ -39,6 +40,12 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
   const [account, setAccount] = useState(initial.account);
   const [paywall, setPaywall] = useState<Paywall | null>(null);
   const [connection, setConnection] = useState<"idle" | "live" | "reconnecting">("idle");
+  // Last sign of life from the engine (an event on the stream, or the newest one stored before this page loaded): 20 min of silence = "taking longer than usual".
+  const [lastProgressAt, setLastProgressAt] = useState(() => {
+    const newestReply = [...initial.messages].reverse().find((m) => m.role === "assistant");
+    return Math.max(Date.parse(initial.lastEventAt ?? "") || 0, newestReply ? Date.parse(newestReply.createdAt) || 0 : 0) || Date.now();
+  });
+  const [clock, setClock] = useState(() => Date.now());
   const lastEventId = useRef(initial.lastEventId);
   const [streamGen, setStreamGen] = useState(0);
   const es = useRef<EventSource | null>(null);
@@ -103,6 +110,7 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
         return;
       }
       if (msg.lastEventId) lastEventId.current = msg.lastEventId;
+      setLastProgressAt(Date.now());
       setMessages((prev) => applyEvent(prev, e));
       if (e.type === "render") {
         const r = renderFromEvent(e);
@@ -140,6 +148,14 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
 
   const active = messages.some((m) => m.role === "assistant" && isActiveStatus(m.status)) || session.status === "queued" || session.status === "working";
 
+  // Tick once a minute while a turn is in flight so the stall check can fire without any new event.
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setClock(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, [active]);
+  const stalled = active && clock - lastProgressAt > STUDIO_STALL_MS;
+
   // Tail while a turn is in flight (also after a reload mid-turn).
   useEffect(() => {
     if (active) connect();
@@ -166,6 +182,7 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
       const tmpUser = `tmp-u-${Date.now()}`;
       const tmpAsst = `tmp-a-${Date.now()}`;
       setPaywall(null);
+      setLastProgressAt(Date.now());
       setMessages((prev) => [...prev, blankMessage(tmpUser, "user", text, uploadIds), blankMessage(tmpAsst, "assistant", "")]);
       ozzy.emit({ type: "url:submit" });
       onLine.current?.("On it!");
@@ -206,7 +223,37 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     return { ok: false as const, error: "Nothing to regenerate." };
   }, [lastUser, send]);
 
+  /** "Make it again": the server redoes the ORIGINAL request after a failed or stopped try. No second copy of the user's message. */
+  const makeAgain = useCallback(async (): Promise<{ ok: true } | { ok: false; error: string; paywall?: boolean }> => {
+    const tmpAsst = `tmp-a-${Date.now()}`;
+    setPaywall(null);
+    setLastProgressAt(Date.now());
+    setMessages((prev) => [...prev, blankMessage(tmpAsst, "assistant", "")]);
+    ozzy.emit({ type: "url:submit" });
+    onLine.current?.("On it!");
+    const r = await api<{ userMessage: ThreadMessage; assistantMessage: ThreadMessage; session: SessionSummary }>(`/api/studio/sessions/${sessionId}/messages`, { body: { retry: true } });
+    if (!r.ok) {
+      setMessages((prev) => prev.filter((m) => m.id !== tmpAsst));
+      if (r.status === 402) {
+        setPaywall({ code: r.code, neededCredits: typeof r.body.neededCredits === "number" ? r.body.neededCredits : 5 });
+        ozzy.emit({ type: "upsell:shown" });
+        return { ok: false, error: r.error, paywall: true };
+      }
+      onLine.current?.(null);
+      return { ok: false, error: r.error };
+    }
+    setMessages((prev) => prev.map((m) => (m.id === tmpAsst ? { ...r.data.assistantMessage, phase: "thinking" } : m.id === r.data.userMessage.id ? r.data.userMessage : m)));
+    setSession(r.data.session);
+    return { ok: true };
+  }, [sessionId]);
+
+  /** Stuck for 20 minutes: stop it, then make it again from the original request. */
+  const startOver = useCallback(async () => {
+    await stop();
+    return makeAgain();
+  }, [stop, makeAgain]);
+
   const addUploads = useCallback((list: UploadView[]) => setUploads((prev) => ({ ...prev, ...Object.fromEntries(list.map((u) => [u.id, u])) })), []);
 
-  return { session, setSession, messages, renders, uploads, addUploads, account, paywall, setPaywall, connection, active, send, stop, regenerate, refresh, lastUser };
+  return { session, setSession, messages, renders, uploads, addUploads, account, paywall, setPaywall, connection, active, stalled, send, stop, regenerate, makeAgain, startOver, refresh, lastUser };
 }

@@ -108,9 +108,24 @@ interface AssistantProps {
   onSend: (text: string) => void;
   onPrefill: (text: string) => void;
   onRegenerate: () => void;
+  /** Labelled button after a failed try, e.g. "Make it again (free)". Only the newest reply gets it. */
+  retryLabel?: string;
+  onRetry?: () => void;
+  /** "Make another version (1 credit)" on a finished video. */
+  regenLabel?: string;
+  /** What to expect while this reply is being made (null once it has progress to show). */
+  waitLine?: string | null;
+  /** 20 minutes with no sign of progress. */
+  stalled?: boolean;
+  onStartOver?: () => void;
 }
 
-export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, renders, isLast, busy, onSend, onPrefill, onRegenerate }: AssistantProps) {
+/** The one sentence shown for a failed reply (the engine saves it as the reply text). */
+export function failureText(m: Pick<ThreadMessage, "content" | "status">): string {
+  return m.content.trim() || "Something went wrong while making your video, so it didn't finish.";
+}
+
+export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, renders, isLast, busy, onSend, onPrefill, onRegenerate, retryLabel, onRetry, regenLabel, waitLine, stalled, onStartOver }: AssistantProps) {
   const live = m.status === "queued" || m.status === "streaming";
   const text = useSmoothText(m.content, live);
   const [copied, setCopied] = useState(false);
@@ -118,6 +133,13 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
   return (
     <div className="flex flex-col gap-3" aria-busy={live}>
       <Steps m={m} live={live} />
+      {live && waitLine && !m.progress && <p className="text-sm text-[oklch(0.84_0.03_80)]" data-testid="wait-line">{waitLine}</p>}
+      {live && stalled && (
+        <div className="flex flex-col items-start gap-2 rounded-xl bg-white/5 px-3 py-3 text-sm text-[oklch(0.92_0.03_80)]" role="status" data-testid="stalled">
+          <p>This is taking longer than usual. Nothing is charged until your video is done.</p>
+          {onStartOver && <button type="button" onClick={onStartOver} className="spellbar__cta min-h-11 rounded-xl px-4 text-sm font-semibold">Start over</button>}
+        </div>
+      )}
       {live && m.progress && <RenderProgress pct={m.progress.pct} label={m.progress.label} etaSec={m.progress.etaSec} />}
       {m.previews.length > 0 && (
         <div className="flex gap-2 overflow-x-auto pb-1">
@@ -130,18 +152,21 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
           ))}
         </div>
       )}
-      {(text || (live && m.steps.length === 0 && !m.phase)) && <Markdown text={text} caret={live} />}
+      {m.status !== "error" && (text || (live && m.steps.length === 0 && !m.phase)) && <Markdown text={text} caret={live} />}
       {(m.questions?.length || m.question) && (
         <QuestionCard questions={m.questions?.length ? m.questions : [m.question!]} disabled={!isLast || busy} onSend={onSend} onPrefill={onPrefill} />
       )}
       {m.live && mine.length === 0 && m.status !== "cancelled" && <LiveCard key={m.live.version} sessionId={sessionId} live={m.live} finishing={live} />}
       {mine.map((r) => <RenderCard key={r.id} render={r} disabled={busy} onSend={onSend} onRemix={onPrefill} />)}
-      {(m.status === "error" || m.status === "cancelled") && (
-        <div className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${m.status === "error" ? "bg-[oklch(0.35_0.12_25/0.35)] text-[oklch(0.92_0.06_40)]" : "text-[oklch(0.78_0.03_290)]"}`} role={m.status === "error" ? "alert" : undefined}>
-          {m.status === "error" && <AlertTriangle className="size-4 shrink-0" aria-hidden />}
-          {m.status === "cancelled" ? "Stopped." : (m.error ?? "Something went wrong.")}
+      {m.status === "error" && (
+        <div className="flex flex-col items-start gap-3 rounded-xl bg-[oklch(0.35_0.12_25/0.35)] px-3 py-3 text-[15px] text-[oklch(0.94_0.05_40)]" role="alert" data-testid="failure">
+          <p className="flex items-start gap-2"><AlertTriangle className="mt-1 size-4 shrink-0" aria-hidden />{failureText(m)}</p>
+          {isLast && retryLabel && onRetry && mine.length === 0 && (
+            <button type="button" disabled={busy} onClick={onRetry} className="spellbar__cta min-h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-50">{retryLabel}</button>
+          )}
         </div>
       )}
+      {m.status === "cancelled" && <div className="px-3 py-2 text-sm text-[oklch(0.78_0.03_290)]">Stopped.</div>}
       {!live && (
         <div className="flex gap-1 text-[oklch(0.78_0.03_290)]">
           {m.content && (
@@ -158,9 +183,9 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
             </button>
           )}
-          {isLast && (
-            <button type="button" className="studio-icon-btn" aria-label="Regenerate" disabled={busy} onClick={onRegenerate}>
-              <RotateCcw className="size-3.5" />
+          {isLast && m.status === "done" && mine.length > 0 && (
+            <button type="button" className="studio-chip !min-h-9 gap-1.5 !px-3 !text-xs" disabled={busy} onClick={onRegenerate}>
+              <RotateCcw className="size-3.5" aria-hidden />{regenLabel ?? "Make another version"}
             </button>
           )}
         </div>

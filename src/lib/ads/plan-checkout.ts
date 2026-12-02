@@ -28,7 +28,9 @@ export function signedOutBillingRedirect(plan: string | undefined, yearly: boole
  * everything else (Ad Department too) on billing. Cancel: the $9 unlock and the editor pass go back to the pack/ad they came
  * from; everything else to billing with `declined=<key>` so it can show the open offer.
  */
-export function checkoutReturnUrls(i: { base: string; kind: string; key: string; offerPlan?: string | null; unlockRunId?: string | null; freeMonth?: boolean; editReturn?: { runId: string; adId?: string | null } | null }): { success_url: string; cancel_url: string } {
+export function checkoutReturnUrls(i: { base: string; kind: string; key: string; offerPlan?: string | null; unlockRunId?: string | null; freeMonth?: boolean; editReturn?: { runId: string; adId?: string | null } | null; studioReturn?: string | null }): { success_url: string; cancel_url: string } {
+  // Paid at the Studio paywall: back to the same chat (its typed request is restored there), not to billing.
+  if (i.studioReturn) return { success_url: `${i.base}/studio/${encodeURIComponent(i.studioReturn)}?checkout=success&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${i.base}/studio/${encodeURIComponent(i.studioReturn)}?checkout=canceled` };
   const unlock = i.kind === "topup" && i.key === UNLOCK_PACK.key;
   // Editor pass: back to the run page the buyer came from (the ad they were editing), else billing.
   const editPass = i.kind === "topup" && i.key === EDITOR_PASS.key;

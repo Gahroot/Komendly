@@ -52,6 +52,9 @@ import { assertPublicUrl } from "../net/ssrf";
 import { chooseStudioBrain, codexWeeklyPctSeen, isCodexLimitError, mimoAtPct, mimoAuth, MIMO_DEFAULT_MODEL, type StudioBrain } from "./brain";
 import { type BriefUpload, cleanUploadNames, launchBrief, studioBrief, turnPrompt } from "./brief";
 import { chargeAndRecord, decideCharge, isPaidStudioWorkspace } from "./charge";
+import { errorReply, friendlyError } from "./failure";
+import { failStudioTurn, studioTurnMaxAgeMs } from "./stuck";
+import { freshAutopilotMessage, retryAutopilotTurn } from "../jobs/autopilot-retry";
 import { type StudioEventRow, StudioEventMapper, finalReply, parseChildLine, userFacingText } from "./events";
 import { finalizeDelivery, posterFrame, probeMedia, ratioOf } from "./media";
 import { changedComposition, packProject, pickDelivered, unpackProject, videoFiles } from "./project";
@@ -123,24 +126,7 @@ function attachmentIds(attachments: unknown): string[] {
 /** StudioMessage.error prefix for a turn whose final render failed (the next turn re-renders). */
 export const RENDER_FAILED = "final render failed";
 
-/** Friendly words for a failure; never leaks internals. */
-export function friendlyError(code: string): string {
-  switch (code) {
-    case "cancelled": return "Stopped. Tell me what you'd like instead.";
-    case "timeout": return "That took longer than I'm allowed for one go. Try a simpler version, or ask me to continue.";
-    case "no_login": return "My video tools are offline for a moment. Please try again in a few minutes.";
-    case "render": return "Sorry, my video renderer hiccuped and your video didn't finish. Nothing was charged. Say \"try again\" and I'll render it now.";
-    case "delivery": return "I built it but couldn't finish the video file. Please ask me to try the render again.";
-    default: return "Something went wrong on my side. Please try again.";
-  }
-}
-
-/** Pure: the text saved on a failed turn. Never empty (an empty bubble reads as Ozzy ignoring the user). */
-export function errorReply(code: string, streamed: string): string {
-  if (code === "render") return friendlyError(code);
-  const clean = userFacingText(streamed);
-  return clean ? `${clean}\n\n${friendlyError(code)}` : friendlyError(code);
-}
+export { errorReply, friendlyError };
 
 export function createStudioTurnHandler(maxConcurrent = Number(process.env.STUDIO_MAX_CONCURRENT) || 3): JobHandler {
   const limiter = new Limiter({ maxConcurrent: Math.max(1, maxConcurrent), maxPerWindow: 10_000, windowMs: 60_000 });
@@ -161,15 +147,38 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   if (!parsed.success) throw new PermanentJobError("bad studio_turn payload");
   const { sessionId, userMessageId, assistantMessageId } = parsed.data;
   const { db, storage } = ctx;
-  const userMsg = await db.studioMessage.findUnique({ where: { id: userMessageId } });
+  const firstUserMsg = await db.studioMessage.findUnique({ where: { id: userMessageId } });
   // The previous turn may still be winding down (just cancelled): let it save first, then read the session.
-  if (userMsg && !(await waitForEarlierTurns(db, { sessionId, jobId: ctx.job.id, createdAt: userMsg.createdAt, signal: ctx.signal }))) {
+  if (firstUserMsg && !(await waitForEarlierTurns(db, { sessionId, jobId: ctx.job.id, createdAt: firstUserMsg.createdAt, signal: ctx.signal }))) {
     log("warn", "studio turn: earlier turn still running, going ahead", { sessionId });
   }
   const session = await db.studioSession.findUnique({ where: { id: sessionId } });
   const asstMsg = await db.studioMessage.findUnique({ where: { id: assistantMessageId } });
-  if (!session || !userMsg || !asstMsg) throw new PermanentJobError("studio session or message not found");
-  if (asstMsg.status === "cancelled" || asstMsg.status === "done") return { skipped: asstMsg.status };
+  if (!session || !firstUserMsg || !asstMsg) throw new PermanentJobError("studio session or message not found");
+  // "error": the sweep (stuck.ts) already told the customer this one failed; running it now would surprise them (and could charge a second video).
+  if (asstMsg.status === "cancelled" || asstMsg.status === "done" || asstMsg.status === "error") return { skipped: asstMsg.status };
+  // A video for this reply already exists (the worker died after charging, then the job came back): finish the reply, never render or charge again.
+  if (await db.studioRender.findFirst({ where: { messageId: assistantMessageId }, select: { id: true } })) {
+    await failStudioTurn(db, { sessionId, assistantMessageId, code: "interrupted", note: "re-run after delivery", now: ctx.now() });
+    return { skipped: "already_delivered" };
+  }
+  // Waited hours in the queue (30 Nov: engine frozen ~5h): don't start it now, the customer was told it failed and can make it again.
+  const autopilot = ctx.job.payload.autopilot === true && session.autopilotWeek !== null;
+  if (ctx.now().getTime() - asstMsg.createdAt.getTime() > studioTurnMaxAgeMs(autopilot)) {
+    await failStudioTurn(db, { sessionId, assistantMessageId, code: "stale", note: "waited too long in the queue", now: ctx.now() });
+    return { skipped: "stale" };
+  }
+  // The user already moved on (a newer reply exists): this older turn must not run, or one chat could be charged twice.
+  if (!(await isLatestReply(db, sessionId, assistantMessageId))) {
+    await db.studioMessage.updateMany({ where: { id: assistantMessageId, status: { in: ["queued", "streaming"] } }, data: { status: "cancelled" } });
+    return { skipped: "superseded" };
+  }
+  // Monday video: the stored message is a placeholder from when it was queued. Rebuild it from today's data (first run only; a resumed agent keeps its prompt).
+  let userMsg = firstUserMsg;
+  if (autopilot && !session.agentStateKey) {
+    const fresh = await freshAutopilotMessage(db, session.workspaceId, ctx.now()).catch((e: unknown) => { log("warn", "autopilot prompt not refreshed", { sessionId, error: errMsg(e) }); return null; });
+    if (fresh && fresh.content !== firstUserMsg.content) userMsg = await db.studioMessage.update({ where: { id: userMessageId }, data: { content: fresh.content, attachments: fresh.uploads } });
+  }
   const ws = await db.adsWorkspace.findUniqueOrThrow({ where: { id: session.workspaceId } });
   const started = Date.now();
   const tm = turnTimer(Date.now);
@@ -620,11 +629,13 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     if (reason) {
       const code = reason === "cancelled" ? "cancelled" : "timeout";
       ev.write([{ type: "error", data: { message: friendlyError(code), code } }]);
-      await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: code === "cancelled" ? "cancelled" : "error", content: userFacingText(mapper.finalText()), error: code, attachments } });
+      await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: code === "cancelled" ? "cancelled" : "error", content: code === "cancelled" ? userFacingText(mapper.finalText()) : errorReply(code), error: code, attachments } });
       // A newer turn already owns the session (the user moved on): keep its status and project.
       if (await isLatestReply(db, sessionId, assistantMessageId)) await db.studioSession.update({ where: { id: sessionId }, data: { ...update, status: code === "cancelled" ? "idle" : "error", lastActivityAt: new Date() } });
       ev.write([{ type: "done", data: { messageId: assistantMessageId } }]);
       await ev.drain();
+      // The Monday video timed out: make it once more by itself (not after a cancel: the customer stopped it).
+      if (code === "timeout" && session.autopilotWeek !== null) await retryAutopilotTurn(db, sessionId, ctx.now()).catch((e) => log("warn", "autopilot retry failed", { sessionId, error: errMsg(e) }));
       return { ok: false, code };
     }
     if (!result.ok && !asked && !delivered) throw new Error(result.error ?? "agent failed");
@@ -646,12 +657,23 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     const code = (e as { studioCode?: string }).studioCode ?? "failed";
     log("error", "studio turn failed", { sessionId, error: errMsg(e) });
     mapper.flush();
+    // The video was already made and charged, then something small failed (saving the project, the title...): it is delivered. Never say "failed" or "not charged" over it.
+    const made = await db.studioRender.findFirst({ where: { messageId: assistantMessageId }, select: { id: true } }).catch(() => null);
+    if (made) {
+      ev.write([{ type: "done", data: { messageId: assistantMessageId } }]);
+      await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: "done", content: userFacingText(mapper.finalText()) || "Here's your video.", attachments: [{ renderId: made.id }] } }).catch(() => undefined);
+      if (await isLatestReply(db, sessionId, assistantMessageId).catch(() => true)) await db.studioSession.update({ where: { id: sessionId }, data: { status: "idle", lastActivityAt: new Date() } }).catch(() => undefined);
+      await ev.drain();
+      return { ok: true, renderId: made.id, note: errMsg(e).slice(0, 200) };
+    }
     ev.write([{ type: "status", data: { phase: "error" satisfies StudioPhase, label: "Something went wrong" } }, { type: "error", data: { message: friendlyError(code), code } }, { type: "done", data: { messageId: assistantMessageId } }]);
-    // A failed render must not leave Ozzy's "it's ready" text standing as the answer.
-    const content = errorReply(code, mapper.finalText());
+    // The reply is the one plain sentence; the chat shows it once (a failed render must not leave Ozzy's "it's ready" text standing either).
+    const content = errorReply(code);
     await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: "error", error: errMsg(e).slice(0, 500), content } }).catch(() => undefined);
     if (await isLatestReply(db, sessionId, assistantMessageId).catch(() => true)) await db.studioSession.update({ where: { id: sessionId }, data: { status: "error", lastActivityAt: new Date() } }).catch(() => undefined);
     await ev.drain();
+    // The Monday video gets one automatic retry (rebuilt from today's data when it starts).
+    if (session.autopilotWeek !== null) await retryAutopilotTurn(db, sessionId, ctx.now()).catch((err) => log("warn", "autopilot retry failed", { sessionId, error: errMsg(err) }));
     return { ok: false, error: errMsg(e).slice(0, 300) };
   } finally {
     clearTimeout(timer);

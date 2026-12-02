@@ -13,6 +13,7 @@ import { WEEKLY_SWAP_STEPS, WEEKLY_SWAP_TITLE } from "@/lib/ads/launch-guide";
 import { AutopilotControls } from "./autopilot-controls";
 import { ResultsSummary } from "./results-summary";
 import { WeeklyRetryButton } from "./weekly-retry-button";
+import { MondayRemakeButton } from "./monday-remake-button";
 import { PreviewImage } from "@/components/ads/ad-media";
 
 export async function WeeklyDropCard({ workspace }: { workspace: { id: string; adsPlan: string; subscriptionStatus: string; suspendedAt: Date | null } }) {
@@ -66,6 +67,12 @@ export async function WeeklyDropCard({ workspace }: { workspace: { id: string; a
                 ))}
               </Link>
             )}
+            {d.video?.status === "not_made" ? (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground" role="status">This week&apos;s video didn&apos;t come out.</p>
+                <MondayRemakeButton sessionId={d.video.sessionId} />
+              </div>
+            ) : null}
             {d.video && d.video.status !== "not_made" ? (
               <Link href={d.video.url} className="inline-flex items-center gap-2 text-sm text-primary hover:underline">
                 <PlayCircle aria-hidden className="size-4" /> {d.video.status === "ready" ? "Watch your Monday video" : "Ozzy is making your Monday video"}

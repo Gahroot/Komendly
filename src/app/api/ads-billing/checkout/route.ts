@@ -39,6 +39,8 @@ const Body = z.preprocess(
     switchFromLegacy: z.boolean().optional(),
     /** Editor pass: the ad the buyer was editing (must be this workspace's ad); they come back to its run page. */
     returnAdId: z.string().max(40).optional(),
+    /** Studio paywall: the chat to come back to (must be this workspace's session). */
+    returnStudioId: z.string().max(40).optional(),
     /** Black Friday to Cyber Monday: the $9 unlock with bonus credits, or a BFCM annual price. Server-checked deadline. */
     promo: z.literal(BFCM_PROMO).optional(),
   }),
@@ -103,6 +105,7 @@ export async function POST(request: NextRequest) {
         if (run) editReturn = { runId: run.id, adId: "" };
       }
     }
+    const studioReturn = parsed.data.returnStudioId ? (await prisma.studioSession.findFirst({ where: { id: parsed.data.returnStudioId, workspaceId: ws.id }, select: { id: true } }))?.id ?? null : null;
     const autopilotLaunch = kind === "offer" && key === AUTOPILOT_LAUNCH.key;
     // Growth Autopilot first month: server-enforced (finished free pack, 7 days, once per workspace).
     if (autopilotLaunch && !(await getAutopilotLaunchState(ws.id)).open) {
@@ -162,7 +165,7 @@ export async function POST(request: NextRequest) {
       ...savedCardOptions(),
       ...(launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : unlockCredit && couponId ? { discounts: [{ coupon: couponId }] } : {}),
       ...(freeMonth ? { payment_method_collection: freeMonthCheckoutParams().payment_method_collection } : {}),
-      ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn }),
+      ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn, studioReturn }),
     });
     const trade = await workspaceTrade(ws.id);
     await trackAdsEvent("checkout_started", { workspaceId: ws.id, userId: user.id, props: { kind, key, sessionId: session.id, ...(trade ? { trade } : {}), ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key, app: "studio", amountCents: item.priceCents, currency: "USD" } : {}), ...(annual ? { interval: "year" } : {}), ...(bfcm ? { promo: BFCM_PROMO } : {}), ...(placement ? { placement } : {}), ...(unlockCredit ? { coupon: "unlock_pack_credit" } : {}) } });

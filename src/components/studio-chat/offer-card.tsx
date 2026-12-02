@@ -2,7 +2,7 @@
 import { Check, Loader2, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ADS_TOPUPS, PLAN_USAGE_NOTE, getPlan, usageMeter, UNLIMITED_WEEK, UNLIMITED_WEEK_LINE, LAUNCH_QUARTER, LAUNCH_QUARTER_GUARANTEE, offerFirstPaymentCents, PLANS_FOR_SALE, planUsageLine } from "@/lib/ads/billing-config";
+import { ADS_TOPUPS, PLAN_USAGE_NOTE, getPlan, usageMeter, LAUNCH_QUARTER, LAUNCH_QUARTER_GUARANTEE, offerFirstPaymentCents, PLANS_FOR_SALE, planUsageLine } from "@/lib/ads/billing-config";
 import { LQ_STUDIO_LINE } from "@/lib/studio/bridge";
 import { STUDIO_LAUNCH_OFFER } from "@/lib/hub/money-model";
 import type { StudioAccountView } from "@/lib/studio/thread";
@@ -23,7 +23,7 @@ function useCountdown(endsAt: string | null): string | null {
   return `${h}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
 }
 
-function CheckoutButton({ body, label, primary }: { body: Record<string, unknown>; label: string; primary?: boolean }) {
+function CheckoutButton({ body, label, primary, studioId }: { body: Record<string, unknown>; label: string; primary?: boolean; studioId?: string }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -31,7 +31,7 @@ function CheckoutButton({ body, label, primary }: { body: Record<string, unknown
       disabled={busy}
       onClick={async () => {
         setBusy(true);
-        const err = await startCheckout(body);
+        const err = await startCheckout(body, { studioId });
         if (err) {
           toast.error(err);
           setBusy(false);
@@ -45,7 +45,7 @@ function CheckoutButton({ body, label, primary }: { body: Record<string, unknown
 }
 
 /** The trial's Launch Quarter, shown in Studio INSTEAD of the Studio launch offer while its window is open (one offer at a time). */
-export function LaunchQuarterStudioCard({ endsAt, placement }: { endsAt: string | null; placement: string }) {
+export function LaunchQuarterStudioCard({ endsAt, placement, studioId }: { endsAt: string | null; placement: string; studioId?: string }) {
   const left = useCountdown(endsAt);
   const plan = getPlan(LAUNCH_QUARTER.plan);
   const today = `$${(offerFirstPaymentCents(LAUNCH_QUARTER) / 100).toFixed(0)}`;
@@ -60,7 +60,7 @@ export function LaunchQuarterStudioCard({ endsAt, placement }: { endsAt: string 
       <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--studio-gold)]">{plan?.name ?? LAUNCH_QUARTER.name}{left ? <> · launch price ends in <span className="tabular-nums">{left}</span></> : null}</p>
       <h3 className="mt-2 font-display text-2xl text-[oklch(0.97_0.03_80)]">Your AI ad department, Studio included</h3>
       <p className="mt-1 text-sm text-[oklch(0.86_0.03_80)]">
-        First month {today}, then ${(LAUNCH_QUARTER.priceCents / 100).toFixed(0)}/month · cancel anytime in one click
+        First month {today}, then ${(LAUNCH_QUARTER.priceCents / 100).toFixed(0)}/month · cancel anytime
       </p>
       <ul className="mt-3 space-y-1.5 text-sm text-[oklch(0.93_0.03_80)]">
         {lines.map((s) => (
@@ -68,17 +68,17 @@ export function LaunchQuarterStudioCard({ endsAt, placement }: { endsAt: string 
         ))}
       </ul>
       <div className="mt-4 max-w-xs">
-        <CheckoutButton primary label={`Start for ${today}`} body={{ kind: "offer", key: LAUNCH_QUARTER.key, placement }} />
+        <CheckoutButton primary studioId={studioId} label={`Start for ${today}`} body={{ kind: "offer", key: LAUNCH_QUARTER.key, placement }} />
       </div>
     </section>
   );
 }
 
 /** Ozzy's 72h Studio launch offer (server-truth window from AdsWorkspace.studioOfferReadyAt). */
-export function LaunchOfferCard({ account, placement }: { account: StudioAccountView; placement: string }) {
+export function LaunchOfferCard({ account, placement, studioId }: { account: StudioAccountView; placement: string; studioId?: string }) {
   const left = useCountdown(account.offer.endsAt);
   const growth = getPlan(STUDIO_LAUNCH_OFFER.plan);
-  if (account.launchQuarter?.open) return <LaunchQuarterStudioCard endsAt={account.launchQuarter.endsAt} placement={placement} />;
+  if (account.launchQuarter?.open) return <LaunchQuarterStudioCard endsAt={account.launchQuarter.endsAt} placement={placement} studioId={studioId} />;
   if (!account.offer.open || !growth) return null;
   return (
     <section className="studio-rise pixel-frame relative overflow-hidden bg-[linear-gradient(160deg,oklch(0.3_0.12_295),oklch(0.22_0.09_300)_60%,oklch(0.3_0.1_40))] p-5" aria-label={STUDIO_LAUNCH_OFFER.name}>
@@ -93,18 +93,18 @@ export function LaunchOfferCard({ account, placement }: { account: StudioAccount
         ))}
       </ul>
       <div className="mt-4 max-w-xs">
-        <CheckoutButton primary label="Keep Ozzy on my team" body={{ kind: "plan", key: STUDIO_LAUNCH_OFFER.plan, offer: STUDIO_LAUNCH_OFFER.key, placement }} />
+        <CheckoutButton primary studioId={studioId} label="Keep Ozzy on my team" body={{ kind: "plan", key: STUDIO_LAUNCH_OFFER.plan, offer: STUDIO_LAUNCH_OFFER.key, placement }} />
       </div>
     </section>
   );
 }
 
 /** 402 paywall: the launch offer if its window is open, else plans for sale (Starter, Ozzy Ad Department recommended) + a top-up. */
-export function PaywallCard({ account, neededCredits, onClose }: { account: StudioAccountView; neededCredits: number; onClose: () => void }) {
+export function PaywallCard({ account, neededCredits, onClose, studioId }: { account: StudioAccountView; neededCredits: number; onClose: () => void; studioId?: string }) {
   if (account.offer.open || account.launchQuarter?.open) {
     return (
       <div className="space-y-2">
-        <LaunchOfferCard account={account} placement="studio_paywall" />
+        <LaunchOfferCard account={account} placement="studio_paywall" studioId={studioId} />
         <button type="button" onClick={onClose} className="text-xs text-[oklch(0.8_0.03_290)] underline underline-offset-4">Not now</button>
       </div>
     );
@@ -122,12 +122,6 @@ export function PaywallCard({ account, neededCredits, onClose }: { account: Stud
         </div>
         <button type="button" onClick={onClose} className="text-xs text-[oklch(0.8_0.03_290)] underline underline-offset-4">Close</button>
       </div>
-      {account.canBuyUnlimitedWeek && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--studio-gold)] bg-[oklch(0.25_0.09_295/0.9)] p-3 text-sm text-[oklch(0.93_0.03_80)]">
-          <span><span className="font-semibold">Need more? {UNLIMITED_WEEK.name}, ${(UNLIMITED_WEEK.priceCents / 100).toFixed(0)}.</span> {UNLIMITED_WEEK_LINE}</span>
-          <div className="w-44"><CheckoutButton primary label="Go unlimited" body={{ kind: "topup", key: UNLIMITED_WEEK.key, placement: "studio_paywall" }} /></div>
-        </div>
-      )}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {plans.map((p) => {
           const rec = Boolean(p.recommended);
@@ -137,7 +131,7 @@ export function PaywallCard({ account, neededCredits, onClose }: { account: Stud
               <p className="text-sm font-semibold text-[oklch(0.97_0.03_80)]">{p.name}</p>
               <p className="font-display text-2xl text-[oklch(0.97_0.03_80)]">${(p.priceCents / 100).toFixed(0)}<span className="text-sm text-[oklch(0.8_0.03_290)]">/mo</span></p>
               <p className="mb-3 text-xs text-[oklch(0.84_0.03_80)]">{p.usageMultiple ? `${planUsageLine(p)} · 6 fresh ads every Monday` : `${p.monthlyCredits} credits · about ${Math.floor(p.monthlyCredits / 5)} videos · own footage up to 90s`}</p>
-              <div className="mt-auto"><CheckoutButton primary={rec} label={`Choose ${p.name}`} body={{ kind: "plan", key: p.key, placement: "studio_paywall" }} /></div>
+              <div className="mt-auto"><CheckoutButton primary={rec} studioId={studioId} label={`Choose ${p.name}`} body={{ kind: "plan", key: p.key, placement: "studio_paywall" }} /></div>
             </div>
           );
         })}
@@ -145,7 +139,7 @@ export function PaywallCard({ account, neededCredits, onClose }: { account: Stud
       {topup && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/15 p-3 text-sm text-[oklch(0.88_0.03_80)]">
           <span>Just this once? {topup.name} for ${(topup.priceCents / 100).toFixed(0)}, never expire.</span>
-          <div className="w-40"><CheckoutButton label="Top up" body={{ kind: "topup", key: topup.key, placement: "studio_paywall" }} /></div>
+          <div className="w-40"><CheckoutButton studioId={studioId} label="Top up" body={{ kind: "topup", key: topup.key, placement: "studio_paywall" }} /></div>
         </div>
       )}
     </section>

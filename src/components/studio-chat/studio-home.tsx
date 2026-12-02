@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { normalizeRemixUrl } from "@/lib/studio/contracts";
 import { toast } from "sonner";
 import { ozzy } from "@/components/ozzy";
-import { STUDIO_STARTERS } from "@/lib/studio/contracts";
+import { bigStartPrompt, STUDIO_BIG_STARTS } from "@/lib/studio/contracts";
 import type { StudioAccountView } from "@/lib/studio/thread";
 import { api } from "./api";
 import { Composer } from "./composer";
@@ -19,7 +19,20 @@ export const pendingKey = (id: string) => `studio-send:${id}`;
 export function StudioHome({ sessions, account, initialPrompt, initialRemix = null, initialSource }: { sessions: SessionSummary[]; account: StudioAccountView; initialPrompt: string | null; initialRemix?: string | null; initialSource?: string }) {
   const router = useRouter();
   const [value, setValue] = useState("");
-  const [starterId, setStarterId] = useState<string | undefined>();
+  // No saved brand yet: the tapped button waits for her website (one plain field), then starts.
+  const [needSite, setNeedSite] = useState<string | null>(null);
+  const [site, setSite] = useState("");
+  const brandName = account.brand?.name?.trim() || account.brand?.site || null;
+  const tapStart = (id: string) => {
+    ozzy.emit({ type: "goal:select" });
+    if (brandName) return void start(bigStartPrompt(id, brandName), [], id);
+    setNeedSite(id);
+  };
+  const submitSite = () => {
+    const u = normalizeRemixUrl(site);
+    if (!u || !needSite) return toast.error("Type your website, like mybakery.com");
+    void start(bigStartPrompt(needSite, u), [], needSite);
+  };
   const [busy, setBusy] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploads = useUploads({ onError: (m) => toast.error(m) });
@@ -60,44 +73,59 @@ export function StudioHome({ sessions, account, initialPrompt, initialRemix = nu
             {!account.paid && account.freeVideosLeft > 0 && <> Your first {account.freeVideosLeft === 1 ? "video is" : `${account.freeVideosLeft} videos are`} free.</>}
           </p>
           <div className="mt-8">
-            <OzzyPerch line={busy ? "Opening a fresh scroll…" : "G'day! Describe it, or drop in your clips."} size={72} />
-            <Composer
-              hero
-              value={value}
-              onChange={setValue}
-              onSubmit={() => void start(value, uploads.readyIds, starterId)}
-              streaming={false}
-              disabled={busy}
-              chips={uploads.chips}
-              onFiles={uploads.add}
-              onRemoveChip={uploads.remove}
-              uploading={uploads.busy}
-              textareaRef={textareaRef}
-            />
+            <OzzyPerch line={busy ? "Opening a fresh scroll…" : "G'day! Pick one and I'll start."} size={72} />
+            <ul className="mt-4 grid gap-3" aria-label="Pick a video to make">
+              {STUDIO_BIG_STARTS.map((b) => (
+                <li key={b.id}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => tapStart(b.id)}
+                    className={`flex min-h-16 w-full flex-col items-start justify-center rounded-2xl border px-5 py-3 text-left disabled:opacity-60 ${needSite === b.id ? "border-[var(--studio-gold)] bg-white/10" : "border-white/15 bg-white/[0.06]"}`}
+                  >
+                    <span className="font-display text-xl text-[oklch(0.97_0.03_80)]">{b.label}</span>
+                    <span className="text-[13px] text-[oklch(0.84_0.03_80)]">{b.hint}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {needSite && (
+              <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); submitSite(); }}>
+                <label htmlFor="site-url" className="sr-only">Your website</label>
+                <input
+                  id="site-url"
+                  type="text"
+                  inputMode="url"
+                  autoFocus
+                  autoComplete="url"
+                  value={site}
+                  onChange={(e) => setSite(e.target.value)}
+                  placeholder="Your website, like mybakery.com"
+                  className="min-h-12 flex-1 rounded-xl bg-black/30 px-3 text-base text-[oklch(0.97_0.03_80)] placeholder:text-[oklch(0.7_0.03_290)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-gold)]"
+                />
+                <button type="submit" disabled={busy || !site.trim()} className="min-h-12 rounded-xl bg-[var(--studio-gold)] px-5 text-base font-semibold text-[oklch(0.2_0.04_290)] disabled:opacity-50">{busy ? "Opening…" : "Make my video"}</button>
+              </form>
+            )}
           </div>
-          <RemixCard initialUrl={initialRemix} account={account} />
-          <ul className="mt-4 flex flex-wrap justify-center gap-1.5 opacity-90" aria-label="Ideas to start with (fills the box)">
-            {STUDIO_STARTERS.map((s) => (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  className="studio-chip !min-h-8 !px-3 !py-1 !text-xs"
-                  onClick={() => {
-                    setValue(s.prompt);
-                    setStarterId(s.id);
-                    ozzy.emit({ type: "goal:select" });
-                    requestAnimationFrame(() => {
-                      const el = textareaRef.current;
-                      el?.focus();
-                      el?.setSelectionRange(s.prompt.length, s.prompt.length);
-                    });
-                  }}
-                >
-                  {s.title}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <details className="mt-6 rounded-2xl border border-white/10 p-3" open={Boolean(initialRemix)}>
+            <summary className="cursor-pointer text-sm text-[oklch(0.84_0.03_80)]">Something else? Describe it, add your clips, or copy an ad you like</summary>
+            <div className="mt-3">
+              <Composer
+                hero
+                value={value}
+                onChange={setValue}
+                onSubmit={() => void start(value, uploads.readyIds)}
+                streaming={false}
+                disabled={busy}
+                chips={uploads.chips}
+                onFiles={uploads.add}
+                onRemoveChip={uploads.remove}
+                uploading={uploads.busy}
+                textareaRef={textareaRef}
+              />
+              <RemixCard initialUrl={initialRemix} account={account} />
+            </div>
+          </details>
           {sessions.length > 0 && (
             <section className="mt-10 md:hidden" aria-label="Recent chats">
               <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[oklch(0.72_0.04_290)]">Recent</p>

@@ -5,7 +5,7 @@ import { AdsHttpError, getOrCreateWorkspace, isPaidWorkspace, requireUser, requi
 import { isStudioLaunchOfferOpen, STUDIO_LAUNCH_OFFER } from "@/lib/hub/money-model";
 import { getLaunchOfferState, type LaunchOfferState } from "@/lib/ads/launch-offer";
 import { arbitrateStudioOffer } from "./bridge";
-import { canBuyUnlimitedWeek, unlimitedPassActive } from "@/lib/ads/billing-config";
+import { canBuyUnlimitedWeek, isUnlimitedPlan, unlimitedPassActive } from "@/lib/ads/billing-config";
 import type { MessageStatus, RenderView, StudioAccountView, ThreadEvent, ThreadMessage, UploadView } from "./thread";
 
 export interface StudioAccess {
@@ -51,6 +51,7 @@ export function studioAccount(ws: AdsWorkspace, now: Date, lq: LaunchOfferState 
     freeVideosLeft: ws.studioFreeVideos,
     unlimitedUntil: unlimitedPassActive(ws, now) && ws.unlimitedUntil ? ws.unlimitedUntil.toISOString() : null,
     canBuyUnlimitedWeek: canBuyUnlimitedWeek(ws),
+    unlimited: isUnlimitedPlan(ws, now),
     offer: {
       open,
       endsAt: open && ws.studioOfferReadyAt ? new Date(ws.studioOfferReadyAt.getTime() + STUDIO_LAUNCH_OFFER.windowHours * 3_600_000).toISOString() : null,
@@ -61,7 +62,8 @@ export function studioAccount(ws: AdsWorkspace, now: Date, lq: LaunchOfferState 
 /** studioAccount with the workspace's Launch Quarter state read from the DB (server truth). */
 export async function studioAccountFor(ws: AdsWorkspace, now: Date = new Date()): Promise<StudioAccountView> {
   const lq = isPaidWorkspace(ws) ? null : await getLaunchOfferState(ws.id, now);
-  return studioAccount(ws, now, lq);
+  const bp = await prisma.brandProfile.findFirst({ where: { workspaceId: ws.id }, orderBy: { updatedAt: "desc" }, select: { name: true, domain: true, url: true } });
+  return { ...studioAccount(ws, now, lq), brand: bp ? { name: bp.name, site: bp.domain || bp.url } : null };
 }
 
 export const ACTIVE_SESSION_STATUSES = ["queued", "working"] as const;
@@ -124,7 +126,7 @@ export function eventView(e: { id: bigint; messageId: string | null; type: strin
 }
 
 export function sessionSummary(s: StudioSession) {
-  return { id: s.id, title: s.title, status: s.status, freeVideo: s.freeVideo, lastActivityAt: s.lastActivityAt.toISOString(), archived: s.archivedAt !== null };
+  return { id: s.id, title: s.title, status: s.status, freeVideo: s.freeVideo, lastActivityAt: s.lastActivityAt.toISOString(), archived: s.archivedAt !== null, autopilot: s.autopilotWeek !== null };
 }
 
 /** Event ids are BigInt; parse a client cursor safely. */
@@ -147,7 +149,7 @@ export async function loadStudioThread(session: StudioSession, workspace: AdsWor
     orderBy: { id: "asc" },
     take: 3000,
   });
-  const last = await prisma.studioEvent.findFirst({ where: { sessionId: session.id }, orderBy: { id: "desc" }, select: { id: true } });
+  const last = await prisma.studioEvent.findFirst({ where: { sessionId: session.id }, orderBy: { id: "desc" }, select: { id: true, createdAt: true } });
   return {
     session: sessionSummary(session),
     messages: messages.map(messageView),
@@ -155,6 +157,7 @@ export async function loadStudioThread(session: StudioSession, workspace: AdsWor
     uploads: uploads.map(uploadView),
     events: events.map(eventView),
     lastEventId: last ? last.id.toString() : "0",
+    lastEventAt: last ? last.createdAt.toISOString() : null,
     account: await studioAccountFor(workspace),
   };
 }
