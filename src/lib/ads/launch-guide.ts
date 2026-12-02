@@ -111,7 +111,7 @@ export function adTextFile(brand: string, ads: AdText[], opts: { goal?: GuideGoa
     `Your ads for ${brand}, made by Komendly`,
     "",
     "START HERE",
-    ...(folders.length ? [`Your pictures are in folders by size. Open ${folders[0].folder} first.`, ...folders.map((z) => `- ${z.folder}: ${z.where}`)] : []),
+    ...(folders[0] ? [`Your pictures are in folders by size. Open ${folders[0].folder} first.`, ...folders.map((z) => `- ${z.folder}: ${z.where}`)] : []),
     "Below: the steps to post them, then the words for each picture.",
     "",
     `${LAUNCH_GUIDE_TITLE.toUpperCase()} (Facebook + Instagram)`,
