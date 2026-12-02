@@ -13,6 +13,7 @@ import { useLaunchOffer } from "@/hooks/useLaunchOffer";
 import type { AdView } from "@/lib/ads/run-types";
 import { trackOfferView } from "./launch-quarter-card";
 import { PreviewImage } from "@/components/ads/ad-media";
+import { PROOF, proofQuoteLine } from "@/lib/ads/proof";
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(0)}`;
 
@@ -72,6 +73,7 @@ export function LockedPackSection({ runId, ads, unlockAvailable, freeAds, upsell
           </div>
         )}
       </div>
+      <p className="px-1 text-xs text-muted-foreground" data-proof-placement="unlock_pack">{proofQuoteLine(PROOF.max)} {PROOF.max.note}</p>
       <div className="grid items-start gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
         {ready.map((ad) => <LockedAdCard key={ad.id} ad={ad} />)}
       </div>

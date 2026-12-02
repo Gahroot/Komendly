@@ -8,6 +8,7 @@ import { Check, Lock, ShieldCheck } from "lucide-react";
 import { ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, getPlan, LAUNCH_QUARTER, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
 import { formatCents } from "@/lib/ads/billing-format";
 import { BFCM_DEADLINE_LINE } from "@/lib/ads/bfcm";
+import { ProofCard } from "@/components/proof/proof-card";
 import { DEPT_GETS, planOneLine, SECURE_PAYMENT_LINE } from "@/lib/ads/pricing-copy";
 import { launchOfferTerms, type FirstMonthView } from "@/lib/ads/plan-checkout";
 import { AUTOPILOT_GUARANTEE_LINE, checkoutTerms, DIY_PLAN, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
@@ -84,6 +85,8 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
         <h1 className="font-display text-balance text-4xl font-medium tracking-[-0.02em] sm:text-5xl">Fresh ads for your business, every week</h1>
         <p className="mx-auto mt-3 max-w-md text-pretty text-base text-muted-foreground">Ozzy reads your website and makes Facebook and Instagram ads. You post them yourself.</p>
       </header>
+
+      <div className="mt-8"><ProofCard who="max" placement="pricing_above_plans" /></div>
 
       <section aria-labelledby="price-card-h" className="glass relative mt-8 rounded-2xl p-6 ring-2 ring-[var(--studio-gold)] sm:p-8" data-first-month={open ? "open" : firstMonth.state}>
         <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Do it yourself · you post the ads</p>

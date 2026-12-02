@@ -28,6 +28,7 @@ export type FunnelEvent =
   | "downsell_accepted"
   | "begin_checkout"
   | "purchase"
+  | "proof_video_play" // a visitor tapped play on a real-person video (params: proof, placement)
   // Testimonials funnel (params carry product: "testimonials")
   | "review_focus" // first focus of the landing review field
   | "review_submit" // valid review saved as a draft (no signup yet)

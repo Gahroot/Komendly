@@ -6,6 +6,7 @@ import { DeviceCookie } from "@/components/ads/device-cookie";
 import { TrackOnMount } from "@/components/analytics/track-on-mount";
 import { fraunces } from "@/components/studio/fonts";
 import { StudioClosing } from "@/components/studio/studio-closing";
+import { ProofCard } from "@/components/proof/proof-card";
 import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioGallery } from "@/components/studio/studio-gallery";
 import { StudioHero } from "@/components/studio/studio-hero";
@@ -56,10 +57,12 @@ export default async function HomePage() {
         <StudioHero signedIn={signedIn} variant={heroVariant} offer={offerExp?.payload ?? null} />
         {offerExp && <ExposeOnMount experimentKey="home_headline_outcome_vs_free_first" />}
         <div className="relative bg-[linear-gradient(180deg,#140818,#0c0820_30%)]">
+          <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 sm:pt-12" aria-label="A customer on video"><ProofCard who="max" placement="home_under_hero" /></section>
           {isBfcmActive() && <div className="px-4 pt-6"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} href="/black-friday" cta="Get my free ads" text={`Cyber Week: ${PUBLIC_OFFER.freeAds} free ads from your website. Then get the rest of your pack for $${UNLOCK_PACK.priceCents / 100} with ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits for new ads (normally ${UNLOCK_PACK.credits}).`} /></div>}
           <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 sm:pt-20">
             {AUTOPILOT_SELLING ? <TeamOffer hireHref={withSignup(signedIn, hirePath)} freeHref="/#studio-url" spotsLeft={spotsLeft} /> : <DiyOffer startHref={withSignup(signedIn, diyPath)} freeHref="/#studio-url" firstMonth={viewer.firstMonth} onPlan={viewer.onPlan} />}
           </section>
+          <section className="mx-auto max-w-6xl px-4 pt-12 sm:px-6" aria-label="From the founder"><ProofCard who="nolan" placement="home_by_offer" /></section>
           <StudioJourney />
           <StudioTeaser />
           <StudioGallery />
