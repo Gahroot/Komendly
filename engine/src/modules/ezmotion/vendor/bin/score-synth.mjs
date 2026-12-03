@@ -178,7 +178,38 @@ function pickRecorded(name, rand) {
     try { lib.cache.set(it.file, readWavMono(join(SFX_DIR, it.file))); } catch (e) { console.error(`score-synth: ${e.message}`); return null; }
   }
   lib.used.push(it.file);
-  return { samples: lib.cache.get(it.file), peakAt: typeof it.peakAt === "number" ? it.peakAt : null, file: it.file };
+  const x = lib.cache.get(it.file);
+  return { samples: x, peakAt: typeof it.peakAt === "number" ? it.peakAt : null, crest: crestAt(it.file, x), file: it.file, gain: levelFor(it.file, x, fam) };
+}
+
+// Recorded samples are levelled on their loudest 100 ms (RMS), per family, so a soft-tailed whoosh and a peaky impact both sit
+// where a sound designer would put them under a music bed at about -14 LUFS (measured: library whooshes average -16 to -28 dBFS
+// at a -1 dBFS peak, which vanished under the music at a fixed gain). dBFS targets for that 100 ms window:
+const LEVEL_DB = { whoosh: -13, "whoosh-short": -15, "whoosh-soft": -18, riser: -14, swell: -14, impact: -11, "impact-soft": -14, "sub-drop": -12, rumble: -16, glitch: -17, scratch: -15, shutter: -17, typing: -20, click: -20, snap: -18, knock: -16, pop: -18, paper: -18, shimmer: -19, "foley-fire": -20, "foley-engine": -15, "foley-water": -19, "foley-wind": -20, "foley-door": -15, "foley-crowd": -18, "foley-footsteps": -19 };
+const levels = new Map();
+const crests = new Map();
+/** Seconds from a sample's start to its loudest 50 ms (where a whoosh "passes"). */
+function crestAt(file, x) {
+  if (crests.has(file)) return crests.get(file);
+  const win = Math.round(SR * 0.05);
+  let best = -1, at = 0, acc = 0;
+  for (let i = 0; i < x.length; i++) { acc += x[i] * x[i]; if (i >= win) acc -= x[i - win] * x[i - win]; if (i >= win - 1 && acc > best) { best = acc; at = i - win + 1; } }
+  const t = at / SR;
+  crests.set(file, t);
+  return t;
+}
+function levelFor(file, x, fam) {
+  if (levels.has(file)) return levels.get(file);
+  const win = Math.round(SR * 0.1);
+  let best = 0, acc = 0;
+  for (let i = 0; i < x.length; i++) { acc += x[i] * x[i]; if (i >= win) acc -= x[i - win] * x[i - win]; if (i >= win - 1) best = Math.max(best, acc / win); }
+  const rms = Math.sqrt(Math.max(best, 1e-12));
+  let peak = 0; for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
+  const target = 10 ** ((LEVEL_DB[fam] ?? -16) / 20);
+  // never push a sample past -1 dBFS on its own
+  const g = Math.min(target / rms, peak > 0 ? 0.89 / peak : 1);
+  levels.set(file, g);
+  return g;
 }
 
 // Synthesized music beds sound like arcade bells ("ring ding dingle") next to a real track: off unless SCORE_ALLOW_MUSIC=1.
@@ -1237,7 +1268,9 @@ function render(score) {
     const samples = rec ? rec.samples : sfx(h.sfx, rand, beatSec, chordAt(t));
     // A riser/swell placed at t should *arrive* at t (a recorded one: its peak).
     const rising = h.sfx === "riser" || h.sfx === "swell";
-    const start = rising ? t - (rec?.peakAt ?? samples.length / SR) : t;
+    // A recorded whoosh crests 0.1 s after the cue (the move is under way, the eye is mid-blur), never half a second late.
+    const whooshy = /^(whoosh|breath)/.test(h.sfx);
+    const start = rising ? t - (rec?.peakAt ?? samples.length / SR) : rec && whooshy ? Math.max(0, t + 0.1 - Math.min(rec.crest, 0.6)) : t;
     const pan =
       typeof h.pan === "number"
         ? Math.max(-1, Math.min(1, h.pan))
@@ -1260,7 +1293,7 @@ function render(score) {
         shimmer: 0.3,
         swell: 0.35,
       }[h.sfx] ?? 0.4;
-    place(start, samples, base * h.gain, pan, h.sfx, h.send);
+    place(start, samples, (rec ? rec.gain : base) * h.gain, pan, h.sfx, h.send);
     return {
       t: Number(t.toFixed(4)),
       sfx: h.sfx,

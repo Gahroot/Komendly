@@ -640,6 +640,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
           if (turnAbort.signal.aborted) break;
           const qa = await frameQaSafe(dir, { projectDir: project, signal: turnAbort.signal, timeoutMs: 90_000, ...(promoStarter ? { motionBar: PROMO_MOTION } : {}) });
           if (qa) {
+            // Photo promos: deliberate punch-ins and big pushes crop and enlarge by design (pro edits live on them); crop/upscale
+            // notes there only made the agent shrink every move (prod 3 Dec: 1.8x punch-ins cut to 1.12x, motion 0.18 -> 0.096).
+            if (promoStarter) qa.findings = qa.findings.filter((f) => f.kind !== "image-crop" && f.kind !== "image-upscale");
             // The director can't hear: flag big visual moments that have no sound effect (advisory).
             const cues = await compositionCues(dir, project).catch(() => null);
             const sf = cues ? soundFinding(bigEvents(qa), cues.cues, cues.hasSfxTrack, qa.cues ?? []) : null;
