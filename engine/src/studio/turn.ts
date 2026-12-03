@@ -23,7 +23,7 @@ import { PermanentJobError, type JobContext, type JobHandler } from "../jobs/con
 import { errMsg, log } from "../log";
 import { agentUsage } from "../modules/ezmotion/agent";
 import { SPECIALISTS, pipelineMode, playbookNote, specialistPrompt } from "./specialists";
-import { isPromoStarterTurn, promoBrief, promoStarterMode } from "./promo";
+import { isPromoStarterTurn, promoBrief, promoStarterMode, stagePromoCarrier } from "./promo";
 import { promptColors } from "../render/composed/prompt";
 import { settleBrandColors } from "../jobs/extract/brand-colors";
 // @ts-expect-error plain .mjs helper shared with the agent child process
@@ -65,7 +65,7 @@ export function sameSite(a: string | null | undefined, b: string | null | undefi
   return Boolean(x && y && x === y);
 }
 import { compositionSheet, compositionStyles, editReworkPrompt, exemplarFor, fixConceptPalette, loadExemplar, needsReworkWithQa, type QaNotes, reworkPrompt, tasteCheck, withPaletteNote, writeConcept } from "./creative";
-import { candidateNotes, type FrameQa, frameQaSafe, mergeQa, motionSummary, qaRework } from "./frame-qa";
+import { candidateNotes, type FrameQa, frameQaSafe, mergeQa, motionSummary, PROMO_MOTION, qaRework } from "./frame-qa";
 import { autoSound, bigEvents, compositionCues, soundFinding } from "./sound-qa";
 import { studioBrandPick } from "./brand-pick";
 import { offPalette, paletteNote, videoPalette } from "./palette";
@@ -360,7 +360,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       const md = await readFile(join(project, "studio.md"), "utf8");
       await writeFile(join(project, "studio.md"), md.replace(/^- Questions: if the request is clear enough[^\n]*$/m, "- Questions: none this turn. The request is complete: decide everything yourself and build (a question card ends the turn with no video)."));
       await appendFile(join(project, "studio.md"), promoBrief());
-      log("info", "studio promo starter turn", { sessionId, photos: photos.length });
+      const staged = await stagePromoCarrier(project, { name: bp?.name ?? "", logoFile, photos }).catch(() => false);
+      log("info", "studio promo starter turn", { sessionId, photos: photos.length, staged });
     }
     if (testimonial) {
       await appendFile(join(project, "studio.md"), testimonialBrief(testimonial));
@@ -637,7 +638,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         const qaRuns: { label: string; qa: FrameQa }[] = [];
         for (const dir of qaDirs.slice(0, 6)) {
           if (turnAbort.signal.aborted) break;
-          const qa = await frameQaSafe(dir, { projectDir: project, signal: turnAbort.signal, timeoutMs: 90_000 });
+          const qa = await frameQaSafe(dir, { projectDir: project, signal: turnAbort.signal, timeoutMs: 90_000, ...(promoStarter ? { motionBar: PROMO_MOTION } : {}) });
           if (qa) {
             // The director can't hear: flag big visual moments that have no sound effect (advisory).
             const cues = await compositionCues(dir, project).catch(() => null);

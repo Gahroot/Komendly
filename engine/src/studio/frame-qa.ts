@@ -208,7 +208,10 @@ export function motionStats(frames: MotionFrame[], duration: number): MotionStat
 
 /** Pure: rework notes from the motion stats. Advisory by default; hard only when the video is clearly static (a
  * still stretch of MOTION.hardRun s or more, or a median change so low that most of it is a slideshow). */
-export function motionFindings(m: MotionStats | null): QaFinding[] {
+/** Photo-led promo bar (reference study: still-object edits 0.33-0.50, the promo carrier 0.18; a slideshow 0.02). */
+export const PROMO_MOTION = { medianLow: 0.12, medianHard: 0.08 };
+
+export function motionFindings(m: MotionStats | null, bar: { medianLow: number; medianHard: number } = MOTION): QaFinding[] {
   if (!m) return [];
   const out: QaFinding[] = [];
   const fix = "give it a designed motion idea: kinetic type (word-by-word or letter slams, masked reveals, scale/blur/stagger), a motion-graphic element in the brand colours (shapes and lines that draw or sweep, a UI or product card, a counter, an icon drawing on, a map pin, a before/after wipe) or a real camera move on the photo (fast push-in, parallax layers, split or masked reveal), so a new visual beat lands every 0.6-1.2 s; a slow fade or zoom alone doesn't count";
@@ -216,9 +219,9 @@ export function motionFindings(m: MotionStats | null): QaFinding[] {
     const hard = b - a >= MOTION.hardRun - 1e-6;
     out.push({ kind: "motion-still", level: hard ? "hard" : "advisory", target: "the whole frame", times: [a, b], what: `${(b - a).toFixed(1)} s where nothing moves except a slow fade, zoom or drift`, fix });
   }
-  const flat = m.median < MOTION.medianLow;
+  const flat = m.median < bar.medianLow;
   if (flat) {
-    const hard = m.median < MOTION.medianHard && m.movingShare < 0.5;
+    const hard = bar === MOTION ? m.median < MOTION.medianHard && m.movingShare < 0.5 : m.median < bar.medianHard;
     out.push({ kind: "motion-low", level: hard ? "hard" : "advisory", target: "the whole video", times: [], what: `the video barely moves (median visual change ${m.median} per ${m.step}s step, moving ${Math.round(m.movingShare * 100)}% of the time): it reads as a slideshow`, fix: `${fix}; and replace crossfades with designed transitions (whip, slide, mask wipe, zoom-through, match cut)` });
   }
   return out;
@@ -543,7 +546,7 @@ const PAGE_JS = String.raw`(() => {
 })();`;
 
 /** Frame QA of a composition folder (index.html). Null when it can't be measured (no browser, no runtime, broken page). */
-export async function frameQa(compDir: string, opts: { projectDir?: string; signal?: AbortSignal; timeoutMs?: number; step?: number; maxCandidates?: number; /** only load it and read its cue list */ cuesOnly?: boolean } = {}): Promise<FrameQa | null> {
+export async function frameQa(compDir: string, opts: { projectDir?: string; signal?: AbortSignal; timeoutMs?: number; step?: number; maxCandidates?: number; /** only load it and read its cue list */ cuesOnly?: boolean; /** stricter motion bar (PROMO_MOTION for photo promos) */ motionBar?: { medianLow: number; medianHard: number } } = {}): Promise<FrameQa | null> {
   const t0 = Date.now();
   const html = await readFile(join(compDir, "index.html"), "utf8").catch(() => null);
   const runtimeFile = hyperframesRuntime();
@@ -634,7 +637,7 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
       const f = dirtyBoundary(first, settled, b.incoming, b.outgoing, { width, height });
       if (f) found.push(f);
     }
-    const findings = [...motionFindings(motion), ...found, ...sampleFindings([...dense, ...extra].sort((a, b) => a.t - b.t), { width, height }, meta, windows)];
+    const findings = [...motionFindings(motion, opts.motionBar ?? MOTION), ...found, ...sampleFindings([...dense, ...extra].sort((a, b) => a.t - b.t), { width, height }, meta, windows)];
     // Layering candidates for the vision judge: one full frame each with the element outlined.
     const candidates: QaCandidate[] = [];
     for (const f of findings.filter((x) => x.level === "candidate").slice(0, opts.maxCandidates ?? 3)) {

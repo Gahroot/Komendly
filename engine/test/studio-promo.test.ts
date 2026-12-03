@@ -24,3 +24,44 @@ describe("photo-led promo carrier", () => {
     expect(b).toContain("Do NOT ask the user anything");
   });
 });
+
+import { stagedCarrier, stagePromoCarrier } from "../src/studio/promo";
+import { motionFindings, PROMO_MOTION } from "../src/studio/frame-qa";
+import { mkdtemp, mkdir, readFile, writeFile, access } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+describe("promo carrier staging", () => {
+  it("points the carrier's DATA photos and logo at the brand's files", () => {
+    const html = '<x><script type="application/json" id="DATA">{"brand":{"name":"S","logo":"assets/logo.png"},"scenes":[{"type":"hook","photo":{"src":"assets/a.jpg"}},{"type":"tiles","photos":[{"src":"a"},{"src":"b"}]}]}</script></x>';
+    const out = stagedCarrier(html, { name: "Maxteriors", logo: "logo.webp", photos: [{ file: "p1.webp", focus: "40% 30%" }, { file: "p2.webp" }] });
+    const data = JSON.parse(/id="DATA">([\s\S]*?)<\/script>/.exec(out)![1]!);
+    expect(data.brand).toEqual({ name: "Maxteriors", logo: "assets/logo.webp" });
+    expect(data.scenes[0].photo).toEqual({ src: "assets/p1.webp", focus: "40% 30%" });
+    expect(data.scenes[1].photos.map((p: { src: string }) => p.src)).toEqual(["assets/p2.webp", "assets/p1.webp"]);
+  });
+  it("stages the real carrier with photos, logo and fonts, once", async () => {
+    const p = await mkdtemp(join(tmpdir(), "stage-"));
+    await mkdir(join(p, "kit", "starters"), { recursive: true });
+    await mkdir(join(p, "kit", "fonts"), { recursive: true });
+    await mkdir(join(p, "brand", "photos"), { recursive: true });
+    await writeFile(join(p, "kit", "starters", "service-promo.html"), await readFile(join(__dirname, "../src/studio/kit/starters/service-promo.html"), "utf8"));
+    await writeFile(join(p, "kit", "fonts", "f.woff2"), "x");
+    for (const f of ["a.webp", "b.webp", "c.webp", "d.webp"]) await writeFile(join(p, "brand", "photos", f), "img");
+    await writeFile(join(p, "brand", "logo.png"), "logo");
+    expect(await stagePromoCarrier(p, { name: "Max", logoFile: "logo.png", photos: [{ file: "a.webp", objectPosition: "10% 20%" }, { file: "b.webp" }, { file: "c.webp" }, { file: "d.webp" }] })).toBe(true);
+    const html = await readFile(join(p, "promo", "index.html"), "utf8");
+    expect(html).toContain('"src": "assets/a.webp"');
+    expect(html).toContain('"logo": "assets/logo.png"');
+    await access(join(p, "promo", "assets", "d.webp"));
+    await access(join(p, "promo", "kit", "fonts", "f.woff2"));
+    expect(await stagePromoCarrier(p, { name: "Max", logoFile: null, photos: [] })).toBe(false);
+  });
+  it("judges a photo promo against the promo motion bar", () => {
+    const m = { step: 0.25, changes: [], median: 0.05, movingShare: 0.9, still: [] as [number, number][] };
+    expect(motionFindings(m)).toEqual([]);
+    expect(motionFindings(m, PROMO_MOTION)[0]?.level).toBe("hard");
+    expect(motionFindings({ ...m, median: 0.1 }, PROMO_MOTION)[0]?.level).toBe("advisory");
+    expect(motionFindings({ ...m, median: 0.18 }, PROMO_MOTION)).toEqual([]);
+  });
+});
