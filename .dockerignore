@@ -7,8 +7,6 @@ coverage
 .env*
 generated-avatars
 public
-!public/brand/ozzy-*.png
-!public/brand/komendly-mark*
 content
 *.png
 *.svg
@@ -19,3 +17,6 @@ engine/node_modules
 **/.DS_Store
 .claude
 kly/.prisma-schema
+# Ozzy Studio needs the Komendly brand art in the engine image (kept last: *.png/*.svg above would re-exclude it).
+!public/brand/ozzy-*.png
+!public/brand/komendly-mark*
