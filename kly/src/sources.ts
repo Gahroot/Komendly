@@ -14,6 +14,7 @@ import { DEFAULT_MODEL, type KlyAI } from "./ai";
 import { errMsg, log } from "./log";
 import type { Db } from "./db";
 import { normalizeUsPhone, safeDecode, type Place } from "./finder";
+import { ONLINE_CITY } from "./targets";
 
 // "adlib" (Meta Ad Library advertisers, src/adlib.ts) is listed first: planSources always runs it first when enabled.
 export const SOURCE_IDS = ["adlib", "osm", "search", "codex_search", "overture"] as const;
@@ -120,6 +121,11 @@ const EXCLUDED = [
   "usnews", "wsj", "nytimes", "patch", "denverpost", "5280", "timeout", "eater", "theknot", "weddingwire", "zola", "mindbody", "classpass",
   "vagaro", "booksy", "styleseat", "fresha", "square", "wix", "squarespace", "godaddy", "wordpress", "blogspot", "medium", "substack",
   "linktr", "carrd", "sites", "business", "nationalpestcontrol", "angi-ads", "inquirer", "craftjack", "homeyou", "bobvila", "thisoldhouse",
+  // Online-seller platforms and marketplaces (shared hosts, link pages, checkout/funnel builders): never the seller's own site.
+  "myshopify", "shopify", "aliexpress", "temu", "shein", "walmart", "target", "onelink", "bit", "tinyurl", "stan", "beacons", "kajabi",
+  "teachable", "thinkific", "podia", "gumroad", "payhip", "systeme", "clickfunnels", "leadpages", "kartra", "samcart", "calendly",
+  "typeform", "jotform", "gohighlevel", "leadconnectorhq", "msgsndr", "hubspot", "mailchimp", "convertkit", "kit", "flodesk", "skool",
+  "patreon", "ko-fi", "buymeacoffee", "eventbrite", "spotify", "audible", "barnesandnoble", "bookshop", "goodreads", "wixsite",
 ];
 const EXCLUDED_SET = new Set(EXCLUDED);
 
@@ -307,7 +313,27 @@ export const CodexBusinessesSchema = z.object({
   })).max(40),
 });
 
+/** Online sellers (city ONLINE_CITY): small independent US sellers on their own site, rotated through sub-themes. */
+export function onlineSearchPrompt(niche: string, known: readonly string[], runIndex: number): string {
+  const themes: Record<string, string[]> = {
+    "online stores": ["handmade goods", "candles and home decor", "jewelry and accessories", "boutique clothing", "pet products", "skincare and beauty", "coffee, tea and snacks", "print on demand apparel", "kids and baby products", "outdoor and hobby gear"],
+    coaches: ["life coaches", "business coaches", "fitness and nutrition coaches", "relationship coaches", "career coaches", "mindset coaches"],
+    "course creators": ["online courses on business", "online courses on creative skills", "online fitness programs", "online courses on money and investing basics", "cohort-based programs"],
+    authors: ["self-published novelists", "nonfiction authors with their own site", "children's book authors", "romance and fantasy authors"],
+    creators: ["digital templates and planners", "photo presets and design assets", "paid newsletters and memberships", "printables"],
+  };
+  const t = themes[niche] ?? [niche];
+  return [
+    `Use web search. Find up to 20 small, independent US-based ${niche} (focus on ${t[runIndex % t.length]}) that sell from their OWN website.`,
+    "Each must have its own domain (not Amazon/Etsy/eBay/AliExpress/Temu, not a myshopify.com, Linktree, Stan, Kajabi, Teachable, Gumroad or Patreon page, not a directory or listicle).",
+    "Exclude big national brands, retail chains, public companies, agencies, MLM, adult, gambling and crypto.",
+    known.length ? `Skip these domains, already known: ${known.slice(0, 60).join(", ")}.` : "",
+    'Answer with JSON only: {"businesses":[{"name":"...","website":"https://...","phone":null}]}.',
+  ].filter(Boolean).join(" ");
+}
+
 export function codexSearchPrompt(niche: string, city: string, known: readonly string[], runIndex: number): string {
+  if (city === ONLINE_CITY) return onlineSearchPrompt(niche, known, runIndex);
   const { name, state } = cityParts(city);
   const areas = ["the city itself", "its suburbs", "the north and west of the metro area", "the south and east of the metro area", "neighbouring towns within 30 miles"];
   return [

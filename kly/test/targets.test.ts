@@ -5,7 +5,7 @@ import { audienceOf, METROS, NICHES } from "../src/targets";
 
 describe("targets", () => {
   it("every niche seed is a valid niche-level segment with OSM selectors", () => {
-    const segs = seedArms().filter((a) => a.dimension === "segment");
+    const segs = seedArms().filter((a) => a.dimension === "segment" && (a.content as { audience?: string }).audience !== "online");
     expect(segs.length).toBe(NICHES.length);
     for (const s of segs) expect(checkArmContent("segment", s.content), s.key).toBeNull();
     for (const n of NICHES) {

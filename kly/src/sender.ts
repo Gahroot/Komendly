@@ -12,7 +12,7 @@ import { autoPauseReason, autoResumeDue, canSendNow, sendDayStart, DEFAULT_DOMAI
 import { autoPauseMailbox, loadMailboxes, MAILBOX_FAIL_LIMIT, mapPool, planRotation, syncEnvMailboxes, type RotationCandidate, type StoredMailbox } from "./mailboxes";
 import { ask, type AIProvider } from "./ai";
 import { chooseArm, type Dimension, type Rng } from "./arms";
-import { audienceOf } from "./targets";
+import { activeNiches, audienceOf } from "./targets";
 import type { Db } from "./db";
 import { errMsg, log } from "./log";
 import { adImageUrl, extendAssets, ON_CLICK_NOTE } from "./hook";
@@ -347,12 +347,16 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
   if (!verifyEnabled()) return new Map();
   const where = { purgedAt: null, email: { not: "" }, emailCheck: SENDABLE_CHECK, OR: [{ status: { in: ["ad_made", "queued"] }, step: 0, OR: [{ mailboxId: null }, { mailboxId: { in: mailboxIds } }] }, { status: "sent", step: 1, mailboxId: { in: mailboxIds } }], AND: [{ OR: [{ voiceStatus: null }, { voiceStatus: { notIn: [...VOICE_STOP_STATUSES] } }] }] };
   // Growth-system leads (time-sensitive: new sites, ready review videos) first, then the oldest classic leads.
-  const [sysLeads, classic] = await Promise.all([
+  // Active-audience leads (online sellers since 3 Dec 2026) come next; older local/agency leads use the capacity left.
+  const active = activeNiches();
+  const take = Math.max(200, mailboxIds.length * 20);
+  const [sysLeads, activeLeads, classic] = await Promise.all([
     db.outboundLead.findMany({ where: { ...where, system: { not: null } }, orderBy: [{ step: "desc" }, { createdAt: "desc" }], take: 50 }),
-    db.outboundLead.findMany({ where, orderBy: [{ step: "desc" }, { createdAt: "asc" }], take: Math.max(200, mailboxIds.length * 20) }),
+    db.outboundLead.findMany({ where: { ...where, niche: { in: active } }, orderBy: [{ step: "desc" }, { createdAt: "asc" }], take }),
+    db.outboundLead.findMany({ where, orderBy: [{ step: "desc" }, { createdAt: "asc" }], take }),
   ]);
   const seenIds = new Set<string>();
-  const candidates = [...(sysLeads ?? []), ...(classic ?? [])].filter((l) => !seenIds.has(l.id) && Boolean(seenIds.add(l.id)));
+  const candidates = [...(sysLeads ?? []), ...(activeLeads ?? []), ...(classic ?? [])].filter((l) => !seenIds.has(l.id) && Boolean(seenIds.add(l.id)));
   const sup = new Set((await db.outboundSuppression.findMany({ where: { value: { in: [...new Set(candidates.flatMap((l) => [l.email.toLowerCase(), l.domain]))] } }, select: { value: true } })).map((s) => s.value));
   const out = new Map<string, { lead: LeadRow; step: 1 | 2 }>();
   const taken = new Set<string>();
@@ -367,19 +371,28 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
     }
     ready.push({ lead: l, step });
   }
-  // Pinned leads (follow-ups, or a step-0 lead already claimed by a mailbox) go to their own mailbox.
-  for (const r of ready) {
-    if (r.lead.mailboxId && mailboxIds.includes(r.lead.mailboxId) && !out.has(r.lead.mailboxId)) {
-      out.set(r.lead.mailboxId, r);
+  // Two passes: first growth-system + active-audience (online) leads, then the rest with the mailboxes left over, so
+  // every due online lead goes out before an older local/agency one and no mailbox idles while any lead is due.
+  // In each pass, pinned leads (follow-ups, or a step-0 lead already claimed by a mailbox) go to their own mailbox.
+  const first = (l: LeadRow) => Boolean(l.system) || active.includes(l.niche);
+  const pinnedLater = new Set(ready.filter((r) => !first(r.lead) && r.lead.mailboxId).map((r) => r.lead.mailboxId as string));
+  for (const tier of [ready.filter((r) => first(r.lead)), ready.filter((r) => !first(r.lead))]) {
+    for (const r of tier) {
+      if (r.lead.mailboxId && mailboxIds.includes(r.lead.mailboxId) && !out.has(r.lead.mailboxId)) {
+        out.set(r.lead.mailboxId, r);
+        taken.add(r.lead.id);
+      }
+    }
+    const fresh = tier.filter((r) => !r.lead.mailboxId && !taken.has(r.lead.id)).sort((a, b) => (a.lead.system ? 0 : 1) - (b.lead.system ? 0 : 1));
+    // Mailboxes with no later pinned follow-up first, so an online lead doesn't push a local follow-up to the next tick.
+    const free = [...mailboxIds.filter((id) => !pinnedLater.has(id)), ...mailboxIds.filter((id) => pinnedLater.has(id))];
+    for (const id of free) {
+      if (out.has(id)) continue;
+      const r = fresh.shift();
+      if (!r) break;
+      out.set(id, r);
       taken.add(r.lead.id);
     }
-  }
-  const fresh = ready.filter((r) => !r.lead.mailboxId && !taken.has(r.lead.id)).sort((a, b) => (a.lead.system ? 0 : 1) - (b.lead.system ? 0 : 1));
-  for (const id of mailboxIds) {
-    if (out.has(id)) continue;
-    const r = fresh.shift();
-    if (!r) break;
-    out.set(id, r);
   }
   return out;
 }

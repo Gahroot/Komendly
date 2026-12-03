@@ -3,11 +3,14 @@
 // warm prospects (they pay for ads today), so the finder runs this source before every other one (planSources) and,
 // when the segment's city has none left, hands out the niche's adlib places from any city so they are used soon.
 // Leads keep OutboundLead.source = "adlib" so their funnel can be measured separately.
+// Online sellers (targets.ts ONLINE_NICHES: online stores, coaches, course creators...) come in the same way but carry
+// no location: their places get city "Online" / state "US" (ONLINE_CITY), the one city of their segment arms.
 import { domainOfUrl } from "../../src/lib/ads/outbound/policy";
 import { usState } from "./fsq";
 import { categoryToNiche, cityKey, OVERTURE_CATEGORIES, type KlyPlaceInput } from "./places";
 import { signalsOf, type LeadSignal } from "./signals";
 import { cityParts, isExcludedDomain, isListiclePath, type Candidate, type LeadSource } from "./sources";
+import { ONLINE_CITY, ONLINE_NICHE_NAMES } from "./targets";
 
 /** One advertiser line from the Ad Library pull. */
 export interface AdlibRow {
@@ -98,6 +101,7 @@ export function adlibNiche(raw: string | null | undefined): string | null {
   const s = (raw ?? "").trim().toLowerCase();
   if (!s) return null;
   const spaced = s.replace(/[-_]+/g, " ").replace(/\s+/g, " ");
+  if (ONLINE_NICHE_NAMES.includes(spaced)) return spaced;
   const { niches, byCategory } = nicheLookups();
   if (niches.has(spaced)) return spaced;
   const cat = byCategory.get(s.replace(/[\s-]+/g, "_"));
@@ -119,8 +123,11 @@ export function toAdlibPlace(r: AdlibRow, release: string): (KlyPlaceInput & { s
   const domain = domainOfUrl(website);
   if (!domain || !domain.includes(".")) return { skip: "no_domain" };
   if (isExcludedDomain(domain) || isListiclePath(website)) return { skip: "excluded_domain" };
-  const state = usState(r.state ?? null);
-  const city = (r.city ?? "").trim();
+  // Online sellers are not city-bound: they all live in the one pseudo-city of their segment (ONLINE_CITY).
+  const online = ONLINE_NICHE_NAMES.includes(niche);
+  const onlineAt = cityParts(ONLINE_CITY);
+  const state = online ? onlineAt.state : usState(r.state ?? null);
+  const city = online ? onlineAt.name : (r.city ?? "").trim();
   if (!state || !city) return { skip: "no_location" };
   const name = (r.page_name ?? "").trim();
   if (!name) return { skip: "no_name" };

@@ -86,12 +86,14 @@ describe("adlibSegment (warm leads first)", () => {
   const { adlibSegment } = await_import();
   function await_import() { return { adlibSegment: async (...a: Parameters<typeof import("../src/loop").adlibSegment>) => (await import("../src/loop")).adlibSegment(...a) }; }
   const arms = [
-    { id: "a1", dimension: "segment", status: "active", content: { niche: "med spas", cities: ["X, TX"] } },
-    { id: "a2", dimension: "segment", status: "active", content: { niche: "roofers", cities: ["Y, TX"] } },
+    { id: "a1", dimension: "segment", status: "active", content: { niche: "coaches", cities: ["Online, US"] } },
+    { id: "a2", dimension: "segment", status: "active", content: { niche: "authors", cities: ["Online, US"] } },
+    { id: "a3", dimension: "segment", status: "active", content: { niche: "med spas", cities: ["X, TX"] } },
   ];
   const places = [
-    { niche: "med spas", city: "Austin", state: "TX" }, { niche: "med spas", city: "Dallas", state: "TX" }, { niche: "med spas", city: "Austin", state: "TX" },
-    { niche: "roofers", city: "Tulsa", state: "OK" }, { niche: "no arm niche", city: "Reno", state: "NV" }, { niche: "no arm niche", city: "Reno", state: "NV" }, { niche: "no arm niche", city: "Reno", state: "NV" }, { niche: "no arm niche", city: "Reno", state: "NV" },
+    { niche: "coaches", city: "Online", state: "US" }, { niche: "coaches", city: "Online", state: "US" }, { niche: "authors", city: "Online", state: "US" },
+    // Local niches are held since the Dec 3 online-sellers switch: a bigger local backlog is never picked.
+    { niche: "med spas", city: "Austin", state: "TX" }, { niche: "med spas", city: "Dallas", state: "TX" }, { niche: "med spas", city: "Austin", state: "TX" }, { niche: "med spas", city: "Austin", state: "TX" }, { niche: "no arm niche", city: "Reno", state: "NV" }, { niche: "no arm niche", city: "Reno", state: "NV" }, { niche: "no arm niche", city: "Reno", state: "NV" }, { niche: "no arm niche", city: "Reno", state: "NV" },
   ];
   const db = {
     klyPlace: {
@@ -100,10 +102,10 @@ describe("adlibSegment (warm leads first)", () => {
     },
     klyArm: { findMany: async () => arms },
   } as never;
-  it("picks the biggest backlog niche that has an arm, with the places' own cities", async () => {
+  it("picks the biggest backlog active (online) niche that has an arm, in the online pseudo-city", async () => {
     const r = await adlibSegment(db, () => 0);
     expect(r?.arm.id).toBe("a1");
-    expect(new Set(r?.cities)).toEqual(new Set(["Austin, TX", "Dallas, TX"]));
+    expect(r?.cities).toEqual(["Online, US"]);
   });
   it("returns null when nothing waits", async () => {
     const empty = { klyPlace: { groupBy: async () => [], findMany: async () => [] }, klyArm: { findMany: async () => arms } } as never;

@@ -3,14 +3,14 @@
 import { WARM_SOURCE } from "./adlib";
 import { signalTick, type SignalRuntime } from "./signal-tick";
 import { seasonalPriority } from "./seasonal";
-import { audienceOf } from "./targets";
+import { activeNiches, audienceOf, ONLINE_SOURCES } from "./targets";
 import type { Db } from "./db";
 import { errMsg, log } from "./log";
 import type { KlyAI } from "./ai";
 import { codexWeeklyUsage } from "./ai";
 import { governorTick } from "./governor";
 import { pauseNextStep, readNotices, writeNotices } from "./notices";
-import { chooseArm, ensureSeeds, promoteAndRetire, refreshArmStats, seededRng, type Rng } from "./arms";
+import { chooseArm, ensureSeeds, pickArm, promoteAndRetire, refreshArmStats, seededRng, type Rng } from "./arms";
 import { autoscaleTick, currentVolume, warmupCapacity } from "./autoscale";
 import { syncConversions } from "./conversions";
 import { findLeads, type FinderDeps, type Qualifier } from "./finder";
@@ -266,9 +266,10 @@ export async function adlibSegment(db: Db, rng: Rng): Promise<{ arm: Awaited<Ret
   if (!groups.length) return null;
   const arms = await db.klyArm.findMany({ where: { dimension: "segment", status: { not: "retired" } } });
   const byNiche = new Map<string, (typeof arms)[number]>();
+  const active = new Set(activeNiches());
   for (const a of arms) {
     const n = (a.content as { niche?: string }).niche;
-    if (n && !byNiche.has(n)) byNiche.set(n, a);
+    if (n && active.has(n) && !byNiche.has(n)) byNiche.set(n, a);
   }
   // Niches inside a seasonal window (src/seasonal.ts) go first, then the biggest backlog.
   const now = new Date();
@@ -281,19 +282,29 @@ export async function adlibSegment(db: Db, rng: Rng): Promise<{ arm: Awaited<Ret
   return cities.length ? { arm: byNiche.get(pick.niche)!, cities } : null;
 }
 
+/** Bandit pick among live segment arms of the active niches (null when none is live yet). */
+export async function activeSegmentArm(db: Db, rng: Rng, explorationPct: number): Promise<Awaited<ReturnType<typeof chooseArm>>> {
+  const active = new Set(activeNiches());
+  const arms = (await db.klyArm.findMany({ where: { dimension: "segment", status: { not: "retired" } } })).filter((a) => active.has((a.content as { niche?: string } | null)?.niche ?? ""));
+  return pickArm(arms, rng, explorationPct);
+}
+
 /** Segment-arm driven discovery: pick a niche arm (and a few of its cities) and find up to `need` leads tagged with it. */
 export async function discover(db: Db, ai: KlyAI | null, s: KlySettingsRow, need: number, rng: Rng, rt: SourceRuntime = createSourceRuntime()): Promise<{ segment: string | null; created: number }> {
   if (need <= 0) return { segment: null, created: 0 };
   // Warm leads first: while Meta Ad Library advertisers (KlyPlace source 'adlib') wait unused, discovery works their niche
   // in their own cities instead of the bandit's pick, so they are processed in days, not whenever their niche comes up.
+  // Only the active audiences' niches (targets.ts ACTIVE_AUDIENCES: online sellers since 3 Dec 2026) are explored.
   const warm = s.sources.includes("adlib") ? await adlibSegment(db, rng).catch(() => null) : null;
-  const arm = warm?.arm ?? (await chooseArm(db, "segment", rng, s.explorationPct));
+  const arm = warm?.arm ?? (await activeSegmentArm(db, rng, s.explorationPct));
   if (!arm) return { segment: null, created: 0 };
   const c = arm.content as { niche?: string; city?: string; cities?: string[] };
   const cities = warm ? warm.cities : c.cities?.length ? pickCities(c.cities, CITIES_PER_DISCOVERY, rng) : c.city ? [c.city] : [];
   if (!c.niche || !cities.length) return { segment: arm.key, created: 0 };
+  // Online sellers have no city: only the sources that find them without one (Ad Library, Codex web search).
+  const sources = audienceOf(c.niche) === "online" ? s.sources.filter((x) => ONLINE_SOURCES.includes(x)) : s.sources;
   const r = await findLeads(
-    { db, qualify: qualifierFor(ai, c.niche), minScore: s.minLeadScore, allowPhoneOnly: s.voiceEnabled, sources: s.sources, rt, ai, codexSearchCalls: s.codexSearchPerTick, deadlineMs: DISCOVERY_DEADLINE_MS },
+    { db, qualify: qualifierFor(ai, c.niche), minScore: s.minLeadScore, allowPhoneOnly: s.voiceEnabled, sources, rt, ai, codexSearchCalls: s.codexSearchPerTick, deadlineMs: DISCOVERY_DEADLINE_MS },
     { runId: null, niche: c.niche, cities, count: need, armIds: [arm.id] },
   );
   log("info", "kly discovery", { segment: `${arm.key} in ${cities.join(" / ")}`, created: r.created.length, skipped: r.skipped });

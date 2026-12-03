@@ -6,7 +6,7 @@ import { checkVariant, EMAIL_FORMATS, GIFT_TIMINGS, NOLAN_COPY, NOLAN_SIGNOFF, S
 import type { Db } from "./db";
 import { partnerSeedArms, syncPartnerArms } from "./partner-segments";
 import { decide } from "./settings";
-import { METROS, NICHES, type Audience } from "./targets";
+import { METROS, NICHES, ONLINE_CITY, ONLINE_NICHES, type Audience } from "./targets";
 
 export const DIMENSIONS = ["subject", "body", "opener_style", "followup", "format", "ad_angle", "segment", "gift_timing"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
@@ -171,7 +171,7 @@ export interface SeedArm {
 
 export function seedArms(): SeedArm[] {
   const out: SeedArm[] = [
-    ...[...SEED_COPY, ...NOV29_COPY].filter((c) => !c.retired).map((c) => ({ dimension: c.dimension as Dimension, key: c.key, content: { template: c.template, ...(c.audience === "agency" ? { audience: "agency" } : {}), timing: c.timing } })),
+    ...[...SEED_COPY, ...NOV29_COPY].filter((c) => !c.retired).map((c) => ({ dimension: c.dimension as Dimension, key: c.key, content: { template: c.template, ...(c.audience ? { audience: c.audience } : {}), timing: c.timing } })),
     // Gift made before the email (ad in the email) vs drawn live when the prospect opens the link (no AI spend on
     // the ~98% who never click, so volume isn't capped by the Codex plan).
     { dimension: "gift_timing", key: "prebuilt", content: { timing: "prebuilt" } },
@@ -184,6 +184,7 @@ export function seedArms(): SeedArm[] {
     { dimension: "ad_angle", key: "traffic-product", content: { goal: "traffic", awarenessMix: { product_aware: 1 } } },
   ];
   for (const n of NICHES) out.push({ dimension: "segment", key: n.niche, content: { niche: n.niche, cities: METROS, audience: n.audience, tier: n.tier } });
+  for (const n of ONLINE_NICHES) out.push({ dimension: "segment", key: n.niche, content: { niche: n.niche, cities: [ONLINE_CITY], audience: n.audience, tier: n.tier } });
   return out;
 }
 
@@ -211,6 +212,7 @@ export function checkArmContent(dim: string, content: unknown): string | null {
     // Niche-level: { niche, cities[], audience }. The old per-city shape ({ niche, city }) is retired in ensureSeeds.
     if (typeof c.niche !== "string" || !NICHE_RE.test(c.niche)) return "bad segment niche";
     if (!Array.isArray(c.cities) || c.cities.length === 0 || !c.cities.every((x) => typeof x === "string" && CITY_RE.test(x))) return "bad segment cities";
+    if (c.audience === "online") return c.cities.length === 1 && c.cities[0] === ONLINE_CITY ? null : "online segments are not city-bound";
     return c.audience === undefined || c.audience === "local" || c.audience === "agency" ? null : "bad segment audience";
   }
   return "unknown dimension";
@@ -266,9 +268,10 @@ export async function ensureSeeds(db: Db): Promise<number> {
 
 export type ArmRow = NonNullable<Awaited<ReturnType<Db["klyArm"]["findFirst"]>>>;
 
-/** Copy arms carry content.audience ("agency"); unmarked arms are for local businesses. Other dimensions ignore it. */
+/** Copy arms carry content.audience ("agency" | "online"); unmarked arms are for local businesses. Other dimensions ignore it. */
 export function armAudience(content: unknown): Audience {
-  return (content as { audience?: unknown } | null)?.audience === "agency" ? "agency" : "local";
+  const a = (content as { audience?: unknown } | null)?.audience;
+  return a === "agency" || a === "online" ? a : "local";
 }
 
 /** Which gift timing a copy arm fits. Unmarked (older or strategist-written) copy assumes the ad already exists. */

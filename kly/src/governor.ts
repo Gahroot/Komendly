@@ -65,10 +65,12 @@ export function resumeAfter(env: NodeJS.ProcessEnv = process.env): Date | null {
   return d && !Number.isNaN(d.getTime()) ? d : null;
 }
 
-/** When the current copy went live: the oldest live local body arm (new rewrites retire the old ones). */
+/** When the current copy went live: the oldest live online-seller body arm (Dec 3 rewrite: Kly prospects online sellers
+ * now; the local bodies stay live only for local leads queued before it), else the oldest live local body arm. */
 export async function copyLiveSince(db: Db): Promise<Date | null> {
   const arms = await db.klyArm.findMany({ where: { dimension: "body", status: { not: "retired" } }, select: { createdAt: true, content: true } });
-  const local = arms.filter((a) => (a.content as { audience?: unknown } | null)?.audience !== "agency");
+  const online = arms.filter((a) => (a.content as { audience?: unknown } | null)?.audience === "online");
+  const local = online.length ? online : arms.filter((a) => (a.content as { audience?: unknown } | null)?.audience !== "agency");
   const t = local.map((a) => a.createdAt.getTime());
   return t.length ? new Date(Math.min(...t)) : null;
 }

@@ -3,8 +3,8 @@
 // picks one city from the list. Value tiers only describe the niche (high-ticket / heavy ad spenders); the bandit
 // decides with real revenue.
 
-export type Audience = "local" | "agency";
-export type Tier = "core" | "high_value" | "agency";
+export type Audience = "local" | "agency" | "online";
+export type Tier = "core" | "high_value" | "agency" | "online";
 
 export interface NicheDef {
   niche: string;
@@ -134,13 +134,40 @@ export const METROS = [
   "Victorville, CA", "Midland, TX", "Orange, CA",
 ];
 
-const BY_NICHE = new Map([...NICHES, ...PARTNER_NICHES].map((n) => [n.niche, n]));
+// Online sellers (founder decision 3 Dec 2026): the people who actually sign up and pay via Meta ads sell online
+// (online stores, coaches, course creators, authors, creators). They are not city-bound: their segment arms carry the
+// one pseudo-city ONLINE_CITY, and their leads come from Meta Ad Library advertisers (KlyPlace source "adlib",
+// city "Online") and Codex web search (sources.ts onlineSearchPrompt). Never OSM / Overture / city search.
+export const ONLINE_CITY = "Online, US";
+export const ONLINE_NICHES: NicheDef[] = [
+  { niche: "online stores", audience: "online", tier: "online", osm: [] },
+  { niche: "coaches", audience: "online", tier: "online", osm: [] },
+  { niche: "course creators", audience: "online", tier: "online", osm: [] },
+  { niche: "authors", audience: "online", tier: "online", osm: [] },
+  { niche: "creators", audience: "online", tier: "online", osm: [] },
+];
+export const ONLINE_NICHE_NAMES: readonly string[] = ONLINE_NICHES.map((n) => n.niche);
+/** Lead sources that work without a city (the rest search by metro). */
+export const ONLINE_SOURCES: readonly string[] = ["adlib", "codex_search"];
+/**
+ * Who Kly discovers and cold-emails now. Since 3 Dec 2026 only online sellers: no new local/agency segments are explored
+ * and classic (system = null) local/agency leads already queued are held, not sent (their local copy was at 1,708
+ * sends with no positive reply). Growth-system leads (OutboundLead.system) are not affected.
+ */
+export const ACTIVE_AUDIENCES: readonly Audience[] = ["online"];
+
+const BY_NICHE = new Map([...NICHES, ...PARTNER_NICHES, ...ONLINE_NICHES].map((n) => [n.niche, n]));
 
 export function nicheDef(niche: string): NicheDef | undefined {
   return BY_NICHE.get(niche.trim().toLowerCase());
 }
 
-/** Agencies get their own copy and qualifier; anything named like an agency counts too (strategist-proposed niches). */
+/** Agencies and online sellers get their own copy and qualifier; anything named like an agency counts too (strategist-proposed niches). */
 export function audienceOf(niche: string): Audience {
   return nicheDef(niche)?.audience ?? (/agenc|marketing|web design|creative studio/i.test(niche) ? "agency" : "local");
+}
+
+/** Niches whose leads Kly sends to and discovers now (ACTIVE_AUDIENCES). */
+export function activeNiches(): string[] {
+  return [...NICHES, ...PARTNER_NICHES, ...ONLINE_NICHES].filter((n) => ACTIVE_AUDIENCES.includes(n.audience)).map((n) => n.niche);
 }

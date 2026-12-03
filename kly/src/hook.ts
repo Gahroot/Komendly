@@ -12,6 +12,7 @@ import type { Db } from "./db";
 import { errMsg, log } from "./log";
 import { afterReject, judgeAd, qualityGate } from "./quality";
 import { addCost, bumpDaily } from "./settings";
+import { activeNiches } from "./targets";
 
 export const OUTBOUND_GIFT_SOURCE = "outbound";
 /** Voice outcomes that asked for the gift (Tribunal call). */
@@ -101,15 +102,18 @@ export async function assignGiftTiming(db: Db, o: TimingOpts): Promise<{ onClick
   const t = await timingArmIds(db);
   if (t.all.length === 0) return res;
   const env = o.env ?? process.env;
-  const leads = await db.outboundLead.findMany({
-    // Only leads that can actually be emailed (checker "valid") get a gift page / AI spend.
-    where: { status: "found", giftId: null, email: { not: "" }, emailCheck: "valid", OR: [{ score: null }, { score: { gte: o.minScore } }], NOT: { armIds: { hasSome: t.all } } },
-    orderBy: [{ score: "desc" }, { createdAt: "asc" }],
-    take: o.limit,
-  });
+  // Only leads that can actually be emailed (checker "valid") get a gift page / AI spend. Active-audience leads (online
+  // sellers) first. Older local/agency leads still get a gift page so sending volume never drops, but always on-click
+  // (no AI spend until a real click): AI-made prebuilt gifts are for online sellers only.
+  const active = activeNiches();
+  const base = { status: "found", giftId: null, email: { not: "" }, emailCheck: "valid", OR: [{ score: null }, { score: { gte: o.minScore } }], NOT: { armIds: { hasSome: t.all } } };
+  const orderBy = [{ score: "desc" as const }, { createdAt: "asc" as const }];
+  const first = await db.outboundLead.findMany({ where: { ...base, niche: { in: active } }, orderBy, take: o.limit });
+  const rest = first.length < o.limit ? await db.outboundLead.findMany({ where: { ...base, niche: { notIn: active } }, orderBy, take: o.limit - first.length }) : [];
+  const leads = [...(first ?? []), ...(rest ?? [])];
   let sender: { workspaceId: string; userId: string } | null = null;
   for (const lead of leads) {
-    const arm = o.forceOnClick && t.onClick ? t.onClick : await chooseArm(db, "gift_timing", o.rng, o.explorationPct);
+    const arm = (o.forceOnClick || !active.includes(lead.niche)) && t.onClick ? t.onClick : await chooseArm(db, "gift_timing", o.rng, o.explorationPct);
     if (!arm) break;
     const armIds = [...lead.armIds, arm.id];
     if (timingOf((arm as { content?: unknown }).content ?? { timing: "on-click" }) === "prebuilt") {
@@ -151,12 +155,13 @@ export async function startHookAds(db: Db, o: StartOpts): Promise<number> {
   if (o.limit <= 0) return 0;
   const env = o.env ?? process.env;
   const t = o.leadIds ? null : await timingArmIds(db);
-  const leads = await db.outboundLead.findMany({
-    // Phone-only leads (email "") get a gift only when they ask for it on a call (voice passes leadIds).
-    where: { status: "found", giftId: null, OR: [{ score: null }, { score: { gte: o.minScore } }], ...(o.leadIds ? { id: { in: o.leadIds } } : { email: { not: "" }, emailCheck: "valid" }), ...(t?.all.length ? { armIds: { hasSome: t.prebuilt } } : {}) },
-    orderBy: [{ score: "desc" }, { createdAt: "asc" }],
-    take: o.limit,
-  });
+  // Phone-only leads (email "") get a gift only when they ask for it on a call (voice passes leadIds). Active-audience
+  // (online) leads first; local/agency leads already assigned "prebuilt" before the switch are made after them.
+  const where = { status: "found", giftId: null, OR: [{ score: null }, { score: { gte: o.minScore } }], ...(o.leadIds ? { id: { in: o.leadIds } } : { email: { not: "" }, emailCheck: "valid" }), ...(t?.all.length ? { armIds: { hasSome: t.prebuilt } } : {}) };
+  const orderBy = [{ score: "desc" as const }, { createdAt: "asc" as const }];
+  const active = activeNiches();
+  const first = o.leadIds ? [] : ((await db.outboundLead.findMany({ where: { ...where, niche: { in: active } }, orderBy, take: o.limit })) ?? []);
+  const leads = [...first, ...((await db.outboundLead.findMany({ where: { ...where, ...(o.leadIds ? {} : { niche: { notIn: active } }) }, orderBy, take: o.limit - first.length })) ?? [])].slice(0, o.limit);
   if (leads.length === 0) return 0;
   const sender = await senderWorkspace(db, env);
   if (!sender) throw new Error("kly: no sender workspace (set OUTBOUND_GIFT_WORKSPACE_ID or OUTBOUND_ADMIN_EMAIL)");

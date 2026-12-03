@@ -110,7 +110,7 @@ export interface SeedCopy {
   dimension: CopyDimension;
   key: string;
   template: string;
-  audience?: "agency";
+  audience?: "agency" | "online";
   timing: GiftTiming | "any";
   /** Kept for history only: Kly retires the live arm and never selects it again (Nov 21 rewrite). */
   retired?: true;
@@ -161,6 +161,21 @@ export const QUESTION_COPY: SeedCopy[] = [
   { dimension: "subject", key: "q-your-website", timing: "any", template: "from your website" },
 ];
 
+/**
+ * Dec 3 rewrite: online sellers (online stores, coaches, course creators, authors, creators: the people who actually sign
+ * up and pay through Meta ads). Kly now prospects only them (kly/src/targets.ts ACTIVE_AUDIENCES), found through the Meta
+ * Ad Library, so no {city}. Plain, one link (the gift), openly from Komendly, signed by Nolan, no promised outcomes, the
+ * real prices only. Timing "any": true whether the ad is pre-made or drawn when they open {link}.
+ */
+export const ONLINE_COPY: SeedCopy[] = [
+  { dimension: "subject", key: "online-next-ad", timing: "any", audience: "online", template: "your next facebook ad" },
+  { dimension: "subject", key: "online-from-your-site", timing: "any", audience: "online", template: "ads from your website" },
+  { dimension: "body", key: "online-see-yours", timing: "any", audience: "online", template: ["Facebook and Instagram ads for {business}, drawn from your own website:", "", "{link}", "", "I'm Nolan from Komendly. You sell online, so I pointed our ad tool at your site. You get the ads plus the words to paste. You post them yourself.", "", "Your first 10 ads are free. No card needed.", "", "Want them? Reply yes.", "", NOLAN_SIGNOFF].join("\n") },
+  { dimension: "body", key: "online-fresh-creative", timing: "any", audience: "online", template: ["How often do you make new ad creative for {business}?", "", "I'm Nolan from Komendly. Our tool turns a website into Facebook and Instagram ads. Open this to see the ones from yours:", "", "{link}", "", "Your first 10 ads are free. No card needed. Fresh ads every week are $97 the first month, then $197/mo.", "", "Reply with the product or offer you want ads for next.", "", NOLAN_SIGNOFF].join("\n") },
+  { dimension: "body", key: "online-what-you-sell", timing: "any", audience: "online", template: ["Do you make the Facebook ads for {business} yourself?", "", "I'm Nolan from Komendly. Our tool reads your website and writes ads for what you sell. That works for products, coaching or courses. Yours are here:", "", "{link}", "", "You post them yourself. The first 10 are free. No card needed.", "", "Want more like them? Reply more.", "", NOLAN_SIGNOFF].join("\n") },
+  { dimension: "followup", key: "online-followup", timing: "any", audience: "online", template: ["Quick nudge on the ads for {business}: {link}", "", "Got a launch or a new product coming? Reply \"more\" and tell me which one. Not for you? Reply \"no\" and I'll stop.", "", NOLAN_SIGNOFF].join("\n") },
+];
+
 /** Old local-business body/follow-up seeds, retired by the Nov 21 rewrite (agency copy keeps running). */
 const RETIRED_KEYS = new Set(["free-gift", "made-this", "would-you-run", "headline-hook", "too-busy", "still-here", "last-note", "did-it-land", "oc-tap-to-draw", "oc-want-one", "oc-too-busy", "oc-still-ready", "oc-last-note"]);
 
@@ -199,7 +214,7 @@ export const SEED_COPY: SeedCopy[] = ([
   { dimension: "body", key: "oc-agency", timing: "on-click", audience: "agency", template: ["Want to see what Ozzy makes from your website?", "", "{link}", "", "Tap it and he draws three ready-to-run Meta ads live. Then point him at any client's site. Your first 10 ads are free, no card."].join("\n") },
   { dimension: "followup", key: "oc-still-ready", timing: "on-click", template: ["Ozzy's still ready to draw your ads: {link}", "", "Takes two minutes, free either way."].join("\n") },
   { dimension: "followup", key: "oc-last-note", timing: "on-click", template: ["Last note from me. If ads aren't a priority right now, totally get it.", "", "Ozzy's offer stands: {link}"].join("\n") },
-] as SeedCopy[]).map((c): SeedCopy => (RETIRED_KEYS.has(c.key) ? { ...c, retired: true } : c)).concat(NOLAN_COPY.map((c): SeedCopy => ({ ...c, retired: true })), HORMOZI_COPY.map((c): SeedCopy => ({ ...c, retired: true })), QUESTION_COPY);
+] as SeedCopy[]).map((c): SeedCopy => (RETIRED_KEYS.has(c.key) ? { ...c, retired: true } : c)).concat(NOLAN_COPY.map((c): SeedCopy => ({ ...c, retired: true })), HORMOZI_COPY.map((c): SeedCopy => ({ ...c, retired: true })), QUESTION_COPY, ONLINE_COPY);
 
 export function renderTemplate(t: string, vars: Partial<Record<(typeof PLACEHOLDERS)[number], string>>): string {
   return t.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? (vars[k as keyof typeof vars] ?? "") : m));
@@ -312,6 +327,7 @@ export const COPY_STYLE_GUIDE = [
   "Follow-ups: 1-3 short lines, exactly one {link}, friendly, zero guilt.",
   // Growth Autopilot (done for you) paused for new buyers 1 Dec 2026 (AUTOPILOT_ON_SALE false).
   ...(AUTOPILOT_ON_SALE ? [] : ["Never offer to run, launch or manage their ads for them, and never pitch a done-for-you plan: the owner posts the ads themselves."]),
+  "Online variants (audience online) write to people who sell online (stores, coaches, course creators, authors, creators): never use {city}, never promise sales.",
   "Agency variants (audience agency) pitch speed across all their clients and the Agency plan, never claim we work with other agencies.",
   "Placeholders allowed: {business} (clean short name), {city}, {niche} (plural trade), {headline} (the gift ad's headline), {link}.",
 ].join(" ");

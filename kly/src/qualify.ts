@@ -60,10 +60,19 @@ const AGENCY_SYSTEM = [
   "score = 0-100 likelihood they'd pay to make client ads faster: higher when they list paid social / Meta ads / ad creative / content for small businesses. Be strict; judge only from the text.",
 ].join(" ");
 
-export async function qualifyLead(provider: AIProvider, lead: { name: string; website: string; niche: string; city: string; homeText: string; audience?: "local" | "agency" }, signal?: AbortSignal): Promise<{ score: number; qualification: Qualification; costMicros: number }> {
+const ONLINE_SYSTEM = [
+  "You screen people who sell online for a free Facebook/Instagram ad offer from Komendly, a paid ad-creative tool: independent online stores (Shopify, print on demand, handmade, DTC brands), coaches, course creators, authors and creators with digital products.",
+  "Map your answer onto these fields: isLocalSmb = an independent small or mid-size seller or solo creator with its own website (not a big national brand, a retail chain, a marketplace like Amazon/Etsy/AliExpress/Temu, a publisher house or a public company);",
+  "sellsToConsumers = sells products, coaching, courses, books or digital products to buyers directly from the site; chainOrFranchise = a franchise, a retail chain or a large brand with a marketing team;",
+  "excludedType = none for a real seller, else government/nonprofit/directory/agency/other (MLM recruiting, adult, gambling, crypto/trading signals, get-rich-quick, supplements making medical claims = other);",
+  "benefitsFromSocialAds = their offer could be sold with Facebook/Instagram ads. isLegal = true only for a law firm, lawyer, attorney, legal services business, notary or paralegal.",
+  "score = 0-100 likelihood they'd pay for ad creative: higher for an active store or offer with clear products/prices, checkout, booking or enroll buttons, launches or promos; lower for dormant sites, link-in-bio pages or giant brands. Be strict; judge only from the text.",
+].join(" ");
+
+export async function qualifyLead(provider: AIProvider, lead: { name: string; website: string; niche: string; city: string; homeText: string; audience?: "local" | "agency" | "online" }, signal?: AbortSignal): Promise<{ score: number; qualification: Qualification; costMicros: number }> {
   const { out, costMicros } = await ask(provider, QualificationSchema, {
-    system: lead.audience === "agency" ? AGENCY_SYSTEM : SYSTEM,
-    prompt: `Business: ${lead.name}\nWebsite: ${lead.website}\nSearched as: ${lead.niche} in ${lead.city}\nHomepage text:\n${lead.homeText.slice(0, 2500) || "(empty)"}`,
+    system: lead.audience === "agency" ? AGENCY_SYSTEM : lead.audience === "online" ? ONLINE_SYSTEM : SYSTEM,
+    prompt: `Business: ${lead.name}\nWebsite: ${lead.website}\nSearched as: ${lead.audience === "online" ? `${lead.niche} (sells online, any US location)` : `${lead.niche} in ${lead.city}`}\nHomepage text:\n${lead.homeText.slice(0, 2500) || "(empty)"}`,
     reasoning: "low",
     signal,
   });
