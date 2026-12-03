@@ -12,7 +12,7 @@ import { loadRunView } from "@/lib/ads/run-view";
 import { canServeAsset } from "@/lib/ads/bonus-access";
 import { isBonusUnlocked } from "@/lib/ads/bonus-unlock";
 import { downloadNeedsVerifiedEmail } from "@/lib/ads/download-gate";
-import { STUDIO_UPLOAD_LIMITS } from "@/lib/studio/contracts";
+import { STUDIO_UPLOAD_LIMITS, renderAttachments } from "@/lib/studio/contracts";
 import { requireStudioSession, studioAccess, workspaceOwnsKey } from "@/lib/studio/server";
 import { POST as createSessionRoute, GET as listSessionsRoute } from "@/app/api/studio/sessions/route";
 import { POST as sendMessageRoute } from "@/app/api/studio/sessions/[id]/messages/route";
@@ -178,9 +178,11 @@ async function turnResult(info: McpRequestInfo, sessionId: string, assistantMess
   const msg = assistantMessageId
     ? await prisma.studioMessage.findFirst({ where: { id: assistantMessageId, sessionId } })
     : await prisma.studioMessage.findFirst({ where: { sessionId, role: "assistant" }, orderBy: { createdAt: "desc" } });
-  const render = msg
-    ? await prisma.studioRender.findFirst({ where: { sessionId, messageId: msg.id }, orderBy: { version: "desc" } })
-    : null;
+  // A turn can deliver several videos (an A/B test in two ratios): return all of them, labelled, newest version first.
+  const turnRenders = msg ? await prisma.studioRender.findMany({ where: { sessionId, messageId: msg.id }, orderBy: { version: "desc" } }) : [];
+  const render = turnRenders[0] ?? null;
+  const labels = new Map(renderAttachments(msg?.attachments).map((a) => [a.renderId, a.label]));
+  const labelled = async (r: RenderRow & { id: string }) => ({ ...(labels.get(r.id) ? { label: labels.get(r.id) } : {}), ...(await renderOut(r)) });
   const working = session.status === "queued" || session.status === "working";
   const linkFailed = msg?.error === "link_failed";
   const data: Structured = {
@@ -190,7 +192,8 @@ async function turnResult(info: McpRequestInfo, sessionId: string, assistantMess
     ...(msg?.error
       ? { error: linkFailed ? LINK_FAILED_HINT : "Ozzy hit a problem with this one. Send the message again (studio_send_message), or rephrase it." }
       : {}),
-    ...(render ? { video: await renderOut(render) } : {}),
+    ...(render ? { video: await labelled(render) } : {}),
+    ...(turnRenders.length > 1 ? { videos: await Promise.all([...turnRenders].sort((a, b) => a.version - b.version).map(labelled)) } : {}),
     view_url: viewUrl(info, `/studio/${session.id}`),
   };
   const turnStart = (await prisma.studioMessage.findFirst({ where: { sessionId, role: "user" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }))?.createdAt ?? session.lastActivityAt;
@@ -201,6 +204,8 @@ async function turnResult(info: McpRequestInfo, sessionId: string, assistantMess
       ? linkFailed
         ? `Ozzy couldn't download that link. ${LINK_FAILED_HINT}`
         : "Ozzy couldn't finish this one."
+      : turnRenders.length > 1
+      ? `Ozzy made ${turnRenders.length} videos (${turnRenders.map((r) => labels.get(r.id) ?? `${r.seconds.toFixed(0)}s ${r.ratio}`).reverse().join(", ")}); every one is in "videos". The links work for 7 days; for ad copy to go with them, call studio_ad_copy or campaign_kit.`
       : render
       ? `Ozzy made a ${render.seconds.toFixed(0)}s ${render.ratio} video. The link works for 7 days; for ad copy to go with it, call studio_ad_copy or campaign_kit.`
       : session.status === "awaiting_user"
@@ -457,32 +462,39 @@ async function campaignKit(info: McpRequestInfo, runId: string | undefined, sess
   }
   for (const sessionId of sessionIds) {
     const { session } = await requireStudioSession(sessionId);
-    const render = await prisma.studioRender.findFirst({ where: { sessionId }, orderBy: { version: "desc" } });
-    if (!render) {
+    const latest = await prisma.studioRender.findFirst({ where: { sessionId }, orderBy: { version: "desc" } });
+    if (!latest) {
       const working = session.status === "queued" || session.status === "working";
       (working ? pending : skipped).push({ session_id: sessionId, ...(working ? { status: "working", note: "Video not ready yet: call studio_get_session, then campaign_kit again." } : { reason: "no video in this chat" }) });
       continue;
     }
-    const video = await renderOut(render);
+    // The newest turn can deliver several videos (an A/B test in two ratios): hand over all of them, labelled.
+    const renders = latest.messageId ? await prisma.studioRender.findMany({ where: { sessionId, messageId: latest.messageId }, orderBy: { version: "asc" } }) : [latest];
+    const msg = latest.messageId ? await prisma.studioMessage.findUnique({ where: { id: latest.messageId }, select: { attachments: true } }) : null;
+    const labels = new Map(renderAttachments(msg?.attachments).map((x) => [x.renderId, x.label]));
     const copy = await studioCopy(sessionId);
-    items.push({
-      creative_id: render.id,
-      source: "studio",
-      session_id: sessionId,
-      type: "video",
-      url: video.url,
-      thumbnail_url: video.poster_url,
-      filename: video.filename,
-      mime: video.mime,
-      width: video.width,
-      height: video.height,
-      ratio: video.ratio,
-      duration_seconds: video.seconds,
-      placements: video.placements,
-      ...(render.watermarked ? { watermarked: true } : {}),
-      copy: { headline: copy.headline, primary_text: copy.primary_text, cta: copy.cta, cta_type: copy.cta_type, copy_source: "suggested" },
-      landing_url: copy.landing_url,
-    });
+    for (const render of renders) {
+      const video = await renderOut(render);
+      items.push({
+        creative_id: render.id,
+        source: "studio",
+        session_id: sessionId,
+        type: "video",
+        ...(labels.get(render.id) ? { label: labels.get(render.id) } : {}),
+        url: video.url,
+        thumbnail_url: video.poster_url,
+        filename: video.filename,
+        mime: video.mime,
+        width: video.width,
+        height: video.height,
+        ratio: video.ratio,
+        duration_seconds: video.seconds,
+        placements: video.placements,
+        ...(render.watermarked ? { watermarked: true } : {}),
+        copy: { headline: copy.headline, primary_text: copy.primary_text, cta: copy.cta, cta_type: copy.cta_type, copy_source: "suggested" },
+        landing_url: copy.landing_url,
+      });
+    }
   }
   const data: Structured = {
     items,
@@ -631,8 +643,11 @@ export function buildOzzyServer(info: McpRequestInfo): McpServer {
         if (wait ?? true) await waitForSession(session_id, Date.now() + GET_WAIT_MS);
         const base = await turnResult(info, session_id, null);
         const renders = await prisma.studioRender.findMany({ where: { sessionId: session_id }, orderBy: { version: "asc" } });
-        const data: Structured = { ...base.structuredContent, renders: await Promise.all(renders.map(renderOut)) };
+        const labelRows = await prisma.studioMessage.findMany({ where: { sessionId: session_id, role: "assistant" }, select: { attachments: true } });
+        const labels = new Map(labelRows.flatMap((m) => renderAttachments(m.attachments)).map((a) => [a.renderId, a.label]));
+        const data: Structured = { ...base.structuredContent, renders: await Promise.all(renders.map(async (r) => ({ ...(labels.get(r.id) ? { label: labels.get(r.id) } : {}), ...(await renderOut(r)) }))) };
         delete data.video;
+        delete data.videos;
         if (renders.length && data.status !== "working") data.suggested_ad_copy = await studioCopy(session_id);
         return ok(base.content[0]?.text.split("\n\n")[0] ?? "", data);
       }),

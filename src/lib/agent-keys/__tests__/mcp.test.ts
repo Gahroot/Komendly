@@ -110,4 +110,25 @@ describe("hosted MCP server", () => {
 
     expect((await call("campaign_kit", {})).isError).toBe(true);
   });
+
+  it("a turn that delivered several videos returns every one, labelled (studio_get_session and campaign_kit)", async () => {
+    const session = await prisma.studioSession.create({ data: { workspaceId, userId, title: "A/B test", status: "idle" } });
+    await prisma.studioMessage.create({ data: { sessionId: session.id, role: "user", content: "Make an A and B version for https://cal.com in 9:16 and 16:9", status: "done" } });
+    const mk = (version: number, ratio: string, width: number, height: number, messageId: string) =>
+      prisma.studioRender.create({ data: { sessionId: session.id, workspaceId, messageId, version, key: `studio/${workspaceId}/${session.id}/v${version}.mp4`, ratio, seconds: 17.1, width, height } });
+    const reply = await prisma.studioMessage.create({ data: { sessionId: session.id, role: "assistant", content: "Here are both.", status: "done" } });
+    const r1 = await mk(1, "9:16", 1080, 1920, reply.id);
+    const r2 = await mk(2, "16:9", 1920, 1080, reply.id);
+    await prisma.studioMessage.update({ where: { id: reply.id }, data: { attachments: [{ renderId: r1.id, label: "A - 9:16" }, { renderId: r2.id, label: "A - 16:9" }] } });
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const res = await handleMcp(rpc({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name, arguments: args } }), null);
+      return ((await res.json()) as { result: { isError?: boolean; structuredContent: Record<string, unknown> } }).result;
+    };
+    const got = await call("studio_get_session", { session_id: session.id, wait: false });
+    const renders = got.structuredContent.renders as { label?: string; ratio: string }[];
+    expect(renders.map((r) => [r.label, r.ratio])).toEqual([["A - 9:16", "9:16"], ["A - 16:9", "16:9"]]);
+    const kit = await call("campaign_kit", { session_ids: [session.id] });
+    const items = kit.structuredContent.items as { label?: string; ratio: string }[];
+    expect(items.map((i) => [i.label, i.ratio])).toEqual([["A - 9:16", "9:16"], ["A - 16:9", "16:9"]]);
+  });
 });
