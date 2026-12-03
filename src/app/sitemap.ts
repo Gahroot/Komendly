@@ -40,6 +40,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/remix`, changeFrequency: 'weekly', priority: 0.8 },
     { url: `${SITE_URL}/free-ads`, changeFrequency: 'monthly', priority: 0.9 },
     { url: `${SITE_URL}/free-ads/roofers`, changeFrequency: 'monthly', priority: 0.8 },
+    { url: `${SITE_URL}/free-ads/online`, changeFrequency: 'monthly', priority: 0.8 },
     ...GENERATED_TRADE_SLUGS.map((t) => ({ url: `${SITE_URL}/free-ads/${t}`, changeFrequency: 'monthly' as const, priority: 0.8 })),
     { url: `${SITE_URL}/partners`, changeFrequency: 'monthly', priority: 0.6 },
     { url: `${SITE_URL}/examples`, changeFrequency: 'weekly', priority: 0.8 },
