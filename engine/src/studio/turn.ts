@@ -342,6 +342,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // Photo-led business promo: the designed carrier (kit/starters/service-promo.html) instead of a concept that frames small photos.
     const promoStarter = !editTurn && !testimonial && promoStarterMode() && isPromoStarterTurn(requestText, { photos: photos.length, uploads: attached.length, remix: attached.some((x) => x.reference), launch: await access(join(project, "launch.md")).then(() => true, () => false) });
     if (promoStarter) {
+      // The request is complete as given: the generic "you may ask one question" rule would only make it stop and ask.
+      const md = await readFile(join(project, "studio.md"), "utf8");
+      await writeFile(join(project, "studio.md"), md.replace(/^- Questions: if the request is clear enough[^\n]*$/m, "- Questions: none this turn. The request is complete: decide everything yourself and build (a question card ends the turn with no video)."));
       await appendFile(join(project, "studio.md"), promoBrief());
       log("info", "studio promo starter turn", { sessionId, photos: photos.length });
     }
