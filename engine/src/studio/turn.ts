@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 // child process (run-studio-agent.mjs) -> stream friendly StudioEvent rows -> deliver the newest MP4 the agent
 // rendered (watermark + length cap by the engine) -> charge in one transaction -> persist the session.
 import { spawn } from "node:child_process";
-import { dropMissingAudio, isMissingAudioError } from "./missing-audio";
+import { dropMissingAudio, isMissingAudioError, repairAudioAutomation } from "./missing-audio";
 import { access, appendFile, copyFile, mkdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, delimiter, dirname, extname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
@@ -700,6 +700,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       const out = join(workDir, "engine-render.mp4");
       const prog = progressThrottle(ev.write, label, Date.now);
       prog.emit({ pct: 0, stage: "start" }, true);
+      const fixedLanes = await repairAudioAutomation(comp).catch(() => 0);
+      if (fixedLanes) log("warn", "studio render: repaired audio volume lanes", { sessionId, fixed: fixedLanes });
       const fixedUrls = await fixCompositionScripts(comp).catch(() => 0);
       if (fixedUrls) log("warn", "studio render: repaired library URLs", { sessionId, fixed: fixedUrls });
       // Retries with backoff (longer when the box is out of threads/Chrome slots); later tries use one Chrome worker.
@@ -708,7 +710,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         { signal: turnAbort.signal, onRetry: (attempt, r) => log("warn", "studio render retry", { sessionId, attempt, overload: isRenderOverload(r), error: (r.stderr || r.stdout).slice(-300) }) },
       );
       // A dangling music/audio reference blocks the whole render: drop it and render once more.
-      if (rr.code !== 0 && !turnAbort.signal.aborted && isMissingAudioError(rr.stderr || rr.stdout) && (await dropMissingAudio(comp)) > 0) {
+      if (rr.code !== 0 && !turnAbort.signal.aborted && isMissingAudioError(rr.stderr || rr.stdout) && ((await dropMissingAudio(comp)) + (await repairAudioAutomation(comp))) > 0) {
         log("warn", "studio render: dropped missing audio, rendering again", {});
         rr = await renderComposition(comp, out, { fps: 30, signal: turnAbort.signal, timeoutMs: 10 * 60_000, onProgress: (p) => prog.emit(p, p.pct === 0) });
       }
