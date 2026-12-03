@@ -1,0 +1,36 @@
+// Ozzy Studio: a promo for a photo-rich business is built from the designed carrier kit/starters/service-promo.html
+// (full-bleed hook with a letter-built hero word, photo tiles with a word swap, split counter, checklist card, map pin, iris
+// into the end card), not from a concept that frames small photos in panels. Like the testimonial path, no concept or brand
+// world is written for these turns: the brand's colours, fonts, photos and logo go into the carrier and the agent remixes it.
+import { DESIGN_STANDARD, MOTION_STANDARD } from "./look-rules";
+
+const PROMO_WORDS = /\b(promo|promotional|ad|ads|advert|advertisement|commercial|video|reel|spot|teaser)\b/i;
+// Software, apps, shops and launches have their own recipes: the carrier is for businesses shown by their photos.
+const NOT_PHOTO_LED = /\b(app|apps|software|saas|platform|dashboard|api|plugin|extension|shopify|e-?commerce|online store|product launch|launch video|download|sign ?up|waitlist)\b/i;
+
+export function promoStarterMode(env: Record<string, string | undefined> = process.env): boolean {
+  const v = (env.STUDIO_PROMO ?? "").toLowerCase();
+  return v === "starter" || v === "1" || v === "on";
+}
+
+/** Pure: is this turn a photo-led business promo (their real photos are the material, no clip or reference ad attached)? */
+export function isPromoStarterTurn(text: string, o: { photos: number; uploads: number; remix: boolean; launch: boolean }): boolean {
+  if (o.remix || o.launch || o.uploads > 0) return false;
+  if (o.photos < 4) return false;
+  return PROMO_WORDS.test(text) && !NOT_PHOTO_LED.test(text);
+}
+
+export function promoBrief(): string {
+  return [
+    "",
+    "## This is a photo-led promo: build it from the designed carrier kit/starters/service-promo.html",
+    "- Their real photos are the material. Do NOT frame small photos in panels or cards with a centred caption (that reads as a slideshow, the one thing the owner hates). The carrier fills the whole 9:16 frame: a full-bleed hook with a fast push-in and a huge letter-built hero word, photo tiles that slide in while a hero word swaps, a split counter, a checklist card over a photo, a map pin with area chips, an iris into the end card. Every scene has a designed transition and a beat every ~0.8 s.",
+    "- Setup: `mkdir -p promo/assets promo/kit && cp kit/starters/service-promo.html promo/index.html && cp -r kit/fonts promo/kit/`. Copy the photos you choose from ./brand/photos into promo/assets (look at them and ./brand/photos/manifest.json: the sharpest and most striking for the hook and checklist, a different photo in every scene, focus \"x% y%\" on the subject) and their logo (the version that reads on the end card) as assets/logo.png. Music: `node kit/bin/music.mjs search <mood and business words> --seconds 15` then `use <id> promo/assets` and point the <audio> at it.",
+    "- Fill the DATA block and :root: their real name, services, offer and call to action; colours and fonts from ./brand (the brand's own palette only; keep the carrier's structure, not its sample colours). Use only facts that are in their brand profile or website (a rating, review count, years or service areas only if real): drop the counter or map scene when you have no real numbers or places, never invent one. Remix freely: reorder, repeat or drop scenes, change each scene's \"in\" transition, add your own shapes, wipes and type moves, lift one builder into a design of your own. The bar is a professional motion designer's edit, not a template filled in.",
+    "- Look before you finish: contact sheet of the whole video next to kit/exemplars/promo-9x16.jpg; fix anything that is smaller, flatter or slower than the exemplar, any empty band, any text near an edge.",
+    "- Sound: a real library track, effects only as soft whooshes on the biggest transitions and one impact on the hero or logo (the studio drops tonal blips anyway).",
+    `Motion standard:\n${MOTION_STANDARD.join("\n")}`,
+    `Design standard:\n${DESIGN_STANDARD.join("\n")}`,
+    "",
+  ].join("\n");
+}

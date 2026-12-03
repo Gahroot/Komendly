@@ -22,7 +22,8 @@ export interface Specialist {
   brief: string;
 }
 
-const KIT = "Resources in the project: ./studio.md (studio rules, delivery, tools), ./kit/exemplars (the quality bar: compare your contact sheet with the matching one), ./kit/moves/moves.md (proven moves 1-15), ./kit/starters/service-promo.html (a designed carrier for a photo-led local-business promo: lift its builders or start from it), ./kit/punch.js, ./brand (their real logo, photos, colours, fonts).";
+const STARTER = "When ./studio.md has the section \"This is a photo-led promo\", the crew builds on the designed carrier kit/starters/service-promo.html (set up as that section says): the director's beats map onto its scene builders (hook, tiles, counter, checklist, map, end) and any scenes the director adds; the graphic designer fills and extends it with their real photos, logo and brand colours/fonts; the motion, type and sound designers then make it better, never flatter, smaller or slower than it is.";
+const KIT = `${STARTER} Resources in the project: ./studio.md (studio rules, delivery, tools), ./kit/exemplars (the quality bar: compare your contact sheet with the matching one), ./kit/moves/moves.md (proven moves 1-15), ./kit/starters/service-promo.html (a designed carrier for a photo-led local-business promo: lift its builders or start from it), ./kit/punch.js, ./brand (their real logo, photos, colours, fonts).`;
 
 export const SPECIALISTS: Specialist[] = [
   {

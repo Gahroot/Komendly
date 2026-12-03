@@ -23,6 +23,7 @@ import { PermanentJobError, type JobContext, type JobHandler } from "../jobs/con
 import { errMsg, log } from "../log";
 import { agentUsage } from "../modules/ezmotion/agent";
 import { SPECIALISTS, pipelineMode, playbookNote, specialistPrompt } from "./specialists";
+import { isPromoStarterTurn, promoBrief, promoStarterMode } from "./promo";
 // @ts-expect-error plain .mjs helper shared with the agent child process
 import { flashSafe } from "../modules/ezmotion/agent/pixel-qa.mjs";
 import { isRenderOverload, renderWithRetries } from "./render-retry";
@@ -334,13 +335,19 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     const testimonial = !editTurn && process.env.STUDIO_TESTIMONIAL !== "0" && isTestimonialTurn(requestText, clipInfo)
       ? { variants: requestedVariants(requestText), ratios: requestedRatios(requestText) }
       : null;
+    // Photo-led business promo: the designed carrier (kit/starters/service-promo.html) instead of a concept that frames small photos.
+    const promoStarter = !editTurn && !testimonial && promoStarterMode() && isPromoStarterTurn(requestText, { photos: photos.length, uploads: attached.length, remix: attached.some((x) => x.reference), launch: await access(join(project, "launch.md")).then(() => true, () => false) });
+    if (promoStarter) {
+      await appendFile(join(project, "studio.md"), promoBrief());
+      log("info", "studio promo starter turn", { sessionId, photos: photos.length });
+    }
     if (testimonial) {
       await appendFile(join(project, "studio.md"), testimonialBrief(testimonial));
       log("info", "studio testimonial turn", { sessionId, ...testimonial });
     }
     // Brand world: the director designs this brand's world, type and components once (cached per brand version).
     let world: string | null = null;
-    if (!editTurn && !testimonial && bp && brand && process.env.STUDIO_CONCEPT !== "0") {
+    if (!editTurn && !testimonial && !promoStarter && bp && brand && process.env.STUDIO_CONCEPT !== "0") {
       tm.phase("world");
       mapper.setPhase("thinking", "Designing your brand's look");
       const imgs = [
@@ -359,7 +366,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     let concept: string | null = null;
     // The brand palette the concept and the finished composition are held to (empty: no brand, or the user named colours).
     const palette = videoPalette(brand?.colors.map((c) => c.hex) ?? [], convo.join("\n") || userMsg.content);
-    if (!editTurn && !testimonial && process.env.STUDIO_CONCEPT !== "0") {
+    if (!editTurn && !testimonial && !promoStarter && process.env.STUDIO_CONCEPT !== "0") {
       tm.phase("concept");
       mapper.setPhase("thinking", "Planning the look");
       concept = await writeConcept(ctx.provider, { userText: convo.length > 1 ? convo.map((c, i) => (i === 0 ? c : `Then the user added: ${c}`)).join("\n\n") : userMsg.content, brand, uploads: briefUploads, launch: Boolean(parsed.data.launch), missingBrandSite: brandPick.missingHost, ...(world ? { world } : {}) }, ctx.usage, turnAbort.signal).catch((e) => { log("warn", "studio concept failed", { error: errMsg(e) }); return null; });
@@ -567,7 +574,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // Revisions get it too (STUDIO_EDIT_TASTE=0 off): did the requested change land, is anything broken. They rework only for that.
     const editReview = editTurn && process.env.STUDIO_EDIT_TASTE !== "0";
     if (editReview) concept = await readFile(join(project, "concept.md"), "utf8").catch(() => null);
-    if ((concept || editReview || testimonial) && result.ok && !outOfTime && !result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile && process.env.STUDIO_TASTE !== "0") {
+    if ((concept || editReview || testimonial || promoStarter) && result.ok && !outOfTime && !result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile && process.env.STUDIO_TASTE !== "0") {
       tm.phase("taste");
       // Director loop: review -> rework, up to STUDIO_TASTE_ROUNDS times for a new video (revisions: once), keeping
       // whichever version the director scored best. STUDIO_TASTE_BAR is the score that ends the loop (default 7).
