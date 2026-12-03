@@ -4,6 +4,7 @@
 // Pure TS + a loose db surface (engine image copies src/lib/exec/). Spec: docs/exec/first-10-customers/prd.md.
 import { isInternalAccount } from "../revenue/economics";
 import { asObj, type ExecDb } from "./types";
+import { fullyRefundedWorkspaces } from "./refunded-payers";
 
 export const FIRST10_TARGET = 10;
 export const FIRST10_EXCLUSION_EVENT = "first10_exclusion"; // owner-written: { workspaceId?, email?, reason }
@@ -64,12 +65,14 @@ export async function loadFirst10Progress(db: ExecDb): Promise<First10Progress> 
   const soft = async <T,>(f: () => Promise<T>, d: T): Promise<T> => { try { return await f(); } catch { return d; } };
   const payments = await soft<any[]>(() => db.adsEvent.findMany({ where: { name: { in: PAY }, workspaceId: { not: null } }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, workspaceId: true, props: true, createdAt: true }, take: 5000 }), []);
   const ids = [...new Set(payments.map((p) => p.workspaceId as string))];
-  const [ws, refunds, excl, signups, runs] = await Promise.all([
+  const [ws, refunds, excl, signups, runs, refundRows] = await Promise.all([
     soft<any[]>(() => db.adsWorkspace.findMany({ where: { id: { in: ids } }, select: { id: true, ownerId: true } }), []),
     soft<any[]>(() => db.adsEvent.findMany({ where: { name: { in: ["refunded", "refund", "charge_refunded"] }, workspaceId: { in: ids } }, select: { workspaceId: true } }), []),
     soft<any[]>(() => db.adsEvent.findMany({ where: { name: FIRST10_EXCLUSION_EVENT }, select: { props: true } }), []),
     soft<any[]>(() => db.adsEvent.findMany({ where: { name: "signed_up", workspaceId: { in: ids } }, select: { workspaceId: true, props: true } }), []),
     soft<any[]>(() => db.adRun.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, costMicros: true } }), []),
+    // Real refunds are AdsRefund rows (self-serve button + Stripe dashboard), not an event named "refunded".
+    soft<any[]>(() => db.adsRefund.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, amountCents: true } }), []),
   ]);
   const users = await soft<any[]>(() => db.user.findMany({ where: { id: { in: [...new Set(ws.map((w) => w.ownerId as string))] } }, select: { id: true, email: true } }), []);
   const email = new Map<string, string>(users.map((u) => [u.id, u.email]));
@@ -78,7 +81,9 @@ export async function loadFirst10Progress(db: ExecDb): Promise<First10Progress> 
   const gen: Record<string, number> = {}; for (const r of runs) gen[r.workspaceId] = (gen[r.workspaceId] ?? 0) + Number(r.costMicros ?? 0) / 10_000;
   const exWs = new Set<string>(), exEmail = new Set<string>();
   for (const e of excl) { const p = asObj(e.props); if (typeof p.workspaceId === "string") exWs.add(p.workspaceId); if (typeof p.email === "string") exEmail.add(p.email.toLowerCase()); }
-  return decideFirst10({ payments, owners, refundedWorkspaces: new Set(refunds.map((r) => r.workspaceId as string)), ownerExcluded: { workspaceIds: exWs, emails: exEmail }, sourceOf: (w) => touch.get(w) ?? "unknown", generationCents: gen });
+  const firstPaid = new Map<string, number>();
+  for (const p of payments) { const w = p.workspaceId as string; if (!firstPaid.has(w)) firstPaid.set(w, Number(asObj(p.props).amountCents ?? asObj(p.props).amount ?? 0)); }
+  return decideFirst10({ payments, owners, refundedWorkspaces: new Set([...refunds.map((r) => r.workspaceId as string), ...fullyRefundedWorkspaces(firstPaid, refundRows)]), ownerExcluded: { workspaceIds: exWs, emails: exEmail }, sourceOf: (w) => touch.get(w) ?? "unknown", generationCents: gen });
 }
 
 export const first10Line = (p: First10Progress): string => `First 10 independent paying customers: ${p.verified}/${p.target} verified${p.excluded.length ? ` (${p.excluded.length} excluded)` : ""}.`;

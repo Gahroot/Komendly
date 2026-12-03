@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { loadInternalIds } from "@/lib/internal-accounts";
 import { parseFirstTouch, serializeFirstTouch, type FirstTouch } from "@/lib/analytics/first-touch";
+import { fullyRefundedWorkspaces } from "@/lib/exec/refunded-payers";
 import { loadStoppedOrDry } from "@/lib/ops/system-modes";
 import { buildScoreboard, channelsProducing, checkpointRows, lastWeeks, newPayments, scoreChannel, type ScoreChannel, type ScoreSignup } from "./scoreboard";
 
@@ -44,7 +45,15 @@ export async function loadScoreboard(weeksShown = 10, now: Date = new Date()) {
       select: { workspaceId: true, signedUpAt: true },
     }),
   ]);
-  const payments = newPayments(payEvents.flatMap((e) => (e.workspaceId ? [{ ...e, workspaceId: e.workspaceId }] : [])));
+  const allPayments = newPayments(payEvents.flatMap((e) => (e.workspaceId ? [{ ...e, workspaceId: e.workspaceId }] : [])));
+  // Money handed back is not a customer: drop workspaces whose first payment was refunded (AdsRefund).
+  const refunds = allPayments.length
+    ? await prisma.adsRefund.findMany({ where: { workspaceId: { in: [...new Set(allPayments.map((p) => p.workspaceId))] } }, select: { workspaceId: true, amountCents: true } })
+    : [];
+  const firstPaid = new Map<string, number>();
+  for (const p of allPayments) if (!firstPaid.has(p.workspaceId)) firstPaid.set(p.workspaceId, p.amountCents);
+  const refunded = fullyRefundedWorkspaces(firstPaid, refunds);
+  const payments = allPayments.filter((p) => !refunded.has(p.workspaceId));
   const payers = [...new Set(payments.map((p) => p.workspaceId))];
   // DB links for sign-ups and for payers we never saw sign up (else they fall to "direct").
   const ids = [...new Set([...firstByWs.keys(), ...payers])];

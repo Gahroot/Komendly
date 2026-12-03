@@ -7,6 +7,7 @@ const INTERNAL_PATTERNS: readonly RegExp[] = [
   /@resend\.dev$/i,
   /@(example|tester)\.(com|org|net)$/i,
   /\.test$/i,
+  /^apprevtest\d*@shopify\.com$/i, // Shopify's app reviewer logins (not customers)
 ];
 const INTERNAL_EXACT = ["test@gmail.com", "ngrout71@gmail.com", "hello+funnel-test@getkomendly.com"];
 
