@@ -22,7 +22,7 @@ const geistMono = Geist_Mono({
 const siteConfig = {
   name: "Komendly",
   tagline: "Your website in. Ready-to-run ads out.",
-  description: "Paste your website and Ozzy, Komendly's AI ad wizard, builds on-brand, export-ready ads for every stage of awareness. 10 free ads, no card required.",
+  description: "Paste your store or website and Ozzy, Komendly's AI ad wizard, builds on-brand, export-ready ads for every stage of awareness. 10 free ads, no card required.",
   url: "https://www.komendly.com",
   twitterHandle: "@komendly",
 };
@@ -44,6 +44,8 @@ export const metadata: Metadata = {
     "on-brand ads",
     "animated ads",
     "ad creative for small business",
+    "ads for online stores",
+    "Shopify ad generator",
     "awareness stage ads",
   ],
   authors: [{ name: siteConfig.name, url: siteConfig.url }],

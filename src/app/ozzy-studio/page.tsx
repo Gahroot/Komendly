@@ -105,7 +105,7 @@ export default function OzzyStudioPage() {
 
           <section id="examples" className="mx-auto max-w-6xl px-4 py-16 sm:px-6" aria-labelledby="examples-title">
             <h2 id="examples-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Made with Ozzy’s motion engine</h2>
-            <p className="mt-3 max-w-2xl text-muted-foreground">Real 9:16 hype ads for local businesses, Komendly and Ozzy Studio. The engine behind Ozzy Studio rendered each one. Each started from a website and the prompt “make hype video ads that are super fast cuts and energetic”.</p>
+            <p className="mt-3 max-w-2xl text-muted-foreground">Real 9:16 hype ads for businesses, Komendly and Ozzy Studio. The engine behind Ozzy Studio rendered each one. Each started from a website and the prompt “make hype video ads that are super fast cuts and energetic”.</p>
             <ul className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-5">
               {STUDIO_EXAMPLES.map((v) => (
                 <li key={v.id} className="space-y-2">

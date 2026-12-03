@@ -61,7 +61,7 @@ export const DIY_INCLUDES = "fresh ads from your website every week and a coach 
 /** Ad spend, always stated next to the offer. */
 export const AD_SPEND_LINE = "You pay your ad spend directly to Meta, not through Komendly. It stays inside the monthly limit you set.";
 /** No-guarantee line, always stated next to the offer. */
-export const NO_GUARANTEE_LINE = "We can't promise a number of leads or sales. That depends on your offer, area and market.";
+export const NO_GUARANTEE_LINE = "We can't promise a number of leads or sales. That depends on your products, offer and market.";
 /** How the Ad Department first-month price really works (the launch coupon, only inside the window after the free ads). */
 export const LAUNCH_PRICE_NOTE = `${PUBLIC_OFFER.diyFirstMonth} first month: start within ${PUBLIC_OFFER.launchWindowHours} hours of getting your free ads.`;
 

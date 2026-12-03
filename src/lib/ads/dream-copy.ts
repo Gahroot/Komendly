@@ -25,10 +25,11 @@ export const DFY_OBJECTION_STACK: readonly { worry: string; answer: string }[] =
 ];
 
 // ---- Do it yourself (Ozzy Ad Department). The owner posts the ads; we never launch or run them. ----
-export const DIY_HEADLINE = "Local businesses: fresh Facebook and Instagram ads from your own website, every week";
+// Market (founder, 3 Dec 2026): online stores, ideally ones already running Facebook/Instagram ads. Not local trades.
+export const DIY_HEADLINE = "Online stores: fresh Facebook and Instagram ads from your own store, every week";
 export const DIY_HEADLINE_EM = "fresh Facebook and Instagram ads";
-export const DIY_SUB = "For roofers, plumbers, HVAC pros, cleaners and other local businesses. Ozzy makes new ads and a short video from your website every week. A coach tells you what's working. You post them yourself.";
-export const DIY_PROCESS = "How it works: Ozzy reads your website. He makes ads with your own logo, colors and services. Every Monday you get fresh ones and a short video. You post them on Facebook and Instagram.";
+export const DIY_SUB = "For Shopify stores and other online shops. Ozzy makes new ads and a short video from your store every week. A coach tells you what's working. You post them yourself.";
+export const DIY_PROCESS = "How it works: Ozzy reads your store. He makes ads with your own logo, colors and products. Every Monday you get fresh ones and a short video. You post them on Facebook and Instagram.";
 export const DIY_OBJECTION_STACK: readonly { worry: string; answer: string }[] = [
   { worry: "Worried the ads will look generic?", answer: `Ozzy makes every ad from your own website, logo and colors. You see ${PUBLIC_OFFER.freeAds} of them free before you pay.` },
   { worry: "Worried it'll go stale?", answer: "Fresh ads and a short video land every Monday. You always have something new to post." },

@@ -22,7 +22,7 @@ import { AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
 // Buyers are mostly owners aged 35-64 on phones in the Facebook app: big type, real proof up top, one field.
 export const metadata: Metadata = {
   title: `Free Ad Pack: ${FREE_TRIAL_ADS} ready-to-run ads from your website`,
-  description: `Paste your website. Get ${FREE_TRIAL_ADS} ready-to-run ads free. No card. No designer. No prompts.`,
+  description: `Paste your store link. Get ${FREE_TRIAL_ADS} ready-to-run ads free. No card. No designer. No prompts.`,
   alternates: { canonical: "/free-ads" },
   openGraph: { title: "Free Ad Pack: ads from your website", description: `A pack of ready-to-run ads from your website. ${FREE_TRIAL_ADS} are free, no card.`, url: "/free-ads" },
 };
@@ -67,7 +67,7 @@ const FAQ = [
 // The headline experiment (free_ads_headline_effort) runs only with the done-for-you copy.
 const HERO = AUTOPILOT_SELLING
   ? { headline: `Customers asking for quotes, without you running Facebook ads. First, see ${FREE_TRIAL_ADS} free ads.`, sub: "For local businesses. Paste your website. Your ads come with your own logo and colors. Like them? We run them on Facebook and Instagram and email you the leads." }
-  : { headline: `Fresh ads for your business, made from your website. First, see ${FREE_TRIAL_ADS} free.`, sub: "For local businesses. Paste your website. Your ads come with your own logo and colors. Like them? Ozzy can make fresh ones every week for you to post." };
+  : { headline: `Fresh ads for your online store, made from your store. First, see ${FREE_TRIAL_ADS} free.`, sub: "For Shopify stores and other online shops. Paste your store link. Your ads come with your own logo and colors. Like them? Ozzy can make fresh ones every week for you to post." };
 const H1_CLASS = "font-display mt-3 text-balance text-[2.4rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-6xl";
 const SUB_CLASS = "mt-3 max-w-xl text-pretty text-lg text-foreground/90 sm:text-xl";
 
@@ -76,7 +76,7 @@ const TRUST = ["No card needed", "Ready soon", "One free pack per business"];
 function Cta({ id }: { id: string }) {
   return (
     <div className="w-full max-w-2xl">
-      <FreeAdsUrlForm id={id} pickTrade />
+      <FreeAdsUrlForm id={id} />
       <ul className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-base text-foreground/90">
         {TRUST.map((t) => (
           <li key={t} className="inline-flex items-center gap-1.5"><Check aria-hidden className="size-4 text-[var(--studio-gold)]" />{t}</li>
