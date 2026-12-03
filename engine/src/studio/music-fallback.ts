@@ -81,7 +81,7 @@ export function pickScore(text: string, durationSec: number, salt: string): Reco
   const duration = Math.max(3, Math.round(durationSec * 100) / 100);
   const beat = 60 / bpm;
   const bar = beat * 4;
-  const hits: Array<Record<string, unknown>> = [{ t: 0, sfx: mood.style === "lofi" ? "pop" : "impact", gain: 0.6 }];
+  const hits: Array<Record<string, unknown>> = [{ t: 0, sfx: "impact", gain: 0.5 }];
   for (let t = bar * 2; t < duration - 1; t += bar * 2) hits.push({ t: Math.round(t * 100) / 100, sfx: mood.style === "pulse" ? "whoosh-short" : "whoosh", gain: 0.5 });
   const end = Math.max(0, duration - Math.min(3, duration / 4));
   hits.push({ t: Math.round(Math.max(0, end - bar) * 100) / 100, sfx: "riser", gain: 0.7 }, { t: Math.round(end * 100) / 100, sfx: "impact", gain: 0.8 });

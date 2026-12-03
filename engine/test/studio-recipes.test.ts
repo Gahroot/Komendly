@@ -51,7 +51,7 @@ describe("studioBrief recipes", () => {
     expect(md.match(/^## Recipe:/gm)).toHaveLength(1);
     expect(md).toContain("## Recipe: offer, sale or promo");
     expect(md).toContain("## Make it move");
-    expect(md).toContain("never a default");
+    expect(md).toContain("NEVER tonal blips");
     expect(md).not.toContain("## Remixing a reference ad");
   });
   it("falls back to the brand without user text, and adds the measuring step for remixes", () => {

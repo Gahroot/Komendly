@@ -60,6 +60,28 @@ const SFX_NAMES = [
   "plip",
   "paper",
 ];
+// Taste guard. Tonal blips (click, tick, tap, press, knock, snap, pop, plip, chime, glitch, typing, sting) read as cheap
+// "dink dink dink" arcade noise over a promo, so they are never mixed in (SCORE_ALLOW_BLIPS=1 for a deliberate UI-sound
+// piece). What remains is air and weight: whooshes, risers, swells, impacts, sub-drops, thuds, breaths, paper, shimmer.
+// Effects are also thinned: two short sounds never sit closer than 1.4 s (the stronger one stays), so a video gets a few
+// meaningful hits on its big transitions and its hero moment, not a sound on every animation.
+const BLIPS = new Set(["click", "tick", "tap", "press", "knock", "snap", "pop", "plip", "chime", "glitch", "typing", "sting"]);
+const MIN_GAP = 1.4;
+function softenHits(timed, strength, isLong) {
+  if (process.env.SCORE_ALLOW_BLIPS === "1") return timed;
+  const dropped = [];
+  const kept = [];
+  for (const h of timed) {
+    if (BLIPS.has(h.sfx)) { dropped.push(`${h.sfx}@${Number(h.t).toFixed(2)}`); continue; }
+    const near = isLong(h.sfx) ? undefined : kept.findLast((k) => !isLong(k.sfx) && h.t - k.t < MIN_GAP);
+    if (!near) kept.push(h);
+    else if (strength(h) > strength(near)) { dropped.push(`${near.sfx}@${Number(near.t).toFixed(2)}`); kept[kept.indexOf(near)] = h; }
+    else dropped.push(`${h.sfx}@${Number(h.t).toFixed(2)}`);
+  }
+  if (dropped.length) console.error(`score-synth: left out ${dropped.length} effect(s) for taste (tonal blips, or closer than ${MIN_GAP}s to a stronger one): ${dropped.join(", ")}`);
+  return kept;
+}
+
 // How far away each sound sits: the share of it that reaches the room. Close,
 // small contacts stay dry; air and long tones fill the space.
 const DEFAULT_SEND = {
@@ -1091,7 +1113,7 @@ function render(score) {
   const strength = (h) => (DUCK_WEIGHT[h.sfx] ?? 0.3) * h.gain;
   const kept = [];
   const merged = [];
-  for (const h of timed) {
+  for (const h of softenHits(timed, strength, (n) => LONG_SOUNDS.has(n))) {
     const near = LONG_SOUNDS.has(h.sfx)
       ? undefined
       : kept.findLast((k) => !LONG_SOUNDS.has(k.sfx) && h.t - k.t < MERGE_WINDOW);
