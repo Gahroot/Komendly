@@ -13,6 +13,7 @@ runtime.
 | Three.js (`vendor/three/`) | https://github.com/mrdoob/three.js (npm `three`) | `0.181.2`, fetched by `scripts/fetch-motion-three.mjs` | MIT (`vendor/three/LICENSE`) |
 | Style-library pieces marked MIT (`library/pieces/<id>/`) | Magic UI, https://github.com/magicuidesign/magicui | converted 2026-09-28; upstream file URL in each `meta.json` | MIT (`LICENSE` beside each piece) |
 | Fonts (`fonts/<family>/`) | Google Fonts / https://github.com/google/fonts | fetched 2026-09-28 by `scripts/fetch-motion-fonts.mjs` | SIL OFL 1.1 (`OFL.txt` beside each family) |
+| Sound-effects library (`sfx/`, installed as `kit/sfx`) | BigSoundBank recordings marked "CC0 (public domain): Free and royalty-free" (https://bigsoundbank.com/droits.html), Kenney Impact Sounds + Interface Sounds (https://kenney.nl), and our own ffmpeg derivations of those | built 2026-12-03; per-file `sourceUrl`/`sourceId`/`derivedFrom` in `sfx/manifest.json` | CC0-1.0 (no attribution required) |
 
 ## Content boundaries
 

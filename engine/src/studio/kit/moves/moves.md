@@ -132,3 +132,115 @@ Vary them through the video; the brand-colour wipe (MOVE 7) is one of four, not 
 Logo > headline (one italic accent word) > CTA pill (accent, pops, then breathes to the last frame) > sub line, and a
 brand photo rising from the bottom edge inside an arch (border-radius on the top corners) with an accent outline that
 follows it up. The shape can echo the trade (an arch for windows, a house for home services, a circle for clinics).
+
+## Still-photo edit moves (pro short-form edit from still photos; helpers in kit/starters/service-promo.html)
+
+From the reference study of still-object edits: a new shot every 0.5-1.5 s, the camera never parks, the world behind
+moves. Each helper puts its tweens on `tl` (seek-safe, seeded) and logs a sound cue with `cue(t, sfx, name)`. The carrier
+publishes the list as `window.__cues` and a `#CUES` JSON block, `{version:1, cues:[{t, sfx, name}]}`: copy it to
+./audio/cues.json and render it with kit/bin/score-synth.mjs (`music: false`). Targets: motion median >= 0.15, nothing
+still for more than ~0.8 s before the end card, a big event (and usually a sound) every ~0.5 s.
+
+## MOVE 16: smear (directional motion blur)
+Blur along ONE axis on anything that moves fast: an SVG `feGaussianBlur` (`stdDeviation "60 0"` = x, `"0 60"` = y,
+`edgeMode="duplicate"`) set as the element's filter for the move, peaking early and falling to 0. Cheap to render. Used by
+whip, wipe and punch-ins. Cue: none (the move that uses it logs one).
+```js
+smear(node, t, 0.3, { axis: "x", amt: 80, peak: 0.5 });
+```
+
+## MOVE 17: whip (whip pan between scenes)
+Old and new scene move as one strip: 0.16 s `power3.in` to the joint, then 0.3 s `expo.out` to rest, both smeared at 80px.
+`axis: "y"` for a vertical whip ("in": "whip-up"). Use it between two photo scenes. Cue: `whoosh` at the start.
+```js
+whip(a, b, t, { dir: 1, axis: "x" });
+```
+
+## MOVE 18: speedRampPush (fast in, slow settle)
+The camera rushes in: scale 1.6 to 1.14 in 0.15-0.25 s (`power4.out`, blur 6px to 0), then settles to ~1.04 over the rest of
+the shot (`sine.inOut`) while drifting sideways (xPercent +4 to -4). For a frame-0 thumbnail start mid-push with `blur: 0`
+and a 0.7 s `sine.out` ramp. Use it on every full-bleed photo. Cue: `impact` at the landing.
+```js
+speedRampPush(img, T, d, { from: 1.6, land: 1.14, end: 1.04, fast: 0.22, drift: 4 });
+```
+
+## MOVE 19: detailPunches (macro detail punch-ins)
+2-3 hard cuts into tight crops of the SAME photo in about 1 s (step 0.34 s): `transformOrigin` = the detail ("x% y%"),
+scale ~1.8 x 1.22 down to 1.8 with `expo.out`, alternating 80px sideways and 1.6deg roll, a 0.14 s smear on each, then a
+pull back to 1. Pass the photo's `details` (the logo on the van, the trim on a shade) or `detailCrops(photo)` around the
+focus. Cue: `whoosh-short` per punch.
+```js
+detailPunches(ph, T + 1.15, detailCrops(photo), { step: 0.34, scale: 1.8 });
+```
+
+## MOVE 20: flashHit (exposure flash on the beat)
+A white layer to 0.7 in 0.05 s, decaying in 0.3 s (`power2.out`). On the hero landing, a number slam, a big beat. Keep
+flashes >= 1 s apart (WCAG 2.3.1; flash-check). Cue: `impact`.
+```js
+flashHit(t, { peak: 0.7 });
+```
+
+## MOVE 21: shake (camera shake on impact)
+A decaying handheld jolt on the scene's `.cam` layer: ~7 steps over 0.32 s, amplitude 16px and 0.8deg falling to 0, the
+layer scaled 1.04 so edges never show. On landings and slams; 8px for a soft one (logo). Cue: none on its own.
+```js
+shake(sc.cam, t, { amp: 16, dur: 0.32 });
+```
+
+## MOVE 22: hit (the impact package)
+flashHit + shake + one `impact` cue at the same frame: the hero word landing, the number slamming in, the pin landing
+(`flash: false`). Cue: `impact`.
+```js
+hit(cam, T + 0.72, { name: "hero word lands" });
+```
+
+## MOVE 23: lightSweep (light sweep / lens flare)
+A bright screen-blended band (`linear-gradient`, rotated ~16deg) crosses a photo, tile row, card or CTA pill in 0.6-0.9 s
+(`power2.inOut`), clipped to its parent; `flare: true` adds a horizontal lens flare. Use it once per scene at most. Cue: none.
+```js
+lightSweep(ph.box, t, { span: W, h: 1180, dur: 0.9, flare: true });
+```
+
+## MOVE 24: lensWipe (circle / lens wipe)
+The new scene opens as `clip-path: circle()` from a point (the pin, the subject) in 0.62 s (`expo.inOut`), scaling 1.25 to 1,
+with an accent lens ring riding its edge; the old scene zooms 1.5x and blurs into it. "in": "lens" (centre) or "iris" (from
+the last hero point). Cue: `whoosh`.
+```js
+lensWipe(a, b, t, { x: 540, y: 760 });
+```
+
+## MOVE 25: tilt3d (3D tilt / rotation)
+A row of tiles or a card swings in perspective (`transformPerspective` 1600, rotationY ~-16 / rotationX ~8) and keeps
+turning slowly back through 0 for the whole shot. Cards can also rise with `rotationX: 55` from the bottom edge. Cue: none.
+```js
+tilt3d(row, T, d, { rx: 8, ry: -16, to: 0.35 });
+```
+
+## MOVE 26: drift (parallax float)
+After type lands it never parks: kicker, hero and lines float 20-40px over the shot (`ease: "none"`), so the frame keeps
+moving under the camera. Cue: none.
+```js
+drift([kicker, hero, line], T + 0.3, d - 0.3, { x: -26, y: -14 });
+```
+
+## MOVE 27: rays (the world behind changes)
+A 3000px `repeating-conic-gradient` sunburst behind the content, turning 30-80deg over the shot: brand tint on ink or the
+accent panel, paper-2 on the end card. Keep it low contrast under type. Cue: none.
+```js
+rays(sc, T, d, { cx: 540, cy: 760, color: "color-mix(in srgb, var(--accent) 30%, transparent)", turn: 80 });
+```
+
+## MOVE 28: buildUp (riser into the reveal)
+An accelerating push (`power3.in`, scale 1 to ~2) into the point the next scene opens from, ending exactly on the cut. Use
+before the end card. Cue: `riser` at the arrival time (score-synth lands its peak there).
+```js
+buildUp(ground, T + 1.2, T + d, { scale: 2.2, origin: "540px 760px" });
+```
+
+## MOVE 29: zoom-through and motion-blurred wipe
+zoom: the old scene rushes to 2.3x with blur(18px) in 0.24 s (`power3.in`), the new one lands from 1.6x in 0.42 s
+(`expo.out`). wipe: the brand panel smears across (60px) while both scenes push 18-20% the same way. Cue: `whoosh`.
+
+## MOVE 30: logo landing on the end card
+The logo drops from y -90, scale 1.35 in 0.3 s (`power4.in`), a soft shake (8px) on landing, then bobs 8px to the end; the
+CTA breathes, a light sweep crosses it, the arch photo keeps panning and the headline floats. Cue: `sub-drop`.

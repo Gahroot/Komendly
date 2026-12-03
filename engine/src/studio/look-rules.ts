@@ -19,6 +19,18 @@ export const LOOK_RULES = [
 export const LOOK_RULES_SHORT = `Look rules: the brand's own colours, their tints and neutrals only (no foreign accent hues); decoration never hides a face or the subject when it settles or makes words harder to read; text solid, high-contrast and inside the safe area even mid-animation. ${CLEAN_SCENES}`;
 
 /** The positive motion-design standard (concept, brief, taste). Motion is what the studio is good at: lean into it. */
+/**
+ * Sound standard, measured on 14 pro edits the owner chose (reference study, 3 Dec 2026): dense, RECORDED, noise-based sound
+ * design on 50-80% of the big visual events; almost no dry pitched blips; music as the bed. Used by the brief, the promo
+ * path and the specialist crew so every route says the same thing.
+ */
+export const SOUND_STANDARD = [
+  "- Sound is half of what makes an edit feel professional. Music first: a REAL track from the library (`node kit/bin/music.mjs search <mood and business words> --seconds <length> [--energy 1-5]`, then `node kit/bin/music.mjs use <id> <folder>`; a different track per video), added as the composition's audio; land cuts and big landings on its printed hit times and beats (scene changes on bar lines, the hero word on a downbeat).",
+  "- Sound design on the picture's events: give most BIG visual events a recorded effect, synced to the frame: a whoosh on every whip, push, slide or wipe (whoosh-short for small moves), an impact on every slam, hard landing or hero word, a riser into each reveal (it peaks on the reveal), a sub-drop or rumble under the hero line or the logo, glitch or scratch on digital or stylised cuts, a camera shutter on photo snaps, real typing on typed UI text, paper on cards sliding, and foley for the world in the shot (foley-fire, foley-engine, foley-water, foley-wind, foley-door, foley-crowd, foley-footsteps). Pros mark 50-80% of the big events, about 5-9 sounds per 10 s; a rapid series of punch-ins gets one sound, small text landings stay silent or get one soft click.",
+  "- How: write ./audio/cues.json as {\"version\":1,\"cues\":[{\"t\":<seconds>,\"sfx\":\"whoosh\",\"name\":\"scene 2 in\"}, ...]} and a score ./audio/score.json with \"music\": false and \"cues\": \"cues.json\" (read the top of kit/bin/score-synth.mjs for the format), run `node kit/bin/score-synth.mjs audio/score.json audio/`: every cue plays a RECORDED sample of its family from kit/sfx (varied, never the same file twice in a row). Add audio/sfx.wav as an <audio> element next to the music; keep tempo-map.json's suggested music volume so the effects sit just under the music (felt, not announced).",
+  "- Never dry pitched blips (chime, plip, sting, synthesized ticks and pops on every word): they sound like a toy and the owner can't stand them; the tool drops them. Never the synthesized music bed when a library track fits.",
+];
+
 export const MOTION_STANDARD = [
   "- Motion design is the point, not decoration on a slideshow. Every scene has a designed motion idea, chosen from:",
   "  - Kinetic typography: word-by-word or letter slams, masked line reveals, scale/blur/stagger entrances, word swaps, big words that interact with the photo (tucked behind the subject, wiping with a move, cut out of it, riding a camera push).",

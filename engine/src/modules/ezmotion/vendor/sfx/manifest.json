@@ -1,0 +1,1570 @@
+{
+ "version": 1,
+ "licence": "Every file is CC0-1.0 (public domain): BigSoundBank recordings marked 'CC0 (public domain): Free and royalty-free', Kenney CC0 packs, or our own ffmpeg derivations of those (recipe + derivedFrom per item). No attribution required.",
+ "sources": [
+  {
+   "name": "BigSoundBank (Joseph Sardin)",
+   "url": "https://bigsoundbank.com/",
+   "licenceUrl": "https://bigsoundbank.com/droits.html"
+  },
+  {
+   "name": "Kenney Impact Sounds",
+   "url": "https://kenney.nl/assets/impact-sounds",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  {
+   "name": "Kenney Interface Sounds",
+   "url": "https://kenney.nl/assets/interface-sounds",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+ ],
+ "format": "48 kHz mono 16-bit PCM WAV; transient at 0-10 ms (risers/swells: peakAt = seconds to the climax/hit)",
+ "gate": "Apple SoundAnalysis top label (classifier) + energy-weighted spectral flatness above 250 Hz (ffmpeg aspectralstats; full band for sub-drop/rumble). Tonal labels (bell/chime/beep/mallet/singing_bowl/telephone/whistle...) or flatness < 0.02 rejected for every family except shimmer.",
+ "items": [
+  {
+   "file": "whoosh/whoosh-01.wav",
+   "family": "whoosh",
+   "seconds": 0.841,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/boomerang-or-stick-passage-s2032.html",
+   "sourceId": "2032",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Boomerang or stick, passage",
+   "classifier": "zipper",
+   "flatness": 0.1911
+  },
+  {
+   "file": "whoosh/whoosh-02.wav",
+   "family": "whoosh",
+   "seconds": 0.535,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/boomerang-or-stick-passage-s2032.html",
+   "sourceId": "2032",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Boomerang or stick, passage",
+   "classifier": "zipper",
+   "flatness": 0.1655
+  },
+  {
+   "file": "whoosh/whoosh-03.wav",
+   "family": "whoosh",
+   "seconds": 0.45,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/whoosh-4-s1796.html",
+   "sourceId": "1796",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Whoosh #4",
+   "classifier": "zipper",
+   "flatness": 0.1333
+  },
+  {
+   "file": "whoosh/whoosh-04.wav",
+   "family": "whoosh",
+   "seconds": 0.535,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "1795-slow",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1795",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-3-s1795.html"
+    }
+   ],
+   "recipe": "asetrate x0.7 (longer, deeper pass), short aecho",
+   "classifier": "zipper",
+   "flatness": 0.0671
+  },
+  {
+   "file": "whoosh/whoosh-05.wav",
+   "family": "whoosh",
+   "seconds": 1.2,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/flag-5-s1791.html",
+   "sourceId": "1791",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Flag #5",
+   "classifier": "wind",
+   "flatness": 0.2975
+  },
+  {
+   "file": "whoosh/whoosh-06.wav",
+   "family": "whoosh",
+   "seconds": 0.621,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "1800-slow",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1800",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-7-s1800.html"
+    }
+   ],
+   "recipe": "asetrate x0.65 (longer, deeper pass), short aecho",
+   "classifier": "sigh",
+   "flatness": 0.0502
+  },
+  {
+   "file": "whoosh/whoosh-07.wav",
+   "family": "whoosh",
+   "seconds": 0.429,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "1798-slow",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1798",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-10-s1798.html"
+    }
+   ],
+   "recipe": "asetrate x0.6 (longer, deeper pass), short aecho",
+   "classifier": "squeak",
+   "flatness": 0.0497
+  },
+  {
+   "file": "whoosh/whoosh-08.wav",
+   "family": "whoosh",
+   "seconds": 0.861,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/flag-4-s1790.html",
+   "sourceId": "1790",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Flag #4",
+   "classifier": "person_walking",
+   "flatness": 0.163
+  },
+  {
+   "file": "whoosh/whoosh-09.wav",
+   "family": "whoosh",
+   "seconds": 0.857,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/flag-6-s1792.html",
+   "sourceId": "1792",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Flag #6",
+   "classifier": "door",
+   "flatness": 0.1234
+  },
+  {
+   "file": "whoosh-short/whoosh-short-01.wav",
+   "family": "whoosh-short",
+   "seconds": 0.27,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/boomerang-or-stick-passage-s2032.html",
+   "sourceId": "2032",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Boomerang or stick, passage",
+   "classifier": "zipper",
+   "flatness": 0.2069
+  },
+  {
+   "file": "whoosh-short/whoosh-short-02.wav",
+   "family": "whoosh-short",
+   "seconds": 0.205,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/boomerang-or-stick-passage-s2032.html",
+   "sourceId": "2032",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Boomerang or stick, passage",
+   "classifier": "zipper",
+   "flatness": 0.2554
+  },
+  {
+   "file": "whoosh-short/whoosh-short-03.wav",
+   "family": "whoosh-short",
+   "seconds": 0.339,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/whoosh-3-s1795.html",
+   "sourceId": "1795",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Whoosh #3",
+   "classifier": "zipper",
+   "flatness": 0.2114
+  },
+  {
+   "file": "whoosh-short/whoosh-short-04.wav",
+   "family": "whoosh-short",
+   "seconds": 0.4,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/whoosh-4-s1796.html",
+   "sourceId": "1796",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Whoosh #4",
+   "classifier": "zipper",
+   "flatness": 0.1332
+  },
+  {
+   "file": "whoosh-short/whoosh-short-05.wav",
+   "family": "whoosh-short",
+   "seconds": 0.258,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/whoosh-10-s1798.html",
+   "sourceId": "1798",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Whoosh #10",
+   "classifier": "zipper",
+   "flatness": 0.2509
+  },
+  {
+   "file": "whoosh-short/whoosh-short-06.wav",
+   "family": "whoosh-short",
+   "seconds": 0.353,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/whoosh-7-s1800.html",
+   "sourceId": "1800",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Whoosh #7",
+   "classifier": "zipper",
+   "flatness": 0.1427
+  },
+  {
+   "file": "whoosh-short/whoosh-short-07.wav",
+   "family": "whoosh-short",
+   "seconds": 0.22,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "1801-fast",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1801",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-8-s1801.html"
+    }
+   ],
+   "recipe": "asetrate x1.7 (shorter, brighter)",
+   "classifier": "zipper",
+   "flatness": 0.1875
+  },
+  {
+   "file": "whoosh-short/whoosh-short-08.wav",
+   "family": "whoosh-short",
+   "seconds": 0.174,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/whoosh-1-s0572.html",
+   "sourceId": "0572",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Whoosh #1",
+   "classifier": "zipper",
+   "flatness": 0.0756
+  },
+  {
+   "file": "whoosh-soft/whoosh-soft-01.wav",
+   "family": "whoosh-soft",
+   "seconds": 0.807,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/blow-hard-2-s1603.html",
+   "sourceId": "1603",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Blow Hard #2",
+   "classifier": "zipper",
+   "flatness": 0.2596
+  },
+  {
+   "file": "whoosh-soft/whoosh-soft-02.wav",
+   "family": "whoosh-soft",
+   "seconds": 0.562,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "1796-soft",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1796",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-4-s1796.html"
+    }
+   ],
+   "recipe": "asetrate x0.8, lowpass 1.8 kHz, light aecho",
+   "classifier": "zipper",
+   "flatness": 0.2097
+  },
+  {
+   "file": "whoosh-soft/whoosh-soft-03.wav",
+   "family": "whoosh-soft",
+   "seconds": 0.453,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "1795-soft",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1795",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-3-s1795.html"
+    }
+   ],
+   "recipe": "asetrate x0.8, lowpass 1.8 kHz, light aecho",
+   "classifier": "zipper",
+   "flatness": 0.2105
+  },
+  {
+   "file": "whoosh-soft/whoosh-soft-04.wav",
+   "family": "whoosh-soft",
+   "seconds": 1.034,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/air-s0138.html",
+   "sourceId": "0138",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Air",
+   "classifier": "drill",
+   "flatness": 0.626
+  },
+  {
+   "file": "riser/riser-01.wav",
+   "family": "riser",
+   "seconds": 2.2,
+   "peakAt": 1.965,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "riser-1",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1800",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-7-s1800.html"
+    },
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0747",
+     "sourceUrl": "https://bigsoundbank.com/blow-on-hand-s0747.html"
+    }
+   ],
+   "recipe": "whoosh 1800: pad, asetrate x0.4, 5-tap aecho, areverse; over air 0747 highpass 700 Hz with an exponential 2.2 s fade-in",
+   "classifier": "whoosh_swoosh_swish",
+   "flatness": 0.3967
+  },
+  {
+   "file": "riser/riser-02.wav",
+   "family": "riser",
+   "seconds": 2.3,
+   "peakAt": 2.16,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "riser-7",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1802",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-9-s1802.html"
+    },
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0595",
+     "sourceUrl": "https://bigsoundbank.com/wind-s0595.html"
+    }
+   ],
+   "recipe": "whoosh 1802: pad, asetrate x0.35, 5-tap aecho, areverse; over air 0595 highpass 700 Hz with an exponential 2.3 s fade-in",
+   "classifier": "squeak",
+   "flatness": 0.023
+  },
+  {
+   "file": "riser/riser-03.wav",
+   "family": "riser",
+   "seconds": 1.9,
+   "peakAt": 1.59,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "riser-3",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1796",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-4-s1796.html"
+    },
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0747",
+     "sourceUrl": "https://bigsoundbank.com/blow-on-hand-s0747.html"
+    }
+   ],
+   "recipe": "whoosh 1796: pad, asetrate x0.45, 5-tap aecho, areverse; over air 0747 highpass 700 Hz with an exponential 1.9 s fade-in",
+   "classifier": "breathing",
+   "flatness": 0.1437
+  },
+  {
+   "file": "riser/riser-04.wav",
+   "family": "riser",
+   "seconds": 2.0,
+   "peakAt": 1.875,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "riser-5",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1799",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-6-s1799.html"
+    },
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0595",
+     "sourceUrl": "https://bigsoundbank.com/wind-s0595.html"
+    }
+   ],
+   "recipe": "whoosh 1799: pad, asetrate x0.42, 5-tap aecho, areverse; over air 0595 highpass 700 Hz with an exponential 2.0 s fade-in",
+   "classifier": "breathing",
+   "flatness": 0.0417
+  },
+  {
+   "file": "riser/riser-05.wav",
+   "family": "riser",
+   "seconds": 2.4,
+   "peakAt": 2.055,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "riser-4",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1801",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-8-s1801.html"
+    },
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0138",
+     "sourceUrl": "https://bigsoundbank.com/air-s0138.html"
+    }
+   ],
+   "recipe": "whoosh 1801: pad, asetrate x0.36, 5-tap aecho, areverse; over air 0138 highpass 700 Hz with an exponential 2.4 s fade-in",
+   "classifier": "bird",
+   "flatness": 0.3834
+  },
+  {
+   "file": "riser/riser-06.wav",
+   "family": "riser",
+   "seconds": 2.8,
+   "peakAt": 2.535,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "riser-2",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1798",
+     "sourceUrl": "https://bigsoundbank.com/whoosh-10-s1798.html"
+    },
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0595",
+     "sourceUrl": "https://bigsoundbank.com/wind-s0595.html"
+    }
+   ],
+   "recipe": "whoosh 1798: pad, asetrate x0.3, 5-tap aecho, areverse; over air 0595 highpass 700 Hz with an exponential 2.8 s fade-in",
+   "classifier": "whale_vocalization",
+   "flatness": 0.0201
+  },
+  {
+   "file": "swell/swell-01.wav",
+   "family": "swell",
+   "seconds": 1.14,
+   "peakAt": 0.69,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "swell-1",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "2461",
+     "sourceUrl": "https://bigsoundbank.com/punch-6-s2461.html"
+    }
+   ],
+   "recipe": "hit 2461: apad+multi-tap aecho+lowpass 6 kHz+areverse, then the dry hit",
+   "classifier": "crumpling_crinkling",
+   "flatness": 0.2138
+  },
+  {
+   "file": "swell/swell-02.wav",
+   "family": "swell",
+   "seconds": 1.082,
+   "peakAt": 0.632,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "swell-3",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "kenney",
+     "sourceId": "impact-sounds/impactPlank_medium_002.ogg",
+     "sourceUrl": "https://kenney.nl/assets/impact-sounds"
+    }
+   ],
+   "recipe": "hit impact-sounds/Audio/impactPlank_medium_002.ogg: apad+multi-tap aecho+lowpass 6 kHz+areverse, then the dry hit",
+   "classifier": "door",
+   "flatness": 0.0953
+  },
+  {
+   "file": "swell/swell-03.wav",
+   "family": "swell",
+   "seconds": 1.11,
+   "peakAt": 0.66,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "swell-4",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "2463",
+     "sourceUrl": "https://bigsoundbank.com/punch-8-s2463.html"
+    }
+   ],
+   "recipe": "hit 2463: apad+multi-tap aecho+lowpass 6 kHz+areverse, then the dry hit",
+   "classifier": "clapping",
+   "flatness": 0.0692
+  },
+  {
+   "file": "swell/swell-04.wav",
+   "family": "swell",
+   "seconds": 1.068,
+   "peakAt": 0.618,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "swell-5",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0576",
+     "sourceUrl": "https://bigsoundbank.com/canvas-bag-on-floor-s0576.html"
+    }
+   ],
+   "recipe": "hit 0576: apad+multi-tap aecho+lowpass 6 kHz+areverse, then the dry hit",
+   "classifier": "zipper",
+   "flatness": 0.0724
+  },
+  {
+   "file": "impact/impact-01.wav",
+   "family": "impact",
+   "seconds": 1.6,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "cine-3",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "2461",
+     "sourceUrl": "https://bigsoundbank.com/punch-6-s2461.html"
+    },
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1023",
+     "sourceUrl": "https://bigsoundbank.com/explosion-far-away-s1023.html"
+    }
+   ],
+   "recipe": "punch 2461 layered over explosion 1023 asetrate x0.55 + lowpass 900 Hz + aecho",
+   "classifier": "artillery_fire",
+   "flatness": 0.4723
+  },
+  {
+   "file": "impact/impact-02.wav",
+   "family": "impact",
+   "seconds": 1.6,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "cine-5",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "2467",
+     "sourceUrl": "https://bigsoundbank.com/punch-12-s2467.html"
+    },
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1023",
+     "sourceUrl": "https://bigsoundbank.com/explosion-far-away-s1023.html"
+    }
+   ],
+   "recipe": "punch 2467 layered over explosion 1023 asetrate x0.55 + lowpass 900 Hz + aecho",
+   "classifier": "artillery_fire",
+   "flatness": 0.4591
+  },
+  {
+   "file": "impact/impact-03.wav",
+   "family": "impact",
+   "seconds": 0.3,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/punch-8-s2463.html",
+   "sourceId": "2463",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Punch #8",
+   "classifier": "slap_smack",
+   "flatness": 0.1783
+  },
+  {
+   "file": "impact/impact-04.wav",
+   "family": "impact",
+   "seconds": 0.615,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/body-fall-1-s2452.html",
+   "sourceId": "2452",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Body Fall #1",
+   "classifier": "zipper",
+   "flatness": 0.1515
+  },
+  {
+   "file": "impact/impact-05.wav",
+   "family": "impact",
+   "seconds": 0.621,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/body-fall-4-s2455.html",
+   "sourceId": "2455",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Body fall #4",
+   "classifier": "door_slam",
+   "flatness": 0.0794
+  },
+  {
+   "file": "impact/impact-06.wav",
+   "family": "impact",
+   "seconds": 0.84,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/body-fall-2-s2453.html",
+   "sourceId": "2453",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Body Fall #2",
+   "classifier": "door_slam",
+   "flatness": 0.1404
+  },
+  {
+   "file": "impact/impact-07.wav",
+   "family": "impact",
+   "seconds": 0.361,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/punches-3-s0806.html",
+   "sourceId": "0806",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Punch #3",
+   "classifier": "door",
+   "flatness": 0.2239
+  },
+  {
+   "file": "impact/impact-08.wav",
+   "family": "impact",
+   "seconds": 0.315,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/punch-5-s2460.html",
+   "sourceId": "2460",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Punch #5",
+   "classifier": "slap_smack",
+   "flatness": 0.6344
+  },
+  {
+   "file": "impact-soft/impact-soft-01.wav",
+   "family": "impact-soft",
+   "seconds": 0.367,
+   "source": "kenney",
+   "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+   "sourceId": "impact-sounds/impactPlank_medium_000.ogg",
+   "licence": "CC0-1.0",
+   "classifier": "door",
+   "flatness": 0.2972
+  },
+  {
+   "file": "impact-soft/impact-soft-02.wav",
+   "family": "impact-soft",
+   "seconds": 0.412,
+   "source": "kenney",
+   "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+   "sourceId": "impact-sounds/impactPlank_medium_003.ogg",
+   "licence": "CC0-1.0",
+   "classifier": "door",
+   "flatness": 0.2696
+  },
+  {
+   "file": "impact-soft/impact-soft-03.wav",
+   "family": "impact-soft",
+   "seconds": 0.335,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/jumping-on-wooden-pontoon-2-s1842.html",
+   "sourceId": "1842",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Jumping on wooden pontoon #2",
+   "classifier": "zipper",
+   "flatness": 0.4969
+  },
+  {
+   "file": "impact-soft/impact-soft-04.wav",
+   "family": "impact-soft",
+   "seconds": 0.243,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/canvas-bag-on-floor-s0576.html",
+   "sourceId": "0576",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Canvas bag on floor",
+   "classifier": "zipper",
+   "flatness": 0.1864
+  },
+  {
+   "file": "impact-soft/impact-soft-05.wav",
+   "family": "impact-soft",
+   "seconds": 0.194,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/jumping-on-grass-1-s1839.html",
+   "sourceId": "1839",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Jumping on Grass #1",
+   "classifier": "zipper",
+   "flatness": 0.6273
+  },
+  {
+   "file": "impact-soft/impact-soft-06.wav",
+   "family": "impact-soft",
+   "seconds": 0.212,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/jumping-on-grass-2-s1840.html",
+   "sourceId": "1840",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Jumping on grass #2",
+   "classifier": "zipper",
+   "flatness": 0.4136
+  },
+  {
+   "file": "sub-drop/sub-drop-01.wav",
+   "family": "sub-drop",
+   "seconds": 2.5,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "subdrop-5",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "2452",
+     "sourceUrl": "https://bigsoundbank.com/body-fall-1-s2452.html"
+    }
+   ],
+   "recipe": "2452 asetrate x0.35 (pitched down), double lowpass 280 Hz, aecho",
+   "classifier": "coyote_howl",
+   "flatness": 0.2041
+  },
+  {
+   "file": "sub-drop/sub-drop-02.wav",
+   "family": "sub-drop",
+   "seconds": 2.5,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "subdrop-2",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1023",
+     "sourceUrl": "https://bigsoundbank.com/explosion-far-away-s1023.html"
+    }
+   ],
+   "recipe": "1023 asetrate x0.5 (pitched down), double lowpass 320 Hz, aecho",
+   "classifier": "coyote_howl",
+   "flatness": 0.3363
+  },
+  {
+   "file": "sub-drop/sub-drop-03.wav",
+   "family": "sub-drop",
+   "seconds": 2.5,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "subdrop-3",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "3113",
+     "sourceUrl": "https://bigsoundbank.com/thunder-2-s3113.html"
+    }
+   ],
+   "recipe": "3113 asetrate x0.45 (pitched down), double lowpass 250 Hz, aecho",
+   "classifier": "coyote_howl",
+   "flatness": 0.1892
+  },
+  {
+   "file": "sub-drop/sub-drop-04.wav",
+   "family": "sub-drop",
+   "seconds": 1.022,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "subdrop-4",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "kenney",
+     "sourceId": "impact-sounds/impactPunch_heavy_002.ogg",
+     "sourceUrl": "https://kenney.nl/assets/impact-sounds"
+    }
+   ],
+   "recipe": "impact-sounds/Audio/impactPunch_heavy_002.ogg asetrate x0.3 (pitched down), double lowpass 300 Hz, aecho",
+   "classifier": "drum",
+   "flatness": 0.0652
+  },
+  {
+   "file": "sub-drop/sub-drop-05.wav",
+   "family": "sub-drop",
+   "seconds": 2.5,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "subdrop-6",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "3114",
+     "sourceUrl": "https://bigsoundbank.com/thunder-3-s3114.html"
+    }
+   ],
+   "recipe": "3114 asetrate x0.5 (pitched down), double lowpass 260 Hz, aecho",
+   "classifier": "coyote_howl",
+   "flatness": 0.218
+  },
+  {
+   "file": "rumble/rumble-01.wav",
+   "family": "rumble",
+   "seconds": 4.0,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "rumble-1",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "3113",
+     "sourceUrl": "https://bigsoundbank.com/thunder-2-s3113.html"
+    }
+   ],
+   "recipe": "3113 asetrate x0.75, lowpass 450 Hz, aecho",
+   "classifier": "thunder",
+   "flatness": 0.2696
+  },
+  {
+   "file": "rumble/rumble-02.wav",
+   "family": "rumble",
+   "seconds": 4.0,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "rumble-0",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "3114",
+     "sourceUrl": "https://bigsoundbank.com/thunder-3-s3114.html"
+    }
+   ],
+   "recipe": "3114 asetrate x0.8, lowpass 500 Hz, aecho",
+   "classifier": "artillery_fire",
+   "flatness": 0.3215
+  },
+  {
+   "file": "rumble/rumble-03.wav",
+   "family": "rumble",
+   "seconds": 2.969,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "rumble-2",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "1023",
+     "sourceUrl": "https://bigsoundbank.com/explosion-far-away-s1023.html"
+    }
+   ],
+   "recipe": "1023 asetrate x0.7, lowpass 400 Hz, aecho",
+   "classifier": "coyote_howl",
+   "flatness": 0.4099
+  },
+  {
+   "file": "glitch/glitch-01.wav",
+   "family": "glitch",
+   "seconds": 0.7,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/amplifier-connection-problem-5-s2012.html",
+   "sourceId": "2012",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Amplifier, connection problem #5",
+   "classifier": "electric_shaver",
+   "flatness": 0.2608
+  },
+  {
+   "file": "glitch/glitch-02.wav",
+   "family": "glitch",
+   "seconds": 0.7,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/amplifier-connection-problem-7-s2014.html",
+   "sourceId": "2014",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Amplifier, connection problem #7",
+   "classifier": "squeak",
+   "flatness": 0.2913
+  },
+  {
+   "file": "glitch/glitch-03.wav",
+   "family": "glitch",
+   "seconds": 0.247,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/electric-shock-s0134.html",
+   "sourceId": "0134",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Electric shock",
+   "classifier": "knock",
+   "flatness": 0.5764
+  },
+  {
+   "file": "glitch/glitch-04.wav",
+   "family": "glitch",
+   "seconds": 0.309,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/amplifier-connection-problem-1-s2008.html",
+   "sourceId": "2008",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Amplifier, connection problem #1",
+   "classifier": "sigh",
+   "flatness": 0.3204
+  },
+  {
+   "file": "glitch/glitch-05.wav",
+   "family": "glitch",
+   "seconds": 0.404,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "stutter-1",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "2012",
+     "sourceUrl": "https://bigsoundbank.com/amplifier-connection-problem-5-s2012.html"
+    }
+   ],
+   "recipe": "random 18-60 ms slices of the crackle, repeated with gaps; every third slice quantised to 6 levels",
+   "classifier": "glass_breaking",
+   "flatness": 0.5169
+  },
+  {
+   "file": "glitch/glitch-06.wav",
+   "family": "glitch",
+   "seconds": 0.36,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "kenney-burst-3",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "kenney",
+     "sourceId": "interface-sounds/glitch_001.ogg",
+     "sourceUrl": "https://kenney.nl/assets/interface-sounds"
+    },
+    {
+     "source": "kenney",
+     "sourceId": "interface-sounds/glitch_002.ogg",
+     "sourceUrl": "https://kenney.nl/assets/interface-sounds"
+    },
+    {
+     "source": "kenney",
+     "sourceId": "interface-sounds/glitch_003.ogg",
+     "sourceUrl": "https://kenney.nl/assets/interface-sounds"
+    },
+    {
+     "source": "kenney",
+     "sourceId": "interface-sounds/glitch_004.ogg",
+     "sourceUrl": "https://kenney.nl/assets/interface-sounds"
+    }
+   ],
+   "recipe": "6-10 Kenney glitch_001-004 blips chained with 0-25 ms gaps, every fourth at half speed",
+   "classifier": "liquid_dripping",
+   "flatness": 0.2572
+  },
+  {
+   "file": "scratch/scratch-01.wav",
+   "family": "scratch",
+   "seconds": 0.8,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/vinyl-scratch-1-s2858.html",
+   "sourceId": "2858",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Vinyl Scratch #1",
+   "classifier": "zipper",
+   "flatness": 0.0647
+  },
+  {
+   "file": "scratch/scratch-02.wav",
+   "family": "scratch",
+   "seconds": 0.8,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/vinyl-scratch-2-s2859.html",
+   "sourceId": "2859",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Vinyl Scratch #2",
+   "classifier": "zipper",
+   "flatness": 0.0549
+  },
+  {
+   "file": "scratch/scratch-03.wav",
+   "family": "scratch",
+   "seconds": 0.8,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/vinyl-scratch-3-s2860.html",
+   "sourceId": "2860",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Vinyl Scratch #3",
+   "classifier": "zipper",
+   "flatness": 0.0386
+  },
+  {
+   "file": "scratch/scratch-04.wav",
+   "family": "scratch",
+   "seconds": 0.8,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/vinyl-scratch-4-s2861.html",
+   "sourceId": "2861",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Vinyl Scratch #4",
+   "classifier": "zipper",
+   "flatness": 0.0625
+  },
+  {
+   "file": "shutter/shutter-01.wav",
+   "family": "shutter",
+   "seconds": 0.5,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/two-triggers-camera-s0308.html",
+   "sourceId": "0308",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Two triggers camera",
+   "classifier": "camera",
+   "flatness": 0.3868
+  },
+  {
+   "file": "shutter/shutter-02.wav",
+   "family": "shutter",
+   "seconds": 0.352,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/trigger-of-camera-1-s2394.html",
+   "sourceId": "2394",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Trigger of Camera #1",
+   "classifier": "tearing",
+   "flatness": 0.207
+  },
+  {
+   "file": "shutter/shutter-03.wav",
+   "family": "shutter",
+   "seconds": 0.358,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/trigger-of-camera-2-s2395.html",
+   "sourceId": "2395",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Trigger of camera #2",
+   "classifier": "tearing",
+   "flatness": 0.2067
+  },
+  {
+   "file": "typing/typing-01.wav",
+   "family": "typing",
+   "seconds": 1.4,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/computer-keyboard-s0229.html",
+   "sourceId": "0229",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Computer Keyboard",
+   "classifier": "typing",
+   "flatness": 0.4712
+  },
+  {
+   "file": "typing/typing-02.wav",
+   "family": "typing",
+   "seconds": 1.791,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/typewriter-3-s2836.html",
+   "sourceId": "2836",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Typewriter #3",
+   "classifier": "typewriter",
+   "flatness": 0.6011
+  },
+  {
+   "file": "typing/typing-03.wav",
+   "family": "typing",
+   "seconds": 1.4,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/quick-raspberry-keyboard-1-s1724.html",
+   "sourceId": "1724",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Quick Raspberry keyboard #1",
+   "classifier": "typing",
+   "flatness": 0.6214
+  },
+  {
+   "file": "typing/typing-04.wav",
+   "family": "typing",
+   "seconds": 1.345,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/quick-keyboard-s1734.html",
+   "sourceId": "1734",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Quick Keyboard",
+   "classifier": "crumpling_crinkling",
+   "flatness": 0.4797
+  },
+  {
+   "file": "click/click-01.wav",
+   "family": "click",
+   "seconds": 0.157,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/raspberry-mouse-single-click-s1735.html",
+   "sourceId": "1735",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Raspberry Mouse, Single Click",
+   "classifier": "click",
+   "flatness": 0.6585
+  },
+  {
+   "file": "click/click-02.wav",
+   "family": "click",
+   "seconds": 0.119,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/electronic-switch-s0025.html",
+   "sourceId": "0025",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Electronic switch",
+   "classifier": "click",
+   "flatness": 0.3834
+  },
+  {
+   "file": "click/click-03.wav",
+   "family": "click",
+   "seconds": 0.093,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/thermostat-2-s2192.html",
+   "sourceId": "2192",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Thermostat #2",
+   "classifier": "glass_clink",
+   "flatness": 0.412
+  },
+  {
+   "file": "click/click-04.wav",
+   "family": "click",
+   "seconds": 0.166,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/macbook-pro-trackpad-single-click-s1738.html",
+   "sourceId": "1738",
+   "licence": "CC0-1.0",
+   "sourceTitle": "MacBook Pro trackpad, single click",
+   "classifier": "squeak",
+   "flatness": 0.4583
+  },
+  {
+   "file": "click/click-05.wav",
+   "family": "click",
+   "seconds": 0.108,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/computer-mouse-s0029.html",
+   "sourceId": "0029",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Computer mouse",
+   "classifier": "dog",
+   "flatness": 0.5234
+  },
+  {
+   "file": "click/click-06.wav",
+   "family": "click",
+   "seconds": 0.25,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/switch-5-s0321.html",
+   "sourceId": "0321",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Switch #5",
+   "classifier": "squeak",
+   "flatness": 0.106
+  },
+  {
+   "file": "snap/snap-01.wav",
+   "family": "snap",
+   "seconds": 0.4,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/broken-twigs-1-s1299.html",
+   "sourceId": "1299",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Broken twigs #1",
+   "classifier": "finger_snapping",
+   "flatness": 0.5192
+  },
+  {
+   "file": "snap/snap-02.wav",
+   "family": "snap",
+   "seconds": 0.244,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/broken-twigs-2-s1300.html",
+   "sourceId": "1300",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Broken twigs #2",
+   "classifier": "wood_cracking",
+   "flatness": 0.5068
+  },
+  {
+   "file": "snap/snap-03.wav",
+   "family": "snap",
+   "seconds": 0.4,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/broken-twigs-2-s1300.html",
+   "sourceId": "1300",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Broken twigs #2",
+   "classifier": "crumpling_crinkling",
+   "flatness": 0.4987
+  },
+  {
+   "file": "knock/knock-01.wav",
+   "family": "knock",
+   "seconds": 0.8,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/knock-knock-on-a-tiled-wall-s0401.html",
+   "sourceId": "0401",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Knock-knock on a tiled wall",
+   "classifier": "door",
+   "flatness": 0.234
+  },
+  {
+   "file": "knock/knock-02.wav",
+   "family": "knock",
+   "seconds": 0.346,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/knock-knock-on-a-tiled-wall-s0401.html",
+   "sourceId": "0401",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Knock-knock on a tiled wall",
+   "classifier": "door",
+   "flatness": 0.1802
+  },
+  {
+   "file": "knock/knock-03.wav",
+   "family": "knock",
+   "seconds": 0.285,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/door-knock-s0095.html",
+   "sourceId": "0095",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Door Knock",
+   "classifier": "squeak",
+   "flatness": 0.0638
+  },
+  {
+   "file": "pop/pop-01.wav",
+   "family": "pop",
+   "seconds": 0.218,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/balloon-burst-s0551.html",
+   "sourceId": "0551",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Balloon: burst",
+   "classifier": "zipper",
+   "flatness": 0.5002
+  },
+  {
+   "file": "pop/pop-02.wav",
+   "family": "pop",
+   "seconds": 0.153,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/bubble-wrap-breakouts-s0462.html",
+   "sourceId": "0462",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Bubble wrap: Breakouts",
+   "classifier": "zipper",
+   "flatness": 0.5106
+  },
+  {
+   "file": "pop/pop-03.wav",
+   "family": "pop",
+   "seconds": 0.146,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/champagne-cork-2-s0648.html",
+   "sourceId": "0648",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Champagne cork #2",
+   "classifier": "thump_thud",
+   "flatness": 0.6041
+  },
+  {
+   "file": "paper/paper-01.wav",
+   "family": "paper",
+   "seconds": 0.325,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/torn-paper-3-s3240.html",
+   "sourceId": "3240",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Torn paper #3",
+   "classifier": "zipper",
+   "flatness": 0.5275
+  },
+  {
+   "file": "paper/paper-02.wav",
+   "family": "paper",
+   "seconds": 1.2,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/great-page-that-turns-1-s0362.html",
+   "sourceId": "0362",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Great Page that Turns #1",
+   "classifier": "crumpling_crinkling",
+   "flatness": 0.0427
+  },
+  {
+   "file": "paper/paper-03.wav",
+   "family": "paper",
+   "seconds": 1.2,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/pages-that-turn-5-s2212.html",
+   "sourceId": "2212",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Pages that Turn #5",
+   "classifier": "crumpling_crinkling",
+   "flatness": 0.4778
+  },
+  {
+   "file": "paper/paper-04.wav",
+   "family": "paper",
+   "seconds": 1.2,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/road-map-12-s2807.html",
+   "sourceId": "2807",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Road map #12",
+   "classifier": "crumpling_crinkling",
+   "flatness": 0.5964
+  },
+  {
+   "file": "paper/paper-05.wav",
+   "family": "paper",
+   "seconds": 1.2,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/road-map-10-s2805.html",
+   "sourceId": "2805",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Road map #10",
+   "classifier": "crumpling_crinkling",
+   "flatness": 0.3613
+  },
+  {
+   "file": "shimmer/shimmer-01.wav",
+   "family": "shimmer",
+   "seconds": 1.958,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "shimmer-glass",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "kenney",
+     "sourceId": "impact-sounds/impactGlass_light_002.ogg",
+     "sourceUrl": "https://kenney.nl/assets/impact-sounds"
+    },
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0230",
+     "sourceUrl": "https://bigsoundbank.com/sparkling-water-s0230.html"
+    }
+   ],
+   "recipe": "glass tap (Kenney impactGlass_light_002) highpass 2.5 kHz + long aecho, quiet under highpassed fizz 0230",
+   "classifier": "glass_clink",
+   "flatness": 0.4964
+  },
+  {
+   "file": "shimmer/shimmer-02.wav",
+   "family": "shimmer",
+   "seconds": 2.009,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "shimmer-2",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0230",
+     "sourceUrl": "https://bigsoundbank.com/sparkling-water-s0230.html"
+    }
+   ],
+   "recipe": "sparkling water 0230 @9.0s: double highpass 3000 Hz, aecho, fade in/out",
+   "classifier": "bird_chirp_tweet",
+   "flatness": 0.4924
+  },
+  {
+   "file": "shimmer/shimmer-03.wav",
+   "family": "shimmer",
+   "seconds": 2.065,
+   "source": "derived",
+   "sourceUrl": null,
+   "sourceId": "shimmer-0",
+   "licence": "CC0-1.0",
+   "derivedFrom": [
+    {
+     "source": "bigsoundbank",
+     "sourceId": "0230",
+     "sourceUrl": "https://bigsoundbank.com/sparkling-water-s0230.html"
+    }
+   ],
+   "recipe": "sparkling water 0230 @2.0s: double highpass 3500 Hz, aecho, fade in/out",
+   "classifier": "snake_rattle",
+   "flatness": 0.4945
+  },
+  {
+   "file": "foley-fire/foley-fire-01.wav",
+   "family": "foley-fire",
+   "seconds": 2.978,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/big-branching-fire-1-s0987.html",
+   "sourceId": "0987",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Big Branching Fire #1",
+   "classifier": "crumpling_crinkling",
+   "flatness": 0.4019
+  },
+  {
+   "file": "foley-fire/foley-fire-02.wav",
+   "family": "foley-fire",
+   "seconds": 3.0,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/fire-foley-s3322.html",
+   "sourceId": "3322",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Fire, Foley",
+   "classifier": "fire",
+   "flatness": 0.5756
+  },
+  {
+   "file": "foley-engine/foley-engine-01.wav",
+   "family": "foley-engine",
+   "seconds": 3.0,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/acceleration-aston-martin-s0600.html",
+   "sourceId": "0600",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Acceleration Aston Martin",
+   "classifier": "zipper",
+   "flatness": 0.0369
+  },
+  {
+   "file": "foley-engine/foley-engine-02.wav",
+   "family": "foley-engine",
+   "seconds": 3.0,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/75-cm3-motorcycle-acceleration-s0603.html",
+   "sourceId": "0603",
+   "licence": "CC0-1.0",
+   "sourceTitle": "75 cm3 Motorcycle Acceleration",
+   "classifier": "hedge_trimmer",
+   "flatness": 0.361
+  },
+  {
+   "file": "foley-engine/foley-engine-03.wav",
+   "family": "foley-engine",
+   "seconds": 2.993,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/motor-car-1-s0290.html",
+   "sourceId": "0290",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Motor car #1",
+   "classifier": "snoring",
+   "flatness": 0.2936
+  },
+  {
+   "file": "foley-water/foley-water-01.wav",
+   "family": "foley-water",
+   "seconds": 1.998,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/swirl-in-the-water-s0192.html",
+   "sourceId": "0192",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Swirl in the water",
+   "classifier": "liquid_sloshing",
+   "flatness": 0.4014
+  },
+  {
+   "file": "foley-water/foley-water-02.wav",
+   "family": "foley-water",
+   "seconds": 1.674,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/splash-small-2-s1530.html",
+   "sourceId": "1530",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Splash, small #2",
+   "classifier": "water",
+   "flatness": 0.3909
+  },
+  {
+   "file": "foley-wind/foley-wind-01.wav",
+   "family": "foley-wind",
+   "seconds": 3.2,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/strong-wind-2-s0152.html",
+   "sourceId": "0152",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Strong wind #2",
+   "classifier": "wind",
+   "flatness": 0.2017
+  },
+  {
+   "file": "foley-wind/foley-wind-02.wav",
+   "family": "foley-wind",
+   "seconds": 3.2,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/strong-wind-4-s0154.html",
+   "sourceId": "0154",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Strong wind #4",
+   "classifier": "zipper",
+   "flatness": 0.1633
+  },
+  {
+   "file": "foley-door/foley-door-01.wav",
+   "family": "foley-door",
+   "seconds": 1.6,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/door-slamming-2-s0223.html",
+   "sourceId": "0223",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Door Slamming #2",
+   "classifier": "door_slam",
+   "flatness": 0.3374
+  },
+  {
+   "file": "foley-door/foley-door-02.wav",
+   "family": "foley-door",
+   "seconds": 1.574,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/apartment-door-closing-2-s2422.html",
+   "sourceId": "2422",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Apartment door, closing #2",
+   "classifier": "door_slam",
+   "flatness": 0.2003
+  },
+  {
+   "file": "foley-door/foley-door-03.wav",
+   "family": "foley-door",
+   "seconds": 0.414,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/door-slamming-4-s1501.html",
+   "sourceId": "1501",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Door Slamming #4",
+   "classifier": "door",
+   "flatness": 0.1775
+  }
+ ]
+}

@@ -3,7 +3,7 @@
 // art director -> graphic designer -> motion designer -> type designer -> sound designer -> finishing editor.
 // Arm B (STUDIO_PIPELINE=specialists) runs them as separate agents; arm C (STUDIO_PIPELINE=playbook) hands the same roles to ONE
 // agent as an ordered playbook. Both are off unless the env flag is set, so production behaves as before until a benchmark says otherwise.
-import { DESIGN_STANDARD, LOOK_RULES, MOTION_STANDARD } from "./look-rules";
+import { DESIGN_STANDARD, LOOK_RULES, MOTION_STANDARD, SOUND_STANDARD } from "./look-rules";
 
 export type PipelineMode = "single" | "specialists" | "playbook";
 
@@ -86,7 +86,7 @@ export const SPECIALISTS: Specialist[] = [
     owns: "the music bed, sound effects on every visual event, ducking and the mix",
     brief: [
       "You are the SOUND DESIGNER. The picture is locked: do not edit the visuals (no change to scenes, text or animation timing). You read ./index.html's timeline and ./storyboard.md and design the sound.",
-      "Deliver: (1) music: a REAL track for THIS business and mood from the library (`node kit/bin/music.mjs search <mood and business words> --seconds <length> [--energy 1-5]`, then `use`), different every video; land the big cuts on its beats (it prints hit times). Avoid the synthesized music bed (arcade pulse/lofi) unless no track fits. (2) Sound effects with RESTRAINT in ./audio/cues.json {\"version\":1,\"cues\":[{\"t\":seconds,\"sfx\":\"whoosh\",\"name\":\"...\"}]} written through `node kit/bin/score-synth.mjs audio/score.json audio/` (\"music\": false when a library track carries the music): only air and weight, soft whooshes on the 3-5 biggest transitions (matched to their direction), one impact or sub-drop on the hero word or logo, a riser into the final reveal, nothing on small text landings. NEVER tonal blips (click, tick, tap, press, knock, snap, pop, plip, chime, glitch, typing, sting): the studio drops them and the owner cannot stand them. At most one effect every 1.5 s, quiet under the music; silence before a hit is a tool. (3) Add the music and audio/sfx.wav as <audio> elements in ./index.html exactly as studio.md says (data-start, data-duration, volume lanes: music dips under an effect, fades out in the last 0.8 s). Target a finished loudness near -14 LUFS with the music clearly the bed and effects felt, not heard as beeps.",
+      `Deliver, to this standard:\n${SOUND_STANDARD.join("\n")}\nAdd the music and audio/sfx.wav as <audio> elements in ./index.html exactly as studio.md says (data-start, data-duration, volume lanes: music dips under a big hit, fades out in the last 0.8 s). Target near -14 LUFS on the master, music clearly the bed, effects felt.`,
       "Check: verify with ffmpeg (loudnorm measure) and by reading your cues against the visual timeline once more. Then reply with one line and stop.",
       KIT,
     ].join("\n\n"),

@@ -53,6 +53,7 @@ export function sameSite(a: string | null | undefined, b: string | null | undefi
 }
 import { compositionSheet, compositionStyles, editReworkPrompt, exemplarFor, fixConceptPalette, loadExemplar, needsReworkWithQa, type QaNotes, reworkPrompt, tasteCheck, withPaletteNote, writeConcept } from "./creative";
 import { candidateNotes, type FrameQa, frameQaSafe, mergeQa, motionSummary, qaRework } from "./frame-qa";
+import { bigEvents, compositionCues, soundFinding } from "./sound-qa";
 import { studioBrandPick } from "./brand-pick";
 import { offPalette, paletteNote, videoPalette } from "./palette";
 import { guardRoute } from "../jobs/extract/crawl";
@@ -624,7 +625,13 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         for (const dir of qaDirs.slice(0, 6)) {
           if (turnAbort.signal.aborted) break;
           const qa = await frameQaSafe(dir, { projectDir: project, signal: turnAbort.signal, timeoutMs: 90_000 });
-          if (qa) qaRuns.push({ label: relative(project, dir), qa });
+          if (qa) {
+            // The director can't hear: flag big visual moments that have no sound effect (advisory).
+            const cues = await compositionCues(dir, project).catch(() => null);
+            const sf = cues ? soundFinding(bigEvents(qa), cues.cues, cues.hasSfxTrack, qa.cues ?? []) : null;
+            if (sf) qa.findings.push(sf);
+            qaRuns.push({ label: relative(project, dir), qa });
+          }
           else log("warn", "studio frame qa skipped", { sessionId, round, comp: relative(project, dir) });
         }
         const qaAll = qaRuns.length ? mergeQa(qaRuns) : null;

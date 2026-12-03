@@ -1,14 +1,23 @@
 <!doctype html>
 <!--
   Ozzy kit starter: SERVICE-PROMO. A photo-led promo for a local service business (trades, cleaners, window/home
-  services, salons, clinics), 9:16, ~15 s, a beat every ~0.8 s:
-    hook (full-bleed photo, fast push-in, kicker > huge hero word built letter by letter > italic accent line, a brand
-    line that draws) -> tiles (3 photo strips split in from top/bottom, a hero word swaps per service, the matching tile
-    lights up) -> counter (photo masked in on top, brand panel below, a number counts up, stars pop) -> checklist (full-bleed
-    photo, a card rises, 3 ticks draw on) -> map (roads draw, a pin drops, rings ripple, area chips pop) -> end card (iris
-    out of the pin: logo, headline with one accent word, CTA pill that breathes, an arch-masked photo).
-  Each scene enters with a designed transition ("in": wipe | zoom | whip | iris | cut). The sample DATA is a real brand
-  (Perr Daht, perrdaht.com): replace every value with this brand's.
+  services, salons, clinics), 9:16, ~15 s, cut like a pro short-form edit (a new shot every 0.3-1 s, the camera never parks):
+    hook (full-bleed photo, speed-ramped push, kicker > huge hero word built letter by letter that lands on a flash + shake,
+    then 3 macro detail punch-ins on the same photo behind the type) -> tiles (3 photo strips split in, tilted in 3D, a hero
+    word swaps per service, the matching tile punches in and the row lurches to it, a light sweep) -> counter (photo masked in
+    on top with detail punch-ins, brand panel with turning rays, a number slams in and counts up, stars pop) -> checklist
+    (full-bleed photo, a card tilts up in 3D, each tick lands with a punch-in on the photo) -> map (the map flies in tilted,
+    the pin drops on a shake, then a build-up push into the pin) -> end card (lens wipe out of the pin: logo drops, headline,
+    CTA pill with a light sweep that breathes, an arch-masked photo that keeps drifting).
+  Each scene enters with a designed transition ("in": whip | whip-up | wipe | zoom | lens | iris | cut): whips are real
+  pans with directional motion blur, the wipe is a motion-blurred brand panel, zoom is a speed-ramped zoom-through, lens and
+  iris are circle wipes with an accent ring. No crossfades. The sample DATA is a real brand (Perr Daht, perrdaht.com):
+  replace every value with this brand's.
+  MOTION helpers (in the script, reusable in any design; kit/moves/moves.md MOVE 16+): smear() directional blur,
+  whip(), speedRampPush(), detailPunches(), flashHit(), shake(), hit(), lightSweep(), lensWipe(), tilt3d(), drift(),
+  rays(), buildUp(). Each big event logs a sound cue: window.__cues (and a #CUES JSON block) = {version:1, cues:[{t, sfx,
+  name}]}, t in seconds, sfx = whoosh | whoosh-short | impact | riser | sub-drop: the cues-file shape score-synth reads.
+  Copy it to ./audio/cues.json and render it with kit/bin/score-synth.mjs (music:false).
   It is a proven craft carrier, not a fixed layout: drop, reorder or repeat scenes in DATA.scenes, change the "in"
   transitions, or lift single builders (hook, tiles, counter, checklist, map, end) into your own design.
   Change ONLY:
@@ -17,8 +26,10 @@
             ink/paper = its dark and light neutrals. Fonts: display (headlines, italic accent) + text (labels, body).
     MEDIA   <audio id="music"> (kit/bin/music.mjs), data-duration = the video length.
     DATA    the JSON below. Mini-markup in text: [x] accent colour, _x_ italic. ONE accent per line.
-            Photos: { "src", "focus": "x% y%" } (object-position: where the subject is). Use their real photos, sharpest
-            for the full-bleed scenes. Fonts: mkdir -p <folder>/kit && cp -r kit/fonts <folder>/kit/.
+            Photos: { "src", "focus": "x% y%" } (object-position: where the subject is), optional "details":
+            ["x% y%", ...] = 2-3 points for the macro punch-ins (the logo on the van, the trim on a shade; default: around
+            the focus). Use their real photos, sharpest for the full-bleed scenes (hook, counter and checklist are punched
+            into ~2x). Fonts: mkdir -p <folder>/kit && cp -r kit/fonts <folder>/kit/.
 -->
 <html lang="en">
 <head>
@@ -61,6 +72,16 @@
     box-shadow: inset 0 -8px 0 var(--accent-deep), 0 24px 50px -16px color-mix(in srgb, var(--accent) 70%, transparent); }
   .card { position: absolute; background: var(--paper); color: var(--ink); border-radius: 36px; box-shadow: 0 40px 90px -30px rgba(0,0,0,.7); }
   .wipe { position: absolute; top: -10%; height: 120%; z-index: 50; background: var(--accent); }
+  .cam { position: absolute; inset: 0; overflow: hidden; transform-origin: 50% 50%; }
+  .ph .pz { position: absolute; inset: 0; transform-origin: 50% 50%; }
+  .flash { position: absolute; inset: 0; z-index: 80; background: #fff; opacity: 0; pointer-events: none; }
+  .lens-ring { position: absolute; z-index: 55; border-radius: 50%; border: 34px solid var(--accent); box-sizing: border-box; opacity: 0; pointer-events: none;
+    box-shadow: 0 0 60px 10px color-mix(in srgb, var(--accent-hi) 55%, transparent), inset 0 0 0 6px var(--paper); }
+  .sweep { position: absolute; pointer-events: none; mix-blend-mode: screen; opacity: 0;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.08) 30%, rgba(255,255,255,.6) 50%, rgba(255,255,255,.08) 70%, transparent 100%); }
+  .flare { position: absolute; pointer-events: none; mix-blend-mode: screen; opacity: 0; width: 1600px; height: 260px;
+    background: radial-gradient(closest-side, rgba(255,250,235,.95), rgba(255,236,200,.35) 22%, transparent 60%),
+                radial-gradient(1000px 10px at 50% 50%, rgba(255,255,255,.9), transparent); }
 </style>
 </head>
 <body>
@@ -123,10 +144,12 @@ function splitChars(node) {
   walk(node); return node.querySelectorAll(".ch");
 }
 function photo(parent, p, box, cls = "") {
+  // box (masks, transitions) > pz (punch-in layer) > img (camera push/drift): each layer has its own job, so moves stack
   const b = el("div", { class: "ph " + cls, style: px(box) }, parent);
-  const img = el("img", { src: p.src, alt: "" }, b);
+  const pz = el("div", { class: "pz" }, b);
+  const img = el("img", { src: p.src, alt: "" }, pz);
   img.style.objectPosition = p.focus || "50% 50%";
-  return { box: b, img };
+  return { box: b, pz, img };
 }
 
 const tl = gsap.timeline({ paused: true });
@@ -134,42 +157,189 @@ const EXPO = "expo.out", POP = "back.out(2)";
 const ON = { opacity: 1, y: 0, filter: "blur(0px)" };
 let irisAt = { x: W / 2, y: H * 0.4 };
 
-/* ---------- scene builders: (section, data, start, duration) ---------- */
+/* ---------- motion helpers (seek-safe: everything lives on tl, no timers, seeded rnd) ---------- */
+// Sound cues: every big visual event logs {t, kind, name}; kind (= sfx) is the sound family to play there.
+const CUES = [];
+function cue(t, kind, name) {
+  const at = Math.round(Math.min(DUR - 0.02, Math.max(0, t)) * 1000) / 1000;
+  if (CUES.some((c) => c.sfx === kind && Math.abs(c.t - at) < 0.06)) return;
+  // A rapid series of small moves (punch-ins) gets one soft sound, not one each: pro edits mark ~5-9 moments per 10 s.
+  if (kind === "whoosh-short" && CUES.some((c) => Math.abs(c.t - at) < 0.9)) return;
+  CUES.push({ t: at, sfx: kind, name });
+}
+// Directional motion blur: an SVG feGaussianBlur per element, blurred along ONE axis ("60 0" = x, "0 60" = y).
+const NS = "http://www.w3.org/2000/svg";
+const defs = (() => { const s = document.createElementNS(NS, "svg"); s.setAttribute("width", "0"); s.setAttribute("height", "0"); s.style.position = "absolute"; root.appendChild(s); return s.appendChild(document.createElementNS(NS, "defs")); })();
+let mbN = 0;
+function mb(node) {
+  if (node.__mb) return node.__mb;
+  const id = "mb" + ++mbN, f = document.createElementNS(NS, "filter");
+  for (const [k, v] of Object.entries({ id, x: "-5%", y: "-5%", width: "110%", height: "110%", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
+  const fe = document.createElementNS(NS, "feGaussianBlur");
+  fe.setAttribute("stdDeviation", "0 0"); fe.setAttribute("edgeMode", "duplicate");
+  f.appendChild(fe); defs.appendChild(f);
+  return (node.__mb = { url: `url(#${id})`, fe });
+}
+/** smear: one-axis motion blur on `node` from t for dur, strongest at `peak` (0..1 of dur). */
+function smear(node, t, dur, { axis = "x", amt = 60, peak = 0.5 } = {}) {
+  const m = mb(node), on = axis === "x" ? `${amt} 0` : `0 ${amt}`;
+  tl.set(node, { filter: m.url }, t);
+  tl.fromTo(m.fe, { attr: { stdDeviation: "0 0" } }, { attr: { stdDeviation: on }, duration: dur * peak, ease: "power2.in", immediateRender: false }, t);
+  tl.fromTo(m.fe, { attr: { stdDeviation: on } }, { attr: { stdDeviation: "0 0" }, duration: dur * (1 - peak), ease: "power2.out", immediateRender: false }, t + dur * peak);
+  tl.set(node, { filter: "none" }, t + dur);
+}
+/** speedRampPush: the camera rushes in (fast, blurred, 0.15-0.25 s) and settles slowly while it keeps drifting. */
+function speedRampPush(node, T, d, { from = 1.6, land = 1.14, end = 1.04, fast = 0.22, drift = 4, blur = 6, ease = "power4.out", name = "speed-ramp push lands" } = {}) {
+  tl.fromTo(node, { scale: from, xPercent: drift, filter: `blur(${blur}px)` }, { scale: land, xPercent: drift * 0.3, filter: "blur(0px)", duration: fast, ease }, T);
+  tl.set(node, { filter: "none" }, T + fast);
+  tl.fromTo(node, { scale: land, xPercent: drift * 0.3 }, { scale: end, xPercent: -drift, duration: Math.max(0.2, d - fast), ease: "sine.inOut", immediateRender: false }, T + fast);
+  cue(T + fast, "impact", name);
+}
+/** default macro crops: the focus point and two neighbours (or the photo's own "details"). */
+function detailCrops(p) {
+  if (Array.isArray(p.details) && p.details.length) return p.details.slice(0, 3);
+  const [fx, fy] = String(p.focus || "50% 50%").split(/\s+/).map(parseFloat);
+  const c = (v) => Math.max(15, Math.min(85, v));
+  return [[0, 0], [-22, -10], [20, 12]].map(([dx, dy]) => `${c(fx + dx)}% ${c(fy + dy)}%`);
+}
+/** detailPunches: 2-3 hard cuts into tight crops of the SAME photo, each a mini speed ramp with a smear, then a pull back. */
+function detailPunches(ph, T, crops, { step = 0.34, scale = 1.85, name = "detail punch-in", back = 0.45 } = {}) {
+  crops.forEach((at, i) => {
+    const t = T + i * step, dir = i % 2 ? -1 : 1, s = scale + i * 0.15;
+    tl.set(ph.pz, { transformOrigin: at }, t);
+    tl.fromTo(ph.pz, { scale: s * 1.22, x: dir * 80, rotation: dir * 1.6 }, { scale: s, x: -dir * 40, rotation: 0, duration: step, ease: "expo.out", immediateRender: false }, t);
+    smear(ph.pz, t, 0.14, { axis: i % 2 ? "y" : "x", amt: 40, peak: 0.15 });
+    cue(t, "whoosh-short", `${name} ${i + 1}`);
+  });
+  if (back) {
+    const t = T + crops.length * step;
+    tl.fromTo(ph.pz, { scale: 1.3, x: 0, rotation: 0 }, { scale: 1, x: 0, duration: back, ease: EXPO, immediateRender: false }, t);
+    smear(ph.pz, t, 0.16, { axis: "y", amt: 30, peak: 0.15 });
+  }
+}
+/** flashHit: an exposure flash on the beat (white up in 2 frames, decays in ~0.3 s). Keep >= 1 s apart (WCAG 2.3.1). */
+const flash = el("div", { class: "flash" });
+function flashHit(t, { peak = 0.7, name = "flash hit" } = {}) {
+  tl.fromTo(flash, { opacity: 0 }, { opacity: peak, duration: 0.05, ease: "none", immediateRender: false }, t);
+  tl.fromTo(flash, { opacity: peak }, { opacity: 0, duration: 0.3, ease: "power2.out", immediateRender: false }, t + 0.05);
+  cue(t, "impact", name);
+}
+/** shake: a decaying handheld jolt on a scene's .cam (scaled up a touch so the edges never show). */
+function shake(node, t, { amp = 16, dur = 0.32, n = 7, rot = 0.8 } = {}) {
+  const k = dur / n;
+  tl.fromTo(node, { scale: 1 }, { scale: 1.04, duration: 0.05, ease: "power2.out", immediateRender: false }, t);
+  for (let i = 0; i < n; i++) { const f = 1 - i / n; tl.to(node, { x: (rnd() * 2 - 1) * amp * f, y: (rnd() * 2 - 1) * amp * f, rotation: (rnd() * 2 - 1) * rot * f, duration: k, ease: "sine.inOut" }, t + i * k); }
+  tl.to(node, { x: 0, y: 0, rotation: 0, scale: 1, duration: 0.2, ease: "power2.out" }, t + dur);
+}
+/** hit: the impact package on a landing = flash (optional) + shake + an "impact" cue. */
+function hit(cam, t, { flash = true, peak = 0.7, amp = 16, name = "hit" } = {}) {
+  if (flash) flashHit(t, { peak, name });
+  shake(cam, t, { amp });
+  cue(t, "impact", name);
+}
+/** lightSweep: a bright band (and optional lens flare) passing over `parent` (span = its width, h = its height). */
+function lightSweep(parent, t, { span = W, h = H, dur = 0.7, width = 420, angle = 16, alpha = 1, flare = false, fy = 0.35 } = {}) {
+  const holder = el("div", { class: "abs", style: { inset: "0", overflow: "hidden", borderRadius: "inherit", pointerEvents: "none" } }, parent);
+  const s = el("div", { class: "sweep", style: px({ left: 0, top: -h * 0.25, width, height: h * 1.5 }) }, holder);
+  tl.fromTo(s, { x: -width - 200, rotation: angle, opacity: alpha }, { x: span + 200, rotation: angle, opacity: alpha, duration: dur, ease: "power2.inOut", immediateRender: false }, t);
+  tl.set(s, { opacity: 0 }, t + dur);
+  if (flare) {
+    const f = el("div", { class: "flare", style: px({ left: -800, top: h * fy - 130 }) }, holder);
+    tl.fromTo(f, { x: -200, opacity: 0 }, { x: span + 200, duration: dur * 1.1, ease: "power1.inOut", immediateRender: false }, t);
+    tl.fromTo(f, { opacity: 0 }, { opacity: 0.9, duration: dur * 0.3, yoyo: true, repeat: 1, repeatDelay: dur * 0.5, ease: "sine.inOut", immediateRender: false }, t);
+  }
+}
+/** tilt3d: a card or row swings in 3D (perspective rotation) and keeps turning slightly. */
+function tilt3d(node, T, d, { rx = 0, ry = 10, to = 0.3, z = 1600, ease = "power2.out" } = {}) {
+  tl.fromTo(node, { rotationX: rx, rotationY: ry, transformPerspective: z }, { rotationX: -rx * to, rotationY: -ry * to, duration: d, ease }, T);
+}
+/** drift: parallax float for type/overlays after they land (x/y on the element itself). */
+function drift(nodes, T, d, { x = -24, y = -10 } = {}) { tl.fromTo(nodes, { x: 0, y: 0 }, { x, y, duration: d, ease: "none", immediateRender: false }, T); }
+/** rays: the world behind turns: a big conic sunburst rotating behind the content. */
+function rays(parent, T, d, { cx = W / 2, cy = H / 2, color = "rgba(255,255,255,.12)", n = 14, turn = 34 } = {}) {
+  const size = 3000, r = el("div", { class: "abs", style: px({ left: cx - size / 2, top: cy - size / 2, width: size, height: size, borderRadius: "50%",
+    background: `repeating-conic-gradient(${color} 0deg ${180 / n}deg, transparent ${180 / n}deg ${360 / n}deg)` }) }, parent);
+  parent.prepend(r);
+  tl.fromTo(r, { rotation: -turn / 2 }, { rotation: turn / 2, duration: d, ease: "none" }, T);
+  return r;
+}
+/** buildUp: an accelerating push (power3.in) into the next reveal; logs a "riser" that ARRIVES at t1 (its peak). */
+function buildUp(node, t0, t1, { scale = 1.6, origin = "50% 50%", name = "build-up into the end card" } = {}) {
+  tl.set(node, { transformOrigin: origin }, t0);
+  tl.fromTo(node, { scale: 1 }, { scale, duration: t1 - t0, ease: "power3.in", immediateRender: false }, t0);
+  cue(t1, "riser", name);
+}
+/** whip: a real whip pan: old and new scene move as one strip with heavy one-axis blur at the joint. */
+function whip(a, b, t, { dir = 1, axis = "x", name = "whip pan" } = {}) {
+  const P = axis === "x" ? "x" : "y", S = axis === "x" ? W : H, t0 = t - 0.16;
+  tl.set(b, { autoAlpha: 1, [P]: dir * S }, t0);
+  tl.fromTo(a, { [P]: 0 }, { [P]: -dir * S * 0.55, duration: 0.16, ease: "power3.in", immediateRender: false }, t0);
+  tl.fromTo(b, { [P]: dir * S }, { [P]: dir * S * 0.45, duration: 0.16, ease: "power3.in", immediateRender: false }, t0);
+  tl.fromTo(a, { [P]: -dir * S * 0.55 }, { [P]: -dir * S, duration: 0.3, ease: "expo.out", immediateRender: false }, t);
+  tl.fromTo(b, { [P]: dir * S * 0.45 }, { [P]: 0, duration: 0.3, ease: "expo.out", immediateRender: false }, t);
+  tl.set(a, { autoAlpha: 0 }, t + 0.3);
+  smear(a.cam, t0, 0.3, { axis, amt: 80, peak: 0.55 });
+  smear(b.cam, t0, 0.42, { axis, amt: 80, peak: 0.4 });
+  cue(t0, "whoosh", name);
+}
+/** lensWipe: the new scene opens as a growing circle with an accent lens ring at its edge; the old one zooms into it. */
+function lensWipe(a, b, t, at = { x: W / 2, y: H / 2 }, { name = "lens wipe" } = {}) {
+  const R = Math.hypot(Math.max(at.x, W - at.x), Math.max(at.y, H - at.y)) + 60, t0 = t - 0.25, dur = 0.62, D2 = 2 * R + 34;
+  const ring = el("div", { class: "lens-ring", style: px({ left: at.x - D2 / 2, top: at.y - D2 / 2, width: D2, height: D2 }) });
+  tl.set(b, { autoAlpha: 1, zIndex: 5 }, t0);
+  tl.fromTo(b, { clipPath: `circle(0px at ${at.x}px ${at.y}px)`, scale: 1.25 }, { clipPath: `circle(${R}px at ${at.x}px ${at.y}px)`, scale: 1, duration: dur, ease: "expo.inOut", immediateRender: false }, t0);
+  tl.fromTo(ring, { scale: 0, opacity: 1 }, { scale: 1, opacity: 1, duration: dur, ease: "expo.inOut", immediateRender: false }, t0);
+  tl.set(ring, { opacity: 0 }, t0 + dur);
+  tl.fromTo(a, { scale: 1, filter: "blur(0px)" }, { scale: 1.5, filter: "blur(10px)", duration: dur, ease: "power2.in", transformOrigin: `${at.x}px ${at.y}px`, immediateRender: false }, t0);
+  tl.set(a, { autoAlpha: 0 }, t0 + dur);
+  tl.set(b, { clipPath: "none" }, t0 + dur);
+  cue(t0, "whoosh", name);
+}
+
+/* ---------- scene builders: (cam = the scene's camera layer, data, start, duration) ---------- */
 const B = {
   hook(sc, s, T, d) {
     sc.classList.add("dark");
     const ph = photo(sc, s.photo, { left: 0, top: 0, width: W, height: H });
     el("div", { class: "scrim", style: { background: "linear-gradient(180deg, rgba(0,0,0,.25) 0%, transparent 30%, transparent 45%, rgba(10,10,10,.78) 78%, rgba(10,10,10,.9) 100%)" } }, sc);
-    // camera: fast push-in that settles, then a punch on the accent beat
-    tl.fromTo(ph.img, { scale: 1.38 }, { scale: 1.08, duration: 1.1, ease: EXPO }, T);
-    tl.to(ph.img, { scale: 1.0, duration: d - 1.1, ease: "none" }, T + 1.1);
-    tl.fromTo(ph.box, { scale: 1 }, { scale: 1.06, duration: 0.35, ease: "power3.out" }, T + 1.55);
+    // camera: speed-ramped push that keeps drifting; the hero word lands on a flash + shake; then 3 macro punch-ins
+    // frame 0 is the thumbnail: subject sharp, kicker + hero word already readable, the camera already mid-push
+    speedRampPush(ph.img, T, d, { from: 1.75, land: 1.16, end: 1.04, fast: 0.72, drift: 14, blur: 0, ease: "sine.out", name: "hook push-in lands" });
+    tl.fromTo(ph.img, { rotation: -4 }, { rotation: 0.6, duration: 0.72, ease: "sine.out" }, T);
     const x = 110, wTxt = W - 2 * x;
     const bar = el("div", { class: "bar", style: px({ left: 72, top: 1150, width: 10, height: 0 }) }, sc);
-    tl.to(bar, { height: 560, duration: 0.6, ease: EXPO }, T + 0.05);
+    tl.fromTo(bar, { height: 300 }, { height: 560, duration: 0.6, ease: EXPO }, T);
     const k = el("div", { class: "abs kick shadow", style: px({ left: x, top: 1160, fontSize: fit(s.kicker, wTxt, 52, 0.72) }) }, sc, rich(s.kicker));
-    tl.fromTo(k.querySelectorAll(".w"), { opacity: 0, x: -40 }, { opacity: 1, x: 0, duration: 0.4, ease: EXPO, stagger: 0.05 }, T + 0.1);
+    tl.fromTo(k.querySelectorAll(".w"), { x: 30 }, { x: 0, duration: 0.6, ease: EXPO, stagger: 0.05 }, T);
     const heroSize = fit(s.hero, wTxt, 360, 0.46);
     const hero = el("div", { class: "abs hero mask shadow", style: px({ left: x - 8, top: 1240, fontSize: heroSize }) }, sc, rich(s.hero));
-    tl.fromTo(splitChars(hero), { yPercent: 115, rotation: 6 }, { yPercent: 0, rotation: 0, duration: 0.55, ease: EXPO, stagger: 0.05 }, T + 0.3);
+    // the hero word is readable at frame 0, then slams down to size (power4.in) onto a flash + shake
+    tl.fromTo(hero, { scale: 1.08, transformOrigin: "50% 60%" }, { scale: 1, duration: 0.72, ease: "power4.in" }, T);
+    tl.fromTo(splitChars(hero), { yPercent: 0, rotation: 0 }, { yPercent: -6, rotation: -2, duration: 0.12, yoyo: true, repeat: 1, ease: "power2.out", stagger: 0.03 }, T + 0.72);
+    hit(sc, T + 0.72, { name: "hero word lands" });
     const line = el("div", { class: "abs hl shadow", style: px({ left: x, top: 1240 + heroSize * 0.98, fontSize: fit(s.line, wTxt, 150, 0.48) }) }, sc, rich(s.line));
-    tl.fromTo(line.querySelectorAll(".w"), { opacity: 0, y: 50, filter: "blur(10px)" }, { ...ON, duration: 0.45, ease: EXPO, stagger: 0.1 }, T + 0.95);
+    tl.fromTo(line.querySelectorAll(".w"), { opacity: 0, y: 50, filter: "blur(10px)" }, { ...ON, duration: 0.4, ease: EXPO, stagger: 0.1 }, T + 0.95);
     tl.fromTo(line.querySelectorAll(".acc"), { scale: 1 }, { scale: 1.1, duration: 0.16, yoyo: true, repeat: 1, transformOrigin: "0% 60%" }, T + 1.45);
     const under = el("div", { class: "bar", style: px({ left: x, top: 1240 + heroSize * 0.98 + 185, width: 0, height: 10 }) }, sc);
     tl.to(under, { width: 520, duration: 0.5, ease: EXPO }, T + 1.6);
+    drift([k, hero, line, under], T + 0.3, d - 0.3, { x: -26, y: -14 });
+    detailPunches(ph, T + 1.15, detailCrops(s.photo), { step: 0.34, scale: 1.8, name: "hook detail" });
   },
 
   tiles(sc, s, T, d) {
     sc.classList.add("light");
     const n = s.photos.length, m = 54, gap = 16, tw = (W - 2 * m - gap * (n - 1)) / n, top = 120, th = 1160;
+    const row = el("div", { class: "abs", style: px({ left: 0, top: 0, width: W, height: top + th + 60, transformOrigin: "50% 50%" }) }, sc);
+    tilt3d(row, T, d, { rx: 8, ry: -16, to: 0.35, z: 1800, ease: "power1.out" });
     const tiles = s.photos.map((p, i) => {
-      const t = photo(sc, p, { left: m + i * (tw + gap), top, width: tw, height: th }, "tile");
+      const t = photo(row, p, { left: m + i * (tw + gap), top, width: tw, height: th }, "tile");
       t.box.style.borderRadius = "22px";
-      tl.fromTo(t.box, { y: (i % 2 ? 1 : -1) * (th + 200) }, { y: 0, duration: 0.65, ease: "expo.out" }, T + 0.02 + i * 0.1);
-      tl.fromTo(t.img, { yPercent: i % 2 ? 8 : -8, scale: 1.18 }, { yPercent: i % 2 ? -8 : 8, scale: 1.18, duration: d, ease: "none" }, T);
+      tl.fromTo(t.box, { y: (i % 2 ? 1 : -1) * (th + 200), rotationX: (i % 2 ? -1 : 1) * 35, transformPerspective: 1400 }, { y: 0, rotationX: 0, duration: 0.6, ease: "expo.out" }, T + 0.02 + i * 0.08);
+      tl.fromTo(t.img, { yPercent: i % 2 ? 12 : -12, scale: 1.3 }, { yPercent: i % 2 ? -12 : 12, scale: 1.3, duration: d, ease: "none" }, T);
       return t;
     });
-    const sel = el("div", { class: "abs", style: px({ left: m, top: top + th + 22, width: tw, height: 12, background: "var(--accent)", borderRadius: "6px", opacity: 0 }) }, sc);
+    lightSweep(row, T + 0.55, { span: W, h: top + th, dur: 0.7, width: 360, angle: 14 });
+    const sel = el("div", { class: "abs", style: px({ left: m, top: top + th + 22, width: tw, height: 12, background: "var(--accent)", borderRadius: "6px", opacity: 0 }) }, row);
     const k = el("div", { class: "abs kick", style: px({ left: m, top: 1340, fontSize: 48, color: "var(--accent)" }) }, sc, rich(s.kicker || ""));
     tl.fromTo(k, { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.4, ease: EXPO }, T + 0.45);
     const longest = s.words.reduce((a, w) => (plain(w).length > plain(a).length ? w : a), "");
@@ -180,21 +350,27 @@ const B = {
     s.words.forEach((w, i) => {
       const ti = T + 0.75 + i * step;
       const word = el("div", { class: "abs hero", style: px({ left: 6, top: 0, fontSize: size }) }, wb, rich(w));
-      tl.fromTo(word, { yPercent: 110 }, { yPercent: 0, duration: 0.45, ease: EXPO }, ti);
-      if (i < n - 1) tl.to(word, { yPercent: -110, duration: 0.3, ease: "power3.in" }, T + 0.75 + (i + 1) * step - 0.12);
-      // the matching tile lights up, the others dim; the selector bar slides under it
+      tl.fromTo(word, { yPercent: 110, filter: "blur(8px)" }, { yPercent: 0, filter: "blur(0px)", duration: 0.4, ease: EXPO }, ti);
+      if (i < n - 1) tl.to(word, { yPercent: -110, duration: 0.25, ease: "power3.in" }, T + 0.75 + (i + 1) * step - 0.1);
+      // the matching tile lights up and punches in (a speed-ramped crop), the row lurches toward it, the selector slides under
       const ii = i % tiles.length;
-      tiles.forEach((t, j) => tl.to(t.box, { opacity: j === ii ? 1 : 0.4, scale: j === ii ? 1.03 : 0.97, duration: 0.35, ease: EXPO }, ti));
+      tiles.forEach((t, j) => tl.to(t.box, { opacity: j === ii ? 1 : 0.4, scale: j === ii ? 1.04 : 0.96, duration: 0.35, ease: EXPO }, ti));
+      tl.fromTo(tiles[ii].pz, { scale: 1.6 }, { scale: 1.18, duration: step, ease: EXPO, immediateRender: false }, ti);
+      smear(tiles[ii].pz, ti, 0.14, { axis: "y", amt: 36, peak: 0.15 });
+      tl.to(row, { x: (1 - ii) * 70, duration: 0.45, ease: EXPO }, ti);
       tl.to(sel, { opacity: 1, x: ii * (tw + gap), duration: 0.4, ease: EXPO }, ti);
+      cue(ti, "whoosh-short", `tile punch-in ${i + 1}`);
     });
   },
 
   counter(sc, s, T, d) {
     sc.classList.add("onacc");
     const split = 1000;
+    rays(sc, T, d, { cx: W * 0.3, cy: 1400, color: "rgba(255,255,255,.13)", turn: 40 });
     const ph = photo(sc, s.photo, { left: 0, top: 0, width: W, height: split });
-    tl.fromTo(ph.box, { clipPath: "inset(0% 0% 100% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.6, ease: "expo.inOut" }, T);
-    tl.fromTo(ph.img, { scale: 1.3 }, { scale: 1.05, duration: d, ease: "power2.out" }, T);
+    tl.fromTo(ph.box, { clipPath: "inset(0% 0% 100% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.5, ease: "expo.inOut" }, T);
+    tl.fromTo(ph.img, { scale: 1.3, xPercent: 4 }, { scale: 1.05, xPercent: -4, duration: d, ease: "power2.out" }, T);
+    detailPunches(ph, T + 0.55, detailCrops(s.photo), { step: 0.42, scale: 1.7, name: "counter detail" });
     const edge = el("div", { class: "abs", style: px({ left: 0, top: split - 6, width: W, height: 12, background: "var(--paper)", transformOrigin: "0% 50%" }) }, sc);
     tl.fromTo(edge, { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: EXPO }, T + 0.35);
     const k = el("div", { class: "abs kick", style: px({ left: 90, top: 1080, fontSize: 48 }) }, sc, rich(s.kicker || ""));
@@ -202,25 +378,30 @@ const B = {
     const dec = s.decimals || 0, fmt = (v) => v.toFixed(dec);
     const num = el("div", { class: "abs hero", style: px({ left: 80, top: 1150, fontSize: 340, color: "#fff" }) }, sc, fmt(s.from || 0));
     const c = { v: s.from || 0 };
-    tl.fromTo(num, { scale: 0.6, opacity: 0, transformOrigin: "0% 70%" }, { scale: 1, opacity: 1, duration: 0.45, ease: POP }, T + 0.4);
+    tl.fromTo(num, { scale: 1.9, opacity: 0, transformOrigin: "0% 70%" }, { scale: 1, opacity: 1, duration: 0.22, ease: "power4.in" }, T + 0.3);
+    hit(sc, T + 0.52, { peak: 0.45, amp: 12, name: "number slams in" });
     tl.fromTo(c, { v: s.from || 0 }, { v: s.to, duration: 0.8, ease: "power3.out", onUpdate: () => { num.textContent = fmt(c.v); } }, T + 0.45);
     const star = '<svg viewBox="0 0 24 24" width="64" height="64"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5 1.4-7.1-5.3-5 7.2-.9z" fill="#fff"/></svg>';
     const stars = el("div", { class: "abs", style: px({ left: 640, top: 1270, width: 380, display: "flex", gap: "10px", flexWrap: "wrap" }) }, sc, Array.from({ length: s.stars || 0 }, () => `<span class="w">${star}</span>`).join(""));
     tl.fromTo(stars.children, { scale: 0, rotation: -90 }, { scale: 1, rotation: 0, duration: 0.4, ease: POP, stagger: 0.08 }, T + 1.0);
     const lab = el("div", { class: "abs", style: px({ left: 90, top: 1530, fontSize: fit(s.label, 900, 96, 0.5), fontWeight: 800, lineHeight: 1.05 }) }, sc, rich(s.label));
     tl.fromTo(lab.querySelectorAll(".w"), { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.4, ease: EXPO, stagger: 0.08 }, T + 1.45);
+    drift([k, num, stars], T + 1.0, d - 1.0, { x: 18, y: -10 });
   },
 
   checklist(sc, s, T, d) {
     sc.classList.add("dark");
     const ph = photo(sc, s.photo, { left: 0, top: 0, width: W, height: H });
     el("div", { class: "scrim", style: { background: "linear-gradient(180deg, rgba(10,10,10,.8) 0%, rgba(10,10,10,.35) 26%, transparent 42%)" } }, sc);
-    tl.fromTo(ph.img, { scale: 1.3, xPercent: 4 }, { scale: 1.08, xPercent: -2, duration: d, ease: "power2.out" }, T);
+    tl.fromTo(ph.img, { scale: 1.35, xPercent: 6, rotation: -1.5 }, { scale: 1.08, xPercent: -5, rotation: 0.8, duration: d, ease: "power1.inOut" }, T);
     const hl = el("div", { class: "abs hl shadow", style: px({ left: 90, top: 170, width: 900, fontSize: fit(s.headline, 1700, 150, 0.46) }) }, sc, rich(s.headline));
     tl.fromTo(hl.querySelectorAll(".w"), { opacity: 0, y: 50, filter: "blur(10px)" }, { ...ON, duration: 0.45, ease: EXPO, stagger: 0.07 }, T + 0.1);
+    drift(hl, T + 0.6, d - 0.6, { x: -20, y: 8 });
     const rowH = 150, card = el("div", { class: "card", style: px({ left: 64, top: 1180, width: W - 128, height: 120 + rowH * s.items.length - 40 }) }, sc);
-    tl.fromTo(card, { y: 760 }, { y: 0, duration: 0.55, ease: EXPO }, T + 0.3);
-    const step = (d - 1.0) / s.items.length;
+    tl.fromTo(card, { y: 760, rotationX: 55, transformPerspective: 1600, transformOrigin: "50% 100%" }, { y: 0, rotationX: 0, duration: 0.55, ease: EXPO }, T + 0.3);
+    tl.fromTo(card, { rotationY: 0 }, { rotationY: -5, duration: d - 0.85, ease: "sine.inOut", immediateRender: false }, T + 0.85);
+    lightSweep(ph.box, T + 0.35, { span: W, h: 1180, dur: 0.9, width: 380, angle: 16, alpha: 0.7, flare: true, fy: 0.45 });
+    const step = (d - 1.0) / s.items.length, crops = detailCrops(s.photo);
     s.items.forEach((it, i) => {
       const row = el("div", { class: "abs", style: px({ left: 56, top: 60 + i * rowH, width: W - 128 - 112, height: 110, display: "flex", alignItems: "center", gap: "34px" }) }, card,
         `<svg viewBox="0 0 100 100" width="92" height="92" style="flex:none"><circle cx="50" cy="50" r="44" fill="none" stroke="var(--accent)" stroke-width="8" pathLength="1" stroke-dasharray="1" class="ring"/>
@@ -231,92 +412,112 @@ const B = {
       tl.fromTo(row.querySelector(".tick"), { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.25, ease: "power2.out" }, ti + 0.2);
       tl.fromTo(row.querySelector("span"), { opacity: 0.25, x: 30 }, { opacity: 1, x: 0, duration: 0.35, ease: EXPO }, ti + 0.1);
     });
+    // each tick lands with a macro punch-in on the photo behind the card
+    detailPunches(ph, T + 0.75, crops.slice(0, s.items.length), { step, scale: 1.5, name: "checklist detail", back: 0 });
   },
 
   map(sc, s, T, d) {
     sc.classList.add("ink");
+    const world = el("div", { class: "abs", style: px({ left: 0, top: 0, width: W, height: 1200, overflow: "hidden" }) }, sc);
+    const ground = el("div", { class: "abs", style: px({ left: 0, top: 0, width: W, height: 1200 }) }, world);
+    rays(ground, T, d, { cx: 540, cy: 760, color: "color-mix(in srgb, var(--accent) 30%, transparent)", n: 16, turn: 80 });
     let roads = "";
     for (let i = 0; i < 9; i++) { const y = 140 + i * 110 + rnd() * 50; roads += `<path d="M-40 ${y} C ${300 + rnd() * 200} ${y - 80 + rnd() * 160}, ${600 + rnd() * 200} ${y - 80 + rnd() * 160}, 1120 ${y + rnd() * 60 - 30}" class="road"/>`; }
     for (let i = 0; i < 7; i++) { const x = 60 + i * 160 + rnd() * 60; roads += `<path d="M${x} 60 C ${x - 60 + rnd() * 120} 400, ${x - 60 + rnd() * 120} 800, ${x + rnd() * 80 - 40} 1180" class="road"/>`; }
     roads += `<path d="M-40 980 C 260 820, 420 900, 540 760 S 900 420, 1120 300" class="hwy"/>`;
-    const map = el("div", { class: "abs", style: px({ left: 0, top: 0, width: W, height: 1200 }) }, sc,
+    const map = el("div", { class: "abs", style: px({ left: 0, top: 0, width: W, height: 1200 }) }, ground,
       `<svg width="${W}" height="1200" viewBox="0 0 1080 1200"><g fill="none" stroke-linecap="round">${roads}</g></svg>`);
-    map.querySelectorAll(".road").forEach((p) => { p.setAttribute("stroke", "var(--accent-hi)"); p.setAttribute("stroke-opacity", ".22"); p.setAttribute("stroke-width", "5"); });
+    map.querySelectorAll(".road").forEach((p) => { p.setAttribute("stroke", "var(--accent-hi)"); p.setAttribute("stroke-opacity", ".4"); p.setAttribute("stroke-width", "7"); });
     map.querySelectorAll(".hwy").forEach((p) => { p.setAttribute("stroke", "var(--accent-hi)"); p.setAttribute("stroke-width", "14"); });
     map.querySelectorAll("path").forEach((p) => { p.setAttribute("pathLength", "1"); p.setAttribute("stroke-dasharray", "1"); });
     tl.fromTo(map.querySelectorAll(".road"), { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.7, ease: "power2.out", stagger: 0.025 }, T);
     tl.fromTo(map.querySelectorAll(".hwy"), { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.6, ease: "power2.inOut" }, T + 0.15);
     tl.fromTo(map, { scale: 1.15 }, { scale: 1.0, duration: d, ease: "power2.out" }, T);
     const cx = 540, cy = 760; irisAt = { x: cx, y: cy };
+    // camera: the map flies in tilted and turning, then a build-up push accelerates into the pin (lens wipe opens from it)
+    tl.fromTo(ground, { rotationX: 45, rotation: -24, scale: 1.6, transformPerspective: 1400, transformOrigin: `${cx}px ${cy}px` }, { rotationX: 0, rotation: 0, scale: 1, duration: 1.25, ease: "power2.out" }, T);
     for (let i = 0; i < 2; i++) {
-      const ring = el("div", { class: "abs", style: px({ left: cx - 120, top: cy - 120, width: 240, height: 240, borderRadius: "50%", border: "6px solid var(--accent-hi)", boxSizing: "border-box" }) }, sc);
-      tl.fromTo(ring, { scale: 0.2, opacity: 0.9 }, { scale: 2.6, opacity: 0, duration: 0.9, ease: "power2.out" }, T + 0.65 + i * 0.6);
+      const ring = el("div", { class: "abs", style: px({ left: cx - 120, top: cy - 120, width: 240, height: 240, borderRadius: "50%", border: "6px solid var(--accent-hi)", boxSizing: "border-box" }) }, ground);
+      tl.fromTo(ring, { scale: 0.2, opacity: 0.9 }, { scale: 2.6, opacity: 0, duration: 0.8, ease: "power2.out" }, T + 0.65 + i * 0.5);
     }
-    const shadow = el("div", { class: "abs", style: px({ left: cx - 60, top: cy - 14, width: 120, height: 28, borderRadius: "50%", background: "rgba(0,0,0,.55)" }) }, sc);
-    const pin = el("div", { class: "abs", style: px({ left: cx - 85, top: cy - 221, width: 170, height: 221, transformOrigin: "50% 100%" }) }, sc,
+    const shadow = el("div", { class: "abs", style: px({ left: cx - 60, top: cy - 14, width: 120, height: 28, borderRadius: "50%", background: "rgba(0,0,0,.55)" }) }, ground);
+    const pin = el("div", { class: "abs", style: px({ left: cx - 85, top: cy - 221, width: 170, height: 221, transformOrigin: "50% 100%" }) }, ground,
       `<svg viewBox="0 0 100 130" width="170" height="221"><path d="M50 4C24 4 6 23 6 48c0 32 44 76 44 76s44-44 44-76C94 23 76 4 50 4z" fill="var(--accent)" stroke="var(--paper)" stroke-width="5"/><circle cx="50" cy="47" r="16" fill="var(--paper)"/></svg>`);
     tl.fromTo(pin, { y: -900, scaleY: 1.2 }, { y: 0, scaleY: 1, duration: 0.5, ease: "power3.in" }, T + 0.15);
     tl.to(pin, { scaleY: 0.82, scaleX: 1.12, duration: 0.09, yoyo: true, repeat: 1, ease: "power1.out" }, T + 0.65);
     tl.fromTo(shadow, { scale: 0.2, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "power3.in" }, T + 0.15);
-    tl.to(pin, { y: -22, duration: 0.3, ease: "sine.inOut", yoyo: true, repeat: 1 }, T + 1.3);
+    hit(sc, T + 0.65, { flash: false, amp: 14, name: "pin lands" });
+    tl.to(pin, { y: -22, duration: 0.25, ease: "sine.inOut", yoyo: true, repeat: 1 }, T + 1.2);
+    buildUp(ground, T + 1.2, T + d, { scale: 2.2, origin: `${cx}px ${cy}px` });
+    tl.to(ground, { rotation: 8, duration: d - 1.25, ease: "power2.in" }, T + 1.25);
     const hl = el("div", { class: "abs hl", style: px({ left: 70, width: W - 140, top: 1140, textAlign: "center", fontSize: fit(s.headline, 1800, 150, 0.46) }) }, sc, rich(s.headline));
     tl.fromTo(hl.querySelectorAll(".w"), { opacity: 0, y: 50, filter: "blur(10px)" }, { ...ON, duration: 0.45, ease: EXPO, stagger: 0.08 }, T + 0.7);
     const chips = el("div", { class: "abs", style: px({ left: 70, width: W - 140, top: 1470, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "18px" }) }, sc,
       (s.places || []).map((p) => `<span class="chip" style="font-size:50px">${esc(p)}</span>`).join(""));
     tl.fromTo(chips.children, { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.35, ease: POP, stagger: 0.09 }, T + 1.05);
+    drift([hl, chips], T + 1.2, d - 1.2, { x: 0, y: -40 });
   },
 
   end(sc, s, T, d) {
     sc.classList.add("light");
+    rays(sc, T, d, { cx: W / 2, cy: 250, color: "color-mix(in srgb, var(--paper-2) 85%, transparent)", n: 18, turn: 60 });
     const logo = el("img", { class: "abs", src: D.brand.logo, alt: "", style: px({ left: W / 2 - 200, top: 130, width: 400, height: 182, objectFit: "contain" }) }, sc);
-    tl.fromTo(logo, { opacity: 0, y: -40 }, { opacity: 1, y: 0, duration: 0.45, ease: EXPO }, T + 0.1);
+    tl.fromTo(logo, { opacity: 0, y: -90, scale: 1.35 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "power4.in" }, T + 0.1);
+    shake(sc, T + 0.4, { amp: 8, dur: 0.26, n: 5, rot: 0.4 });
+    cue(T + 0.4, "sub-drop", "logo lands");
+    tl.to(logo, { y: -8, duration: 0.6, ease: "sine.inOut", yoyo: true, repeat: Math.max(1, Math.floor((d - 0.8) / 0.6)) }, T + 0.75);
     const lines = Array.isArray(s.headline) ? s.headline : [s.headline];
     const size = Math.min(...lines.map((l) => fit(l, W - 160, 140, 0.48)));
     const hl = el("div", { class: "abs hl", style: px({ left: 60, width: W - 120, top: 380, textAlign: "center", fontSize: size }) }, sc, lines.map((l) => `<div>${rich(l)}</div>`).join(""));
     tl.fromTo(hl.querySelectorAll(".w"), { opacity: 0, y: 60, filter: "blur(10px)" }, { ...ON, duration: 0.5, ease: EXPO, stagger: 0.07 }, T + 0.2);
     const bt = el("div", { class: "btn", style: px({ left: 110, top: 400 + size * lines.length * 1.05 + 50, width: W - 220, height: 150, fontSize: fit(s.button, W - 320, 64, 0.56) }) }, sc, esc(s.button));
     tl.fromTo(bt, { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.55, ease: POP }, T + 0.6);
+    lightSweep(bt, T + 1.3, { span: W - 220, h: 150, dur: 0.6, width: 220, angle: 20 });
     const subTop = 400 + size * lines.length * 1.05 + 240;
     const sub = s.sub ? el("div", { class: "abs", style: px({ left: 60, width: W - 120, top: subTop, textAlign: "center", fontSize: fit(s.sub, W - 160, 48, 0.5), fontWeight: 650 }) }, sc, rich(s.sub)) : null;
     if (sub) tl.fromTo(sub, { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.4, ease: EXPO }, T + 0.9);
-    // arch-masked brand photo rising from the bottom edge, with an accent arch outline that draws
+    // arch-masked brand photo rising from the bottom edge, with an accent arch outline that draws; it keeps drifting to the end
     const aw = 780, at = subTop + 130, ah = H - at + 40;
     const outline = el("div", { class: "abs", style: px({ left: (W - aw) / 2 - 22, top: at - 22, width: aw + 44, height: ah + 22, borderRadius: `${(aw + 44) / 2}px ${(aw + 44) / 2}px 0 0`, border: "8px solid var(--accent)", borderBottom: "none", boxSizing: "border-box" }) }, sc);
     const ph = photo(sc, s.photo, { left: (W - aw) / 2, top: at, width: aw, height: ah });
     ph.box.style.borderRadius = `${aw / 2}px ${aw / 2}px 0 0`;
     tl.fromTo(ph.box, { y: ah }, { y: 0, duration: 0.7, ease: EXPO }, T + 0.3);
     tl.fromTo(outline, { y: ah + 60, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: EXPO }, T + 0.42);
-    tl.fromTo(ph.img, { scale: 1.25 }, { scale: 1.05, duration: d, ease: "power1.out" }, T + 0.3);
+    tl.fromTo(ph.img, { scale: 1.35, xPercent: 8 }, { scale: 1.12, xPercent: -8, duration: d, ease: "sine.inOut" }, T + 0.3);
+    tl.fromTo(hl, { y: 0 }, { y: -14, duration: 0.7, ease: "sine.inOut", yoyo: true, repeat: Math.max(1, Math.floor((d - 0.9) / 0.7)), immediateRender: false }, T + 0.9);
+    lightSweep(ph.box, T + 1.6, { span: aw, h: ah, dur: 0.8, width: 260, angle: 18, alpha: 0.6 });
     const beat = 0.5, nB = Math.max(1, Math.floor((d - 1.3) / (beat * 2)));
     tl.to(bt, { scale: 1.04, duration: beat, ease: "sine.inOut", yoyo: true, repeat: nB * 2 - 1 }, T + 1.2);
   },
 };
 
-/* ---------- transitions into a scene at time t ---------- */
+/* ---------- transitions into a scene at time t (a, b = scene sections; .cam = their camera layer) ---------- */
 const wipe = el("div", { class: "wipe", style: px({ left: -W * 0.25, width: W * 1.5 }) });
 gsap.set(wipe, { x: -W * 1.8, skewX: -12 });
 const TR = {
   cut(a, b, t) { tl.set(a, { autoAlpha: 0 }, t); tl.set(b, { autoAlpha: 1 }, t); },
+  // brand-colour panel with motion blur; the scenes push the same way under it
   wipe(a, b, t) {
-    tl.fromTo(wipe, { x: -W * 1.8 }, { x: 0, duration: 0.28, ease: "power3.in", immediateRender: false }, t - 0.28);
+    tl.fromTo(wipe, { x: -W * 1.8 }, { x: 0, duration: 0.26, ease: "power3.in", immediateRender: false }, t - 0.26);
+    smear(wipe, t - 0.26, 0.6, { amt: 60, peak: 0.45 });
+    tl.fromTo(a, { x: 0 }, { x: W * 0.18, duration: 0.26, ease: "power3.in", immediateRender: false }, t - 0.26);
     TR.cut(a, b, t);
-    tl.to(wipe, { x: W * 1.8, duration: 0.34, ease: "power3.out" }, t + 0.02);
+    tl.fromTo(b, { x: -W * 0.2 }, { x: 0, duration: 0.55, ease: EXPO, immediateRender: false }, t);
+    tl.fromTo(wipe, { x: 0 }, { x: W * 1.8, duration: 0.32, ease: "power3.out", immediateRender: false }, t + 0.02);
+    cue(t - 0.14, "whoosh", "brand wipe");
   },
+  // speed-ramped zoom-through: the old scene rushes past the lens, the new one lands from 1.6x
   zoom(a, b, t) {
-    tl.to(a, { scale: 1.9, filter: "blur(14px)", autoAlpha: 0, duration: 0.32, ease: "power2.in" }, t - 0.22);
-    tl.fromTo(b, { autoAlpha: 0, scale: 0.8, filter: "blur(10px)" }, { autoAlpha: 1, scale: 1, filter: "blur(0px)", duration: 0.45, ease: EXPO, immediateRender: false }, t - 0.05);
+    tl.fromTo(a, { scale: 1, filter: "blur(0px)" }, { scale: 2.3, filter: "blur(18px)", duration: 0.24, ease: "power3.in", immediateRender: false }, t - 0.24);
+    TR.cut(a, b, t);
+    tl.fromTo(b, { scale: 1.6, filter: "blur(16px)" }, { scale: 1, filter: "blur(0px)", duration: 0.42, ease: EXPO, immediateRender: false }, t);
+    tl.set(b, { filter: "none" }, t + 0.42);
+    cue(t - 0.12, "whoosh", "zoom-through");
   },
-  whip(a, b, t) {
-    tl.to(a, { x: -W * 0.8, filter: "blur(24px)", autoAlpha: 0, duration: 0.24, ease: "power3.in" }, t - 0.2);
-    tl.fromTo(b, { autoAlpha: 0, x: W * 0.8, filter: "blur(24px)" }, { autoAlpha: 1, x: 0, filter: "blur(0px)", duration: 0.38, ease: EXPO, immediateRender: false }, t - 0.02);
-  },
-  iris(a, b, t) {
-    const c = irisAt;
-    tl.set(b, { autoAlpha: 1, zIndex: 5 }, t - 0.25);
-    tl.fromTo(b, { clipPath: `circle(0px at ${c.x}px ${c.y}px)` }, { clipPath: `circle(${Math.hypot(W, H)}px at ${c.x}px ${c.y}px)`, duration: 0.6, ease: "expo.inOut", immediateRender: false }, t - 0.25);
-    tl.set(a, { autoAlpha: 0 }, t + 0.36);
-    tl.set(b, { clipPath: "none" }, t + 0.36);
-  },
+  whip(a, b, t) { whip(a, b, t, { dir: 1, axis: "x" }); },
+  "whip-up"(a, b, t) { whip(a, b, t, { dir: 1, axis: "y", name: "whip up" }); },
+  lens(a, b, t) { lensWipe(a, b, t, { x: W / 2, y: H * 0.45 }); },
+  iris(a, b, t) { lensWipe(a, b, t, irisAt, { name: "lens wipe from the pin" }); },
 };
 
 /* ---------- build: scene durations rescaled to data-duration ---------- */
@@ -325,10 +526,19 @@ const sum = list.reduce((a, s) => a + s.dur, 0), k = DUR / sum;
 let t = 0, prev = null;
 list.forEach((s, i) => {
   const d = s.dur * k, sc = el("section", { class: "scene", id: `s${i + 1}-${s.type}` });
-  B[s.type](sc, s, t, d);
+  sc.cam = el("div", { class: "cam" }, sc);
+  B[s.type](sc.cam, s, t, d);
   if (prev) (TR[s.in] || TR.wipe)(prev, sc, t); else tl.set(sc, { autoAlpha: 1 }, 0);
   prev = sc; t += d;
 });
+
+/* ---------- sound cues: window.__cues + #CUES (score-synth cues-file shape) ---------- */
+CUES.sort((a, b) => a.t - b.t);
+window.__cues = { version: 1, cues: CUES };
+const cuesJson = document.createElement("script");
+cuesJson.type = "application/json"; cuesJson.id = "CUES";
+cuesJson.textContent = JSON.stringify({ version: 1, cues: CUES });
+document.body.appendChild(cuesJson);
 
 tl.set({}, {}, DUR);
 window.__timelines = window.__timelines || {};

@@ -18,11 +18,13 @@ import sharp from "sharp";
 import { gsapPath } from "../modules/ezmotion/runtime";
 import { type BrandAsset, loadImageMeta, placeImage } from "../render/static/imagery";
 
-export type QaKind = "text-cut" | "text-edge" | "text-covered" | "decor-over-subject" | "scene-change" | "image-upscale" | "image-crop" | "motion-still" | "motion-low";
+export type QaKind = "text-cut" | "text-edge" | "text-covered" | "decor-over-subject" | "scene-change" | "image-upscale" | "image-crop" | "motion-still" | "motion-low" | "sound-missing";
 export type QaLevel = "hard" | "advisory" | "candidate";
 export interface QaFinding { kind: QaKind; level: QaLevel; target: string; times: number[]; what: string; fix: string }
 export interface QaCandidate { finding: QaFinding; at: number; jpeg: Buffer }
-export interface FrameQa { width: number; height: number; duration: number; samples: number; boundaries: number[]; findings: QaFinding[]; candidates: QaCandidate[]; motion?: MotionStats | null; ms: number }
+/** A sound moment the composition declares itself (window.__cues, e.g. the promo carrier's whips and slams). */
+export interface PlannedCue { t: number; sfx: string; name?: string }
+export interface FrameQa { width: number; height: number; duration: number; samples: number; boundaries: number[]; findings: QaFinding[]; candidates: QaCandidate[]; motion?: MotionStats | null; cues?: PlannedCue[]; ms: number }
 
 type Rect = [number, number, number, number]; // left, top, right, bottom
 /** `cp`: the clip-path/mask chain of the element and its ancestors (a changing one = a wipe or mask reveal in progress). */
@@ -225,7 +227,7 @@ export function motionFindings(m: MotionStats | null): QaFinding[] {
 /** One line for the director: how much the video moves (null when not measured). */
 export function motionSummary(m: MotionStats | null): string | null {
   if (!m) return null;
-  return `Measured motion (frame check, a sample every ${m.step}s): median visual change ${m.median} per step (a lively motion-design ad is about 0.05, a slideshow about 0.01 or less), moving ${Math.round(m.movingShare * 100)}% of the time${m.still.length ? `; still stretches (only a slow fade/zoom/drift): ${m.still.map(([a, b]) => `${a}-${b}s`).join(", ")}` : "; no still stretches"}.`;
+  return `Measured motion (frame check, a sample every ${m.step}s): median visual change ${m.median} per step (measured on pro edits: a still product/photo edit with whips, punch-ins and speed ramps 0.15-0.5, a calm explainer 0.02-0.09, a slideshow 0.01 or less), moving ${Math.round(m.movingShare * 100)}% of the time${m.still.length ? `; still stretches (only a slow fade/zoom/drift): ${m.still.map(([a, b]) => `${a}-${b}s`).join(", ")}` : "; no still stretches"}.`;
 }
 
 /** One line per finding, as the rework notes read it. */
@@ -592,6 +594,14 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
       if (px) frames.push({ t: r2(t), px: new Uint8Array(px), ch: 3, footage: footage >= MOTION.footage });
     }
     const motion = frames.length === dense.length ? motionStats(frames, duration) : null;
+    // Sound moments the composition lists itself (window.__cues or a #CUES JSON block), for the sound check.
+    const cues = await page.evaluate(() => {
+      const w = window as unknown as { __cues?: unknown };
+      let list: unknown = w.__cues;
+      if (!list) { try { list = JSON.parse(document.getElementById("CUES")?.textContent || "null"); } catch { list = null; } }
+      const arr = Array.isArray(list) ? list : (list as { cues?: unknown } | null)?.cues;
+      return Array.isArray(arr) ? arr.slice(0, 200).flatMap((c) => (c && typeof c.t === "number" ? [{ t: Math.round(c.t * 100) / 100, sfx: String(c.sfx ?? c.kind ?? "whoosh"), ...(c.name ? { name: String(c.name).slice(0, 60) } : {}) }] : [])) : [];
+    }).catch(() => [] as PlannedCue[]);
     // Scene changes: find each one's first frame (1/60 s), measure it and the frame before.
     const extra: QaSample[] = [];
     const found: QaFinding[] = [];
@@ -630,7 +640,7 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
       await page.evaluate(() => (window as unknown as { __fqaUnoutline(): void }).__fqaUnoutline());
       candidates.push({ finding: f, at: best.t, jpeg });
     }
-    return { width, height, duration, samples: dense.length + extra.length, boundaries: firsts.map(r2), findings, candidates, motion, ms: Date.now() - t0 };
+    return { width, height, duration, samples: dense.length + extra.length, boundaries: firsts.map(r2), findings, candidates, motion, cues, ms: Date.now() - t0 };
   } catch (e) {
     if (process.env.STUDIO_DEBUG) console.error("frame-qa", e);
     return null;

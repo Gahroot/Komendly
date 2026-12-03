@@ -3,7 +3,7 @@ import { STUDIO_MAX_SECONDS } from "../../../src/lib/studio/contracts";
 import { WRITING_RULES } from "../../../src/lib/writing-style";
 import { brandExtraLines } from "./brand-extras";
 import { type BriefPhoto, describePhoto } from "./brand-photos";
-import { DESIGN_SHORT, DESIGN_STANDARD, LOOK_RULES, LOOK_RULES_SHORT, MOTION_SHORT, MOTION_STANDARD, MOVES_LINE } from "./look-rules";
+import { DESIGN_SHORT, DESIGN_STANDARD, LOOK_RULES, LOOK_RULES_SHORT, MOTION_SHORT, MOTION_STANDARD, MOVES_LINE, SOUND_STANDARD } from "./look-rules";
 import { classifyRecipe, recipeBlock } from "./recipes";
 import { type SiteComponent, describeComponent } from "./site-components";
 
@@ -178,9 +178,7 @@ export const CRAFT_RULES = [
   "## Craft rules",
   "- Plan first: ./design.md (see \"Design pass\") with 3-6 beats (seconds, the exact on-screen words, the emphasised word, which footage or image), then build. Total must match the length asked.",
   "- One idea per scene: 2-6 big words, at most one short sub line. Type: eyebrow (small caps) > headline (huge) > sub. Every text stays readable at least 1.2 s after it lands.",
-  "- Sound is what makes a video feel professional or cheap. Music first: use a REAL track from the library (`node kit/bin/music.mjs search <mood and business words> --seconds <length> [--energy 1-5]`, then `node kit/bin/music.mjs use <id> <folder>`; a different track for each video) and add it as the composition's audio; land cuts and big landings on its printed hit times. Do not use score-synth's synthesized music bed unless no library track fits or the user asks for a custom tempo (then cinematic or minimal, never pulse or lofi arcade).",
-  "- Sound effects: restraint. Only air and weight: soft whooshes on the 3-5 biggest transitions, one impact or sub-drop on the hero word or the logo, a riser into the final reveal. NEVER tonal blips: no click, tick, tap, press, knock, snap, pop, plip, chime, glitch, typing or sting sounds on text landings, cards or counters (the owner finds them unbearable: the studio drops them anyway). At most one effect every 1.5 s, quiet under the music (gain 0.3-0.6). Silence between hits is part of the design. Write ./audio/cues.json as {\"version\":1,\"cues\":[{\"t\":<seconds>,\"sfx\":\"whoosh\",\"name\":\"scene 2 in\"}, ...]} with `node kit/bin/score-synth.mjs audio/score.json audio/` (set \"music\": false when a library track carries the music; read the top of that file for the score format), add audio/sfx.wav (and audio/music.wav if synthesized) as <audio> elements, and keep tempo-map.json's suggested music volume.",
-  "- On the beat: cut and land on the track's beats (one beat = 60/bpm s): scene changes on bar lines, the hero word on a downbeat. A cut that lands on the beat feels edited; a cut between beats feels like a slideshow.",
+  ...SOUND_STANDARD,
   "- Fill the frame: no scene may leave a third or more of the frame empty (a bare white or flat band). A photo is either full-bleed (with a camera move and a scrim behind the text) or a designed element (a big card, a masked brand shape, split panels, tiles or a moving strip); never a photo stuck in one half with nothing in the other. Use different photos across scenes when you have several.",
   "- Write and edit files with your file tools, never with echo or an unquoted shell heredoc: the shell eats dollar signs and digits ($40 becomes 0).",
   "- Copy: say the offer exactly as the user said it. Never invent prices, dates, discounts, claims or reviews.",

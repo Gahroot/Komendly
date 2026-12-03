@@ -51,7 +51,8 @@ describe("studioBrief recipes", () => {
     expect(md.match(/^## Recipe:/gm)).toHaveLength(1);
     expect(md).toContain("## Recipe: offer, sale or promo");
     expect(md).toContain("## Make it move");
-    expect(md).toContain("NEVER tonal blips");
+    expect(md).toContain("Never dry pitched blips");
+    expect(md).toContain("RECORDED sample");
     expect(md).not.toContain("## Remixing a reference ad");
   });
   it("falls back to the brand without user text, and adds the measuring step for remixes", () => {
@@ -81,10 +82,10 @@ describe("score-synth with cues", () => {
 });
 
 describe("score-synth taste guards", () => {
-  it("leaves out tonal blips and the synthesized bed, keeps whooshes and impacts", async () => {
+  it("without recorded samples: leaves out blips and the synthesized bed, keeps whooshes and impacts", async () => {
     const dir = await mkdtemp(join(tmpdir(), "synth-guard-"));
     await writeFile(join(dir, "score.json"), JSON.stringify({ bpm: 100, duration: 8, seed: 3, style: "pulse", hits: [{ t: 0.5, sfx: "click" }, { t: 1, sfx: "whoosh" }, { t: 3, sfx: "pop" }, { t: 4, sfx: "impact" }, { t: 6, sfx: "chime" }] }));
-    const r = await run(process.execPath, [join(__dirname, "../src/modules/ezmotion/vendor/bin/score-synth.mjs"), join(dir, "score.json"), dir], { timeout: 60_000 });
+    const r = await run(process.execPath, [join(__dirname, "../src/modules/ezmotion/vendor/bin/score-synth.mjs"), join(dir, "score.json"), dir], { timeout: 60_000, env: { ...process.env, SCORE_SFX_DIR: join(dir, "no-library") } });
     const out = JSON.parse(String(r.stdout).trim().split("\n").pop() ?? "{}");
     expect(out.files).toEqual(expect.arrayContaining(["sfx.wav"]));
     expect(out.files).not.toContain("music.wav");

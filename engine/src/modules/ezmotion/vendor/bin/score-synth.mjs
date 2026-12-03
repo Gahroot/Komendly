@@ -32,7 +32,9 @@
 // tempo-map.json reports which hits the music buries and a music volume
 // that keeps them audible.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const SR = 48000;
 const STYLES = ["pulse", "cinematic", "minimal", "lofi"];
@@ -59,12 +61,126 @@ const SFX_NAMES = [
   "thud",
   "plip",
   "paper",
+  // recorded-library families (kit/sfx): played from real recordings, no synth version
+  "scratch",
+  "shutter",
+  "rumble",
+  "foley-fire",
+  "foley-engine",
+  "foley-water",
+  "foley-wind",
+  "foley-door",
+  "foley-crowd",
+  "foley-footsteps",
 ];
-// Taste guard. Tonal blips (click, tick, tap, press, knock, snap, pop, plip, chime, glitch, typing, sting) read as cheap
-// "dink dink dink" arcade noise over a promo, so they are never mixed in (SCORE_ALLOW_BLIPS=1 for a deliberate UI-sound
-// piece). What remains is air and weight: whooshes, risers, swells, impacts, sub-drops, thuds, breaths, paper, shimmer.
-// Effects are also thinned: two short sounds never sit closer than 1.4 s (the stronger one stays), so a video gets a few
-// meaningful hits on its big transitions and its hero moment, not a sound on every animation.
+// Taste guard (owner, 3 Dec 2026: synthesized "dink dink dink" blips are unbearable; a study of 14 pro edits found dense,
+// RECORDED, noise-based sound design instead: whooshes, impacts, rumbles, risers, glitches, typing, scene foley on 50-80% of
+// the big visual events, and almost no dry pitched blips). So:
+// - tonal blips (chime, plip, sting) are never mixed in;
+// - click/tick/tap/press/knock/snap/pop/glitch/typing play only from a RECORDED sample (kit/sfx); with no sample they are
+//   dropped rather than synthesized (SCORE_ALLOW_BLIPS=1 keeps the synth versions for a deliberate UI-sound piece);
+// - two short sounds of the same family closer than 0.3 s read as one (the stronger stays).
+const TONAL = new Set(["chime", "plip", "sting"]);
+const BLIPS = new Set(["click", "tick", "tap", "press", "knock", "snap", "pop", "glitch", "typing"]);
+const MIN_GAP = 0.3;
+function softenHits(timed, strength, isLong) {
+  const allowSynth = process.env.SCORE_ALLOW_BLIPS === "1";
+  const dropped = [];
+  const kept = [];
+  for (const h of timed) {
+    if (!allowSynth && (TONAL.has(h.sfx) || (BLIPS.has(h.sfx) && !hasRecorded(h.sfx)) || (RECORDED_ONLY.has(h.sfx) && !hasRecorded(h.sfx)))) { dropped.push(`${h.sfx}@${Number(h.t).toFixed(2)}`); continue; }
+    const fam = familyKey(h.sfx);
+    const near = isLong(h.sfx) ? undefined : kept.findLast((k) => !isLong(k.sfx) && familyKey(k.sfx) === fam && h.t - k.t < MIN_GAP);
+    if (!near) kept.push(h);
+    else if (strength(h) > strength(near)) { dropped.push(`${near.sfx}@${Number(near.t).toFixed(2)}`); kept[kept.indexOf(near)] = h; }
+    else dropped.push(`${h.sfx}@${Number(h.t).toFixed(2)}`);
+  }
+  if (dropped.length) console.error(`score-synth: left out ${dropped.length} effect(s) (tonal blips, blips with no recorded sample, or a same-family repeat within ${MIN_GAP}s): ${dropped.join(", ")}`);
+  return kept;
+}
+
+// ---------- recorded sound library (kit/sfx/manifest.json) ----------
+// manifest: { "items": [{ "file": "whoosh/whoosh-03.wav", "family": "whoosh", "seconds": 0.8, "peakAt": 0.42 }], "sources": [...] }
+// Files are 48 kHz WAV (PCM 16/24-bit or float). A cue picks a sample of its family (seeded; never the same file twice in a
+// row); risers and swells are placed so their peak (peakAt, else their end) lands on the cue time.
+const SFX_DIR = process.env.SCORE_SFX_DIR || resolve(dirname(fileURLToPath(import.meta.url)), "..", "sfx");
+const FAMILIES = {
+  whoosh: ["whoosh"], "whoosh-short": ["whoosh-short", "whoosh"], breath: ["whoosh-soft", "whoosh-short", "whoosh"],
+  riser: ["riser"], swell: ["swell", "riser"], impact: ["impact"], thud: ["impact-soft", "impact"], "sub-drop": ["sub-drop", "impact"],
+  glitch: ["glitch"], scratch: ["scratch", "glitch"], typing: ["typing"], click: ["click"], tick: ["click"], tap: ["click"], press: ["click"],
+  snap: ["snap", "click"], knock: ["knock", "impact-soft"], pop: ["pop"], paper: ["paper"], shimmer: ["shimmer"], shutter: ["shutter"],
+  rumble: ["rumble", "sub-drop"], "foley-fire": ["foley-fire"], "foley-engine": ["foley-engine"], "foley-water": ["foley-water"],
+  "foley-wind": ["foley-wind"], "foley-door": ["foley-door"], "foley-crowd": ["foley-crowd"], "foley-footsteps": ["foley-footsteps"],
+};
+const RECORDED_ONLY = new Set(["scratch", "shutter", "rumble", "foley-fire", "foley-engine", "foley-water", "foley-wind", "foley-door", "foley-crowd", "foley-footsteps"]);
+let LIB = null;
+function library() {
+  if (LIB) return LIB;
+  LIB = { byFamily: new Map(), cache: new Map(), last: new Map(), used: [] };
+  if (process.env.SCORE_SFX === "synth") return LIB;
+  try {
+    const man = JSON.parse(readFileSync(join(SFX_DIR, "manifest.json"), "utf8"));
+    for (const it of man.items ?? []) {
+      if (!it?.file || !it?.family || !existsSync(join(SFX_DIR, it.file))) continue;
+      if (!LIB.byFamily.has(it.family)) LIB.byFamily.set(it.family, []);
+      LIB.byFamily.get(it.family).push(it);
+    }
+  } catch { /* no library: synth only */ }
+  return LIB;
+}
+function familyKey(name) { return (FAMILIES[name] ?? [name])[0]; }
+function recordedFor(name) {
+  const lib = library();
+  for (const fam of FAMILIES[name] ?? []) if (lib.byFamily.get(fam)?.length) return { fam, items: lib.byFamily.get(fam) };
+  return null;
+}
+function hasRecorded(name) { return Boolean(recordedFor(name)); }
+function readWavMono(path) {
+  const b = readFileSync(path);
+  if (b.toString("ascii", 0, 4) !== "RIFF" || b.toString("ascii", 8, 12) !== "WAVE") throw new Error(`not a WAV: ${path}`);
+  let fmt = null, data = null;
+  for (let o = 12; o + 8 <= b.length; ) {
+    const id = b.toString("ascii", o, o + 4), size = b.readUInt32LE(o + 4);
+    if (id === "fmt ") fmt = { format: b.readUInt16LE(o + 8), ch: b.readUInt16LE(o + 10), rate: b.readUInt32LE(o + 12), bits: b.readUInt16LE(o + 22) };
+    else if (id === "data") data = b.subarray(o + 8, o + 8 + Math.min(size, b.length - o - 8));
+    o += 8 + size + (size % 2);
+  }
+  if (!fmt || !data) throw new Error(`bad WAV: ${path}`);
+  const bytes = fmt.bits / 8, frames = Math.floor(data.length / (bytes * fmt.ch));
+  const mono = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
+    let v = 0;
+    for (let c = 0; c < fmt.ch; c++) {
+      const at = (i * fmt.ch + c) * bytes;
+      v += fmt.format === 3 && fmt.bits === 32 ? data.readFloatLE(at)
+        : fmt.bits === 16 ? data.readInt16LE(at) / 32768
+        : fmt.bits === 24 ? (data.readIntLE(at, 3)) / 8388608
+        : fmt.bits === 32 ? data.readInt32LE(at) / 2147483648 : 0;
+    }
+    mono[i] = v / fmt.ch;
+  }
+  if (fmt.rate === SR) return mono;
+  const out = new Float32Array(Math.floor((frames * SR) / fmt.rate));
+  for (let i = 0; i < out.length; i++) { const x = (i * fmt.rate) / SR, k = Math.floor(x), f = x - k; out[i] = (mono[k] ?? 0) * (1 - f) + (mono[k + 1] ?? 0) * f; }
+  return out;
+}
+/** A recorded sample for this cue, or null. rand: the score's seeded random. */
+function pickRecorded(name, rand) {
+  const hit = recordedFor(name);
+  if (!hit) return null;
+  const lib = library();
+  const { fam, items } = hit;
+  const last = lib.last.get(fam);
+  const pool = items.length > 1 ? items.filter((x) => x.file !== last) : items;
+  const it = pool[Math.floor(rand() * pool.length) % pool.length];
+  lib.last.set(fam, it.file);
+  if (!lib.cache.has(it.file)) {
+    try { lib.cache.set(it.file, readWavMono(join(SFX_DIR, it.file))); } catch (e) { console.error(`score-synth: ${e.message}`); return null; }
+  }
+  lib.used.push(it.file);
+  return { samples: lib.cache.get(it.file), peakAt: typeof it.peakAt === "number" ? it.peakAt : null, file: it.file };
+}
+
 // Synthesized music beds sound like arcade bells ("ring ding dingle") next to a real track: off unless SCORE_ALLOW_MUSIC=1.
 // Real tracks come from `node kit/bin/music.mjs search|use`; this synth keeps doing what it is good at: sound effects.
 let warnedMusic = false;
@@ -72,22 +188,6 @@ function allowSynthMusic() {
   if (process.env.SCORE_ALLOW_MUSIC === "1") return true;
   if (!warnedMusic) { warnedMusic = true; console.error('score-synth: no synthesized music bed (it sounds like arcade bells). Use a real library track: `node kit/bin/music.mjs search <mood and business words> --seconds <length>` then `use <id> <folder>`. This run writes sound effects only.'); }
   return false;
-}
-const BLIPS = new Set(["click", "tick", "tap", "press", "knock", "snap", "pop", "plip", "chime", "glitch", "typing", "sting"]);
-const MIN_GAP = 1.4;
-function softenHits(timed, strength, isLong) {
-  if (process.env.SCORE_ALLOW_BLIPS === "1") return timed;
-  const dropped = [];
-  const kept = [];
-  for (const h of timed) {
-    if (BLIPS.has(h.sfx)) { dropped.push(`${h.sfx}@${Number(h.t).toFixed(2)}`); continue; }
-    const near = isLong(h.sfx) ? undefined : kept.findLast((k) => !isLong(k.sfx) && h.t - k.t < MIN_GAP);
-    if (!near) kept.push(h);
-    else if (strength(h) > strength(near)) { dropped.push(`${near.sfx}@${Number(near.t).toFixed(2)}`); kept[kept.indexOf(near)] = h; }
-    else dropped.push(`${h.sfx}@${Number(h.t).toFixed(2)}`);
-  }
-  if (dropped.length) console.error(`score-synth: left out ${dropped.length} effect(s) for taste (tonal blips, or closer than ${MIN_GAP}s to a stronger one): ${dropped.join(", ")}`);
-  return kept;
 }
 
 // How far away each sound sits: the share of it that reaches the room. Close,
@@ -1133,9 +1233,11 @@ function render(score) {
   }
   const resolvedHits = kept.map((h, i) => {
     const t = h.t;
-    const samples = sfx(h.sfx, rand, beatSec, chordAt(t));
-    // A riser/swell placed at t should *arrive* at t.
-    const start = h.sfx === "riser" || h.sfx === "swell" ? t - samples.length / SR : t;
+    const rec = pickRecorded(h.sfx, rand);
+    const samples = rec ? rec.samples : sfx(h.sfx, rand, beatSec, chordAt(t));
+    // A riser/swell placed at t should *arrive* at t (a recorded one: its peak).
+    const rising = h.sfx === "riser" || h.sfx === "swell";
+    const start = rising ? t - (rec?.peakAt ?? samples.length / SR) : t;
     const pan =
       typeof h.pan === "number"
         ? Math.max(-1, Math.min(1, h.pan))
@@ -1163,6 +1265,7 @@ function render(score) {
       t: Number(t.toFixed(4)),
       sfx: h.sfx,
       gain: h.gain,
+      ...(rec ? { file: rec.file } : {}),
       ...(h.source ? { source: h.source } : {}),
       ...(h.name ? { name: h.name } : {}),
     };

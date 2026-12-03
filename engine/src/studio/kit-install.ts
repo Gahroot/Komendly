@@ -64,6 +64,8 @@ export async function installStudioKit(project: string, brand?: (BrandInput & { 
     copyFile(join(VENDOR_DIR, "bin", "library.mjs"), join(dest, "bin", "library.mjs")),
     // Licensed music library (CC-BY tracks, credits in tracks.json): node kit/bin/music.mjs search|use
     copyTree(join(VENDOR_DIR, "music"), join(dest, "music")),
+    // Recorded CC0 sound-effects library (manifest.json): score-synth.mjs plays kit/sfx samples per cue family
+    copyTree(join(VENDOR_DIR, "sfx"), join(dest, "sfx")).catch(() => {}), // optional: never break a turn over sound effects
     copyFile(join(VENDOR_DIR, "bin", "music.mjs"), join(dest, "bin", "music.mjs")),
     copyTree(join(VENDOR_DIR, "fonts"), join(dest, "fonts")),
     ...(brand ? [writeBrandLook(project, brand)] : []),
