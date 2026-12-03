@@ -15,8 +15,9 @@ image:
   alt: "Illustration of meta catalog ads vs manual upload shown as product cards and a handmade ad linked by a bridge."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "meta catalog ads vs manual upload"
 secondary_keywords:
   - "facebook catalog ads vs manual ads"
