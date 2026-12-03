@@ -11,7 +11,7 @@ describe("watermark + delivery ffmpeg args", () => {
     const g = watermarkGeometry(1080, 1920);
     expect(g.marginY).toBe(384); // tall: clear of the Reels/TikTok bottom band
     const a = finalArgs({ input: "in.mp4", output: "out.mp4", maxSeconds: 30, watermark: { png: "wm.png", g }, hasAudio: true });
-    expect(a).toEqual(["-y", "-v", "error", "-i", "in.mp4", "-i", "wm.png", "-t", "30", "-filter_complex", `[0:v][1:v]overlay=x=W-w-${g.marginX}:y=H-h-384:format=auto,format=yuv420p[v]`, "-map", "[v]", "-map", "0:a:0?", "-c:a", "aac", "-b:a", "160k", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-profile:v", "high", "-movflags", "+faststart", "out.mp4"]);
+    expect(a).toEqual(["-y", "-v", "error", "-i", "in.mp4", "-i", "wm.png", "-t", "30", "-filter_complex", `[0:v][1:v]overlay=x=W-w-${g.marginX}:y=H-h-384:format=auto,format=yuv420p[v]`, "-map", "[v]", "-map", "0:a:0?", "-ac", "2", "-c:a", "aac", "-b:a", "160k", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-profile:v", "high", "-movflags", "+faststart", "out.mp4"]);
     expect(watermarkGeometry(1920, 1080).marginY).toBe(49);
   });
   it("no watermark: plain map, no audio when absent", () => {
@@ -112,9 +112,28 @@ describe("delivery loudness (two-pass loudnorm to about -14 LUFS)", () => {
   it("re-encodes the audio through the filter even when the video is remuxed", () => {
     const a = finalArgs2({ input: "i", output: "o", maxSeconds: 60, hasAudio: true, copy: { video: true, audio: true }, loudnorm: "loudnorm=I=-14" });
     expect(a.join(" ")).toContain("-c:v copy");
-    expect(a.join(" ")).toContain("-af loudnorm=I=-14,aresample=48000 -c:a aac");
+    expect(a.join(" ")).toContain("-af loudnorm=I=-14,aresample=48000,aformat=channel_layouts=stereo -ac 2 -c:a aac");
     expect(a).not.toContain("copy -movflags"); // audio not copied
     const b = finalArgs2({ input: "i", output: "o", maxSeconds: 60, hasAudio: true, loudnorm: "loudnorm=I=-14" });
-    expect(b.join(" ")).toContain("-af loudnorm=I=-14,aresample=48000");
+    expect(b.join(" ")).toContain("-af loudnorm=I=-14,aresample=48000,aformat=channel_layouts=stereo");
   });
+});
+
+import { finalizeDelivery } from "../src/studio/media";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+
+describe("finalizeDelivery with odd audio", () => {
+  const have = (() => { try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); return true; } catch { return false; } })();
+  for (const layout of ["mono", "stereo", "5.1"]) {
+    it.skipIf(!have)(`delivers a clip whose audio is ${layout}, as stereo AAC`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "fin-"));
+      const src = join(dir, "in.mp4"), out = join(dir, "out.mp4");
+      execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=2", "-f", "lavfi", "-i", "color=c=black:s=128x128:d=2", "-af", `aformat=channel_layouts=${layout}`, "-shortest", "-c:a", "aac", "-c:v", "libx264", "-pix_fmt", "yuv420p", src]);
+      const r = await finalizeDelivery({ input: src, output: out, maxSeconds: 30, watermark: false, width: 128, height: 128, hasAudio: true, pngPath: join(dir, "wm.png") });
+      expect(r.ok).toBe(true);
+      const ch = execFileSync("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0", out]).toString().trim();
+      expect(ch).toBe("2");
+    }, 60000);
+  }
 });

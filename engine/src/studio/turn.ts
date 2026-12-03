@@ -884,6 +884,7 @@ async function deliver(ctx: JobContext, o: { sessionId: string; assistantMessage
     o.ev([{ type: "progress", data: { pct: 0, label: finishing } }]);
     const fin = await finalizeDelivery({ input: o.source, output: out, maxSeconds, watermark, width: info.width, height: info.height, hasAudio: info.hasAudio, pngPath: join(o.root, "wm.png"), signal: o.signal, info });
     if (!fin.ok) throw Object.assign(new Error(`finalize failed: ${fin.error}`), { studioCode: "delivery" });
+    if (fin.error) log("warn", "studio finalize fallback", { sessionId: o.sessionId, detail: fin.error });
     o.ev([{ type: "progress", data: { pct: 100, label: finishing } }]);
     o.tm?.phase("upload");
     const final = await probeMedia(out, o.signal);

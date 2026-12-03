@@ -87,10 +87,11 @@ export function canCopyVideo(info: Pick<MediaInfo, "vcodec" | "pixFmt" | "durati
 }
 
 /** ffmpeg args: overlay the watermark PNG bottom-right, cap the length, H.264/AAC faststart (or a plain remux). */
-export function finalArgs(o: { input: string; output: string; maxSeconds: number; watermark?: { png: string; g: WatermarkGeometry }; hasAudio: boolean; copy?: { video: boolean; audio: boolean }; loudnorm?: string }): string[] {
+export function finalArgs(o: { input: string; output: string; maxSeconds: number; watermark?: { png: string; g: WatermarkGeometry }; hasAudio: boolean; copy?: { video: boolean; audio: boolean }; loudnorm?: string; /** Last resort: keep the audio stream as it is. */ copyAudioAsIs?: boolean }): string[] {
   const args = ["-y", "-v", "error", "-i", o.input];
-  // loudnorm resamples to 192 kHz internally: bring it back to 48 kHz for AAC
-  const audio = o.loudnorm ? ["-af", `${o.loudnorm},aresample=48000`, "-c:a", "aac", "-b:a", "192k"] : ["-c:a", "aac", "-b:a", "160k"];
+  // loudnorm resamples to 192 kHz internally: bring it back to 48 kHz for AAC. The layout is pinned to stereo: a render's audio
+  // can arrive with an unspecified channel layout, and some ffmpeg builds then fail with "Cannot select channel layout".
+  const audio = o.copyAudioAsIs ? ["-c:a", "copy"] : o.loudnorm ? ["-af", `${o.loudnorm},aresample=48000,aformat=channel_layouts=stereo`, "-ac", "2", "-c:a", "aac", "-b:a", "192k"] : ["-ac", "2", "-c:a", "aac", "-b:a", "160k"];
   if (o.copy?.video && !o.watermark) {
     args.push("-t", String(o.maxSeconds), "-map", "0:v:0", "-c:v", "copy");
     if (o.hasAudio) args.push("-map", "0:a:0?", ...(o.copy.audio && !o.loudnorm ? ["-c:a", "copy"] : audio));
@@ -161,6 +162,19 @@ export async function finalizeDelivery(o: { input: string; output: string; maxSe
   }
   const copied = !wm && Boolean(o.info) && canCopyVideo(o.info as MediaInfo, { watermark: o.watermark, maxSeconds: o.maxSeconds });
   const copy = copied ? { video: true, audio: o.info?.acodec === "aac" && !loudnorm } : undefined;
-  const r = await run(ff, finalArgs({ input: o.input, output: o.output, maxSeconds: o.maxSeconds, watermark: wm, hasAudio: o.hasAudio, copy, ...(loudnorm ? { loudnorm } : {}) }), { signal: o.signal, timeoutMs: 10 * 60_000 });
-  return r.code === 0 ? { ok: true, copied, loudness: measured?.input_i ?? null } : { ok: false, error: r.stderr.slice(-400) };
+  const base = { input: o.input, output: o.output, maxSeconds: o.maxSeconds, watermark: wm, hasAudio: o.hasAudio };
+  // A loudness or audio-format problem must never cost the user their video: loudnorm -> plain stereo AAC -> the audio untouched.
+  const attempts: { label: string; args: string[]; loudness: number | null }[] = [
+    { label: "loudnorm", args: finalArgs({ ...base, copy, ...(loudnorm ? { loudnorm } : {}) }), loudness: measured?.input_i ?? null },
+    ...(loudnorm || copy?.audio ? [{ label: "plain", args: finalArgs({ ...base, copy: copy ? { ...copy, audio: false } : undefined }), loudness: null }] : []),
+    ...(o.hasAudio ? [{ label: "audio-as-is", args: finalArgs({ ...base, copy, copyAudioAsIs: true }), loudness: null }] : []),
+  ];
+  let firstError = "";
+  for (const at of attempts) {
+    const r = await run(ff, at.args, { signal: o.signal, timeoutMs: 10 * 60_000 });
+    if (r.code === 0) return { ok: true, copied, loudness: at.loudness, ...(firstError ? { error: `fallback ${at.label}: ${firstError.slice(0, 200)}` } : {}) };
+    if (!firstError) firstError = r.stderr.slice(-400);
+    if (o.signal?.aborted) break;
+  }
+  return { ok: false, error: firstError };
 }
