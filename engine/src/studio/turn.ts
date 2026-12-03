@@ -22,6 +22,7 @@ import { JobAbortedError } from "../jobs/abort";
 import { PermanentJobError, type JobContext, type JobHandler } from "../jobs/context";
 import { errMsg, log } from "../log";
 import { agentUsage } from "../modules/ezmotion/agent";
+import { SPECIALISTS, pipelineMode, playbookNote, specialistPrompt } from "./specialists";
 // @ts-expect-error plain .mjs helper shared with the agent child process
 import { flashSafe } from "../modules/ezmotion/agent/pixel-qa.mjs";
 import { isRenderOverload, renderWithRetries } from "./render-retry";
@@ -503,7 +504,39 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // The build gets the turn's time minus 5 minutes: when it runs long (e.g. still polishing after QA),
     // the composition it has so far is delivered instead of the whole turn timing out with nothing.
     const buildBudget = Math.max(60_000, studioTurnTimeoutMs() - 5 * 60_000 - (Date.now() - started));
-    let result = await runAgent(promptFile, resume, buildBudget);
+    // Benchmark arms (off unless STUDIO_PIPELINE is set): "specialists" = a crew of focused agents, one after the other, each with a
+    // fresh context on the same project; "playbook" = one agent given the same roles as an ordered playbook. See specialists.ts.
+    const crewMode = !editTurn && !testimonial && !resume ? pipelineMode() : "single";
+    let result: Awaited<ReturnType<typeof runAgent>>;
+    if (crewMode === "playbook") {
+      await writeFile(promptFile, `${await readFile(promptFile, "utf8")}\n\n${playbookNote()}`);
+      result = await runAgent(promptFile, resume, buildBudget);
+    } else if (crewMode === "specialists") {
+      const base = await readFile(promptFile, "utf8");
+      const crewStart = Date.now();
+      const used = { inputTokens: 0, outputTokens: 0, cacheRead: 0 };
+      result = { ok: true, asked: false };
+      for (const [i, member] of SPECIALISTS.entries()) {
+        if (turnAbort.signal.aborted) break;
+        mapper.setPhase(member.id === "finish" ? "reviewing" : "building", member.label);
+        const file = join(root, `crew-${member.id}.txt`);
+        await writeFile(file, specialistPrompt(member, { userText: userMsg.content, basePrompt: base }));
+        const left = Math.max(60_000, buildBudget - (Date.now() - crewStart));
+        // each member may use its share of what's left, the later ones keep a floor so sound and the finish always get time
+        const share = Math.round(left / Math.max(1, SPECIALISTS.length - i) * (i === 0 ? 0.6 : 1.4));
+        const t0 = Date.now();
+        const r = await runAgent(file, null, Math.min(left, share));
+        log("info", "studio crew member done", { sessionId, member: member.id, ok: r.ok, asked: r.asked, ms: Date.now() - t0, error: r.error?.slice(0, 160) });
+        if (r.usage) { used.inputTokens += r.usage.inputTokens; used.outputTokens += r.usage.outputTokens; used.cacheRead += r.usage.cacheRead; }
+        if (r.asked) { result = { ...r, usage: used }; break; }
+        // a member that ran out of its time or failed hands over what exists; only a missing composition stops the crew
+        if (!r.ok && !(await changedComposition(project, turnStart))) { result = { ...r, usage: used }; break; }
+        result = { ok: true, asked: false, usage: used };
+      }
+      if (result.ok && !(await changedComposition(project, turnStart))) result = { ok: false, asked: false, error: "crew produced no composition", usage: used };
+    } else {
+      result = await runAgent(promptFile, resume, buildBudget);
+    }
     let outOfTime = false;
     if (!result.ok && result.error === "round budget used up" && !turnAbort.signal.aborted && (await changedComposition(project, turnStart))) {
       log("warn", "studio build ran long: delivering the composition so far", { sessionId });
