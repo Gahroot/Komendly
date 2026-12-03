@@ -16,8 +16,11 @@ function fmtSeconds(s: number): string {
   return r >= 60 ? `${Math.floor(r / 60)}:${String(r % 60).padStart(2, "0")}` : `${r}s`;
 }
 
-/** A delivered video: poster, play, version, ratio, download, share, quick ratio versions and remix. */
-export function RenderCard({ render, disabled, onSend, onRemix }: { render: RenderView; disabled: boolean; onSend: (text: string) => void; onRemix: (text: string) => void }) {
+/**
+ * A delivered video: poster, play, version, ratio, download, share, quick ratio versions and remix. `setRatios`: the ratios
+ * the same reply already delivered (a labelled A/B or multi-ratio set), so no "Make a 16:9 version" for one that exists.
+ */
+export function RenderCard({ render, disabled, onSend, onRemix, setRatios = [] }: { render: RenderView; disabled: boolean; onSend: (text: string) => void; onRemix: (text: string) => void; setRatios?: readonly string[] }) {
   const [playing, setPlaying] = useState(false);
   const [shared, setShared] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -57,7 +60,7 @@ export function RenderCard({ render, disabled, onSend, onRemix }: { render: Rend
               void video.current?.play();
             }}
             className="group absolute inset-0 grid place-items-center bg-gradient-to-t from-black/50 via-transparent to-transparent focus-visible:outline-none"
-            aria-label={`Play version ${render.version}`}
+            aria-label={render.label ? `Play ${render.label}` : `Play version ${render.version}`}
           >
             <span className="grid size-16 place-items-center rounded-full bg-[var(--studio-gold)] text-[#2a0f10] shadow-[0_10px_30px_-6px_#ffcf4aaa] transition-transform group-hover:scale-105 group-focus-visible:ring-4 group-focus-visible:ring-white/70">
               <Play className="ml-1 size-7 fill-current" />
@@ -65,6 +68,7 @@ export function RenderCard({ render, disabled, onSend, onRemix }: { render: Rend
           </button>
         )}
         <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
+          {render.label && <span className="rounded-full bg-[var(--studio-gold)] px-2.5 py-1 text-[11px] font-semibold text-[#2a0f10]" data-testid="render-label">{render.label}</span>}
           <span className="rounded-full bg-black/65 px-2.5 py-1 font-mono text-[11px] font-semibold text-white">v{render.version}</span>
           <span className="rounded-full bg-black/65 px-2.5 py-1 font-mono text-[11px] text-white">{render.ratio}{render.seconds ? ` · ${fmtSeconds(render.seconds)}` : ""}</span>
         </div>
@@ -72,18 +76,18 @@ export function RenderCard({ render, disabled, onSend, onRemix }: { render: Rend
       </div>
       <figcaption className="space-y-3 p-3">
         <div className="flex flex-wrap gap-2">
-          <a href={mediaUrl({ render: render.id, download: true })} className="studio-chip" download>
+          <a href={mediaUrl({ render: render.id, download: true })} className="studio-chip" download aria-label={render.label ? `Download ${render.label}` : undefined}>
             <Download className="size-4" aria-hidden /> Download
           </a>
           <button type="button" className="studio-chip" onClick={() => void share()}>
             {shared ? <Check className="size-4" aria-hidden /> : <Link2 className="size-4" aria-hidden />} Share
           </button>
-          <button type="button" className="studio-chip" disabled={disabled} onClick={() => onRemix(`Remix v${render.version}: keep the message but try a different style, pacing and music. `)}>
+          <button type="button" className="studio-chip" disabled={disabled} onClick={() => onRemix(`Remix ${render.label ? `${render.label} (v${render.version})` : `v${render.version}`}: keep the message but try a different style, pacing and music. `)}>
             <Shuffle className="size-4" aria-hidden /> Remix
           </button>
         </div>
         <div className="flex flex-wrap gap-2">
-          {RATIO_ACTIONS.filter((a) => a.ratio !== render.ratio).map((a) => (
+          {RATIO_ACTIONS.filter((a) => a.ratio !== render.ratio && !setRatios.includes(a.ratio)).map((a) => (
             <button key={a.ratio} type="button" className="studio-chip studio-chip--ghost" disabled={disabled} onClick={() => onSend(a.prompt)}>
               <Sparkles className="size-3.5 text-[var(--studio-gold)]" aria-hidden /> {a.label}
             </button>

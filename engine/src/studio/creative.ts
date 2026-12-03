@@ -5,28 +5,42 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { AIProvider, UsageMeter } from "../providers/types";
 import { structured } from "../providers/structured";
 import { ffmpegPath, run } from "../modules/ezmotion/runtime";
+import { DESIGN_STANDARD, LOOK_RULES, MOTION_REWORK, MOTION_STANDARD } from "./look-rules";
+import { offPalette, paletteNote, replaceOffPalette } from "./palette";
 
-export const CONCEPT_SYSTEM = `You are the creative director of a small, award-winning motion studio. A fast junior motion designer will build your concept as an HTML/GSAP motion-graphics video (HyperFrames: real web layout, CSS, SVG, canvas, GSAP timelines, images, video, generated images). Your job is to make it feel ALIVE: atmosphere, emotion, a point of view. Never a template.
+export const CONCEPT_SYSTEM = `You are the creative director of a small, award-winning motion studio. A fast junior motion designer will build your concept as an HTML/GSAP motion-graphics video (HyperFrames: real web layout, CSS, SVG, canvas, GSAP timelines, images, video, generated images). Your job is to make it feel ALIVE: bold motion design (kinetic type, motion graphics built from the brand, camera moves, designed transitions), atmosphere, emotion, a point of view. Motion is what this studio is best at: lean into it. Never a template, never a slideshow.
 
 Write a concept the junior can build in one go. Plain markdown, max 380 words for the first seven sections plus the Build spec (max 600 words), these sections exactly:
 # Concept
 **Big idea:** one sentence (the feeling and the hook, not a layout).
-**World & atmosphere:** one ownable signature world drawn from THEIR visual language (the art style of their mascot or illustrations, their logo shapes, their site imagery, their footage), built in layers (backdrop, mid-ground shapes, foreground details) that persist and evolve from scene to scene, in concrete terms: lighting (e.g. warm low sun, neon rim light, soft window light), background with depth (layered gradients, haze, grain, light leaks, bokeh, textures, a generated backdrop photo), colour grade, texture. Never a flat solid background, never cards floating on a blank colour.
+**World & atmosphere:** one ownable world built from THEIR real material (their photos, footage, site imagery, mascot) and THEIR palette, in layers that persist and evolve from scene to scene, in concrete terms: lighting (e.g. warm low sun, soft window light), background with depth (layered gradients in their colours, haze, grain, light leaks, bokeh, textures, a generated backdrop photo), colour grade toward their palette, texture, plus a graphic language built from the brand (shapes and lines from their logo, site and type, in their colours) that moves through the video. No props or clip-art they don't have. Never a flat solid background, never cards floating on a blank colour.
 **Type & motion language:** typefaces: THEIR brand fonts when given (they are part of the look), else pick from the installed ones (Fraunces, Newsreader, Young Serif, Gloock serifs; Bricolage Grotesque, Mona Sans, Hubot Sans, Schibsted Grotesk, Host Grotesk, Funnel Display, Sora, Unbounded, Archivo, Big Shoulders, Anybody sans; Doto pixel; Martian Mono; Short Stack, Finger Paint hand); nothing else is installed. Typeface personality, how words move (kinetic, masked reveals, per-letter, word swaps, counters), how the subject acts (poured, opened, tapped, assembled, used), camera moves (push-in, parallax between 3 depth layers, rack-focus blur, whip pans), easing, rhythm with the music.
-**Scenes:** 3-6 numbered scenes with seconds, what we SEE (composition, foreground/midground/background), its ACTION BEATS with times (2-4 per scene, something new happens at least every second: words build or swap, a number counts, the product is used, a cursor taps, an element is carried into the next scene; a slow zoom or drift alone is never a beat), the exact on-screen words (use the user's facts and offer exactly; never invent prices, claims or reviews), and the transition into the next scene.
+**Scenes:** 3-6 numbered scenes with seconds, what we SEE (composition, foreground/midground/background), its **Motion idea** (one line: the kinetic-type move, the motion-graphic element and the camera move that make this scene), its ACTION BEATS with times (a new visual beat every 0.6-1.2 s: words slam or swap, a shape sweeps, the camera punches in, a card flies, a number counts, a pin drops, an element is carried into the next scene; a slow zoom, drift or fade alone is never a beat), the exact on-screen words (use the user's facts and offer exactly; never invent prices, claims or reviews), and its designed **Transition** into the next scene (whip, push, mask/shape wipe, zoom-through, match cut; never a crossfade).
 **Images:** which of the provided assets to use where, and 2-3 images to GENERATE (exact prompt each, photographic unless the user asked otherwise, aspect) when real imagery is missing or weak: different shots, not crops of one picture. Prefer real/generated photographic imagery over clip-art icons.
 **Sound:** music style (pulse/cinematic/minimal/lofi), bpm, key or chords, energy curve, and 2-4 hits synced to moments.
-**Avoid:** 3 concrete template traps for THIS video.
-**Build spec:** the junior copies your design decisions exactly, so make them for it. Frame size in px. For each scene (with seconds): every element on screen as one line: what it is (headline, accent word, mascot, UI card, photo, chip, button...), its exact words or asset file, position and size in px for this frame (x, y, width; centred is fine), font (display sans / italic serif / text) and size in px, colour (accent, accent-2, ink, paper or a hex), and its move with a time (punch.js helpers: slam, pop, rise, stack, type, counter, swap, strike, click, whipIn/whipOut, out, fly, pixelWipe, glow, burst, ring, bob, drift, shake, wiggle). Big type: on 1080x1920 the main words are 140-300 px and nothing anyone must read is under 44 px; on 1920x1080 headlines 110-160 px. Fill the frame: the main element of each scene spans most of the width. Compose on the centre axis by default (hero words centred, big, in the middle band; the subject under or behind them); use a left-aligned grid only when the design truly calls for it, never a small headline in a top corner. Say which layers of the world sit behind each scene and how the next scene's first element arrives before the last one leaves.
+**Avoid:** 3 concrete template traps for THIS video (the static photo with centred fading text is always one of them).
+**Build spec:** the junior copies your design decisions exactly, so make them for it. Frame size in px. For each scene (with seconds): every element on screen as one line: what it is (headline, accent word, mascot, UI card, photo, chip, button...), its exact words or asset file, position and size in px for this frame (x, y, width; centred is fine), font (display sans / italic serif / text) and size in px, colour (accent, accent-2, ink, paper or one of THEIR hex colours), each photo's treatment (full-bleed + camera move, mask shape, tiles or strip) its type tier (hero / headline / body / label, from the 3-4 tier scale you set once at the top: px per tier) and its ONE emphasised word and how it's set apart (accent colour, italic or a bigger tier), and every element's move with a time (punch.js helpers: slam, pop, rise, stack, type, counter, swap, strike, click, whipIn/whipOut, out, fly, pixelWipe, glow, burst, ring, bob, drift, shake, wiggle). Big type: on 1080x1920 the main words are 140-300 px and nothing anyone must read is under 44 px; on 1920x1080 headlines 110-160 px. Fill the frame: the main element of each scene spans most of the width. Compose on the centre axis by default (hero words centred, big, in the middle band; the subject under or behind them); use a left-aligned grid only when the design truly calls for it, never a small headline in a top corner. Say which layers of the world sit behind each scene, and at each scene change which elements leave before or with the cut and which enter after it.
 
-Rules: match the requested length and aspect. Frame 0 already shows the hook words and subject (it is the thumbnail in a muted feed). For software, apps and websites the hero is their REAL product (their site screenshots or recordings), never stock monitors; when the user asks to show a flow with no recording available (a chat, pasting a URL, an edit landing), have it rebuilt as a clean stylized UI in their brand. Their site may show example work for THEIR clients: never let those examples read as the advertised business. With their footage, design around it: type and shapes that interact with the shots, punch-ins on the beat, split screens. Ads and promos end on a card with their name/logo, the next step, and their website or phone when known; other videos (stories, celebrations, explainers, edits) end however the piece should. A mascot or character in their assets is the guide: it appears, reacts and acts through the video. Anything the viewer must read (UI, chat, screenshots, example work) is shown big, at least 60% of the frame width, zoomed to the part that matters. When the request asks to show several examples, show genuinely different ones. No empty moments: each beat arrives while the last leaves. Scenes must look different from each other (a new shot, image, framing or layout per scene: close-up, wide, detail, overhead, type-only); one background for the whole video is a slideshow. Every element you describe has a job; no decorative props that could cover the subject or the words. If the user says the video is for someone else (a client, not their business), ignore the brand assets listed. If it is a remix of a reference ad, the builder copies the reference's structure and pacing: your concept sets the world, atmosphere, imagery and emotion only. If it is a launch video, their recorded product footage is the hero; give it a cinematic treatment (device frames in a lit scene, depth, zooms on the key UI). Write for a builder, not a client: no fluff.`;
+Rules: match the requested length and aspect. Frame 0 already shows the hook words and subject (it is the thumbnail in a muted feed). For software, apps and websites the hero is their REAL product (their site screenshots or recordings), never stock monitors; when the user asks to show a flow with no recording available (a chat, pasting a URL, an edit landing), have it rebuilt as a clean stylized UI in their brand. Their site may show example work for THEIR clients: never let those examples read as the advertised business. With their footage, design around it: type and shapes that interact with the shots, punch-ins on the beat, split screens. Ads and promos end on a card with their name/logo, the next step, and their website or phone when known; other videos (stories, celebrations, explainers, edits) end however the piece should. A mascot or character in their assets is the guide: it appears, reacts and acts through the video. Anything the viewer must read (UI, chat, screenshots, example work) is shown big, at least 60% of the frame width, zoomed to the part that matters. When the request asks to show several examples, show genuinely different ones. No empty moments: each beat arrives while the last leaves. Scenes must look different from each other (a new shot, image, framing or layout per scene: close-up, wide, detail, overhead, type-only); one background for the whole video is a slideshow. Every element you describe has a job (motion graphics frame, point, carry or reveal); none settles over a face or the words. If the user says the video is for someone else (a client, not their business), ignore the brand assets listed. If it is a remix of a reference ad, the builder copies the reference's structure and pacing: your concept sets the world, atmosphere, imagery and emotion only. If it is a launch video, their recorded product footage is the hero; give it a cinematic treatment (device frames in a lit scene, depth, zooms on the key UI). Write for a builder, not a client: no fluff.
+
+Motion standard (the director scores motion and transitions; a plain, static or slideshow-like video is sent back):
+${MOTION_STANDARD.join("\n")}
+
+Design standard (hierarchy and restraint):
+${DESIGN_STANDARD.join("\n")}
+
+Look rules (hard bugs the director checks in the finished frames):
+${LOOK_RULES.join("\n")}`;
 
 export interface ConceptInput {
   userText: string;
+  /** The site named as the business when there's no brand profile for it (never another brand's look). */
+  missingBrandSite?: string | null;
   brand?: { name?: string | null; url?: string | null; colors?: Array<{ hex: string; role?: string | undefined }>; fonts?: Array<{ family: string; role?: string | undefined }>; photos?: Array<{ file: string; caption?: string | null }>; site?: Array<{ file: string; kind: string; label: string }> } | null;
   uploads?: Array<{ file: string; kind: string; reference?: boolean }>;
   launch?: boolean;
@@ -38,12 +52,13 @@ export function conceptPrompt(o: ConceptInput): string {
   const lines = [`The request:\n${o.userText.trim().slice(0, 2000)}`];
   const b = o.brand;
   if (b) {
-    lines.push("", `Their brand (from their website${b.url ? ` ${b.url}` : ""}): ${b.name ?? "unnamed"}${b.colors?.length ? `; colours ${b.colors.map((c) => `${c.hex}${c.role ? ` (${c.role})` : ""}`).join(", ")}` : ""}${b.fonts?.length ? `; fonts ${b.fonts.map((f) => `${f.family}${f.role ? ` (${f.role})` : ""}`).join(", ")}` : ""}.`);
+    lines.push("", `Their brand (from their website${b.url ? ` ${b.url}` : ""}): ${b.name ?? "unnamed"}${b.colors?.length ? `; colours ${b.colors.map((c) => `${c.hex}${c.role ? ` (${c.role})` : ""}`).join(", ")} (use ONLY these colours, their tints and shades, and neutrals; no foreign accent hues)` : ""}${b.fonts?.length ? `; fonts ${b.fonts.map((f) => `${f.family}${f.role ? ` (${f.role})` : ""}`).join(", ")}` : ""}.`);
     if (b.photos?.length) lines.push(`Their real photos: ${b.photos.map((p) => `brand/photos/${p.file}${p.caption ? ` (${p.caption})` : ""}`).join("; ")}.`);
     if (b.site?.length) lines.push(`Pieces of their real website (screenshots): ${b.site.map((s) => `brand/site/${s.file} (${s.kind}: ${s.label.slice(0, 50)})`).join("; ")}.`);
-  } else lines.push("", "No brand on file: invent a fitting look.");
+  } else if (o.missingBrandSite) lines.push("", `The business is ${o.missingBrandSite}, but there's no brand profile on file for it. Use that site's look (colours, logo, fonts) only where you can see it in the uploads; otherwise a clean neutral look with one restrained accent. Never borrow another business's branding.`);
+  else lines.push("", "No brand on file: invent a fitting look.");
   if (o.uploads?.length) lines.push(`Files the user uploaded: ${o.uploads.map((u) => `uploads/${u.file} (${u.reference ? "REFERENCE AD to remix" : u.kind})`).join("; ")}.`);
-  if (o.world) lines.push(`Their brand world is already designed (./brand/world.css: world layers .world-sky/.world-mid/.world-fg, type .t-hero/.t-accent/.t-label/.t-body, components .card .chip .bubble .btn .quote .price .check .frame .mascot .stack): ${o.world} Set your scenes IN this world and name its classes in the Build spec; don't invent a different look.`);
+  if (o.world) lines.push(`Their brand world is already designed (./brand/world.css: world layers .world-sky/.world-mid/.world-fg, type .t-hero/.t-accent/.t-label/.t-body, components .card .chip .bubble .btn .quote .price .check .frame .mascot .stack, graphic pieces .shape .line .wipe .mask .tile .strip .pin .counter): ${o.world} Set your scenes IN this world and name its classes in the Build spec; don't invent a different look.`);
   if (o.launch) lines.push("This is a launch video from their recorded product footage (see uploads).");
   return lines.join("\n");
 }
@@ -56,37 +71,97 @@ export async function writeConcept(provider: AIProvider, input: ConceptInput, us
   return text.length > 200 ? text.slice(0, 12000) : null;
 }
 
+/** Brand palette guard for a new concept: when it calls for foreign accent hues, the director rewrites the colours
+ * once; whatever is still off is swapped for the nearest brand colour. Never throws (returns the input on failure). */
+export async function fixConceptPalette(provider: AIProvider, concept: string, palette: readonly string[], usage: UsageMeter[], signal?: AbortSignal): Promise<{ text: string; off: string[] }> {
+  const off = offPalette(concept, palette);
+  if (!off.length) return { text: concept, off: [] };
+  let text = concept;
+  try {
+    const r = await provider.text({ system: CONCEPT_SYSTEM, prompt: `Here is your concept:\n\n${concept}\n\n${paletteNote(off, palette, "This concept")}\nRewrite the concept with only the colours changed: every hex, rgb and colour word (e.g. "violet edge", "navy grade") becomes a brand colour, a tint or shade of one, or a neutral. Keep everything else word for word. Reply with the full concept only.`, reasoning: "low", ...(signal ? { signal } : {}) });
+    usage.push(r.usage);
+    if (r.text.trim().length > concept.length * 0.6) text = r.text.trim().slice(0, 12000);
+  } catch { /* keep the original; the swap below still corrects it */ }
+  return { text: replaceOffPalette(text, palette), off: off.map((o) => o.hex) };
+}
+
+/** Pure: adds the off-palette correction to a review so the existing rework round fixes it (null review = unchanged). */
+export function withPaletteNote<T extends { broken: string[] }>(t: T | null, note: string | null): T | null {
+  return t && note ? { ...t, broken: [...t.broken, note] } : t;
+}
+
+/** The composition's own HTML and CSS (index.html plus .css files next to it), for the palette check. */
+export async function compositionStyles(compDir: string): Promise<string> {
+  const files = await readdir(compDir).catch(() => [] as string[]);
+  const parts = await Promise.all(files.filter((f) => f === "index.html" || f.endsWith(".css")).map((f) => readFile(join(compDir, f), "utf8").catch(() => "")));
+  return parts.join("\n");
+}
+
 export const TasteOut = z.object({
   score: z.number().int().min(1).max(10).describe("1-10: would a top motion studio ship this as is? 8+ = yes"),
   templated: z.boolean().describe("true if it looks like a generic template: flat backgrounds, cards on blank colour, clip-art, no atmosphere"),
-  broken: z.array(z.string()).max(6).describe("objective defects with the second: overlapping or cut-off text, stray shapes or props covering the subject or words, text over images that hurts reading, unreadable contrast, empty or half-built frames, missing logo/offer, misspelled or wrong offer, the same shot for most of the video, a scene that only holds or drifts slowly for 2+ seconds"),
+  broken: z.array(z.string()).max(6).describe("objective defects with the second: overlapping or cut-off text, a shape or card parked over a face or the words, text over images that hurts reading, unreadable contrast, empty or half-built frames, missing logo/offer, misspelled or wrong offer, the same shot for most of the video, a scene that only holds, fades or drifts slowly for 1.5+ seconds, a plain/static/slideshow-like video"),
   notes: z.array(z.string()).max(5).describe("the most impactful concrete changes to make it feel alive and match the concept (what to change, where, how)"),
   requestDone: z.boolean().describe("true if the frames clearly show what the user's latest message asked for"),
   missed: z.string().describe("if requestDone is false: what the latest message asked that the video still doesn't show (one line); else empty"),
+  motion: z.number().int().min(1).max(10).optional().describe("1-10 motion richness: kinetic type, motion graphics built from the brand, camera moves on photos, a new visual beat every 0.6-1.2 s. Neighbouring tiles that show the same layout with only words added or faded = 3 or less"),
+  transitions: z.number().int().min(1).max(10).optional().describe("1-10 designed transitions between scenes (whip, push, mask/shape wipe, zoom-through, match cut) vs plain cuts and crossfades"),
+  slideshow: z.boolean().optional().describe("true if it reads as plain, static or slideshow-like: photos with centred text fading on and off, small static photos in empty space, scenes that only fade, drift or slowly zoom, crossfades between them"),
+  remove: z.array(z.string()).max(6).optional().describe("elements to take OUT, each with its seconds: things the plan/design doesn't have, or that compete with the hero (a badge, chip, stat box or label parked over the captions or the face, a second hero in the same moment, decoration that clutters). Empty when the frame is as restrained as the exemplar"),
+  blocks: z.array(z.number().int()).max(6).optional().describe("numbers of the extra outlined frames (if any) where the outlined element blocks or distracts from the face/subject; empty when it is deliberate, tasteful layering"),
 });
 export type Taste = z.infer<typeof TasteOut>;
 
-export const TASTE_SYSTEM = `You are the creative director reviewing a junior's motion-graphics video against your concept. You see a contact sheet of 10 frames in time order (left to right, top to bottom; the prompt lists each tile's second). Judge like a top studio would: atmosphere and life (depth, lighting, texture, motion implied between frames, emotion), craft (type hierarchy, composition, contrast, nothing overlapping or cut off, nothing half-built), and whether it delivers the concept and the user's exact message. Be specific and brief. Reply with JSON only.`;
+export const TASTE_SYSTEM = `You are the creative director reviewing a junior's motion-graphics video against your concept. You see a contact sheet of 10 frames in time order (left to right, top to bottom; the prompt lists each tile's second). Judge like a top motion studio would. Motion design comes first: this studio is judged on kinetic typography, motion graphics built from the brand, camera moves on photos and designed transitions, with a new visual beat every 0.6-1.2 s. Read motion from the sheet (how much changes between neighbouring tiles: new layouts, words mid-slam, shapes mid-sweep, photos pushed in or masked) and from the measured motion line when given. Score motion and transitions 1-10 and set slideshow when it reads as plain, static or slideshow-like (a static photo with centred fading text, small static photos floating in empty space, scenes that only fade, drift or slowly zoom, crossfades): a slideshow is a broken item ("plain/static, slideshow-like" with the seconds) and its notes say which motion idea each scene needs. Then atmosphere and life (depth, lighting, texture, emotion), craft (type hierarchy, composition, contrast) and whether it delivers the concept and the user's exact message. When an EXEMPLAR sheet is attached (the last image), it is the bar this studio ships at: judge hierarchy (a 3-4 tier type scale, one hero per moment), emphasis (one emphasised word per line), motion and restraint relative to it, and name specific fixes ("the 24 at 6s should be the hero size, alone"). Never ask to copy its words, colours or layout. Restraint: list in remove every element that isn't in the plan/design or that competes with the hero (badges, chips, stat boxes or labels parked over captions or a face, two heroes at once); removing clutter beats adding more. Hard bugs, each in broken with its second: words cut off at a frame edge or unreadable; a shape or card parked over a face or a headline (passing across during a move is fine); a messy scene change (the next scene's elements already sitting on top of the last one instead of arriving with a move). Be specific and brief. Reply with JSON only.`;
 
 export const EDIT_TASTE_SYSTEM = `You are the creative director checking a revision of a finished motion-graphics video. The user asked for a change; a junior made it. You see a contact sheet of 10 frames in time order (left to right, top to bottom; the prompt lists each tile's second). Check three things: (1) the change the user's LATEST message asked for is clearly visible and done well; (2) nothing is broken (overlapping or cut-off text, unreadable contrast, empty or half-built frames, stray shapes covering words, missing logo/offer, wrong offer); (3) the rest of the video still holds up. The user chose this look: do not ask to redesign it. Notes only about the requested change or real defects. Reply with JSON only.`;
+
+/** Pure: the exemplar sheet (kit/exemplars) the director compares a new video with: the reference testimonial for
+ * testimonial turns (16:9 when the reviewed composition is wide), the promo exemplar for everything else. */
+export function exemplarFor(o: { testimonial: boolean; width?: number | null; height?: number | null }): string {
+  const wide = (o.width ?? 0) > (o.height ?? 0);
+  return o.testimonial ? (wide ? "testimonial-16x9.jpg" : "testimonial-9x16.jpg") : "promo-9x16.jpg";
+}
+
+/** The exemplar sheet's JPEG (shipped in ./kit/exemplars), or null when missing. */
+export async function loadExemplar(file: string): Promise<Buffer | null> {
+  return readFile(fileURLToPath(new URL(`./kit/exemplars/${file}`, import.meta.url))).catch(() => null);
+}
 
 /** Pure: does this review need a rework round? Edits rework only for real defects or a request that wasn't done
  * (the user picked the look, so a score or a template feel alone never reworks a revision). */
 export function needsRework(t: Taste, edit = false): boolean {
   if (edit) return t.broken.length > 0 || t.requestDone === false;
-  return t.broken.length > 0 || t.score < 7 || (t.templated && t.score < 8);
+  // A new video that misses part of the request (a variant or ratio not built) always reworks.
+  return t.broken.length > 0 || (t.remove?.length ?? 0) > 0 || t.requestDone === false || t.score < 7 || (t.templated && t.score < 8) || plainMotion(t);
+}
+
+/** Pure: the director found the video plain/static/slideshow-like (new videos rework for it; revisions keep the user's look). */
+export function plainMotion(t: Pick<Taste, "slideshow" | "motion" | "transitions">): boolean {
+  return t.slideshow === true || (t.motion ?? 10) < 6 || (t.transitions ?? 10) < 5;
 }
 
 /** Pure: the rework prompt for a revision (one round): fix only these, keep everything else. */
-export function editReworkPrompt(t: Taste): string {
-  const items = [...(t.requestDone === false && t.missed ? [`- NOT DONE YET: ${t.missed}`] : []), ...t.broken.map((b) => `- FIX: ${b}`), ...t.notes.map((n) => `- ${n}`)];
+export function editReworkPrompt(t: Taste | null, qa?: QaNotes): string {
+  const items = [...(t?.requestDone === false && t.missed ? [`- NOT DONE YET: ${t.missed}`] : []), ...(t?.broken ?? []).map((b) => `- FIX: ${b}`), ...qaItems(qa), ...(t?.notes ?? []).map((n) => `- ${n}`)];
   return `[Creative director review, automatic] The revision isn't right yet:\n${items.join("\n")}\nFix only these. Keep everything else exactly as it is (look, copy, music, timing). Check the changed moments with \`hf snapshot --at\` and look at the images before you finish. Then reply to the user again in one or two plain lines about the change (don't mention this review).`;
 }
 
-/** Pure: the rework prompt sent to the builder (one round). */
-export function reworkPrompt(t: Taste): string {
-  const items = [...t.broken.map((b) => `- FIX: ${b}`), ...t.notes.map((n) => `- ${n}`)];
-  return `[Creative director review, automatic] Score ${t.score}/10${t.templated ? ", reads as a template" : ""}. Rework the video with these notes, re-reading ./concept.md:\n${items.join("\n")}\nKeep what already works (copy, offer, music, timing unless a note says otherwise). Check the changed moments with \`hf snapshot --at\` and look at the images before you finish. Then reply to the user again in one or two plain lines about the video (don't mention this review).`;
+/** Deterministic frame-check notes (studio/frame-qa.ts): hard ones must be fixed, advisory ones are worth a look. */
+export interface QaNotes { hard: string[]; advisory: string[] }
+const qaItems = (qa?: QaNotes) => [...(qa?.hard ?? []).map((h) => `- FIX (frame check): ${h}`), ...(qa?.advisory ?? []).map((a) => `- Consider (frame check): ${a}`)];
+
+/** Pure: does this review (plus frame QA) need a rework round? Hard frame-check findings always do. */
+export function needsReworkWithQa(t: Taste | null, qa: QaNotes | null, edit = false, bar = 7): boolean {
+  return (qa?.hard.length ?? 0) > 0 || (t ? needsRework(t, edit) || (!edit && t.score < bar) : false);
+}
+
+/** Pure: the rework prompt sent to the builder (one round). `concept: false` when the turn has no ./concept.md. */
+export function reworkPrompt(t: Taste | null, qa?: QaNotes, o: { concept?: boolean; design?: boolean } = {}): string {
+  const plain = (t && plainMotion(t)) || (qa?.hard ?? []).some((h) => /slideshow|nothing moves/.test(h));
+  const items = [...(t?.remove ?? []).map((r) => `- REMOVE: ${r}`), ...(t?.requestDone === false && t.missed ? [`- NOT DONE YET: ${t.missed}`] : []), ...(plain ? [`- ${MOTION_REWORK}`] : []), ...(t?.broken ?? []).map((b) => `- FIX: ${b}`), ...qaItems(qa), ...(t?.notes ?? []).map((n) => `- ${n}`)];
+  const scores = t ? `Score ${t.score}/10${t.motion ? `, motion ${t.motion}/10` : ""}${t.transitions ? `, transitions ${t.transitions}/10` : ""}${t.templated ? ", reads as a template" : ""}. ` : "";
+  return `[Creative director review, automatic] ${scores}`.trimEnd() + ` Rework the video with these notes${o.concept === false ? "" : ", re-reading ./concept.md"}${o.design ? " and ./design.md" : ""}, in order (removals first):\n${items.join("\n")}\nFix each note with what's already on screen (resize, retime, move, restyle or remove it); add a new element only when a note asks for one, and keep every video listed in ./deliverables.json. Keep what already works (copy, offer, music, timing unless a note says otherwise). Check the changed moments with \`hf snapshot --at\` and look at the images before you finish. Then reply to the user again in one or two plain lines about the video (don't mention this review).`;
 }
 
 function hyperframesEntry(): string | null {
@@ -129,19 +204,31 @@ export async function compositionSheet(compDir: string, durationSec: number, sig
 }
 
 /** Pure: what the director reads next to the contact sheet (first video, or a revision when `latest` is set). */
-export function tastePrompt(o: { sheet: { times: number[] }; concept: string | null; userText: string; latest?: string }): string {
-  const tiles = `Tiles in order are the frames at ${o.sheet.times.map((t) => `${t}s`).join(", ")}.`;
-  const concept = o.concept ? `\n\nThe original concept:\n${o.concept.slice(0, 7000)}` : "";
+export function tastePrompt(o: { sheet: { times: number[] }; concept: string | null; userText: string; latest?: string; motion?: string | null; design?: string | null }): string {
+  const tiles = `Tiles in order are the frames at ${o.sheet.times.map((t) => `${t}s`).join(", ")}.${o.motion ? `\n${o.motion}` : ""}`;
+  const concept = (o.concept ? `\n\nThe original concept:\n${o.concept.slice(0, 7000)}` : "") + (o.design ? `\n\nThe builder's design (./design.md, the plan to check the build against):\n${o.design.slice(0, 3000)}` : "");
   if (o.latest) return `The whole conversation so far (user messages, oldest first):\n${o.userText.slice(-2500)}\n\nThe user's LATEST message (the change to check):\n${o.latest.slice(0, 1000)}${concept}\n\nReview the contact sheet of the revised video. ${tiles}`;
   return `The user's request:\n${o.userText.slice(0, 1500)}${concept}\n\nReview the contact sheet. ${tiles}`;
 }
 
+/** Pure: the layering question for the frame-QA candidates (full frames after the contact sheet, element outlined). */
+export function candidatePrompt(notes: string[]): string {
+  if (!notes.length) return "";
+  return `\n\nAfter the contact sheet come ${notes.length} full frame(s) where a frame check found an element (outlined with a dashed magenta box; the box is not part of the video) painted over a photo's face or subject:\n${notes.join("\n")}\nFor each: does this element block or distract from the face/subject, or is it deliberate, tasteful layering? Put the numbers of the ones that block in blocks (and say what to move in broken); leave them out when the layering works.`;
+}
+
+/** Pure: the note that introduces the exemplar sheet (the last image). */
+export const EXEMPLAR_NOTE = "\n\nThe LAST image is an EXEMPLAR: the contact sheet of a finished video this studio ships at (frames in time order). It is the bar, not a template: compare the video's hierarchy, emphasis, motion and restraint with it, name specific fixes, and list what to take out in remove. Never ask to copy its words, colours or layout.";
+
 /** Sol looks at the finished frames once. Null on any failure (never blocks delivery). */
-export async function tasteCheck(provider: AIProvider, o: { sheet: { jpeg: Buffer; times: number[] }; concept: string | null; userText: string; latest?: string }, usage: UsageMeter[], signal?: AbortSignal): Promise<Taste | null> {
+export async function tasteCheck(provider: AIProvider, o: { sheet: { jpeg: Buffer; times: number[] }; concept: string | null; userText: string; latest?: string; motion?: string | null; design?: string | null; exemplar?: Buffer | null; candidates?: { jpeg: Buffer; note: string }[] }, usage: UsageMeter[], signal?: AbortSignal): Promise<Taste | null> {
+  const cands = o.candidates ?? [];
+  // Revisions keep the user's look: no exemplar for them.
+  const ex = !o.latest && o.exemplar ? o.exemplar : null;
   return structured(provider, TasteOut, {
     system: o.latest ? EDIT_TASTE_SYSTEM : TASTE_SYSTEM,
-    prompt: tastePrompt(o),
-    images: [{ mediaType: "image/jpeg", base64: o.sheet.jpeg.toString("base64") }],
+    prompt: tastePrompt(o) + candidatePrompt(cands.map((c) => c.note)) + (ex ? EXEMPLAR_NOTE : ""),
+    images: [{ mediaType: "image/jpeg", base64: o.sheet.jpeg.toString("base64") }, ...cands.map((c) => ({ mediaType: "image/jpeg" as const, base64: c.jpeg.toString("base64") })), ...(ex ? [{ mediaType: "image/jpeg" as const, base64: ex.toString("base64") }] : [])],
     reasoning: "medium",
     ...(signal ? { signal } : {}),
   }, usage).catch(() => null);

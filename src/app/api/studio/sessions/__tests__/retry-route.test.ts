@@ -16,7 +16,7 @@ vi.mock("@/lib/prisma", () => {
     prisma: {
       studioUpload: { count: async () => 0 },
       studioSession: { count: async () => 0 },
-      studioRender: { count: async () => 0 },
+      studioRender: { count: async () => 0, findMany: async () => [] },
       studioMessage: {
         findFirst: async (a: { where: { role: string } }) => (a.where.role === "user" ? { id: "u1", content: "Coming up: Cyber Monday today", role: "user" } : { id: "a1", ...state.lastReply, role: "assistant" }),
         count: async () => 1,

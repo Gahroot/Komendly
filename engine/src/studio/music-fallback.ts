@@ -106,10 +106,142 @@ async function hasAudioStream(file: string, signal?: AbortSignal): Promise<boole
   return r.code === 0 ? r.stdout.trim().length > 0 : null;
 }
 
-/** If `video` has no sound and silence wasn't asked for, return a new file with a library track fitted to the words (trimmed + faded), else synthesized music + sfx; otherwise null. */
-export async function ensureMusic(o: { video: string; workDir: string; userText: string; durationSec: number; salt: string; signal?: AbortSignal; libraryDir?: string }): Promise<{ file: string; style: string; trackId?: string; credit?: string | null } | null> {
+/** The user asked for music (or a song, beat, soundtrack) in so many words. */
+export function wantsMusic(text: string): boolean {
+  return !wantsSilence(text) && /\b(music|soundtrack|song|beat|tune|score|jingle|backing track)\b/i.test(text);
+}
+
+export type Span = { start: number; end: number };
+
+/** Pure: silent stretches from ffmpeg silencedetect output (an unclosed one runs to `durationSec`). */
+export function parseSilences(stderr: string, durationSec: number): Span[] {
+  const out: Span[] = [];
+  let open: number | null = null;
+  for (const m of stderr.matchAll(/silence_(start|end):\s*(-?[\d.]+)/g)) {
+    const t = Number(m[2]);
+    if (m[1] === "start") open = Math.max(0, t);
+    else if (open !== null) { out.push({ start: open, end: Math.min(durationSec, t) }); open = null; }
+  }
+  if (open !== null && durationSec > open) out.push({ start: open, end: durationSec });
+  return out;
+}
+
+const attr = (tag: string, name: string): string | null => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((v) => v !== undefined) ?? null;
+
+/**
+ * Pure: the music tracks a HyperFrames composition plays (<audio> clips; voice-over clips are skipped), as time spans.
+ * A clip with no data-duration counts as running to the end.
+ */
+export function compositionMusicSpans(html: string, durationSec: number): Span[] {
+  const out: Span[] = [];
+  for (const m of html.matchAll(/<audio\b[^>]*>/gi)) {
+    const tag = m[0];
+    const name = `${attr(tag, "id") ?? ""} ${attr(tag, "class") ?? ""} ${attr(tag, "src") ?? ""} ${attr(tag, "data-role") ?? ""}`;
+    if (!attr(tag, "src") || (/\b(voice|vo|narrat\w*|speech|dialog\w*|dub|tts)\b|voice[-_]|[-_/]vo[-_.]/i.test(name) && !/music|bed|score|song/i.test(name))) continue;
+    if (/\b(sfx|whoosh|impact|riser|pop|click|hit|stinger)\b|sfx/i.test(name) && !/music|bed|score|song/i.test(name)) continue;
+    const start = Number(attr(tag, "data-start") ?? 0) || 0;
+    const dur = Number(attr(tag, "data-duration"));
+    out.push({ start, end: Number.isFinite(dur) && dur > 0 ? start + dur : durationSec });
+  }
+  return out;
+}
+
+/** Long dead air: any silence of at least 2 s, or 1.5 s running into the end. */
+export const DEAD_AIR_SEC = 2;
+const TAIL_DEAD_AIR_SEC = 1.5;
+
+/**
+ * Pure: where a ducked music bed must start so the video never has dead air, or null when no bed is needed.
+ * - the mix is silent for a long stretch (any request except "no music") -> from that stretch;
+ * - the user asked for music and the composition has no music track -> from 0;
+ * - its music stops more than a second before the end -> from just before it stops.
+ * `musicSpans` null = composition unknown (only the silence rule applies).
+ */
+export function planMusicBed(o: { durationSec: number; userText: string; silences: Span[]; musicSpans: Span[] | null }): { from: number; reason: "dead-air" | "no-music-track" | "music-short" } | null {
+  const d = o.durationSec;
+  if (!(d > 0) || wantsSilence(o.userText)) return null;
+  const cands: Array<{ from: number; reason: "dead-air" | "no-music-track" | "music-short" }> = [];
+  const dead = o.silences.find((s) => s.end - s.start >= DEAD_AIR_SEC || (s.end >= d - 0.1 && s.end - s.start >= TAIL_DEAD_AIR_SEC));
+  if (dead) cands.push({ from: dead.start, reason: "dead-air" });
+  if (o.musicSpans && wantsMusic(o.userText)) {
+    if (!o.musicSpans.length) cands.push({ from: 0, reason: "no-music-track" });
+    else {
+      const end = Math.max(...o.musicSpans.map((m) => m.end));
+      if (end < d - 1) cands.push({ from: Math.max(0, end - 0.5), reason: "music-short" });
+    }
+  }
+  if (!cands.length) return null;
+  const best = cands.reduce((a, b) => (b.from < a.from ? b : a));
+  return { from: Math.round(Math.max(0, best.from < 0.5 ? 0 : best.from) * 100) / 100, reason: best.reason };
+}
+
+/**
+ * Pure: ffmpeg filter that lays input 1 (music, looped) from `from` to the end under input 0's sound, faded in/out and
+ * ducked under the voice with a sidechain compressor keyed by the original audio. Output label [a].
+ */
+export function bedFilter(o: { from: number; durationSec: number; gain?: number }): string {
+  const d = o.durationSec;
+  const len = Math.max(0.5, d - o.from);
+  const fin = o.from > 0 ? Math.min(0.8, len / 4) : 0.05;
+  const fout = Math.min(1.5, len / 4);
+  const ms = Math.round(o.from * 1000);
+  const f = (n: number) => n.toFixed(3);
+  return [
+    `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${f(len)},asetpts=PTS-STARTPTS,volume=${(o.gain ?? 0.5).toFixed(2)},afade=t=in:st=0:d=${f(fin)},afade=t=out:st=${f(len - fout)}:d=${f(fout)},adelay=${ms}|${ms},apad=whole_dur=${f(d)}[bed]`,
+    `[0:a]aformat=sample_rates=48000:channel_layouts=stereo,apad=whole_dur=${f(d)},asplit=2[voice][key]`,
+    "[bed][key]sidechaincompress=threshold=0.012:ratio=12:attack=10:release=450:makeup=1[duck]",
+    `[voice][duck]amix=inputs=2:normalize=0:duration=first,atrim=0:${f(d)},alimiter=limit=0.9:level=false[a]`,
+  ].join(";");
+}
+
+/** Silent stretches of a file's sound (silencedetect at -45 dB, 1.5 s+). */
+async function silences(file: string, durationSec: number, signal?: AbortSignal): Promise<Span[] | null> {
+  const ff = await ffmpegPath();
+  if (!ff) return null;
+  const r = await run(ff, ["-hide_banner", "-nostats", "-i", file, "-map", "0:a:0", "-af", "silencedetect=noise=-45dB:d=1.5", "-f", "null", "-"], { signal, timeoutMs: 120_000 });
+  return r.code === 0 ? parseSilences(r.stderr, durationSec) : null;
+}
+
+/**
+ * The video has sound but would ship with dead air (a long silent stretch, or no / too short a music track when the
+ * user asked for music): lay a ducked music bed under it from where the gap starts. Null when nothing is needed.
+ */
+export async function ensureMusicBed(o: { video: string; workDir: string; userText: string; durationSec: number; salt: string; composition?: string | null; signal?: AbortSignal; libraryDir?: string }): Promise<{ file: string; style: string; trackId?: string; credit?: string | null } | null> {
+  const ff = await ffmpegPath();
+  if (!ff) return null;
+  const quiet = (await silences(o.video, o.durationSec, o.signal)) ?? [];
+  const html = o.composition ? await readFile(join(o.composition, "index.html"), "utf8").catch(() => null) : null;
+  const plan = planMusicBed({ durationSec: o.durationSec, userText: o.userText, silences: quiet, musicSpans: html === null ? null : compositionMusicSpans(html, o.durationSec) });
+  if (!plan) return null;
+  const lib = o.libraryDir ?? MUSIC_DIR;
+  const tracks = await loadLibrary(lib);
+  const len = o.durationSec - plan.from;
+  // Words first ("cozy", "gym"...), else an upbeat commercial-free track varied per session, else synthesized music.
+  const upbeat = tracks.filter((t) => t.energy >= 3 && t.seconds >= Math.min(len, 30) && (t.moods.includes("upbeat") || t.goodFor.includes("upbeat")));
+  const track = pickLibraryTrack(tracks, o.userText, len, o.salt) ?? (upbeat.length ? upbeat[hash(`${o.salt}:bed`) % upbeat.length] ?? null : null);
+  let music = track ? join(lib, track.file) : null;
+  let style = track ? "library" : "synth";
+  if (!music) {
+    const s = await synthScore(pickScore(o.userText, len, o.salt), join(o.workDir, "bed-audio"), o.signal);
+    if (!s.ok || !s.music) return null;
+    music = s.music;
+    style = "synth";
+  }
+  const out = join(o.workDir, "engine-render-bed.mp4");
+  const r = await run(ff, ["-y", "-v", "error", "-i", o.video, "-stream_loop", "-1", "-i", music, "-filter_complex", bedFilter({ from: plan.from, durationSec: o.durationSec }), "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", o.durationSec.toFixed(3), "-movflags", "+faststart", out], { signal: o.signal, timeoutMs: 5 * 60_000 });
+  if (r.code !== 0) return null;
+  return { file: out, style: `bed:${plan.reason}:${style}`, ...(track ? { trackId: track.id, credit: track.credit } : {}) };
+}
+
+/**
+ * If `video` has no sound and silence wasn't asked for, return a new file with a library track fitted to the words (trimmed + faded), else synthesized music + sfx.
+ * If it has sound but would ship with dead air (see ensureMusicBed), a ducked bed is laid under it. Otherwise null.
+ */
+export async function ensureMusic(o: { video: string; workDir: string; userText: string; durationSec: number; salt: string; composition?: string | null; signal?: AbortSignal; libraryDir?: string }): Promise<{ file: string; style: string; trackId?: string; credit?: string | null } | null> {
   if (wantsSilence(o.userText) || !(o.durationSec > 0)) return null;
-  if ((await hasAudioStream(o.video, o.signal)) !== false) return null;
+  const has = await hasAudioStream(o.video, o.signal);
+  if (has === true) return ensureMusicBed(o);
+  if (has !== false) return null;
   const lib = o.libraryDir ?? MUSIC_DIR;
   const track = pickLibraryTrack(await loadLibrary(lib), o.userText, o.durationSec, o.salt);
   const ff = track ? await ffmpegPath() : null;

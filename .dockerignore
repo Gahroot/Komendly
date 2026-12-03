@@ -7,6 +7,8 @@ coverage
 .env*
 generated-avatars
 public
+!public/brand/ozzy-*.png
+!public/brand/komendly-mark*
 content
 *.png
 *.svg

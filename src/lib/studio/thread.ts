@@ -34,6 +34,8 @@ export interface RenderView {
   posterKey: string | null;
   shareToken: string | null;
   createdAt: string;
+  /** "A - 9:16" when the turn delivered several videos (StudioMessage.attachments). */
+  label?: string | null;
 }
 
 export interface ThreadMessage {

@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VENDOR_DIR } from "../modules/ezmotion/fonts";
+import { installBrandExtras } from "./brand-extras";
 import { type BrandInput, writeBrandLook } from "./brand-tokens";
 
 export const KIT_DIR = fileURLToPath(new URL("./kit/", import.meta.url));
@@ -45,8 +46,9 @@ async function copyTree(src: string, dest: string): Promise<void> {
 /**
  * Copy (or refresh) ./kit into a project. Overwrites kit files only; the agent's own files are untouched.
  * With a brand, also writes ./brand/look.css (.look-brand tokens) for `node kit/bin/library.mjs look . brand`.
+ * Brands with art in this repo (Komendly's Ozzy + mark, by site or by name in `userText`) get it in ./brand/extras/.
  */
-export async function installStudioKit(project: string, brand?: BrandInput | null): Promise<void> {
+export async function installStudioKit(project: string, brand?: (BrandInput & { url?: string | null }) | null, userText = ""): Promise<void> {
   const dest = join(project, "kit");
   await cp(KIT_DIR, dest, { recursive: true, force: true });
   await mkdir(join(dest, "fonts"), { recursive: true });
@@ -65,5 +67,6 @@ export async function installStudioKit(project: string, brand?: BrandInput | nul
     copyFile(join(VENDOR_DIR, "bin", "music.mjs"), join(dest, "bin", "music.mjs")),
     copyTree(join(VENDOR_DIR, "fonts"), join(dest, "fonts")),
     ...(brand ? [writeBrandLook(project, brand)] : []),
+    installBrandExtras(project, brand?.url, userText),
   ]);
 }

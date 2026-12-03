@@ -180,13 +180,18 @@ export class StudioEventMapper {
 // describe the machinery are dropped from the final reply; creative sentences stay.
 const TECH_SENTENCE = /\b((earlier|stopped|previous|background|stalled) (task|attempt|run|job|step)s?|tasks?\b.{0,40}\b(resolved|stopped|cancell?ed|killed|finished)|capacity|stalled|setup attempts?|preview (servers?|sessions?)|servers?|process(es)?|install(ing|ed|s)?|permissions?|stderr|stdout|exit code|headless|chrom(e|ium)|ffmpeg|hyperframes|snapshots?|index\.html|node_modules|npm|background (tasks?|jobs?)|visual checks?|blocked by|timed? ?out|timeouts?|crash(ed|es)?|sandbox|terminal|tool (call|error)s?|error codes?|stack trace|disk|memory|ports?|cache|(scene|transition|key|frame|preview) stills?|stills? (were |are )?checked|for the studio to finish|ready for (the )?(studio|render(er|ing)?)|render(ed|ing|er)?|compositions?|checked (key )?(frames|stills))\b/i;
 
-/** Drops technical sentences from a reply shown to the user; keeps paragraph breaks. */
+// The studio's own creative machinery (the concept file, the director, the brand world) is never the user's business:
+// "I used the supplied green control-room concept" reads as if someone else made their video.
+const BACKSTAGE_SENTENCE = /\b(concepts?|concept'?s|concept\.md|(creative|art) direct(or|ion)|director'?s? (notes?|review|brief|plan)|brand[- ]world|world\.css|studio\.md|plan\.md|build spec|design system|the brief)\b/i;
+
+/** Drops technical and backstage sentences from a reply shown to the user; keeps paragraph breaks. */
 export function userFacingText(text: string): string {
   return text
     .split(/\n/)
     .map((line) => {
-      const parts = line.match(/[^.!?]+(?:[.!?]+|$)\s*/g) ?? [line];
-      return parts.filter((p) => !TECH_SENTENCE.test(p)).join("").trimEnd();
+      // A dot inside a word ("concept.md", "index.html", "$4.99") doesn't end a sentence.
+      const parts = line.match(/(?:[^.!?]|[.!?](?=[^\s.!?]))+(?:[.!?]+|$)\s*/g) ?? [line];
+      return parts.filter((p) => !TECH_SENTENCE.test(p) && !BACKSTAGE_SENTENCE.test(p)).join("").trimEnd();
     })
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")

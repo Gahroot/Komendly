@@ -87,11 +87,13 @@ export function canCopyVideo(info: Pick<MediaInfo, "vcodec" | "pixFmt" | "durati
 }
 
 /** ffmpeg args: overlay the watermark PNG bottom-right, cap the length, H.264/AAC faststart (or a plain remux). */
-export function finalArgs(o: { input: string; output: string; maxSeconds: number; watermark?: { png: string; g: WatermarkGeometry }; hasAudio: boolean; copy?: { video: boolean; audio: boolean } }): string[] {
+export function finalArgs(o: { input: string; output: string; maxSeconds: number; watermark?: { png: string; g: WatermarkGeometry }; hasAudio: boolean; copy?: { video: boolean; audio: boolean }; loudnorm?: string }): string[] {
   const args = ["-y", "-v", "error", "-i", o.input];
+  // loudnorm resamples to 192 kHz internally: bring it back to 48 kHz for AAC
+  const audio = o.loudnorm ? ["-af", `${o.loudnorm},aresample=48000`, "-c:a", "aac", "-b:a", "192k"] : ["-c:a", "aac", "-b:a", "160k"];
   if (o.copy?.video && !o.watermark) {
     args.push("-t", String(o.maxSeconds), "-map", "0:v:0", "-c:v", "copy");
-    if (o.hasAudio) args.push("-map", "0:a:0?", ...(o.copy.audio ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "160k"]));
+    if (o.hasAudio) args.push("-map", "0:a:0?", ...(o.copy.audio && !o.loudnorm ? ["-c:a", "copy"] : audio));
     args.push("-movflags", "+faststart", o.output);
     return args;
   }
@@ -102,15 +104,55 @@ export function finalArgs(o: { input: string; output: string; maxSeconds: number
   } else {
     args.push("-map", "0:v:0", "-vf", "format=yuv420p");
   }
-  if (o.hasAudio) args.push("-map", "0:a:0?", "-c:a", "aac", "-b:a", "160k");
+  if (o.hasAudio) args.push("-map", "0:a:0?", ...audio);
   args.push("-c:v", "libx264", "-preset", "medium", "-crf", "20", "-profile:v", "high", "-movflags", "+faststart", o.output);
   return args;
 }
 
-/** Re-encode the delivered video (watermark + length cap). */
-export async function finalizeDelivery(o: { input: string; output: string; maxSeconds: number; watermark: boolean; width: number; height: number; hasAudio: boolean; pngPath: string; signal?: AbortSignal; info?: Pick<MediaInfo, "vcodec" | "pixFmt" | "durationSec" | "acodec"> }): Promise<{ ok: boolean; error?: string; copied?: boolean }> {
+/** Delivery loudness (social feeds normalise to about -14 LUFS; quieter ads sound weak next to them). */
+export const LOUDNESS = { I: -14, TP: -1.5, LRA: 11 } as const;
+
+/** loudnorm's first-pass measurement. */
+export interface Loudness { input_i: number; input_tp: number; input_lra: number; input_thresh: number; target_offset: number }
+
+/** Pure: the JSON block loudnorm prints (print_format=json) at the end of a measuring pass; null when absent or silent. */
+export function parseLoudnorm(stderr: string): Loudness | null {
+  const m = /\{[^{}]*"input_i"[^{}]*\}/.exec(stderr);
+  if (!m) return null;
+  try {
+    const j = JSON.parse(m[0]) as Record<string, string>;
+    const out = { input_i: Number(j.input_i), input_tp: Number(j.input_tp), input_lra: Number(j.input_lra), input_thresh: Number(j.input_thresh), target_offset: Number(j.target_offset) };
+    return Object.values(out).every(Number.isFinite) && out.input_i > -60 ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Pure: does this audio need normalising (more than 1 LU off the target, or peaks over the ceiling)? */
+export function needsLoudnorm(m: Loudness | null): boolean {
+  return Boolean(m) && (Math.abs(m!.input_i - LOUDNESS.I) > 1 || m!.input_tp > LOUDNESS.TP + 0.5);
+}
+
+/** Pure: the second-pass (measured, linear) loudnorm filter for a first-pass measurement. */
+export function loudnormFilter(m: Loudness): string {
+  return `loudnorm=I=${LOUDNESS.I}:TP=${LOUDNESS.TP}:LRA=${LOUDNESS.LRA}:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true`;
+}
+
+/** First loudnorm pass over a file's audio (STUDIO_LOUDNORM=0 off). Null on failure or silence. */
+export async function measureLoudness(file: string, maxSeconds: number, signal?: AbortSignal): Promise<Loudness | null> {
+  if (process.env.STUDIO_LOUDNORM === "0") return null;
+  const ff = await ffmpegPath();
+  if (!ff) return null;
+  const r = await run(ff, ["-hide_banner", "-nostats", "-t", String(maxSeconds), "-i", file, "-map", "0:a:0?", "-af", `loudnorm=I=${LOUDNESS.I}:TP=${LOUDNESS.TP}:LRA=${LOUDNESS.LRA}:print_format=json`, "-f", "null", "-"], { signal, timeoutMs: 5 * 60_000 }).catch(() => null);
+  return r && r.code === 0 ? parseLoudnorm(r.stderr) : null;
+}
+
+/** Re-encode the delivered video (watermark + length cap), with its audio normalised to about -14 LUFS (two-pass loudnorm). */
+export async function finalizeDelivery(o: { input: string; output: string; maxSeconds: number; watermark: boolean; width: number; height: number; hasAudio: boolean; pngPath: string; signal?: AbortSignal; info?: Pick<MediaInfo, "vcodec" | "pixFmt" | "durationSec" | "acodec"> }): Promise<{ ok: boolean; error?: string; copied?: boolean; loudness?: number | null }> {
   const ff = await ffmpegPath();
   if (!ff) return { ok: false, error: "ffmpeg missing" };
+  const measured = o.hasAudio ? await measureLoudness(o.input, o.maxSeconds, o.signal) : null;
+  const loudnorm = needsLoudnorm(measured) ? loudnormFilter(measured!) : undefined;
   let wm: { png: string; g: WatermarkGeometry } | undefined;
   if (o.watermark) {
     const g = watermarkGeometry(o.width, o.height);
@@ -118,7 +160,7 @@ export async function finalizeDelivery(o: { input: string; output: string; maxSe
     wm = { png: o.pngPath, g };
   }
   const copied = !wm && Boolean(o.info) && canCopyVideo(o.info as MediaInfo, { watermark: o.watermark, maxSeconds: o.maxSeconds });
-  const copy = copied ? { video: true, audio: o.info?.acodec === "aac" } : undefined;
-  const r = await run(ff, finalArgs({ input: o.input, output: o.output, maxSeconds: o.maxSeconds, watermark: wm, hasAudio: o.hasAudio, copy }), { signal: o.signal, timeoutMs: 10 * 60_000 });
-  return r.code === 0 ? { ok: true, copied } : { ok: false, error: r.stderr.slice(-400) };
+  const copy = copied ? { video: true, audio: o.info?.acodec === "aac" && !loudnorm } : undefined;
+  const r = await run(ff, finalArgs({ input: o.input, output: o.output, maxSeconds: o.maxSeconds, watermark: wm, hasAudio: o.hasAudio, copy, ...(loudnorm ? { loudnorm } : {}) }), { signal: o.signal, timeoutMs: 10 * 60_000 });
+  return r.code === 0 ? { ok: true, copied, loudness: measured?.input_i ?? null } : { ok: false, error: r.stderr.slice(-400) };
 }

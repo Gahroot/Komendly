@@ -28,6 +28,7 @@ function renderFromEvent(e: ThreadEvent): RenderView | null {
     posterKey: typeof d.posterKey === "string" ? d.posterKey : null,
     shareToken: null,
     createdAt: new Date().toISOString(),
+    ...(typeof d.label === "string" && d.label ? { label: d.label } : {}),
   };
 }
 

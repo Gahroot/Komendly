@@ -96,3 +96,78 @@ export async function changedComposition(dir: string, sinceMs: number): Promise<
   await walk(dir, 0);
   return (best as { d: string; m: number } | null)?.d ?? null;
 }
+
+// ---- Several videos in one turn (./deliverables.json) ----
+// An A/B test in 9:16 and 16:9 is four finished videos. The agent builds one composition per video (each laid out for its
+// ratio) and lists them in ./deliverables.json; the engine renders, finalizes and delivers each as its own StudioRender.
+
+export const DELIVERABLES_FILE = "deliverables.json";
+export const MAX_DELIVERABLES = 6;
+const RATIOS = new Set(["9:16", "4:5", "1:1", "16:9"]);
+
+export interface Deliverable {
+  /** What the user sees on the video, e.g. "A - 9:16". */
+  label: string;
+  /** Project-relative folder holding the composition's index.html (the engine renders it)... */
+  composition?: string;
+  /** ...or a project-relative MP4 the agent cut itself (a footage-only edit). */
+  file?: string;
+  /** Declared ratio (checked against the rendered size). */
+  ratio?: string;
+}
+
+/** Pure: a safe project-relative posix path (no absolute paths, no "..", no engine-managed folders), or null. */
+function projectPath(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const p = v.trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+  if (!p || p.length > 200 || p.startsWith("/") || p.includes("\0")) return null;
+  const parts = p.split("/");
+  if (parts.some((x) => x === ".." || x === "." || x === "")) return null;
+  if (parts.some((x) => SKIP_DIRS.has(x))) return null;
+  return p;
+}
+
+/**
+ * Pure: the agent's ./deliverables.json -> the videos to deliver (at most MAX_DELIVERABLES, one per composition/file).
+ * Accepts {"videos": [...]}, {"deliverables": [...]} or a bare array of {label, composition | file, ratio}. Bad JSON or
+ * entries are skipped, never thrown.
+ */
+export function parseDeliverables(raw: string): Deliverable[] {
+  let j: unknown;
+  try {
+    j = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const list = Array.isArray(j) ? j : j && typeof j === "object" ? ((j as { videos?: unknown }).videos ?? (j as { deliverables?: unknown }).deliverables) : null;
+  if (!Array.isArray(list)) return [];
+  const out: Deliverable[] = [];
+  const seen = new Set<string>();
+  for (const e of list) {
+    if (!e || typeof e !== "object") continue;
+    const o = e as Record<string, unknown>;
+    let composition = projectPath(o.composition ?? o.dir ?? o.folder);
+    if (composition) composition = composition.replace(/(^|\/)index\.html$/i, "") || null;
+    const file = composition ? null : projectPath(o.file ?? o.video);
+    if (composition === null && (!file || !VIDEO.test(file))) continue;
+    const path = composition ?? file ?? "";
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const ratio = typeof o.ratio === "string" && RATIOS.has(o.ratio.trim()) ? o.ratio.trim() : undefined;
+    const given = typeof o.label === "string" ? o.label.replace(/\s+/g, " ").trim().slice(0, 40) : "";
+    const label = given || [path.split("/").pop(), ratio].filter(Boolean).join(" - ");
+    out.push({ label, ...(composition !== null ? { composition } : { file: file as string }), ...(ratio ? { ratio } : {}) });
+    if (out.length >= MAX_DELIVERABLES) break;
+  }
+  return out;
+}
+
+/**
+ * Pure: which declared videos this turn delivers. A manifest written this turn (or a re-render after a failed one) means
+ * all of them; an older manifest only the videos whose composition/file changed this turn (a revision of one variant).
+ * Empty = not a multi-video turn: the single-video delivery applies.
+ */
+export function selectDeliverables(list: readonly Deliverable[], o: { manifestFresh: boolean; rerender: boolean; changed: (d: Deliverable) => boolean }): Deliverable[] {
+  if (o.manifestFresh || o.rerender) return [...list];
+  return list.filter(o.changed);
+}

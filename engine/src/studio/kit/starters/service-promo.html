@@ -1,0 +1,338 @@
+<!doctype html>
+<!--
+  Ozzy kit starter: SERVICE-PROMO. A photo-led promo for a local service business (trades, cleaners, window/home
+  services, salons, clinics), 9:16, ~15 s, a beat every ~0.8 s:
+    hook (full-bleed photo, fast push-in, kicker > huge hero word built letter by letter > italic accent line, a brand
+    line that draws) -> tiles (3 photo strips split in from top/bottom, a hero word swaps per service, the matching tile
+    lights up) -> counter (photo masked in on top, brand panel below, a number counts up, stars pop) -> checklist (full-bleed
+    photo, a card rises, 3 ticks draw on) -> map (roads draw, a pin drops, rings ripple, area chips pop) -> end card (iris
+    out of the pin: logo, headline with one accent word, CTA pill that breathes, an arch-masked photo).
+  Each scene enters with a designed transition ("in": wipe | zoom | whip | iris | cut). The sample DATA is a real brand
+  (Perr Daht, perrdaht.com): replace every value with this brand's.
+  It is a proven craft carrier, not a fixed layout: drop, reorder or repeat scenes in DATA.scenes, change the "in"
+  transitions, or lift single builders (hook, tiles, counter, checklist, map, end) into your own design.
+  Change ONLY:
+    SIZE    1080x1920 (meta viewport + #root). data-duration = the sum of the scene durs (they are rescaled to fit).
+    BRAND   the :root block: accent = the brand colour; accent-hi = a lighter tint of it for text on dark photos/ink;
+            ink/paper = its dark and light neutrals. Fonts: display (headlines, italic accent) + text (labels, body).
+    MEDIA   <audio id="music"> (kit/bin/music.mjs), data-duration = the video length.
+    DATA    the JSON below. Mini-markup in text: [x] accent colour, _x_ italic. ONE accent per line.
+            Photos: { "src", "focus": "x% y%" } (object-position: where the subject is). Use their real photos, sharpest
+            for the full-bleed scenes. Fonts: mkdir -p <folder>/kit && cp -r kit/fonts <folder>/kit/.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920" /><!-- SIZE 1/2 -->
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+<style>
+  @font-face { font-family: "Fraunces"; src: url("kit/fonts/fraunces-normal.woff2") format("woff2"); font-style: normal; font-weight: 100 900; font-display: block; }
+  @font-face { font-family: "Fraunces"; src: url("kit/fonts/fraunces-italic.woff2") format("woff2"); font-style: italic; font-weight: 100 900; font-display: block; }
+  @font-face { font-family: "Host Grotesk"; src: url("kit/fonts/host-grotesk-normal.woff2") format("woff2"); font-weight: 300 800; font-display: block; }
+  /* BRAND */
+  :root {
+    --accent: #05796c; --accent-hi: #6fd0c0; --accent-deep: #03524a; --ink: #191918; --paper: #f7f3ec; --paper-2: #e8e0d3;
+    --display: "Fraunces", Georgia, serif; --text: "Host Grotesk", system-ui, sans-serif;
+  }
+  html, body { margin: 0; background: var(--ink); }
+  #root { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: var(--ink); color: var(--paper); font-family: var(--text); }
+  .scene { position: absolute; inset: 0; overflow: hidden; opacity: 0; visibility: hidden; transform-origin: 50% 45%; }
+  .light { background: var(--paper); color: var(--ink); }
+  .ink { background: var(--ink); }
+  .onacc { background: var(--accent); color: #fff; }
+  .abs { position: absolute; }
+  .ph { position: absolute; overflow: hidden; }
+  .ph img { width: 100%; height: 100%; object-fit: cover; display: block; transform-origin: 50% 50%; }
+  .scrim { position: absolute; inset: 0; pointer-events: none; }
+  .w, .ch { display: inline-block; }
+  .acc { color: var(--accent); }
+  .ink .acc, .dark .acc { color: var(--accent-hi); }
+  .onacc .acc { color: #fff; font-family: var(--display); font-style: italic; }
+  .it { font-family: var(--display); font-style: italic; }
+  .kick { font-weight: 800; letter-spacing: .12em; text-transform: uppercase; line-height: 1.1; white-space: nowrap; }
+  .hero { font-family: var(--display); font-weight: 700; line-height: .95; letter-spacing: -.04em; white-space: nowrap; }
+  .hl { font-family: var(--display); font-weight: 600; line-height: 1.02; letter-spacing: -.025em; }
+  .hl .w { margin-right: .22em; }
+  .shadow { text-shadow: 0 4px 30px rgba(0,0,0,.55), 0 2px 0 rgba(0,0,0,.25); }
+  .mask { clip-path: inset(-25% -6% 0 -6%); padding-bottom: .1em; }
+  .bar { position: absolute; background: var(--accent-hi); border-radius: 6px; }
+  .chip { display: inline-block; padding: 18px 30px; border-radius: 999px; background: var(--paper); color: var(--ink); font-weight: 750; white-space: nowrap; }
+  .btn { position: absolute; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; white-space: nowrap;
+    box-shadow: inset 0 -8px 0 var(--accent-deep), 0 24px 50px -16px color-mix(in srgb, var(--accent) 70%, transparent); }
+  .card { position: absolute; background: var(--paper); color: var(--ink); border-radius: 36px; box-shadow: 0 40px 90px -30px rgba(0,0,0,.7); }
+  .wipe { position: absolute; top: -10%; height: 120%; z-index: 50; background: var(--accent); }
+</style>
+</head>
+<body>
+<!-- SIZE 2/2 -->
+<div id="root" data-composition-id="main" data-start="0" data-width="1080" data-height="1920" data-duration="15">
+  <!-- MEDIA: music bed for the whole video (fades out at the end). -->
+  <audio id="music" src="assets/music.mp3" data-start="0" data-duration="15"
+    data-automation='{"version":1,"lanes":[{"target":"volume","points":[{"t":0,"v":0.5},{"t":14.2,"v":0.5},{"t":15,"v":0}]}]}'></audio>
+</div>
+<!-- DATA: scenes run in order; dur in seconds; "in" = the transition into the scene. Remove, reorder or repeat scenes freely. -->
+<script type="application/json" id="DATA">
+{
+  "brand": { "name": "Perr Daht Window Fashions & Design", "logo": "assets/logo.png" },
+  "scenes": [
+    { "type": "hook", "dur": 2.6, "in": "cut", "photo": { "src": "assets/p7.jpg", "focus": "50% 30%" },
+      "kicker": "Metro Detroit window fashions", "hero": "Light,", "line": "_[tailored.]_" },
+    { "type": "tiles", "dur": 3.0, "in": "wipe", "kicker": "Made to measure",
+      "photos": [ { "src": "assets/p1.jpg", "focus": "28% 40%" }, { "src": "assets/p3.jpg", "focus": "48% 55%" }, { "src": "assets/a5.jpg", "focus": "72% 50%" } ],
+      "words": ["Shades.", "Shutters.", "[Drapery.]"] },
+    { "type": "counter", "dur": 2.3, "in": "zoom", "photo": { "src": "assets/p5.jpg", "focus": "55% 45%" },
+      "kicker": "Homeowners rate us", "from": 0, "to": 5.0, "decimals": 1, "stars": 5, "label": "from [27] reviews" },
+    { "type": "checklist", "dur": 2.5, "in": "whip", "photo": { "src": "assets/p2.jpg", "focus": "45% 45%" },
+      "headline": "From first visit to _[install.]_", "items": ["Free in-home consultation", "Precise measurements", "Professional installation"] },
+    { "type": "map", "dur": 2.1, "in": "wipe", "headline": "Serving _[Metro Detroit]_",
+      "places": ["Birmingham", "Royal Oak", "Troy", "Novi", "Rochester", "Grosse Pointe"] },
+    { "type": "end", "dur": 2.5, "in": "iris", "photo": { "src": "assets/a2.jpg", "focus": "50% 50%" },
+      "headline": ["Book your _[free]_", "in-home consult"], "button": "Call 248.971.7434", "sub": "perrdaht.com · [5.0 ★] from 27 reviews" }
+  ]
+}
+</script>
+<script>
+const D = JSON.parse(document.getElementById("DATA").textContent);
+const root = document.getElementById("root");
+const W = +root.dataset.width, H = +root.dataset.height, DUR = +root.dataset.duration;
+const el = (tag, attrs = {}, parent = root, html = "") => { const e = document.createElement(tag); for (const k in attrs) { if (k === "style") Object.assign(e.style, attrs[k]); else e.setAttribute(k, attrs[k]); } if (html) e.innerHTML = html; parent.appendChild(e); return e; };
+const px = (o) => { const r = {}; for (const k in o) r[k] = typeof o[k] === "number" ? o[k] + "px" : o[k]; return r; };
+let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const plain = (s) => String(s).replace(/[\[\]_]/g, "");
+// Character-count fit (deterministic): font size so `text` fits `width` at `em` average glyph width.
+const fit = (text, width, max, em = 0.55) => Math.min(max, Math.floor(width / Math.max(1, plain(text).length * em)));
+/* mini-markup: [accent] _italic_ -> word spans */
+function rich(str, cls = "w") {
+  const words = []; let cur = [], seg = "", acc = false, it = false;
+  const flush = () => { if (seg) cur.push({ t: seg, acc, it }); seg = ""; };
+  for (const ch of String(str)) {
+    if (ch === "[" || ch === "]") { flush(); acc = ch === "["; }
+    else if (ch === "_") { flush(); it = !it; }
+    else if (ch === " ") { flush(); if (cur.length) words.push(cur); cur = []; }
+    else seg += ch;
+  }
+  flush(); if (cur.length) words.push(cur);
+  return words.map((segs) => `<span class="${cls}">${segs.map((s) => { const c = [s.acc ? "acc" : "", s.it ? "it" : ""].filter(Boolean).join(" "); return c ? `<span class="${c}">${esc(s.t)}</span>` : esc(s.t); }).join("")}</span>`).join(" ");
+}
+function splitChars(node) {
+  const walk = (n) => [...n.childNodes].forEach((c) => {
+    if (c.nodeType === 3) { const f = document.createDocumentFragment(); for (const ch of c.textContent) { const s = document.createElement("span"); s.className = "ch"; s.textContent = ch; f.appendChild(s); } c.replaceWith(f); }
+    else walk(c);
+  });
+  walk(node); return node.querySelectorAll(".ch");
+}
+function photo(parent, p, box, cls = "") {
+  const b = el("div", { class: "ph " + cls, style: px(box) }, parent);
+  const img = el("img", { src: p.src, alt: "" }, b);
+  img.style.objectPosition = p.focus || "50% 50%";
+  return { box: b, img };
+}
+
+const tl = gsap.timeline({ paused: true });
+const EXPO = "expo.out", POP = "back.out(2)";
+const ON = { opacity: 1, y: 0, filter: "blur(0px)" };
+let irisAt = { x: W / 2, y: H * 0.4 };
+
+/* ---------- scene builders: (section, data, start, duration) ---------- */
+const B = {
+  hook(sc, s, T, d) {
+    sc.classList.add("dark");
+    const ph = photo(sc, s.photo, { left: 0, top: 0, width: W, height: H });
+    el("div", { class: "scrim", style: { background: "linear-gradient(180deg, rgba(0,0,0,.25) 0%, transparent 30%, transparent 45%, rgba(10,10,10,.78) 78%, rgba(10,10,10,.9) 100%)" } }, sc);
+    // camera: fast push-in that settles, then a punch on the accent beat
+    tl.fromTo(ph.img, { scale: 1.38 }, { scale: 1.08, duration: 1.1, ease: EXPO }, T);
+    tl.to(ph.img, { scale: 1.0, duration: d - 1.1, ease: "none" }, T + 1.1);
+    tl.fromTo(ph.box, { scale: 1 }, { scale: 1.06, duration: 0.35, ease: "power3.out" }, T + 1.55);
+    const x = 110, wTxt = W - 2 * x;
+    const bar = el("div", { class: "bar", style: px({ left: 72, top: 1150, width: 10, height: 0 }) }, sc);
+    tl.to(bar, { height: 560, duration: 0.6, ease: EXPO }, T + 0.05);
+    const k = el("div", { class: "abs kick shadow", style: px({ left: x, top: 1160, fontSize: fit(s.kicker, wTxt, 52, 0.72) }) }, sc, rich(s.kicker));
+    tl.fromTo(k.querySelectorAll(".w"), { opacity: 0, x: -40 }, { opacity: 1, x: 0, duration: 0.4, ease: EXPO, stagger: 0.05 }, T + 0.1);
+    const heroSize = fit(s.hero, wTxt, 360, 0.46);
+    const hero = el("div", { class: "abs hero mask shadow", style: px({ left: x - 8, top: 1240, fontSize: heroSize }) }, sc, rich(s.hero));
+    tl.fromTo(splitChars(hero), { yPercent: 115, rotation: 6 }, { yPercent: 0, rotation: 0, duration: 0.55, ease: EXPO, stagger: 0.05 }, T + 0.3);
+    const line = el("div", { class: "abs hl shadow", style: px({ left: x, top: 1240 + heroSize * 0.98, fontSize: fit(s.line, wTxt, 150, 0.48) }) }, sc, rich(s.line));
+    tl.fromTo(line.querySelectorAll(".w"), { opacity: 0, y: 50, filter: "blur(10px)" }, { ...ON, duration: 0.45, ease: EXPO, stagger: 0.1 }, T + 0.95);
+    tl.fromTo(line.querySelectorAll(".acc"), { scale: 1 }, { scale: 1.1, duration: 0.16, yoyo: true, repeat: 1, transformOrigin: "0% 60%" }, T + 1.45);
+    const under = el("div", { class: "bar", style: px({ left: x, top: 1240 + heroSize * 0.98 + 185, width: 0, height: 10 }) }, sc);
+    tl.to(under, { width: 520, duration: 0.5, ease: EXPO }, T + 1.6);
+  },
+
+  tiles(sc, s, T, d) {
+    sc.classList.add("light");
+    const n = s.photos.length, m = 54, gap = 16, tw = (W - 2 * m - gap * (n - 1)) / n, top = 120, th = 1160;
+    const tiles = s.photos.map((p, i) => {
+      const t = photo(sc, p, { left: m + i * (tw + gap), top, width: tw, height: th }, "tile");
+      t.box.style.borderRadius = "22px";
+      tl.fromTo(t.box, { y: (i % 2 ? 1 : -1) * (th + 200) }, { y: 0, duration: 0.65, ease: "expo.out" }, T + 0.02 + i * 0.1);
+      tl.fromTo(t.img, { yPercent: i % 2 ? 8 : -8, scale: 1.18 }, { yPercent: i % 2 ? -8 : 8, scale: 1.18, duration: d, ease: "none" }, T);
+      return t;
+    });
+    const sel = el("div", { class: "abs", style: px({ left: m, top: top + th + 22, width: tw, height: 12, background: "var(--accent)", borderRadius: "6px", opacity: 0 }) }, sc);
+    const k = el("div", { class: "abs kick", style: px({ left: m, top: 1340, fontSize: 48, color: "var(--accent)" }) }, sc, rich(s.kicker || ""));
+    tl.fromTo(k, { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.4, ease: EXPO }, T + 0.45);
+    const longest = s.words.reduce((a, w) => (plain(w).length > plain(a).length ? w : a), "");
+    const size = fit(longest, W - 2 * m, 240, 0.5);
+    const wb = el("div", { class: "abs", style: px({ left: m - 6, top: 1410, width: W - 2 * m + 12, height: size * 1.18 }) }, sc);
+    wb.style.clipPath = "inset(0 -2% 0 -2%)";
+    const step = (d - 0.85) / n;
+    s.words.forEach((w, i) => {
+      const ti = T + 0.75 + i * step;
+      const word = el("div", { class: "abs hero", style: px({ left: 6, top: 0, fontSize: size }) }, wb, rich(w));
+      tl.fromTo(word, { yPercent: 110 }, { yPercent: 0, duration: 0.45, ease: EXPO }, ti);
+      if (i < n - 1) tl.to(word, { yPercent: -110, duration: 0.3, ease: "power3.in" }, T + 0.75 + (i + 1) * step - 0.12);
+      // the matching tile lights up, the others dim; the selector bar slides under it
+      const ii = i % tiles.length;
+      tiles.forEach((t, j) => tl.to(t.box, { opacity: j === ii ? 1 : 0.4, scale: j === ii ? 1.03 : 0.97, duration: 0.35, ease: EXPO }, ti));
+      tl.to(sel, { opacity: 1, x: ii * (tw + gap), duration: 0.4, ease: EXPO }, ti);
+    });
+  },
+
+  counter(sc, s, T, d) {
+    sc.classList.add("onacc");
+    const split = 1000;
+    const ph = photo(sc, s.photo, { left: 0, top: 0, width: W, height: split });
+    tl.fromTo(ph.box, { clipPath: "inset(0% 0% 100% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.6, ease: "expo.inOut" }, T);
+    tl.fromTo(ph.img, { scale: 1.3 }, { scale: 1.05, duration: d, ease: "power2.out" }, T);
+    const edge = el("div", { class: "abs", style: px({ left: 0, top: split - 6, width: W, height: 12, background: "var(--paper)", transformOrigin: "0% 50%" }) }, sc);
+    tl.fromTo(edge, { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: EXPO }, T + 0.35);
+    const k = el("div", { class: "abs kick", style: px({ left: 90, top: 1080, fontSize: 48 }) }, sc, rich(s.kicker || ""));
+    tl.fromTo(k, { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.4, ease: EXPO }, T + 0.3);
+    const dec = s.decimals || 0, fmt = (v) => v.toFixed(dec);
+    const num = el("div", { class: "abs hero", style: px({ left: 80, top: 1150, fontSize: 340, color: "#fff" }) }, sc, fmt(s.from || 0));
+    const c = { v: s.from || 0 };
+    tl.fromTo(num, { scale: 0.6, opacity: 0, transformOrigin: "0% 70%" }, { scale: 1, opacity: 1, duration: 0.45, ease: POP }, T + 0.4);
+    tl.fromTo(c, { v: s.from || 0 }, { v: s.to, duration: 0.8, ease: "power3.out", onUpdate: () => { num.textContent = fmt(c.v); } }, T + 0.45);
+    const star = '<svg viewBox="0 0 24 24" width="64" height="64"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5 1.4-7.1-5.3-5 7.2-.9z" fill="#fff"/></svg>';
+    const stars = el("div", { class: "abs", style: px({ left: 640, top: 1270, width: 380, display: "flex", gap: "10px", flexWrap: "wrap" }) }, sc, Array.from({ length: s.stars || 0 }, () => `<span class="w">${star}</span>`).join(""));
+    tl.fromTo(stars.children, { scale: 0, rotation: -90 }, { scale: 1, rotation: 0, duration: 0.4, ease: POP, stagger: 0.08 }, T + 1.0);
+    const lab = el("div", { class: "abs", style: px({ left: 90, top: 1530, fontSize: fit(s.label, 900, 96, 0.5), fontWeight: 800, lineHeight: 1.05 }) }, sc, rich(s.label));
+    tl.fromTo(lab.querySelectorAll(".w"), { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.4, ease: EXPO, stagger: 0.08 }, T + 1.45);
+  },
+
+  checklist(sc, s, T, d) {
+    sc.classList.add("dark");
+    const ph = photo(sc, s.photo, { left: 0, top: 0, width: W, height: H });
+    el("div", { class: "scrim", style: { background: "linear-gradient(180deg, rgba(10,10,10,.8) 0%, rgba(10,10,10,.35) 26%, transparent 42%)" } }, sc);
+    tl.fromTo(ph.img, { scale: 1.3, xPercent: 4 }, { scale: 1.08, xPercent: -2, duration: d, ease: "power2.out" }, T);
+    const hl = el("div", { class: "abs hl shadow", style: px({ left: 90, top: 170, width: 900, fontSize: fit(s.headline, 1700, 150, 0.46) }) }, sc, rich(s.headline));
+    tl.fromTo(hl.querySelectorAll(".w"), { opacity: 0, y: 50, filter: "blur(10px)" }, { ...ON, duration: 0.45, ease: EXPO, stagger: 0.07 }, T + 0.1);
+    const rowH = 150, card = el("div", { class: "card", style: px({ left: 64, top: 1180, width: W - 128, height: 120 + rowH * s.items.length - 40 }) }, sc);
+    tl.fromTo(card, { y: 760 }, { y: 0, duration: 0.55, ease: EXPO }, T + 0.3);
+    const step = (d - 1.0) / s.items.length;
+    s.items.forEach((it, i) => {
+      const row = el("div", { class: "abs", style: px({ left: 56, top: 60 + i * rowH, width: W - 128 - 112, height: 110, display: "flex", alignItems: "center", gap: "34px" }) }, card,
+        `<svg viewBox="0 0 100 100" width="92" height="92" style="flex:none"><circle cx="50" cy="50" r="44" fill="none" stroke="var(--accent)" stroke-width="8" pathLength="1" stroke-dasharray="1" class="ring"/>
+         <path d="M30 52 L45 66 L71 37" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" class="tick"/></svg>
+         <span style="font-size:${fit(it, W - 380, 74, 0.52)}px;font-weight:750;line-height:1.05">${rich(it)}</span>`);
+      const ti = T + 0.75 + i * step;
+      tl.fromTo(row.querySelector(".ring"), { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.35, ease: "power2.out" }, ti);
+      tl.fromTo(row.querySelector(".tick"), { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.25, ease: "power2.out" }, ti + 0.2);
+      tl.fromTo(row.querySelector("span"), { opacity: 0.25, x: 30 }, { opacity: 1, x: 0, duration: 0.35, ease: EXPO }, ti + 0.1);
+    });
+  },
+
+  map(sc, s, T, d) {
+    sc.classList.add("ink");
+    let roads = "";
+    for (let i = 0; i < 9; i++) { const y = 140 + i * 110 + rnd() * 50; roads += `<path d="M-40 ${y} C ${300 + rnd() * 200} ${y - 80 + rnd() * 160}, ${600 + rnd() * 200} ${y - 80 + rnd() * 160}, 1120 ${y + rnd() * 60 - 30}" class="road"/>`; }
+    for (let i = 0; i < 7; i++) { const x = 60 + i * 160 + rnd() * 60; roads += `<path d="M${x} 60 C ${x - 60 + rnd() * 120} 400, ${x - 60 + rnd() * 120} 800, ${x + rnd() * 80 - 40} 1180" class="road"/>`; }
+    roads += `<path d="M-40 980 C 260 820, 420 900, 540 760 S 900 420, 1120 300" class="hwy"/>`;
+    const map = el("div", { class: "abs", style: px({ left: 0, top: 0, width: W, height: 1200 }) }, sc,
+      `<svg width="${W}" height="1200" viewBox="0 0 1080 1200"><g fill="none" stroke-linecap="round">${roads}</g></svg>`);
+    map.querySelectorAll(".road").forEach((p) => { p.setAttribute("stroke", "var(--accent-hi)"); p.setAttribute("stroke-opacity", ".22"); p.setAttribute("stroke-width", "5"); });
+    map.querySelectorAll(".hwy").forEach((p) => { p.setAttribute("stroke", "var(--accent-hi)"); p.setAttribute("stroke-width", "14"); });
+    map.querySelectorAll("path").forEach((p) => { p.setAttribute("pathLength", "1"); p.setAttribute("stroke-dasharray", "1"); });
+    tl.fromTo(map.querySelectorAll(".road"), { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.7, ease: "power2.out", stagger: 0.025 }, T);
+    tl.fromTo(map.querySelectorAll(".hwy"), { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.6, ease: "power2.inOut" }, T + 0.15);
+    tl.fromTo(map, { scale: 1.15 }, { scale: 1.0, duration: d, ease: "power2.out" }, T);
+    const cx = 540, cy = 760; irisAt = { x: cx, y: cy };
+    for (let i = 0; i < 2; i++) {
+      const ring = el("div", { class: "abs", style: px({ left: cx - 120, top: cy - 120, width: 240, height: 240, borderRadius: "50%", border: "6px solid var(--accent-hi)", boxSizing: "border-box" }) }, sc);
+      tl.fromTo(ring, { scale: 0.2, opacity: 0.9 }, { scale: 2.6, opacity: 0, duration: 0.9, ease: "power2.out" }, T + 0.65 + i * 0.6);
+    }
+    const shadow = el("div", { class: "abs", style: px({ left: cx - 60, top: cy - 14, width: 120, height: 28, borderRadius: "50%", background: "rgba(0,0,0,.55)" }) }, sc);
+    const pin = el("div", { class: "abs", style: px({ left: cx - 85, top: cy - 221, width: 170, height: 221, transformOrigin: "50% 100%" }) }, sc,
+      `<svg viewBox="0 0 100 130" width="170" height="221"><path d="M50 4C24 4 6 23 6 48c0 32 44 76 44 76s44-44 44-76C94 23 76 4 50 4z" fill="var(--accent)" stroke="var(--paper)" stroke-width="5"/><circle cx="50" cy="47" r="16" fill="var(--paper)"/></svg>`);
+    tl.fromTo(pin, { y: -900, scaleY: 1.2 }, { y: 0, scaleY: 1, duration: 0.5, ease: "power3.in" }, T + 0.15);
+    tl.to(pin, { scaleY: 0.82, scaleX: 1.12, duration: 0.09, yoyo: true, repeat: 1, ease: "power1.out" }, T + 0.65);
+    tl.fromTo(shadow, { scale: 0.2, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "power3.in" }, T + 0.15);
+    tl.to(pin, { y: -22, duration: 0.3, ease: "sine.inOut", yoyo: true, repeat: 1 }, T + 1.3);
+    const hl = el("div", { class: "abs hl", style: px({ left: 70, width: W - 140, top: 1140, textAlign: "center", fontSize: fit(s.headline, 1800, 150, 0.46) }) }, sc, rich(s.headline));
+    tl.fromTo(hl.querySelectorAll(".w"), { opacity: 0, y: 50, filter: "blur(10px)" }, { ...ON, duration: 0.45, ease: EXPO, stagger: 0.08 }, T + 0.7);
+    const chips = el("div", { class: "abs", style: px({ left: 70, width: W - 140, top: 1470, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "18px" }) }, sc,
+      (s.places || []).map((p) => `<span class="chip" style="font-size:50px">${esc(p)}</span>`).join(""));
+    tl.fromTo(chips.children, { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.35, ease: POP, stagger: 0.09 }, T + 1.05);
+  },
+
+  end(sc, s, T, d) {
+    sc.classList.add("light");
+    const logo = el("img", { class: "abs", src: D.brand.logo, alt: "", style: px({ left: W / 2 - 200, top: 130, width: 400, height: 182, objectFit: "contain" }) }, sc);
+    tl.fromTo(logo, { opacity: 0, y: -40 }, { opacity: 1, y: 0, duration: 0.45, ease: EXPO }, T + 0.1);
+    const lines = Array.isArray(s.headline) ? s.headline : [s.headline];
+    const size = Math.min(...lines.map((l) => fit(l, W - 160, 140, 0.48)));
+    const hl = el("div", { class: "abs hl", style: px({ left: 60, width: W - 120, top: 380, textAlign: "center", fontSize: size }) }, sc, lines.map((l) => `<div>${rich(l)}</div>`).join(""));
+    tl.fromTo(hl.querySelectorAll(".w"), { opacity: 0, y: 60, filter: "blur(10px)" }, { ...ON, duration: 0.5, ease: EXPO, stagger: 0.07 }, T + 0.2);
+    const bt = el("div", { class: "btn", style: px({ left: 110, top: 400 + size * lines.length * 1.05 + 50, width: W - 220, height: 150, fontSize: fit(s.button, W - 320, 64, 0.56) }) }, sc, esc(s.button));
+    tl.fromTo(bt, { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.55, ease: POP }, T + 0.6);
+    const subTop = 400 + size * lines.length * 1.05 + 240;
+    const sub = s.sub ? el("div", { class: "abs", style: px({ left: 60, width: W - 120, top: subTop, textAlign: "center", fontSize: fit(s.sub, W - 160, 48, 0.5), fontWeight: 650 }) }, sc, rich(s.sub)) : null;
+    if (sub) tl.fromTo(sub, { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.4, ease: EXPO }, T + 0.9);
+    // arch-masked brand photo rising from the bottom edge, with an accent arch outline that draws
+    const aw = 780, at = subTop + 130, ah = H - at + 40;
+    const outline = el("div", { class: "abs", style: px({ left: (W - aw) / 2 - 22, top: at - 22, width: aw + 44, height: ah + 22, borderRadius: `${(aw + 44) / 2}px ${(aw + 44) / 2}px 0 0`, border: "8px solid var(--accent)", borderBottom: "none", boxSizing: "border-box" }) }, sc);
+    const ph = photo(sc, s.photo, { left: (W - aw) / 2, top: at, width: aw, height: ah });
+    ph.box.style.borderRadius = `${aw / 2}px ${aw / 2}px 0 0`;
+    tl.fromTo(ph.box, { y: ah }, { y: 0, duration: 0.7, ease: EXPO }, T + 0.3);
+    tl.fromTo(outline, { y: ah + 60, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: EXPO }, T + 0.42);
+    tl.fromTo(ph.img, { scale: 1.25 }, { scale: 1.05, duration: d, ease: "power1.out" }, T + 0.3);
+    const beat = 0.5, nB = Math.max(1, Math.floor((d - 1.3) / (beat * 2)));
+    tl.to(bt, { scale: 1.04, duration: beat, ease: "sine.inOut", yoyo: true, repeat: nB * 2 - 1 }, T + 1.2);
+  },
+};
+
+/* ---------- transitions into a scene at time t ---------- */
+const wipe = el("div", { class: "wipe", style: px({ left: -W * 0.25, width: W * 1.5 }) });
+gsap.set(wipe, { x: -W * 1.8, skewX: -12 });
+const TR = {
+  cut(a, b, t) { tl.set(a, { autoAlpha: 0 }, t); tl.set(b, { autoAlpha: 1 }, t); },
+  wipe(a, b, t) {
+    tl.fromTo(wipe, { x: -W * 1.8 }, { x: 0, duration: 0.28, ease: "power3.in", immediateRender: false }, t - 0.28);
+    TR.cut(a, b, t);
+    tl.to(wipe, { x: W * 1.8, duration: 0.34, ease: "power3.out" }, t + 0.02);
+  },
+  zoom(a, b, t) {
+    tl.to(a, { scale: 1.9, filter: "blur(14px)", autoAlpha: 0, duration: 0.32, ease: "power2.in" }, t - 0.22);
+    tl.fromTo(b, { autoAlpha: 0, scale: 0.8, filter: "blur(10px)" }, { autoAlpha: 1, scale: 1, filter: "blur(0px)", duration: 0.45, ease: EXPO, immediateRender: false }, t - 0.05);
+  },
+  whip(a, b, t) {
+    tl.to(a, { x: -W * 0.8, filter: "blur(24px)", autoAlpha: 0, duration: 0.24, ease: "power3.in" }, t - 0.2);
+    tl.fromTo(b, { autoAlpha: 0, x: W * 0.8, filter: "blur(24px)" }, { autoAlpha: 1, x: 0, filter: "blur(0px)", duration: 0.38, ease: EXPO, immediateRender: false }, t - 0.02);
+  },
+  iris(a, b, t) {
+    const c = irisAt;
+    tl.set(b, { autoAlpha: 1, zIndex: 5 }, t - 0.25);
+    tl.fromTo(b, { clipPath: `circle(0px at ${c.x}px ${c.y}px)` }, { clipPath: `circle(${Math.hypot(W, H)}px at ${c.x}px ${c.y}px)`, duration: 0.6, ease: "expo.inOut", immediateRender: false }, t - 0.25);
+    tl.set(a, { autoAlpha: 0 }, t + 0.36);
+    tl.set(b, { clipPath: "none" }, t + 0.36);
+  },
+};
+
+/* ---------- build: scene durations rescaled to data-duration ---------- */
+const list = D.scenes.filter((s) => B[s.type]);
+const sum = list.reduce((a, s) => a + s.dur, 0), k = DUR / sum;
+let t = 0, prev = null;
+list.forEach((s, i) => {
+  const d = s.dur * k, sc = el("section", { class: "scene", id: `s${i + 1}-${s.type}` });
+  B[s.type](sc, s, t, d);
+  if (prev) (TR[s.in] || TR.wipe)(prev, sc, t); else tl.set(sc, { autoAlpha: 1 }, 0);
+  prev = sc; t += d;
+});
+
+tl.set({}, {}, DUR);
+window.__timelines = window.__timelines || {};
+window.__timelines["main"] = tl;
+</script>
+</body>
+</html>

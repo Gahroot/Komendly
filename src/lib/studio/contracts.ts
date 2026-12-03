@@ -107,6 +107,37 @@ export function isReferenceAttachment(a: unknown): a is StudioReferenceAttachmen
   return !!a && typeof a === "object" && (a as { reference?: unknown }).reference === true && typeof (a as { uploadId?: unknown }).uploadId === "string";
 }
 
+/**
+ * StudioMessage.attachments entry for a delivered video: one per StudioRender. A turn can deliver several videos (an A/B
+ * test in 9:16 and 16:9), each labelled ("A - 9:16"). The engine writes these; the web reads them with renderAttachments.
+ */
+export const StudioRenderAttachmentSchema = z.object({ renderId: z.string().min(1), label: z.string().max(60).optional() });
+export type StudioRenderAttachment = z.infer<typeof StudioRenderAttachmentSchema>;
+
+/** Pure: the delivered-video entries of a message's attachments Json (anything else is skipped). */
+export function renderAttachments(json: unknown): StudioRenderAttachment[] {
+  if (!Array.isArray(json)) return [];
+  return json.flatMap((a) => {
+    const r = StudioRenderAttachmentSchema.safeParse(a);
+    return r.success ? [r.data] : [];
+  });
+}
+
+/**
+ * Pure: delivered turns among a session's renders, the unit pricing counts ("new" = none yet, then revisions). A turn that
+ * delivered several videos (variants, ratios) counts once; renders without a message count one each.
+ * `exceptMessageId`: leave out that turn (the one being delivered now).
+ */
+export function studioDeliveredTurns(rows: ReadonlyArray<{ messageId: string | null }>, exceptMessageId?: string): number {
+  const turns = new Set<string>();
+  let loose = 0;
+  for (const r of rows) {
+    if (r.messageId === null) loose++;
+    else if (r.messageId !== exceptMessageId) turns.add(r.messageId);
+  }
+  return turns.size + loose;
+}
+
 /** http(s) link the user pasted (bare domains get https://), else null. */
 export function normalizeRemixUrl(raw: string): string | null {
   const t = raw.trim();

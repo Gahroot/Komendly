@@ -1,0 +1,566 @@
+<!doctype html>
+<!--
+  Ozzy kit starter: TESTIMONIAL-CLIP. A customer talking to camera, cut tight, sold by a brand bridge:
+    hook over the face (result + who + timeframe) -> word-timed captions (current word highlighted) with big number
+    pops on the exact words and a name plate -> clean carry into the brand world (the clip shrinks into a website field,
+    a URL types, a button is clicked, real ad/product cards fan out, the offer slams) -> end card (logo, headline,
+    CTA pill, sub line, mascot or brand photo, moving to the last frame). Music ducked under the voice the whole way.
+  ONE file for 9:16 AND 16:9: the layout reads #root data-width/data-height (1080x1920 or 1920x1080). Make one copy per
+  ratio; change ONLY the marked places, never the layout code:
+    SIZE    meta viewport + #root data-width/data-height (1080x1920 or 1920x1080). data-duration = bridge start + ~14 s
+            (the script prints nothing; beats are placed from the bridge start, the end card holds until data-duration).
+    MEDIA   the <video id="clip"> (your CUT clip, its sound is the voice; data-duration = its length) and the
+            <audio id="music"> (data-duration = the video length; data-automation ducks it, see the MEDIA comment).
+    BRAND   the :root block (colours + fonts). Paths in DATA are relative to this file: copy what you use next to it.
+    DATA    the JSON in <script id="DATA">: words (from cut.mjs), pops, hook, person, bridge beats, cta, logo, mascot.
+  Recipe (kit/patterns.md §7): node kit/bin/transcribe.mjs uploads/clip.mp4 --out work/clip.words.json, then
+  node kit/bin/cut.mjs uploads/clip.mp4 --keep "<spans: strongest line first, pauses out>" --words work/clip.words.json
+  --out work/clip-cut.mp4. Paste the "words" array of work/clip-cut.words.json into DATA.words unchanged, and the
+  running sums of its "spans" lengths (except the last) into DATA.clip.cuts. Copy work/clip-cut.mp4, a face still
+  (ffmpeg -ss 1 -i work/clip-cut.mp4 -frames:v 1 assets/face.jpg), the logo, mascot/photos, ad images and the music
+  into <folder>/assets/. Fonts: mkdir -p <folder>/kit && cp -r kit/fonts <folder>/kit/.
+  Faster: node kit/bin/testimonial.mjs <spec.json> does all of the above (transcribe, cut, fill, copy) per variant/ratio.
+  Two modes: "mode": "framed" (default: hook, captions, pops, name plate, bridge, end card) and "mode": "raw" (the plain
+  clip with captions, a lower-third name plate and the end card: set hook and bridge to null).
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920" /><!-- SIZE 1/2 -->
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+<style>
+  @font-face { font-family: "Fraunces"; src: url("kit/fonts/fraunces-normal.woff2") format("woff2"); font-style: normal; font-weight: 100 900; font-display: block; }
+  @font-face { font-family: "Fraunces"; src: url("kit/fonts/fraunces-italic.woff2") format("woff2"); font-style: italic; font-weight: 100 900; font-display: block; }
+  @font-face { font-family: "Host Grotesk"; src: url("kit/fonts/host-grotesk-normal.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+  /* BRAND: their colours and fonts. sky-1..4 = the world's gradient top to horizon; accent = numbers, active word, buttons. */
+  :root {
+    --sky-1: #0c0820; --sky-2: #1c0f48; --sky-3: #43207c; --sky-4: #9a3f6a; --horizon: #e0703a;
+    --accent: #ffcf4a; --accent-ink: #2a0f10; --accent-deep: #c98a1a; --glow: #a970ff;
+    --paper: #fbf1e2; --card: #1b1040;
+    --display: "Fraunces", Georgia, serif; --text: "Host Grotesk", system-ui, sans-serif;
+    /* captions and pop labels: always a heavy, readable sans (not the brand's body font: a mono or light face reads small) */
+    --caption: "Host Grotesk", system-ui, sans-serif;
+  }
+  html, body { margin: 0; background: var(--sky-1); }
+  #root { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--sky-1); color: var(--paper); font-family: var(--text); }
+  #sky, #sky svg { position: absolute; inset: 0; display: block; }
+  #vidwrap { position: absolute; overflow: hidden; background: #000; z-index: 2; }
+  #vidinner { position: absolute; inset: 0; transform-origin: 50% 30%; }
+  #vidinner video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #scrim { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg,
+    color-mix(in srgb, var(--sky-1) 78%, transparent) 0%, color-mix(in srgb, var(--sky-1) 35%, transparent) 22%, transparent 34%, transparent 52%,
+    color-mix(in srgb, var(--sky-1) 45%, transparent) 66%, color-mix(in srgb, var(--sky-1) 70%, transparent) 82%, color-mix(in srgb, var(--sky-1) 55%, transparent) 100%); }
+  .wide #scrim { background: linear-gradient(180deg, transparent 60%, color-mix(in srgb, var(--sky-1) 65%, transparent) 100%); }
+  #edge { position: absolute; top: 0; width: 6px; height: 100%; background: var(--accent); z-index: 3; }
+  .layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+  .shadow { text-shadow: 0 3px 0 color-mix(in srgb, var(--sky-1) 55%, transparent), 0 0 22px color-mix(in srgb, var(--sky-1) 70%, transparent), 0 8px 30px color-mix(in srgb, var(--sky-1) 60%, transparent); }
+  .acc { color: var(--accent); }
+  .it { font-style: italic; }
+  .w { display: inline-block; }
+  /* hook */
+  #hook { position: absolute; text-align: center; }
+  #hook .k { font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  #hook .big { font-family: var(--display); font-weight: 650; line-height: .98; letter-spacing: -.02em; }
+  /* captions + pops */
+  #caps { position: absolute; }
+  .cap { position: absolute; left: 0; right: 0; top: 0; text-align: center; font-family: var(--caption); font-weight: 850; line-height: 1.04; letter-spacing: -.01em; opacity: 0; }
+  .cap .w { margin: 0 .12em; color: #fff; }
+  .pop { position: absolute; left: 0; right: 0; top: 0; text-align: center; opacity: 0; }
+  .pop .num { font-family: var(--display); font-weight: 800; color: var(--accent); line-height: .9; letter-spacing: -.03em; display: inline-block; white-space: nowrap; }
+  .pop .lab { font-family: var(--caption); font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--paper); display: block; margin-top: .1em; }
+  .pop .lab .w { margin: 0 .14em; opacity: 0; }
+  .spark { position: absolute; width: 16px; height: 16px; background: var(--accent); opacity: 0; }
+  .soft .spark { border-radius: 50%; }
+  /* name plate */
+  #name { position: absolute; display: flex; gap: 22px; align-items: stretch; padding: 22px 30px 22px 24px; background: color-mix(in srgb, var(--card) 85%, transparent);
+    border: 1px solid color-mix(in srgb, var(--paper) 18%, transparent); border-radius: 18px; box-shadow: 0 20px 50px -20px #000c; opacity: 0; z-index: 5; }
+  #name .bar { width: 8px; border-radius: 4px; background: var(--accent); }
+  #name .n { font-family: var(--display); font-weight: 650; line-height: 1; white-space: nowrap; }
+  #name .s { font-weight: 650; color: var(--accent); margin-top: 10px; white-space: nowrap; }
+  #name .c { font-weight: 500; opacity: .86; margin-top: 4px; white-space: nowrap; }
+  /* bridge */
+  .hl { position: absolute; left: 0; right: 0; text-align: center; font-family: var(--display); font-weight: 600; line-height: 1; letter-spacing: -.02em; }
+  .hl .w { margin: 0 .07em; }
+  #field { position: absolute; border-radius: 26px; background: color-mix(in srgb, var(--card) 90%, transparent); border: 2px solid color-mix(in srgb, var(--paper) 22%, transparent);
+    box-shadow: 0 30px 70px -25px #000d, 0 0 60px -20px color-mix(in srgb, var(--glow) 55%, transparent); opacity: 0; transform-origin: 0% 50%; }
+  #url { position: absolute; font-weight: 550; white-space: nowrap; opacity: 0; }
+  #caret { display: inline-block; width: 4px; height: 1em; background: var(--accent); vertical-align: -0.12em; margin-left: 4px; }
+  #avatar { position: absolute; border-radius: 50%; object-fit: cover; opacity: 0; z-index: 3; background: var(--accent); color: var(--accent-ink);
+    display: flex; align-items: center; justify-content: center; font: 800 52px/1 var(--display); overflow: hidden; }
+  #avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .btn { position: absolute; border-radius: 22px; background: var(--accent); color: var(--accent-ink); font-weight: 750; display: flex; align-items: center; justify-content: center; gap: .4em;
+    box-shadow: inset 0 -6px 0 var(--accent-deep), inset 0 2px 0 #fff6, 0 16px 40px -10px color-mix(in srgb, var(--accent) 60%, transparent); opacity: 0; white-space: nowrap; }
+  #cursor { position: absolute; width: 64px; height: 64px; opacity: 0; z-index: 6; }
+  .card { position: absolute; border-radius: 14px; padding: 10px; background: linear-gradient(180deg, color-mix(in srgb, var(--card) 80%, #fff 6%), var(--card));
+    border: 1px solid color-mix(in srgb, var(--paper) 20%, transparent); box-shadow: 0 40px 80px -25px #000e, 0 0 60px -18px color-mix(in srgb, var(--accent) 35%, transparent); opacity: 0; box-sizing: border-box; }
+  .card img { width: 100%; height: 100%; display: block; border-radius: 8px; object-fit: cover; }
+  .note { position: absolute; left: 0; right: 0; text-align: center; font-weight: 600; opacity: 0; }
+  #free { position: absolute; left: 0; right: 0; text-align: center; opacity: 0; }
+  #free .f { font-family: var(--display); font-style: italic; font-weight: 700; color: var(--accent); line-height: .9; letter-spacing: -.03em; display: inline-block; white-space: nowrap; }
+  #free .s { font-weight: 700; display: block; }
+  /* mascot / brand photo / end card */
+  .oz { position: absolute; opacity: 0; object-fit: contain; z-index: 5; }
+  .pixel { image-rendering: pixelated; }
+  /* brand photos bleed off the frame edge (big and confident), fading into the world on the inner side */
+  .bleed { position: absolute; overflow: hidden; opacity: 0; z-index: 1; }
+  .bleed img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .bleed.up { -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 28%); mask-image: linear-gradient(180deg, transparent 0%, #000 28%); }
+  .bleed.side { -webkit-mask-image: linear-gradient(90deg, #000 72%, transparent 100%); mask-image: linear-gradient(90deg, #000 72%, transparent 100%); }
+  .disc { position: absolute; border-radius: 50%; opacity: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--paper) 96%, transparent), color-mix(in srgb, var(--paper) 80%, var(--accent)));
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--accent) 35%, transparent), 0 40px 90px -20px #000d, 0 0 140px -10px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .disc img { width: 62%; height: 62%; object-fit: contain; }
+  #ctaLogo { position: absolute; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 20px; opacity: 0; }
+  #ctaLogo img { border-radius: 12px; object-fit: contain; }
+  #ctaLogo span { font-family: var(--display); font-weight: 600; }
+  #ctaSub { position: absolute; left: 0; right: 0; text-align: center; font-weight: 600; opacity: 0; }
+</style>
+</head>
+<body>
+<!-- SIZE 2/2: data-width / data-height (1080x1920 or 1920x1080). data-duration = whole video. -->
+<div id="root" data-composition-id="main" data-start="0" data-width="1080" data-height="1920" data-duration="23">
+  <div id="sky"></div>
+  <div id="vidwrap"><div id="vidinner">
+    <!-- MEDIA 1/2: the cut clip (not muted: its sound is the voice). data-duration = its length. -->
+    <video id="clip" src="assets/clip-cut.mp4" data-start="0" data-duration="8.8" data-has-audio="true" playsinline preload="auto"></video>
+  </div><div id="scrim"></div></div>
+  <div id="edge"></div>
+  <div id="avatar"></div>
+  <div class="layer" id="front"></div>
+  <!-- MEDIA 2/2: music for the whole video, ducked under the voice: volume points {t, v} in seconds from 0.
+       Keep v about 0.16 while they talk (to the bridge start), ramp to about 0.55 over 0.4 s at the bridge start, 0.45 on the end card. -->
+  <audio id="music" src="assets/music.mp3" data-start="0" data-duration="23"
+    data-automation='{"version":1,"lanes":[{"target":"volume","points":[{"t":0,"v":0.16},{"t":8.6,"v":0.16},{"t":9.0,"v":0.55},{"t":16.0,"v":0.55},{"t":16.6,"v":0.45}]}]}'></audio>
+</div>
+<!-- DATA: fill this; the layout and motion read it. Mini-markup in headline strings: [x] accent colour, _x_ italic serif,
+     {10} accent number that counts up. A missing optional block (hook, person, a bridge beat, mascot) is simply skipped. -->
+<script type="application/json" id="DATA">
+{
+  "brand": { "name": "Brand", "logo": "assets/logo.svg", "logoHasName": false, "pixelLogo": false },
+  "world": "soft",
+  "mascot": null,
+  "photos": ["assets/photo-1.jpg", "assets/photo-2.jpg"],
+  "clip": { "cuts": [], "focusTall": "50% 40%", "focusWide": "50% 25%" },
+  "words": [
+    { "text": "We", "start": 0.0, "end": 0.2 }, { "text": "got", "start": 0.2, "end": 0.45 }, { "text": "twelve", "start": 0.45, "end": 0.9 },
+    { "text": "new", "start": 0.9, "end": 1.1 }, { "text": "clients", "start": 1.1, "end": 1.6 }, { "text": "in", "start": 1.6, "end": 1.7 },
+    { "text": "one", "start": 1.7, "end": 1.95 }, { "text": "week.", "start": 1.95, "end": 2.4 }
+  ],
+  "pops": [ { "word": "twelve", "num": "12", "label": "new clients" } ],
+  "hook": { "kicker": "Customer type", "lines": ["got [12 clients]", "_in [one week.]_"], "until": 2.85 },
+  "person": { "name": "Customer Name", "line1": "customersite.com", "line2": "City, ST", "photo": "assets/face.jpg", "from": 3.1, "to": 7.5 },
+  "bridge": {
+    "at": null,
+    "type": { "headline": ["Put in your", "_[website.]_"], "text": "customersite.com", "button": "Get started →" },
+    "cards": { "headline": ["Get {10} ads", "_in minutes._"], "images": [{ "src": "assets/card-1.jpg", "ratio": "1:1" }, { "src": "assets/card-2.jpg", "ratio": "1:1" }], "label": "[★] Real work, made from their website" },
+    "offer": { "big": "Free.", "sub": "No card needed." }
+  },
+  "cta": { "headline": ["Get your", "_[free]_ ad pack"], "button": "brand.com/start", "sub": "[Free to try] · No card needed" }
+}
+</script>
+<script>
+const D = JSON.parse(document.getElementById("DATA").textContent);
+const root = document.getElementById("root");
+const W = +root.dataset.width, H = +root.dataset.height, DUR = +root.dataset.duration, TALL = H >= W;
+root.classList.add(TALL ? "tall" : "wide", D.world === "pixel" ? "pix" : "soft");
+const $ = (s) => document.querySelector(s);
+const front = $("#front");
+const el = (tag, attrs = {}, parent = front, html = "") => { const e = document.createElement(tag); for (const k in attrs) { if (k === "style") Object.assign(e.style, attrs[k]); else e.setAttribute(k, attrs[k]); } if (html) e.innerHTML = html; parent.appendChild(e); return e; };
+const px = (o) => { const r = {}; for (const k in o) r[k] = typeof o[k] === "number" ? o[k] + "px" : o[k]; return r; };
+let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const bare = (t) => String(t).toLowerCase().replace(/[^a-z0-9$%]/g, "");
+// Character-count fit (deterministic, no measuring): font size so `text` fits `width` at `em` average glyph width.
+const fit = (text, width, max, em = 0.56) => Math.min(max, Math.floor(width / Math.max(1, String(text).length * em)));
+
+/* ---------- layout (designed on 1080x1920 and 1920x1080; other sizes scale) ---------- */
+const S = TALL ? W / 1080 : H / 1080;
+const L0 = TALL ? {
+  vid: { left: 0, top: 0, width: 1080, height: 1920 },
+  hook: { left: 50, width: 980, top: 168 }, hookK: 54, hookBig: 132,
+  caps: { left: 60, width: 840, top: 1250 }, capSize: 92, popTop: 930, popNum: 300, popNumMoney: 215, popLab: 92, spark: 420,
+  name: { left: 60, top: 170 }, nameLow: { left: 60, top: 1540 }, nameN: 64, nameS: 40, nameC: 36,
+  hl1: 300, hlSize: 132, field: { left: 70, top: 690, width: 940, height: 150 }, fav: { left: 94, top: 712, width: 106, height: 106 }, urlL: 228, urlSize: 54,
+  btn: { left: 190, top: 890, width: 700, height: 140 }, btnSize: 54,
+  fan: { cy: 1110, w: [560, 520, 460, 430], dx: [0, 380, 290, 210], dy: 60 }, labelGap: 60, labelSize: 40,
+  freeTop: 520, freeF: 400, freeS: 64,
+  guide: { left: 290, top: 1090, width: 500, height: 500 }, guidePhoto: { left: 0, top: 1060, width: 1080, height: 860, cls: "up" },
+  end: { left: 220, top: 1000, width: 640, height: 640 }, endPhoto: { left: 0, top: 960, width: 1080, height: 960, cls: "up" },
+  logoTop: 180, logoSize: 84, logoText: 76, ctaHlTop: 320, ctaHl: 140, ctaBtn: { left: 90, top: 660, width: 900, height: 150 }, ctaBtnSize: 60, ctaSubTop: 850, ctaSub: 46,
+  panel: { left: 0, width: 1080 }, moon: { x: 860, y: 120, cell: 11 }, ridge: 1560,
+} : {
+  vid: { left: 0, top: 0, width: 960, height: 1080 },
+  hook: { left: 1010, width: 860, top: 110 }, hookK: 46, hookBig: 112,
+  caps: { left: 1020, width: 860, top: 580 }, capSize: 100, popTop: 500, popNum: 250, popNumMoney: 200, popLab: 78, spark: 360,
+  name: { left: 40, top: 860 }, nameLow: { left: 40, top: 860 }, nameN: 54, nameS: 34, nameC: 30,
+  hl1: 120, hlSize: 120, field: { left: 410, top: 330, width: 1100, height: 150 }, fav: { left: 434, top: 352, width: 106, height: 106 }, urlL: 568, urlSize: 56,
+  btn: { left: 640, top: 530, width: 640, height: 130 }, btnSize: 50,
+  fan: { cy: 640, w: [460, 430, 400, 370], dx: [0, 420, 330, 300], dy: 30 }, labelGap: 40, labelSize: 36,
+  freeTop: 250, freeF: 330, freeS: 60,
+  guide: { left: 1380, top: 470, width: 460, height: 460 }, guidePhoto: { left: 0, top: 640, width: 1920, height: 440, cls: "up" },
+  end: { left: 140, top: 340, width: 620, height: 620 }, endPhoto: { left: 0, top: 0, width: 900, height: 1080, cls: "side" },
+  logoTop: 150, logoSize: 76, logoText: 68, ctaHlTop: 270, ctaHl: 112, ctaBtn: { left: 880, top: 560, width: 900, height: 140 }, ctaBtnSize: 56, ctaSubTop: 740, ctaSub: 40,
+  panel: { left: 860, width: 940 }, moon: { x: 1762, y: 36, cell: 9 }, ridge: 900,
+};
+const scale = (v) => (typeof v === "number" ? Math.round(v * S) : Array.isArray(v) ? v.map(scale) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scale(x)])) : v);
+const L = scale(L0);
+L.moon.cell = Math.max(4, L.moon.cell);
+
+/* ---------- mini-markup: [accent] _italic_ {counter} -> word spans ---------- */
+function rich(str, cls = "w") {
+  const words = []; let cur = [], seg = "", acc = false, it = false, cnt = false;
+  const flush = () => { if (seg) cur.push({ t: seg, acc, it, cnt }); seg = ""; };
+  for (const ch of String(str)) {
+    if (ch === "[" || ch === "]") { flush(); acc = ch === "["; }
+    else if (ch === "_") { flush(); it = !it; }
+    else if (ch === "{" || ch === "}") { flush(); cnt = ch === "{"; }
+    else if (ch === " ") { flush(); if (cur.length) words.push(cur); cur = []; }
+    else seg += ch;
+  }
+  flush(); if (cur.length) words.push(cur);
+  return words.map((segs) => `<span class="${cls}">${segs.map((s) => {
+    const c = [s.acc || s.cnt ? "acc" : "", s.it ? "it" : "", s.cnt ? "cnt" : ""].filter(Boolean).join(" ");
+    return c ? `<span class="${c}"${s.cnt ? ` data-to="${esc(s.t)}"` : ""}>${esc(s.t)}</span>` : esc(s.t);
+  }).join("")}</span>`).join(" ");
+}
+const plain = (str) => String(str).replace(/[\[\]_{}]/g, "");
+const lines = (arr, joinWide = true) => (Array.isArray(arr) ? arr : [arr]).filter(Boolean);
+const headline = (arr, joinWide = true) => { const ls = lines(arr); return !TALL && joinWide ? `<div>${ls.map((l) => rich(l)).join(" ")}</div>` : ls.map((l) => `<div>${rich(l)}</div>`).join(""); };
+const hlSize = (arr, width, max, joinWide = true) => { const ls = lines(arr); const longest = !TALL && joinWide ? plain(ls.join(" ")).length : Math.max(...ls.map((l) => plain(l).length)); return fit("x".repeat(longest), width, max, 0.5); };
+
+/* ---------- world: gradient sky, stars, moon/orb, hills (pixel = stepped, soft = smooth) ---------- */
+const css = getComputedStyle(document.documentElement);
+const V = (n) => css.getPropertyValue(n).trim();
+const PIX = D.world === "pixel";
+const RAW = D.mode === "raw";
+(function sky() {
+  const c1 = V("--sky-1"), c2 = V("--sky-2"), c3 = V("--sky-3"), c4 = V("--sky-4"), hz = V("--horizon"), acc = V("--accent"), pap = V("--paper"), glow = V("--glow");
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"${PIX ? ' shape-rendering="crispEdges"' : ""}>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset=".42" stop-color="${c2}"/><stop offset=".68" stop-color="${c3}"/>
+  <stop offset=".84" stop-color="${c4}"/><stop offset=".95" stop-color="${hz}"/><stop offset="1" stop-color="${hz}"/></linearGradient>
+  <radialGradient id="mg"><stop offset="0" stop-color="${acc}" stop-opacity=".28"/><stop offset=".45" stop-color="${acc}" stop-opacity=".08"/><stop offset="1" stop-color="${acc}" stop-opacity="0"/></radialGradient>
+  <radialGradient id="gg"><stop offset="0" stop-color="${glow}" stop-opacity=".32"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient></defs>
+  <rect width="${W}" height="${H}" fill="url(#g)"/>`;
+  if (!PIX) s += `<ellipse class="orb" cx="${W * 0.22}" cy="${H * 0.36}" rx="${W * 0.55}" ry="${H * 0.3}" fill="url(#gg)"/><ellipse class="orb" cx="${W * 0.82}" cy="${H * 0.62}" rx="${W * 0.5}" ry="${H * 0.28}" fill="url(#gg)"/>`;
+  let stars = "";
+  for (let i = 0; i < (TALL ? 70 : 90); i++) {
+    const x = Math.round(rnd() * W), y = Math.round(rnd() * L.ridge * 0.72), z = Math.round((rnd() < 0.18 ? 8 : rnd() < 0.5 ? 5 : 3) * S);
+    const c = rnd() < 0.3 ? acc : pap, o = (0.35 + rnd() * 0.6).toFixed(2);
+    stars += PIX ? `<rect class="star" x="${x}" y="${y}" width="${z}" height="${z}" fill="${c}" opacity="${o}"/>` : `<circle class="star" cx="${x}" cy="${y}" r="${(z * 0.45).toFixed(1)}" fill="${c}" opacity="${o}"/>`;
+  }
+  s += `<g>${stars}</g>`;
+  const m = L.moon, R = 7, mx = m.x + (R + 0.5) * m.cell, my = m.y + (R + 0.5) * m.cell;
+  s += `<circle id="moonglow" cx="${mx}" cy="${my}" r="${m.cell * 16}" fill="url(#mg)" shape-rendering="geometricPrecision"/>`;
+  if (PIX) {
+    let moon = "";
+    for (let gy = -R; gy <= R; gy++) for (let gx = -R; gx <= R; gx++) {
+      const d = Math.hypot(gx + 0.5, gy + 0.5); if (d > R) continue;
+      let c = "#ffe39a"; if (d > R - 1.2) c = "#f3c25a";
+      if ([[-3, -2], [-2, -2], [2, 1], [2, 2], [3, 1], [-1, 3]].some(([a, b]) => a === gx && b === gy)) c = "#e9b54f";
+      moon += `<rect x="${m.x + (gx + R) * m.cell}" y="${m.y + (gy + R) * m.cell}" width="${m.cell}" height="${m.cell}" fill="${c}"/>`;
+    }
+    s += `<g>${moon}</g>`;
+  } else s += `<circle cx="${mx}" cy="${my}" r="${m.cell * 4.2}" fill="${acc}" opacity=".9" shape-rendering="geometricPrecision"/>`;
+  const mix = (a, b, w) => `color-mix(in srgb, ${a} ${Math.round((1 - w) * 100)}%, ${b})`;
+  const ridge = (base, amp, step, color) => {
+    let p = `M0 ${H} L0 ${base}`, y = base;
+    for (let x = 0; x <= W + step; x += step) {
+      const ny = Math.max(base - amp, Math.min(base + amp * 0.4, y + Math.round((rnd() - 0.5) * amp * 0.5 / 8) * 8));
+      p += PIX ? ` L${x} ${ny} L${x + step} ${ny}` : ` Q${x - step / 2} ${y} ${x} ${ny}`; y = ny;
+    }
+    return `<path d="${p} L${W} ${H} Z" style="fill:${color}"/>`;
+  };
+  const st = PIX ? 1 : 3;
+  s += ridge(L.ridge - 70 * S, 90 * S, 48 * S * st, mix(c3, c1, 0.45)) + ridge(L.ridge + 10 * S, 70 * S, 32 * S * st, mix(c2, c1, 0.4)) + ridge(L.ridge + 120 * S, 40 * S, 24 * S * st, mix(c1, "#000", 0.25));
+  $("#sky").innerHTML = s + `</svg>`;
+})();
+
+/* ---------- media ---------- */
+const vw = $("#vidwrap"), vin = $("#vidinner"), video = $("#clip");
+Object.assign(vw.style, px(L.vid));
+video.style.objectPosition = (TALL ? D.clip?.focusTall : D.clip?.focusWide) || "50% 35%";
+const edge = $("#edge"); if (TALL) edge.style.display = "none"; else Object.assign(edge.style, px({ left: L.vid.width - 3 }));
+const WORDS = (D.words || []).map((w, i) => ({ ...w, i }));
+const lastEnd = WORDS.length ? WORDS[WORDS.length - 1].end : +video.dataset.duration || 8;
+const T0 = D.bridge?.at ?? Math.max(1, lastEnd - 0.08);
+
+const tl = gsap.timeline({ paused: true });
+const EXPO = "expo.out", POP = "back.out(2.2)", IN = { opacity: 0, y: 50, filter: "blur(10px)" }, ON = { opacity: 1, y: 0, filter: "blur(0px)" };
+
+// ambient: stars twinkle, moon glow breathes, soft glows drift
+document.querySelectorAll(".star").forEach((s, i) => {
+  if (i % 3) return; const d = 1.4 + (i % 5) * 0.3;
+  tl.to(s, { opacity: 0.15, duration: d, ease: "sine.inOut", yoyo: true, repeat: Math.max(1, Math.floor(DUR / d) - 1) }, (i % 7) * 0.2);
+});
+tl.to("#moonglow", { scale: 1.12, transformOrigin: "50% 50%", duration: 1.6, ease: "sine.inOut", yoyo: true, repeat: Math.max(1, Math.floor(DUR / 1.6) - 1) }, 0);
+document.querySelectorAll(".orb").forEach((o, i) => tl.to(o, { x: (i ? -1 : 1) * 60 * S, y: (i ? 1 : -1) * 40 * S, duration: DUR, ease: "sine.inOut" }, 0));
+
+// footage: slow push per segment, a punch-in on every hard cut (hides the jump), alternating framing
+const cuts = (D.clip?.cuts || []).filter((c) => c > 0 && c < T0);
+[0, ...cuts].forEach((a, k, arr) => {
+  const b = k + 1 < arr.length ? arr[k + 1] : T0, s0 = k % 2 ? 1.17 : 1.0;
+  tl.set(vin, { scale: s0 }, a);
+  tl.to(vin, { scale: s0 + 0.05, duration: Math.max(0.1, b - a), ease: "none" }, a);
+});
+
+/* ---------- hook over the face ---------- */
+if (D.hook) {
+  const hk = el("div", { id: "hook", style: px(L.hook) });
+  const big = hlSize(D.hook.lines, L.hook.width, L.hookBig, false);
+  hk.innerHTML = (D.hook.kicker ? `<div class="k shadow" style="font-size:${fit(D.hook.kicker, L.hook.width, L.hookK, 0.68)}px">${rich(D.hook.kicker)}</div>` : "")
+    + lines(D.hook.lines).map((l, i) => `<div class="big shadow" style="font-size:${big}px;${i ? "" : "margin-top:8px"}">${rich(l)}</div>`).join("");
+  // frame 0 is the thumbnail: words start mostly visible
+  tl.fromTo(hk.querySelectorAll(".w"), { opacity: 0.35, y: 26, filter: "blur(4px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.36, ease: EXPO, stagger: 0.06 }, 0);
+  tl.fromTo(hk.querySelectorAll(".acc"), { scale: 0.7 }, { scale: 1, duration: 0.5, ease: POP, stagger: 0.1 }, 0.3);
+  tl.to(hk, { opacity: 0, y: -40, filter: "blur(8px)", duration: 0.28, ease: "power2.in" }, D.hook.until ?? 2.85);
+}
+
+/* ---------- pops (big number on the exact word) + word captions ---------- */
+const caps = el("div", { id: "caps", style: px(L.caps) });
+const popIdx = new Set();
+const pops = (D.pops || []).map((p) => {
+  let n = 0; const w = WORDS.find((x) => bare(x.text) === bare(p.word) && ++n === (p.nth || 1));
+  if (!w) return null;
+  const label = String(p.label || "").split(/\s+/).filter(Boolean);
+  const labW = WORDS.slice(w.i + 1, w.i + 1 + label.length);
+  [w, ...labW].forEach((x) => popIdx.add(x.i));
+  const after = WORDS[w.i + 1 + label.length];
+  const lastW = labW.length ? labW[labW.length - 1] : w;
+  return { ...p, num: p.num || w.text.replace(/[.,!?]+$/, ""), label, t0: Math.max(0, w.start - 0.04), labT: labW.map((x) => x.start), t1: Math.min(T0, after ? after.start : lastW.end + 0.3) };
+}).filter(Boolean);
+const groups = []; let cur = null;
+WORDS.forEach((w, k) => {
+  if (popIdx.has(w.i)) { cur = null; return; }
+  const prev = WORDS[k - 1];
+  const brk = !cur || cur.w.length >= 3 || (prev && (/[,.!?]$/.test(prev.text) || w.start - prev.end > 0.3 || cuts.some((c) => c > prev.end - 0.05 && c <= w.start + 0.05)));
+  if (brk) { cur = { w: [] }; groups.push(cur); }
+  cur.w.push(w);
+});
+const starts = [...groups.map((g) => g.w[0].start), ...pops.map((p) => p.t0), T0].sort((a, b) => a - b);
+groups.forEach((g, gi) => {
+  const t0 = gi === 0 && g.w[0].start < 0.4 ? 0 : g.w[0].start - 0.03;
+  const next = starts.find((s) => s > g.w[0].start + 0.01) ?? T0;
+  const t1 = Math.min(next, g.w[g.w.length - 1].end + 0.45);
+  const c = el("div", { class: "cap shadow", style: { fontSize: L.capSize + "px" } }, caps, g.w.map((w) => `<span class="w">${esc(w.text)}</span>`).join(" "));
+  tl.fromTo(c, { opacity: 0, y: 26, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.16, ease: "power3.out" }, t0);
+  const ws = c.querySelectorAll(".w");
+  g.w.forEach((w, i) => {
+    const on = Math.max(t0, w.start), off = i + 1 < g.w.length ? g.w[i + 1].start : Math.min(t1 - 0.02, w.end + 0.12);
+    tl.fromTo(ws[i], { opacity: 0.5 }, { opacity: 1, duration: 0.06, immediateRender: false }, on);
+    tl.to(ws[i], { color: V("--accent"), scale: 1.08, duration: 0.06 }, on);
+    tl.to(ws[i], { color: "#ffffff", scale: 1, duration: 0.08 }, Math.max(on + 0.07, off));
+  });
+  tl.to(c, { opacity: 0, y: -14, duration: 0.08, ease: "power2.in" }, t1 - 0.08);
+});
+pops.forEach((p) => {
+  const c = el("div", { class: "pop shadow", style: { top: (L.popTop - L.caps.top) + "px" } }, caps);
+  const digits = p.num.replace(/[^0-9]/g, ""), val = +digits, prefix = /^\D*/.exec(p.num)[0], suffix = /\D*$/.exec(p.num)[0];
+  const size = p.num.length > 3 ? fit(p.num, L.caps.width + 120 * S, L.popNumMoney, 0.62) : L.popNum;
+  c.innerHTML = `<span class="num" style="font-size:${size}px">${esc(p.num)}</span>`
+    + (p.label.length ? `<span class="lab" style="font-size:${fit(p.label.join(" "), L.caps.width, L.popLab * (p.label.join(" ").length > 10 ? 0.62 : 1), 0.72)}px">${p.label.map((w) => `<span class="w">${esc(w)}</span>`).join(" ")}</span>` : "");
+  const num = c.querySelector(".num");
+  tl.set(c, { opacity: 1 }, p.t0);
+  tl.fromTo(num, { scale: 0.2, rotation: -14, opacity: 0 }, { scale: 1, rotation: -4, opacity: 1, duration: 0.42, ease: "back.out(2.6)" }, p.t0);
+  tl.to(num, { scale: 1.06, duration: Math.max(0.1, p.t1 - p.t0 - 0.5), ease: "none" }, p.t0 + 0.42);
+  if (p.count !== false && val >= 100 && digits.length === p.num.replace(/[^0-9,]/g, "").replace(/,/g, "").length) {
+    const o = { v: 0 }, step = val >= 1000 ? 50 : 1;
+    tl.to(o, { v: val, duration: 0.55, ease: "power3.out", onUpdate: () => { num.textContent = prefix + (Math.round(o.v / step) * step).toLocaleString("en-US") + suffix; } }, p.t0);
+  }
+  c.querySelectorAll(".lab .w").forEach((w, i) => tl.fromTo(w, { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.22, ease: EXPO }, Math.max(p.t0 + 0.1, p.labT[i] ?? p.t0 + 0.3 + i * 0.15)));
+  for (let i = 0; i < 10; i++) {
+    const s = el("div", { class: "spark" }, c), a = (i / 10) * Math.PI * 2 + 0.3, r = L.spark * (0.75 + (i % 3) * 0.15);
+    gsap.set(s, { left: "50%", top: size * 0.4 + "px", width: 16 * S, height: 16 * S });
+    tl.fromTo(s, { x: 0, y: 0, opacity: 1, scale: 1.2 }, { x: Math.cos(a) * r, y: Math.sin(a) * r * 0.6, opacity: 0, scale: 0.4, duration: 0.6, ease: "power3.out" }, p.t0 + 0.05);
+  }
+  tl.to(c, { opacity: 0, scale: 0.86, duration: 0.14, ease: "power2.in" }, p.t1 - 0.14);
+});
+
+/* ---------- name plate ---------- */
+if (D.person?.name) {
+  // framed: top plate (the hook sits there first); raw: a lower third under the captions
+  const P0 = D.person, nm = el("div", { id: "name", style: px(RAW ? L.nameLow : L.name) }, front,
+    `<div class="bar"></div><div><div class="n">${esc(P0.name)}</div>${P0.line1 ? `<div class="s">${esc(P0.line1)}</div>` : ""}${P0.line2 ? `<div class="c">${esc(P0.line2)}</div>` : ""}</div>`);
+  const maxW = (TALL ? 900 : 860) * S;
+  nm.querySelector(".n").style.fontSize = fit(P0.name, maxW, L.nameN, 0.5) + "px";
+  if (P0.line1) nm.querySelector(".s").style.fontSize = fit(P0.line1, maxW, L.nameS, 0.56) + "px";
+  if (P0.line2) nm.querySelector(".c").style.fontSize = fit(P0.line2, maxW, L.nameC, 0.54) + "px";
+  const from = P0.from ?? (D.hook ? (D.hook.until ?? 2.85) + 0.25 : 0.4), to = Math.min(P0.to ?? from + 4.4, T0 - 0.3);
+  tl.fromTo(nm, { opacity: 0, x: -60 }, { opacity: 1, x: 0, duration: 0.45, ease: EXPO }, from);
+  tl.to(nm, { opacity: 0, x: -40, duration: 0.25, ease: "power2.in" }, to);
+}
+
+/* ---------- bridge: the clip shrinks into the website field, then the brand world takes over ---------- */
+const B = D.bridge || {}, M = D.mascot, PH = (D.photos || []).filter(Boolean).map((p) => (typeof p === "string" ? { src: p } : p));
+const ozImg = (src, box) => el("img", { class: "oz" + (M?.pixel ? " pixel" : ""), src, style: px(box) }, front);
+// a brand photo filling a frame edge (cover crop around its subject: photos[].pos = manifest objectPosition)
+const photoBleed = (ph, box) => { const { cls, ...b } = box; const p = el("div", { class: "bleed " + (cls || ""), style: px(b) }, front, `<img src="${esc(ph.src)}" alt=""${ph.pos ? ` style="object-position:${esc(ph.pos)}"` : ""}>`); front.prepend(p); return p; };
+const logoDisc = (box) => { const d = Math.min(box.width, box.height) * 0.7; return el("div", { class: "disc", style: px({ left: box.left + (box.width - d) / 2, top: box.top + (box.height - d) / 2, width: d, height: d }) }, front, D.brand?.logo ? `<img src="${esc(D.brand.logo)}" alt=""${D.brand.pixelLogo ? ' class="pixel"' : ""}>` : ""); };
+const bx = L.btn.left + L.btn.width * 0.62, by = L.btn.top + L.btn.height * 0.55;
+let t = T0;
+// optional extra reading time per bridge beat (seconds): bridge.type.hold, bridge.cards.hold, bridge.offer.hold
+const hold = (x) => Math.max(0, Math.min(3, +(x?.hold ?? 0) || 0)), HT = hold(B.type);
+tl.to("#scrim", { opacity: 0, duration: 0.3 }, T0 - 0.1);
+tl.to(edge, { opacity: 0, duration: 0.2 }, T0 - 0.1);
+const av = $("#avatar"); Object.assign(av.style, px(L.fav));
+if (D.person?.photo) av.innerHTML = `<img src="${esc(D.person.photo)}" alt="">`; else av.textContent = (D.person?.name || D.brand?.name || "•").trim()[0] || "•";
+if (B.type) {
+  // carry: the talking clip shrinks into the field's avatar circle
+  tl.to(vw, { ...L.fav, borderRadius: L.fav.width / 2, duration: 0.62, ease: "expo.inOut" }, T0 - 0.12);
+  tl.to(vin, { scale: 1.0, duration: 0.62, ease: "expo.inOut" }, T0 - 0.12);
+  tl.to(av, { opacity: 1, duration: 0.12 }, T0 + 0.42);
+  tl.set(vw, { opacity: 0 }, T0 + 0.56);
+  const h1 = el("div", { class: "hl", style: { top: L.hl1 + "px", fontSize: hlSize(B.type.headline, W - 100 * S, L.hlSize) + "px" } }, front, headline(B.type.headline));
+  tl.fromTo(h1.querySelectorAll(".w"), IN, { ...ON, duration: 0.45, ease: EXPO, stagger: 0.08 }, T0 + 0.25);
+  const field = el("div", { id: "field", style: px(L.field) }, front);
+  tl.fromTo(field, { opacity: 0, scaleX: 0.12 }, { opacity: 1, scaleX: 1, duration: 0.5, ease: EXPO }, T0 + 0.4);
+  front.appendChild(av); av.style.zIndex = 6;
+  const U = String(B.type.text || ""), us = fit(U, L.field.left + L.field.width - L.urlL - 40 * S, L.urlSize, 0.55);
+  const url = el("div", { id: "url", style: px({ left: L.urlL, top: L.field.top + (L.field.height - us * 1.2) / 2, fontSize: us, lineHeight: us * 1.2 }) }, front, `<span id="urltxt"></span><span id="caret"></span>`);
+  const ut = $("#urltxt"), ty = { n: 0 };
+  tl.fromTo(url, { opacity: 0 }, { opacity: 1, duration: 0.1 }, T0 + 0.6);
+  tl.to(ty, { n: U.length, duration: Math.min(1.3, 0.05 * U.length + 0.1), ease: "none", onUpdate: () => { ut.textContent = U.slice(0, Math.round(ty.n)); } }, T0 + 0.7);
+  for (let k = 0; k < 5; k++) tl.set("#caret", { opacity: k % 2 ? 1 : 0 }, T0 + 1.9 + k * 0.25);
+  const btn = el("div", { class: "btn", id: "btn", style: { ...px(L.btn), fontSize: fit(B.type.button, L.btn.width - 60 * S, L.btnSize, 0.56) + "px" } }, front, rich(B.type.button || "Start →"));
+  tl.fromTo(btn, { opacity: 0, y: 40, scale: 0.9 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: POP }, T0 + 1.25);
+  const cur = el("div", { id: "cursor" }, front, `<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M4 2 L4 20 L9 15.5 L12.5 22 L15.5 20.6 L12 14.2 L18.5 14 Z" fill="#fff" stroke="#0c0820" stroke-width="1.6" stroke-linejoin="round"/></svg>`);
+  gsap.set(cur, { left: bx, top: by, width: 64 * S, height: 64 * S });
+  tl.fromTo(cur, { opacity: 0, x: 260 * S, y: 320 * S }, { opacity: 1, x: 0, y: 0, duration: 0.6, ease: "power3.out", immediateRender: false }, T0 + 1.7);
+  tl.to(btn, { y: 5, scale: 0.97, duration: 0.08 }, T0 + 2.35);
+  tl.to(btn, { y: 0, scale: 1, duration: 0.2 }, T0 + 2.45);
+  tl.to(cur, { scale: 0.85, duration: 0.08, yoyo: true, repeat: 1 }, T0 + 2.35);
+  // the guide: mascot pops up and hops (or, without a mascot, their best photo slides up as a framed card)
+  if (M?.guide) {
+    const g = ozImg(M.guide, L.guide);
+    tl.fromTo(g, { opacity: 0, y: 260 * S }, { opacity: 1, y: 0, duration: 0.5, ease: "back.out(1.6)" }, T0 + 0.9);
+    tl.to(g, { y: -14 * S, duration: 0.3, ease: M.pixel ? "steps(2)" : "sine.inOut", yoyo: true, repeat: 3 }, T0 + 1.45);
+    tl.to(g, { y: 420 * S, duration: 0.35, ease: "power3.in" }, T0 + 2.5 + HT);
+    tl.set(g, { opacity: 0 }, T0 + 2.86 + HT);
+  } else if (PH[0]) {
+    const g = photoBleed(PH[0], L.guidePhoto);
+    tl.fromTo(g, { opacity: 0, y: 160 * S }, { opacity: 1, y: 0, duration: 0.55, ease: EXPO }, T0 + 0.5);
+    tl.fromTo(g.querySelector("img"), { scale: 1.0 }, { scale: 1.08, duration: 2.4, ease: "none" }, T0 + 0.5);
+    tl.to(g, { opacity: 0, duration: 0.3, ease: "power2.in" }, T0 + 2.6 + HT);
+  }
+  t = T0 + 2.6 + HT;
+  tl.to(h1, { opacity: 0, y: -60, filter: "blur(10px)", duration: 0.3, ease: "power2.in" }, t);
+  tl.to([field, url, av, cur], { opacity: 0, y: -40, duration: 0.3, ease: "power2.in" }, t + 0.05);
+  tl.to(btn, { opacity: 0, scale: 0.6, duration: 0.3, ease: "power2.in" }, t + 0.12);
+} else {
+  // no typing beat: the clip shrinks to a rounded card and drops away
+  tl.to(vw, { left: W / 2 - 150 * S, top: H * 0.38, width: 300 * S, height: 533 * S, borderRadius: 40 * S, duration: 0.45, ease: "expo.inOut" }, T0 - 0.2);
+  tl.to(vw, { opacity: 0, scale: 0.7, duration: 0.2, ease: "power2.in" }, T0 + 0.25);
+  t = T0 + 0.2;
+}
+
+/* cards: real ads / product / work images fan out of the button */
+let cardsOut = [];
+const imgs = (B.cards?.images || []).map((c) => (typeof c === "string" ? { src: c } : c)).filter((c) => c.src);
+if (B.cards && (imgs.length || PH.length)) {
+  const list = (imgs.length ? imgs : PH.map((p) => ({ src: p.src, ratio: p.ratio || "4:3" }))).slice(0, 4), n = list.length, T1 = t;
+  const h2 = el("div", { class: "hl", style: { top: L.hl1 + "px", fontSize: hlSize(B.cards.headline, W - 100 * S, L.hlSize) + "px" } }, front, headline(B.cards.headline));
+  tl.fromTo(h2.querySelectorAll(".w"), IN, { ...ON, duration: 0.42, ease: EXPO, stagger: 0.07 }, T1 + 0.3);
+  h2.querySelectorAll(".cnt").forEach((c) => {
+    const to = +c.dataset.to.replace(/\D/g, "") || 0, o = { v: Math.min(1, to) };
+    if (to > 1) tl.to(o, { v: to, duration: 0.9, ease: "power1.inOut", onUpdate: () => { c.textContent = Math.round(o.v); } }, T1 + 0.35);
+    tl.fromTo(c, { scale: 1 }, { scale: 1.25, duration: 0.15, yoyo: true, repeat: 1, ease: "power2.out" }, T1 + 1.25);
+  });
+  const cw = L.fan.w[n - 1], dx = L.fan.dx[n - 1], mid = (n - 1) / 2, cx0 = TALL ? W / 2 : (L.panel.width && !TALL ? W / 2 : W / 2);
+  let bottom = 0;
+  cardsOut = list.map((c, i) => {
+    const [rw, rh] = String(c.ratio || "1:1").split(":").map(Number), ch = cw * ((rh || 1) / (rw || 1));
+    const k = i - mid, x = cx0 + k * dx + (n === 2 ? (i ? 1 : -1) * 0 : 0), y = L.fan.cy + Math.abs(k) * L.fan.dy * (n > 2 ? 1 : 0) + (n === 2 ? (i ? 40 : -40) * S : 0);
+    const r = n === 1 ? -3 : n === 2 ? (i ? 6 : -7) : k * (n === 4 ? 6 : 8);
+    bottom = Math.max(bottom, y + ch / 2);
+    const a = el("div", { class: "card", style: { ...px({ width: cw, height: ch, left: x - cw / 2, top: y - ch / 2 }), zIndex: 5 + i } }, front, `<img src="${esc(c.src)}" alt="">`);
+    tl.fromTo(a, { opacity: 0, x: bx - x, y: by - y, scale: 0.15, rotation: 0 }, { opacity: 1, x: 0, y: 0, scale: 1, rotation: r, duration: 0.7, ease: "back.out(1.5)" }, T1 + 0.4 + i * 0.18);
+    tl.to(a, { y: (i % 2 ? 14 : -14) * S, rotation: r * 0.6, duration: 1.6, ease: "sine.inOut" }, T1 + 1.15 + i * 0.18);
+    return a;
+  });
+  let lab = null;
+  if (B.cards.label) {
+    lab = el("div", { class: "note", style: { top: Math.round(bottom + L.labelGap) + "px", fontSize: fit(plain(B.cards.label), W - 120 * S, L.labelSize, 0.52) + "px" } }, front, rich(B.cards.label));
+    tl.fromTo(lab, { opacity: 0, y: 20 }, { opacity: 0.92, y: 0, duration: 0.35, ease: EXPO }, T1 + 1.1);
+  }
+  t = T1 + 2.95 + hold(B.cards);
+  tl.to(h2, { opacity: 0, y: -60, filter: "blur(10px)", duration: 0.28, ease: "power2.in" }, t);
+  if (lab) tl.to(lab, { opacity: 0, duration: 0.2 }, t);
+  cardsOut.forEach((a, i) => tl.to(a, { y: H * 0.7, rotation: (i % 2 ? 30 : -30), opacity: 0, duration: 0.5, ease: "power3.in" }, t + i * 0.06));
+}
+
+/* offer: one giant italic word + sub line; the mascot (or the logo disc) jumps in */
+let carry = null;
+if (B.offer?.big) {
+  const T2 = t;
+  const free = el("div", { id: "free", style: { top: L.freeTop + "px" } }, front,
+    `<span class="f" style="font-size:${fit(plain(B.offer.big), W - 120 * S, L.freeF, 0.52)}px">${rich(B.offer.big)}</span>`
+    + (B.offer.sub ? `<span class="s" style="font-size:${fit(plain(B.offer.sub), W - 120 * S, L.freeS, 0.55)}px">${rich(B.offer.sub, "w x")}</span>` : ""));
+  tl.set(free, { opacity: 1 }, T2 + 0.25);
+  tl.fromTo(free.querySelector(".f"), { scale: 2.4, opacity: 0, rotation: -8, filter: "blur(14px)" }, { scale: 1, opacity: 1, rotation: -4, filter: "blur(0px)", duration: 0.55, ease: "expo.out" }, T2 + 0.25);
+  tl.fromTo(free.querySelectorAll(".s .x"), { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.3, ease: EXPO, stagger: 0.1 }, T2 + 0.7);
+  for (let i = 0; i < 12; i++) {
+    const s = el("div", { class: "spark" }, free), a = (i / 12) * Math.PI * 2, r = (TALL ? 470 : 420) * S * (0.8 + (i % 3) * 0.12);
+    gsap.set(s, { left: "50%", top: L.freeF * 0.45 + "px", width: 16 * S, height: 16 * S });
+    tl.fromTo(s, { x: 0, y: 0, opacity: 1 }, { x: Math.cos(a) * r, y: Math.sin(a) * r * 0.55, opacity: 0, duration: 0.7, ease: "power3.out" }, T2 + 0.3);
+  }
+  if (M?.cheer) {
+    carry = ozImg(M.cheer, L.guide);
+    tl.fromTo(carry, { opacity: 0, y: 380 * S }, { opacity: 1, y: 0, duration: 0.5, ease: "back.out(1.7)" }, T2 + 0.55);
+    tl.to(carry, { y: -26 * S, duration: 0.25, ease: "power2.out", yoyo: true, repeat: 3 }, T2 + 1.1);
+  } else {
+    const d = logoDisc(L.guide);
+    tl.fromTo(d, { opacity: 0, scale: 0.3, rotation: -20 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.55, ease: "back.out(1.8)" }, T2 + 0.55);
+    tl.to(d, { scale: 1.06, duration: 0.25, ease: "sine.inOut", yoyo: true, repeat: 3 }, T2 + 1.1);
+    tl.to(d, { opacity: 0, scale: 0.6, duration: 0.25, ease: "power2.in" }, T2 + 2.05 + hold(B.offer));
+  }
+  t = T2 + 2.17 + hold(B.offer);
+  tl.to(free, { opacity: 0, y: -80, scale: 0.8, duration: 0.3, ease: "power2.in" }, t - 0.12);
+}
+
+/* ---------- end card: logo, headline, CTA pill, sub line, mascot or brand photo; moves to the last frame ---------- */
+(function endCard(T) {
+  const C = D.cta || {}, R = L.panel;
+  const box = el("div", { style: px({ position: "absolute", left: R.left, top: 0, width: R.width, height: H }) }, front);
+  const showName = D.brand?.name && !D.brand?.logoHasName;
+  const logo = el("div", { id: "ctaLogo", style: { top: L.logoTop + "px" } }, box,
+    (D.brand?.logo ? `<img src="${esc(D.brand.logo)}" ${D.brand.logoHasName ? `style="height:${L.logoSize * 1.1}px;max-width:${R.width * 0.7}px"` : `width="${L.logoSize}" height="${L.logoSize}"`}${D.brand.pixelLogo ? ' class="pixel"' : ""} alt="">` : "")
+    + (showName || !D.brand?.logo ? `<span style="font-size:${L.logoText}px">${esc(D.brand?.name || "")}</span>` : ""));
+  const hl = el("div", { class: "hl", style: { top: L.ctaHlTop + "px", fontSize: hlSize(C.headline || [], R.width - 80 * S, L.ctaHl, false) + "px" } }, box, headline(C.headline || [], false));
+  const bl = L.ctaBtn, btnText = String(C.button || "");
+  const cb = el("div", { class: "btn", style: { ...px({ left: bl.left - R.left, top: bl.top, width: bl.width, height: bl.height }), fontSize: fit(btnText + "  →", bl.width - 70 * S, L.ctaBtnSize, 0.56) + "px", borderRadius: 24 * S + "px" } }, box, `${esc(btnText)} <span>→</span>`);
+  const sub = C.sub ? el("div", { id: "ctaSub", style: { top: L.ctaSubTop + "px", fontSize: fit(plain(C.sub), R.width - 80 * S, L.ctaSub, 0.52) + "px" } }, box, rich(C.sub)) : null;
+  let hero;
+  if (M?.end) {
+    hero = ozImg(M.end, L.end);
+    if (carry) {
+      // the cheering mascot glides to its end-card spot and settles into the end pose
+      const dx = (L.end.left + L.end.width / 2) - (L.guide.left + L.guide.width / 2), dy = (L.end.top + L.end.height) - (L.guide.top + L.guide.height);
+      tl.to(carry, { x: dx, y: dy, scale: L.end.width / L.guide.width, transformOrigin: "50% 100%", duration: 0.55, ease: "expo.inOut" }, T - 0.1);
+      tl.set(hero, { opacity: 1 }, T + 0.45); tl.set(carry, { opacity: 0 }, T + 0.46);
+    } else tl.fromTo(hero, { opacity: 0, y: 300 * S, scale: 0.8, transformOrigin: "50% 100%" }, { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: "back.out(1.6)" }, T - 0.05);
+    const hops = Math.max(1, Math.floor((DUR - T - 1.2) / 0.27) - 1);
+    tl.to(hero, { y: -18 * S, duration: 0.27, ease: M.pixel ? "steps(3)" : "sine.inOut", yoyo: true, repeat: hops % 2 ? hops : hops - 1 }, T + 0.7);
+    tl.to(hero, { rotation: 4, transformOrigin: "50% 100%", duration: 0.54, ease: "sine.inOut", yoyo: true, repeat: Math.max(1, Math.floor((DUR - T - 1.2) / 0.54) - 1) }, T + 0.7);
+  } else if (PH.length) {
+    hero = photoBleed(PH[1] || PH[0], L.endPhoto);
+    tl.fromTo(hero, { opacity: 0, x: TALL ? 0 : -120 * S, y: TALL ? 160 * S : 0 }, { opacity: 1, x: 0, y: 0, duration: 0.6, ease: EXPO }, T - 0.05);
+    tl.fromTo(hero.querySelector("img"), { scale: 1.0 }, { scale: 1.1, duration: Math.max(1, DUR - T), ease: "none" }, T - 0.05);
+  } else {
+    hero = logoDisc(L.end);
+    tl.fromTo(hero, { opacity: 0, scale: 0.3 }, { opacity: 1, scale: 1, duration: 0.6, ease: "back.out(1.8)" }, T);
+    tl.to(hero, { scale: 1.05, duration: 0.55, ease: "sine.inOut", yoyo: true, repeat: Math.max(1, Math.floor((DUR - T - 0.8) / 0.55) - 1) }, T + 0.7);
+  }
+  tl.fromTo(logo, { opacity: 0, y: -30 }, { opacity: 1, y: 0, duration: 0.45, ease: EXPO }, T + 0.05);
+  tl.fromTo(hl.querySelectorAll(".w"), { opacity: 0, y: 60, filter: "blur(10px)" }, { ...ON, duration: 0.5, ease: EXPO, stagger: 0.08 }, T + 0.15);
+  tl.fromTo(cb, { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.55, ease: "back.out(2)" }, T + 0.6);
+  if (sub) tl.fromTo(sub, { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.4, ease: EXPO }, T + 0.95);
+  const beat = 0.5455, nB = Math.max(1, Math.floor((DUR - (T + 1.3) - 0.3) / (beat * 2)));
+  tl.to(cb, { scale: 1.035, duration: beat, ease: "sine.inOut", yoyo: true, repeat: nB * 2 - 1 }, T + 1.3);
+  tl.to(cb.querySelector("span"), { x: 12 * S, duration: beat, ease: "sine.inOut", yoyo: true, repeat: nB * 2 - 1 }, T + 1.3);
+})(t);
+
+tl.set({}, {}, DUR);
+window.__timelines = window.__timelines || {};
+window.__timelines["main"] = tl;
+</script>
+</body>
+</html>

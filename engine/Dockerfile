@@ -1,5 +1,22 @@
 # Komendly ads engine. Build context = repo root:
 #   docker build -f engine/Dockerfile -t komendly-engine .
+
+# whisper.cpp for Studio's kit/bin/transcribe.mjs (word timings of talking footage), offline, CPU only. Built static
+# (no OpenMP, no shared libs) so the final image gets one ~2 MB binary; same pinned version as local Homebrew.
+# AVX2/FMA baseline (every current x86 server); the model is small.en q5_1 (190 MB, DTW word alignment preset small.en).
+FROM debian:bookworm-slim AS whisper
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch v1.9.5 https://github.com/ggml-org/whisper.cpp /w \
+    && cmake -S /w -B /w/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF \
+      -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_OPENMP=OFF \
+      -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF \
+    && cmake --build /w/build -j"$(nproc)" --target whisper-cli \
+    && strip /w/build/bin/whisper-cli && /w/build/bin/whisper-cli --help >/dev/null
+ADD --checksum=sha256:bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30 \
+    https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin /opt/whisper/ggml-small.en-q5_1.bin
+RUN chmod 0644 /opt/whisper/ggml-small.en-q5_1.bin
+
 FROM node:22-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -19,6 +36,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # on purpose: platforms change their players often. Found via YTDLP_PATH or PATH.
 ADD https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux /usr/local/bin/yt-dlp
 RUN chmod 0755 /usr/local/bin/yt-dlp
+COPY --from=whisper /w/build/bin/whisper-cli /usr/local/bin/whisper-cli
+COPY --from=whisper /opt/whisper/ /opt/whisper/
+ENV WHISPER_MODEL=/opt/whisper/ggml-small.en-q5_1.bin
 
 WORKDIR /app
 # The engine imports ../src/lib/ads/contracts.ts and generates Prisma from ../prisma/schema.prisma.
@@ -103,6 +123,8 @@ COPY docs/ops/fixed-costs.json docs/ops/obligations.json docs/ops/
 COPY src/lib/ads/meta/readiness.ts src/lib/ads/meta/readiness.ts
 COPY src/lib/ads/leads/retention.ts src/lib/ads/leads/retention.ts
 COPY src/lib/ads/subsuccess/ src/lib/ads/subsuccess/
+# Komendly's own brand art (Ozzy poses + the mark) for Studio videos about Komendly (src/studio/brand-extras.ts).
+COPY public/brand/ public/brand/
 COPY engine/package.json engine/package-lock.json engine/
 COPY engine/scripts/prisma-generate.mjs engine/scripts/prisma-generate.mjs
 

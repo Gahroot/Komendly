@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { presignGet } from "@/lib/ads/storage";
 import { AdsHttpError, adsErrorResponse, requireUser } from "@/lib/ads/workspace";
 import { workspaceOwnsKey } from "@/lib/studio/server";
+import { renderAttachments } from "@/lib/studio/contracts";
 
 /**
  * Signed playback: 302 to a short-lived S3 URL. Either ?key=studio/<workspaceId>/... (must be one of the caller's
@@ -16,10 +17,16 @@ export async function GET(request: NextRequest) {
     let downloadName: string | undefined;
     const renderId = sp.get("render");
     if (renderId) {
-      const r = await prisma.studioRender.findUnique({ where: { id: renderId }, select: { key: true, posterKey: true, version: true, ratio: true } });
+      const r = await prisma.studioRender.findUnique({ where: { id: renderId }, select: { key: true, posterKey: true, version: true, ratio: true, messageId: true } });
       if (!r) throw new AdsHttpError(404, "not_found", "Not found.");
       key = sp.get("kind") === "poster" ? r.posterKey : r.key;
-      if (sp.get("download") === "1") downloadName = `ozzy-v${r.version}-${r.ratio.replace(":", "x")}.mp4`;
+      if (sp.get("download") === "1") {
+        // A labelled video of a set ("A - 9:16") downloads under its label.
+        const msg = r.messageId ? await prisma.studioMessage.findUnique({ where: { id: r.messageId }, select: { attachments: true } }) : null;
+        const label = renderAttachments(msg?.attachments).find((a) => a.renderId === renderId)?.label;
+        const slug = label ? label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) : "";
+        downloadName = slug ? `ozzy-v${r.version}-${slug}.mp4` : `ozzy-v${r.version}-${r.ratio.replace(":", "x")}.mp4`;
+      }
     } else if (key && sp.get("download") === "1") {
       downloadName = key.split("/").pop();
     }

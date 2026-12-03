@@ -184,6 +184,79 @@ Never fade to black. Pick one of these per cut and vary them through the video.
 - **Clear-and-slam** inside a scene: old lines `out` upward (0.2 s, stagger 0.03) at t; the new line slams at t + 0.1-0.15.
 - **Overlap:** show the next scene 0.05 s before hiding the old one. Exits start 0.1-0.3 s before the next scene.
 
+## 7. Talking footage: word-timed captions and cuts (testimonials, UGC, founder clips)
+
+1. `node kit/bin/transcribe.mjs uploads/clip.mp4 --out work/clip.words.json` writes every word as
+   `{ text, start, end, dtw }` in seconds, flags `filler: true` and `pauseAfter`, and suggests `keep` spans without them.
+   `dtw` is the aligned moment inside the word: land a pop between `start` and `dtw`. Add `--fillers` when they say "um" a lot.
+2. `node kit/bin/cut.mjs uploads/clip.mp4 --keep work/clip.words.json --words work/clip.words.json --out work/clip-cut.mp4`
+   cuts to the kept spans (hard video cuts, 40 ms audio crossfades, audio stays in sync) and writes `work/clip-cut.words.json`
+   with every kept word on the new clip's timeline. Your own spans work too, in any order: `--keep "6.8-11.1,0-4.5"`
+   opens mid-story on the strongest line. Never re-time words by hand: always use the remapped file.
+3. Play the cut clip in the composition (`<video src="../work/clip-cut.mp4" data-start="0" ...>`, its sound is the voice)
+   and paste the remapped words into a `<script>` as `const WORDS = [...]`.
+4. Captions: big (110-150 px on 1080 wide), 2-4 words per caption, each caption on from its first word's `start` to its
+   last word's `end`; break at commas and pauses. Never one caption for the whole clip.
+5. Pop the key numbers and phrases ("24 hours", "$5,000") on their exact word start: a bigger accent-colour word, a `P.pop`
+   or `P.slam`, a burst or a counter, plus a sound effect hit at the same time.
+6. Music runs under the voice for the whole video, ducked about 15 dB (the studio adds a ducked bed if it's missing or short).
+```js
+const caps = [];  // chunk WORDS into 2-4 word captions
+for (const w of WORDS) { const c = caps.at(-1); if (!c || c.words.length >= 3 || /[,.!?]$/.test(c.words.at(-1).text)) caps.push({ words: [w] }); else c.words.push(w); }
+caps.forEach((c, i) => {
+  const el = document.querySelector(`#cap${i}`);  // one .cap element per caption, text = the words
+  tl.set(el, { autoAlpha: 1 }, c.words[0].start); tl.set(el, { autoAlpha: 0 }, c.words.at(-1).end + 0.05);
+});
+const k = WORDS.find((w) => w.text.includes("5,000")); P.pop("#money", k.start, { from: 0.4 }); P.burst("#root", 540, 900, k.start, { n: 12 });
+```
+
+## 8. Framing photos (fill the frame, keep the subject)
+
+- `./brand/photos/manifest.json` lists each photo's `width`, `height`, `aspect`, `focal` (0-1), `objectPosition` and `faceBox` (0-1, when known).
+- Fill the frame. A big photo cropped around its subject looks premium; a small photo floating in an empty dark band looks broken. Full-bleed `object-fit: cover` of a wide photo in a 9:16 frame is normal.
+- Always set `object-position: <objectPosition>` so the crop centres on the subject, and keep faces (`faceBox`) whole.
+- Softness: pick the sharpest photo for the full-bleed hero moment. A small or soft photo still goes big: hide it with motion (a fast push-in or pan), a duotone or scrim, or use it in moving tiles, masks or strips. Never shrink it into a small static box.
+- Text over photos sits on a scrim or the photo's calm area, never in an empty band you created by shrinking the photo.
+
+## 9. Motion design standard (what the director scores)
+
+Every scene has a designed motion idea and a designed transition; a new visual beat every 0.6-1.2 s. Banned: a static
+photo with centred text fading in and out, and scenes that only fade, drift or slowly zoom (the frame check measures this
+and sends a slideshow back). Mix these:
+
+- **Kinetic type:** `P.lines` (masked word-by-word), `P.slam` per word with a 0.08 s stagger, letter slams
+  (`P.split` then slam each `.w`), blur-in (`filter: blur(18px)` → 0 with scale 1.3 → 1), `P.swap` word swaps, a giant
+  word tucked behind the subject (a cut-out or the subject's layer on top) or riding the photo's push-in.
+- **Brand-built motion graphics:** shapes and lines in brand colours that draw (`stroke-dashoffset`) or sweep
+  (`scaleX` 0 → 1 from one side), cards that `P.whipIn`/`P.stack`, `P.counter`, icons that draw on, a map pin that drops
+  and rings, a checklist that ticks, a before/after `P.wipe`, the logo mark assembling from its shapes.
+- **Camera moves on photos:** a fast push-in on the beat (not a 4 s Ken Burns), parallax between 2-3 layers, a split
+  reveal, a masked wipe, a strip of photos panning past.
+```js
+// push-in on the beat, then a second punch: the photo is the camera
+tl.fromTo("#p1 img", { scale: 1.25 }, { scale: 1.06, duration: 0.5, ease: "power3.out" }, t);
+tl.to("#p1 img", { scale: 1.14, duration: 0.25, ease: "power2.out" }, t + 1.2);
+// photo in a brand shape (circle/arch/slab): the mask opens, the photo counter-moves inside it
+tl.fromTo("#m1", { clipPath: "circle(0% at 50% 45%)" }, { clipPath: "circle(75% at 50% 45%)", duration: 0.55, ease: "expo.out" }, t);
+tl.fromTo("#m1 img", { scale: 1.3 }, { scale: 1, duration: 0.8, ease: "power3.out" }, t);
+// split reveal: two halves of one photo slide in from opposite sides
+tl.from("#half-a", { yPercent: -100, duration: 0.45, ease: "power4.out" }, t).from("#half-b", { yPercent: 100, duration: 0.45, ease: "power4.out" }, t + 0.06);
+// a strip of photos panning past (tiles, never a static thumbnail)
+tl.fromTo("#strip", { xPercent: 0 }, { xPercent: -45, duration: 2.4, ease: "power1.inOut" }, t);
+```
+- **Designed transitions** (vary them; never a crossfade or fade through black):
+```js
+// brand-colour panel wipes across; the scenes swap under it
+tl.fromTo("#wipe", { xPercent: -101 }, { xPercent: 0, duration: 0.28, ease: "power3.in" }, t - 0.28);
+P.hide("#s1", t); P.show("#s2", t);
+tl.to("#wipe", { xPercent: 101, duration: 0.32, ease: "power3.out" }, t);
+// whip: old scene out with skew, new one in from the other side
+P.whipOut("#s1", t - 0.2, { dir: "left" }); P.whipIn("#s2", t, { dir: "right" });
+// zoom-through an element (a word, a window, the logo mark) into the next scene
+P.through("#s1 .hero", t - 0.3, { s: 3 });
+// match cut: a shape or word from scene 1 tweens to its new role in scene 2 (hide its twin on the same frame)
+```
+
 ## Checklist before rendering
 
 - [ ] Hook ends by 3.0 s with at least 4 landed elements.
@@ -191,3 +264,5 @@ Never fade to black. Pick one of these per cut and vary them through the video.
 - [ ] Each scene has a product-like object, a texture or glow layer, and a two-font type pair.
 - [ ] Type sizes follow the table above.
 - [ ] The end card keeps moving to the last frame.
+- [ ] Every scene has a motion idea (kinetic type, brand motion graphics, a camera move) and a designed transition out.
+- [ ] No static photo + centred fading text; no small static photo in empty space.

@@ -2,6 +2,7 @@
 // into a project as ./brand/photos/ so videos show their real products, place and people.
 import { mkdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { type BrandAsset, type Box, loadImageMeta } from "../render/static/imagery";
 import type { Storage } from "../storage/s3";
 
 export interface StoredAsset {
@@ -11,6 +12,8 @@ export interface StoredAsset {
   width: number;
   height: number;
   hasFace: boolean;
+  /** Normalised 0..1 face box, when the extractor measured one. */
+  faceBox?: Box;
   alt?: string;
 }
 
@@ -19,6 +22,25 @@ export interface BriefPhoto {
   kind: string;
   width: number;
   height: number;
+  alt?: string;
+  /** Saliency focal point (0..1) as CSS object-position, e.g. "42% 31%". */
+  objectPosition?: string;
+  hasFace?: boolean;
+}
+
+/** One ./brand/photos/manifest.json row: what the agent needs to frame a photo without over-zooming or bad crops. */
+export interface PhotoManifestEntry {
+  file: string;
+  kind: string;
+  width: number;
+  height: number;
+  aspect: number;
+  focal: { x: number; y: number };
+  objectPosition: string;
+  hasFace: boolean;
+  faceBox: Box | null;
+  /** Largest on-screen size before it looks soft (2x natural). */
+  maxDisplay: { width: number; height: number };
   alt?: string;
 }
 
@@ -37,9 +59,11 @@ export function parseStoredAssets(raw: unknown): StoredAsset[] {
     const o = a as Record<string, unknown>;
     if (typeof o.key !== "string" || typeof o.width !== "number" || typeof o.height !== "number") return [];
     const alt = typeof o.alt === "string" ? o.alt : typeof o.caption === "string" ? o.caption : undefined;
+    const fb = o.faceBox as Record<string, unknown> | undefined;
+    const faceBox = fb && ["x", "y", "width", "height"].every((k) => typeof fb[k] === "number") ? { x: fb.x as number, y: fb.y as number, width: fb.width as number, height: fb.height as number } : undefined;
     return [{
       key: o.key, sourceUrl: typeof o.sourceUrl === "string" ? o.sourceUrl : "", kind: typeof o.kind === "string" ? o.kind : "other",
-      width: o.width, height: o.height, hasFace: o.hasFace === true, ...(alt ? { alt: alt.slice(0, 120) } : {}),
+      width: o.width, height: o.height, hasFace: o.hasFace === true, ...(faceBox ? { faceBox } : {}), ...(alt ? { alt: alt.slice(0, 120) } : {}),
     }];
   });
 }
@@ -88,7 +112,21 @@ export function photoFileName(a: StoredAsset, i: number): string {
 }
 
 export function describePhoto(p: BriefPhoto): string {
-  return `./brand/photos/${p.file} (${p.kind}, ${p.width}x${p.height}${p.alt ? `, "${p.alt}"` : ""})`;
+  const frame = p.objectPosition ? `, aspect ${(p.width / p.height).toFixed(2)}, focus ${p.objectPosition}${p.hasFace ? ", has a face" : ""}` : "";
+  return `./brand/photos/${p.file} (${p.kind}, ${p.width}x${p.height}${frame}${p.alt ? `, "${p.alt}"` : ""})`;
+}
+
+const pct = (v: number) => `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
+
+/** Pure: a manifest row from measured size + focal point (a face box wins over saliency for the focus). */
+export function manifestEntry(p: { file: string; kind: string; width: number; height: number; hasFace: boolean; faceBox: Box | null; focal: { x: number; y: number }; alt?: string }): PhotoManifestEntry {
+  const f = p.faceBox ? { x: p.faceBox.x + p.faceBox.width / 2, y: p.faceBox.y + p.faceBox.height / 2 } : p.focal;
+  const focal = { x: Math.round(f.x * 1000) / 1000, y: Math.round(f.y * 1000) / 1000 };
+  return {
+    file: p.file, kind: p.kind, width: p.width, height: p.height, aspect: Math.round((p.width / p.height) * 1000) / 1000,
+    focal, objectPosition: `${pct(focal.x)} ${pct(focal.y)}`, hasFace: p.hasFace, faceBox: p.faceBox,
+    maxDisplay: { width: Math.round(p.width * 2), height: Math.round(p.height * 2) }, ...(p.alt ? { alt: p.alt } : {}),
+  };
 }
 
 const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> =>
@@ -107,18 +145,25 @@ export async function installBrandPhotos(o: {
     if (!picked.length) return [];
     const dir = join(o.project, "brand", "photos");
     await mkdir(dir, { recursive: true });
+    const manifest: Array<PhotoManifestEntry | undefined> = [];
     const res = await Promise.all(picked.map(async (a, i): Promise<BriefPhoto | null> => {
       try {
         const buf = await withTimeout(o.storage.get(a.key), o.timeoutMs ?? 8000);
         if (buf.length > MAX_BYTES || buf.length < 2048) return null;
         const file = photoFileName(a, i);
         await writeFile(join(dir, file), buf);
-        return { file, kind: a.kind, width: a.width, height: a.height, ...(a.alt ? { alt: a.alt } : {}) };
+        // Real size + saliency focal point (same analysis as Ad Pack imagery); falls back to the stored size, centred.
+        const meta = await loadImageMeta({ key: a.key, sourceUrl: a.sourceUrl, kind: a.kind, width: a.width, height: a.height, hasFace: a.hasFace, path: join(dir, file), ...(a.faceBox ? { faceBox: a.faceBox } : {}) } as BrandAsset & { faceBox?: Box }).catch(() => null);
+        const m = manifestEntry({ file, kind: a.kind, width: meta?.width ?? a.width, height: meta?.height ?? a.height, hasFace: a.hasFace, faceBox: a.faceBox ?? null, focal: meta?.focal ?? { x: 0.5, y: 0.5 }, ...(a.alt ? { alt: a.alt } : {}) });
+        manifest[i] = m;
+        return { file, kind: a.kind, width: m.width, height: m.height, objectPosition: m.objectPosition, hasFace: a.hasFace, ...(a.alt ? { alt: a.alt } : {}) };
       } catch (e) {
         o.onError?.(e instanceof Error ? e.message : String(e), a.key);
         return null;
       }
     }));
+    const rows = manifest.filter((m): m is PhotoManifestEntry => m !== undefined);
+    if (rows.length) await writeFile(join(dir, "manifest.json"), `${JSON.stringify({ note: "Fill the frame (cover crops are fine), object-position from objectPosition, keep faceBox and the subject in, avoid showing past maxDisplay (2x) on the hero moment, never leave empty bands around a photo.", photos: rows }, null, 2)}\n`);
     return res.filter((p): p is BriefPhoto => p !== null);
   } catch (e) {
     o.onError?.(e instanceof Error ? e.message : String(e), "");

@@ -94,3 +94,27 @@ describe("delivery remux", () => {
     expect(a).not.toContain("libx264");
   });
 });
+
+import { finalArgs as finalArgs2, LOUDNESS, loudnormFilter, needsLoudnorm, parseLoudnorm } from "../src/studio/media";
+describe("delivery loudness (two-pass loudnorm to about -14 LUFS)", () => {
+  const stderr = `[Parsed_loudnorm_0 @ 0x1]\n{\n\t"input_i" : "-22.31",\n\t"input_tp" : "-6.02",\n\t"input_lra" : "5.40",\n\t"input_thresh" : "-32.60",\n\t"output_i" : "-14.10",\n\t"output_tp" : "-1.50",\n\t"output_lra" : "4.90",\n\t"output_thresh" : "-24.30",\n\t"normalization_type" : "dynamic",\n\t"target_offset" : "0.10"\n}\n`;
+  it("parses the measuring pass and builds the linear second pass", () => {
+    const m = parseLoudnorm(stderr)!;
+    expect(m).toEqual({ input_i: -22.31, input_tp: -6.02, input_lra: 5.4, input_thresh: -32.6, target_offset: 0.1 });
+    expect(needsLoudnorm(m)).toBe(true);
+    expect(loudnormFilter(m)).toBe(`loudnorm=I=${LOUDNESS.I}:TP=-1.5:LRA=11:measured_I=-22.31:measured_TP=-6.02:measured_LRA=5.4:measured_thresh=-32.6:offset=0.1:linear=true`);
+  });
+  it("leaves audio already near the target alone, and silence unmeasured", () => {
+    expect(needsLoudnorm({ input_i: -14.4, input_tp: -2, input_lra: 5, input_thresh: -24, target_offset: 0 })).toBe(false);
+    expect(parseLoudnorm(stderr.replace("-22.31", "-inf"))).toBeNull();
+    expect(needsLoudnorm(null)).toBe(false);
+  });
+  it("re-encodes the audio through the filter even when the video is remuxed", () => {
+    const a = finalArgs2({ input: "i", output: "o", maxSeconds: 60, hasAudio: true, copy: { video: true, audio: true }, loudnorm: "loudnorm=I=-14" });
+    expect(a.join(" ")).toContain("-c:v copy");
+    expect(a.join(" ")).toContain("-af loudnorm=I=-14,aresample=48000 -c:a aac");
+    expect(a).not.toContain("copy -movflags"); // audio not copied
+    const b = finalArgs2({ input: "i", output: "o", maxSeconds: 60, hasAudio: true, loudnorm: "loudnorm=I=-14" });
+    expect(b.join(" ")).toContain("-af loudnorm=I=-14,aresample=48000");
+  });
+});

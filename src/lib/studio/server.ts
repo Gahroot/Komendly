@@ -7,6 +7,7 @@ import { getLaunchOfferState, type LaunchOfferState } from "@/lib/ads/launch-off
 import { arbitrateStudioOffer } from "./bridge";
 import { canBuyUnlimitedWeek, isUnlimitedPlan, unlimitedPassActive } from "@/lib/ads/billing-config";
 import type { MessageStatus, RenderView, StudioAccountView, ThreadEvent, ThreadMessage, UploadView } from "./thread";
+import { renderAttachments } from "./contracts";
 
 export interface StudioAccess {
   user: User;
@@ -101,8 +102,9 @@ export function messageView(m: StudioMessage): ThreadMessage {
   };
 }
 
-export function renderView(r: StudioRender): RenderView {
+export function renderView(r: StudioRender, label?: string | null): RenderView {
   return {
+    ...(label ? { label } : {}),
     id: r.id,
     version: r.version,
     ratio: r.ratio,
@@ -142,6 +144,8 @@ export async function loadStudioThread(session: StudioSession, workspace: AdsWor
     prisma.studioRender.findMany({ where: { sessionId: session.id }, orderBy: { version: "asc" } }),
     prisma.studioUpload.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "asc" } }),
   ]);
+  // A turn can deliver several labelled videos (A/B, ratios): the labels live on the message's attachments.
+  const labels = new Map(messages.flatMap((m) => renderAttachments(m.attachments).flatMap((a) => (a.label ? [[a.renderId, a.label] as const] : []))));
   const active = messages.filter((m) => m.role === "assistant" && (m.status === "queued" || m.status === "streaming")).map((m) => m.id);
   // Finished messages: replay structure (steps, previews, questions, renders) but not text. Active ones: everything.
   const events = await prisma.studioEvent.findMany({
@@ -153,7 +157,7 @@ export async function loadStudioThread(session: StudioSession, workspace: AdsWor
   return {
     session: sessionSummary(session),
     messages: messages.map(messageView),
-    renders: renders.map(renderView),
+    renders: renders.map((r) => renderView(r, labels.get(r.id))),
     uploads: uploads.map(uploadView),
     events: events.map(eventView),
     lastEventId: last ? last.id.toString() : "0",

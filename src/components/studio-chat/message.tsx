@@ -157,7 +157,13 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
         <QuestionCard questions={m.questions?.length ? m.questions : [m.question!]} disabled={!isLast || busy} onSend={onSend} onPrefill={onPrefill} />
       )}
       {m.live && mine.length === 0 && m.status !== "cancelled" && <LiveCard key={m.live.version} sessionId={sessionId} live={m.live} finishing={live} />}
-      {mine.map((r) => <RenderCard key={r.id} render={r} disabled={busy} onSend={onSend} onRemix={onPrefill} />)}
+      {mine.length > 1 ? (
+        <div className="grid items-start gap-3 sm:grid-cols-2" data-testid="render-set">
+          {mine.map((r) => <RenderCard key={r.id} render={r} disabled={busy} onSend={onSend} onRemix={onPrefill} setRatios={mine.map((x) => x.ratio)} />)}
+        </div>
+      ) : (
+        mine.map((r) => <RenderCard key={r.id} render={r} disabled={busy} onSend={onSend} onRemix={onPrefill} />)
+      )}
       {m.status === "error" && (
         <div className="flex flex-col items-start gap-3 rounded-xl bg-[oklch(0.35_0.12_25/0.35)] px-3 py-3 text-[15px] text-[oklch(0.94_0.05_40)]" role="alert" data-testid="failure">
           <p className="flex items-start gap-2"><AlertTriangle className="mt-1 size-4 shrink-0" aria-hidden />{failureText(m)}</p>

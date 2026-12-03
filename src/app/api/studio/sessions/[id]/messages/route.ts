@@ -5,7 +5,7 @@ import { rateLimit } from "@/lib/ads/abuse";
 import { getBalance } from "@/lib/ads/credits";
 import { PRIORITY } from "@/lib/ads/run";
 import { AdsHttpError, adsErrorResponse, isPaidWorkspace } from "@/lib/ads/workspace";
-import { canRetryStudioTurn, canStartStudioTurn, STUDIO_TURN_JOB_TYPE, STUDIO_UPLOAD_LIMITS, StudioTurnPayloadSchema, type StudioTurnPayload } from "@/lib/studio/contracts";
+import { canRetryStudioTurn, canStartStudioTurn, studioDeliveredTurns, STUDIO_TURN_JOB_TYPE, STUDIO_UPLOAD_LIMITS, StudioTurnPayloadSchema, type StudioTurnPayload } from "@/lib/studio/contracts";
 import { freshAutopilotMessage } from "@/lib/studio/retry-server";
 import { messageView, requireStudioSession, sessionSummary } from "@/lib/studio/server";
 import { trackAdsEvent } from "@/lib/ads/events";
@@ -52,7 +52,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     // Autopilot's weekly video runs on spare capacity and never makes the member wait.
     const busyElsewhere = { workspaceId: workspace.id, id: { not: session.id }, status: { in: ["queued", "working"] }, autopilotWeek: null };
     if (unlimited && (await prisma.studioSession.count({ where: busyElsewhere })) >= concurrentLimit(workspace, user)) throw new AdsHttpError(409, "busy", UNLIMITED_BUSY_MESSAGE);
-    const [balance, priorRenders] = await Promise.all([getBalance(workspace.id), prisma.studioRender.count({ where: { sessionId: session.id } })]);
+    // Pricing counts delivered turns: a reply that delivered several videos (A/B, ratios) is one video.
+    const [balance, priorRenders] = await Promise.all([getBalance(workspace.id), prisma.studioRender.findMany({ where: { sessionId: session.id }, select: { messageId: true } }).then(studioDeliveredTurns)]);
     const gate = autopilot ? ({ ok: true } as const) : canStartStudioTurn({ priorRenders, sessionFree: session.freeVideo, freeVideosLeft: workspace.studioFreeVideos, balance, isPaidWorkspace: paid, unlimited });
     if (!gate.ok) {
       await trackAdsEvent("studio_paywall_shown", { workspaceId: workspace.id, userId: user.id, props: { code: gate.code, sessionId: session.id, neededCredits: gate.neededCredits } });

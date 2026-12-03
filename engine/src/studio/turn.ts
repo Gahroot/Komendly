@@ -14,6 +14,7 @@ import {
   StudioTurnPayloadSchema,
   isReferenceAttachment,
   studioKeys,
+  type StudioRenderAttachment,
   type StudioPhase,
 } from "../../../src/lib/studio/contracts";
 import type { Db } from "../db";
@@ -46,18 +47,24 @@ export function sameSite(a: string | null | undefined, b: string | null | undefi
   const x = host(a), y = host(b);
   return Boolean(x && y && x === y);
 }
-import { compositionSheet, editReworkPrompt, needsRework, reworkPrompt, tasteCheck, writeConcept } from "./creative";
+import { compositionSheet, compositionStyles, editReworkPrompt, exemplarFor, fixConceptPalette, loadExemplar, needsReworkWithQa, type QaNotes, reworkPrompt, tasteCheck, withPaletteNote, writeConcept } from "./creative";
+import { candidateNotes, type FrameQa, frameQaSafe, mergeQa, motionSummary, qaRework } from "./frame-qa";
+import { studioBrandPick } from "./brand-pick";
+import { offPalette, paletteNote, videoPalette } from "./palette";
 import { guardRoute } from "../jobs/extract/crawl";
 import { assertPublicUrl } from "../net/ssrf";
 import { chooseStudioBrain, codexWeeklyPctSeen, isCodexLimitError, mimoAtPct, mimoAuth, MIMO_DEFAULT_MODEL, type StudioBrain } from "./brain";
-import { type BriefUpload, cleanUploadNames, launchBrief, studioBrief, turnPrompt } from "./brief";
-import { chargeAndRecord, decideCharge, isPaidStudioWorkspace } from "./charge";
+import { type BriefUpload, cleanUploadNames, contentAdsBrief, launchBrief, studioBrief, turnPrompt } from "./brief";
+import { chooseBrandProfile } from "./brand-pick";
+import { contentAdSites, installContentAds } from "./content-ads";
+import { chargeAndRecord, isPaidStudioWorkspace, planTurnCharge } from "./charge";
 import { errorReply, friendlyError } from "./failure";
 import { failStudioTurn, studioTurnMaxAgeMs } from "./stuck";
 import { freshAutopilotMessage, retryAutopilotTurn } from "../jobs/autopilot-retry";
 import { type StudioEventRow, StudioEventMapper, finalReply, parseChildLine, userFacingText } from "./events";
 import { finalizeDelivery, posterFrame, probeMedia, ratioOf } from "./media";
-import { changedComposition, packProject, pickDelivered, unpackProject, videoFiles } from "./project";
+import { type ClipUpload, heroComposition, isTestimonialTurn, wantsShortCut, missingDeliverables, restoreDeliverables, requestedRatios, requestedVariants, testimonialBrief, testimonialTurnNote } from "./testimonial";
+import { DELIVERABLES_FILE, type Deliverable, changedComposition, packProject, parseDeliverables, pickDelivered, selectDeliverables, unpackProject, videoFiles } from "./project";
 import { livePublisher } from "./live";
 import { linkBrowserCache } from "./browser-cache";
 import { writeAgentSettings } from "../modules/ezmotion/agent-settings";
@@ -96,8 +103,13 @@ export function progressThrottle(write: (rows: StudioEventRow[]) => void, label:
 }
 
 /** Time the taste rework may use: what's left of the turn minus 6 minutes for render and delivery; 0 = skip (under 4 minutes). */
-export function reworkBudgetMs(leftMs: number): number {
-  const b = leftMs - 6 * 60_000;
+/** Render + deliver reserve: ~6 min for the first video, ~3 min for each further one (renders run one after another). */
+export function renderReserveMs(renders = 1): number {
+  return (6 + 3 * Math.max(0, Math.min(6, renders) - 1)) * 60_000;
+}
+
+export function reworkBudgetMs(leftMs: number, renders = 1): number {
+  const b = leftMs - renderReserveMs(renders);
   return b >= 4 * 60_000 ? b : 0;
 }
 
@@ -214,7 +226,10 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   // First video of a chat on Sol, edits of an existing video on Luna (see ./model-choice.ts).
   const { model, thinking, edit: editTurn } = pickStudioModel({ env: process.env, hasVideo: (await db.studioRender.count({ where: { sessionId } })) > 0 });
   let sessionFile: string | null = null;
-  let deliveredRel: string | null = null;
+  /** Agent MP4s delivered as they are (kept out of the project snapshot). */
+  const deliveredRels = new Set<string>();
+  /** This turn's delivered videos, in order, labelled when the agent declared several (StudioMessage.attachments). */
+  const renderAtts: StudioRenderAttachment[] = [];
   const musicCredits: string[] = [];
   let liveTimer: ReturnType<typeof setInterval> | undefined;
   try {
@@ -252,13 +267,21 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       briefUploads.push(b);
       if (thisMsg.has(u.id)) attached.push(b);
     }
-    const latestBp = await db.brandProfile.findFirst({ where: { workspaceId: session.workspaceId }, orderBy: { updatedAt: "desc" } });
+    // Sound on each uploaded video: a clip with a voice is a talking clip (testimonial ads, below).
+    const clipInfo: ClipUpload[] = [];
+    for (const b of briefUploads) clipInfo.push({ ...b, hasAudio: b.kind === "video" ? ((await probeMedia(join(project, "uploads", b.file)).catch(() => null))?.hasAudio ?? null) : null });
     // A launch video is about the site they launched: never mix in another brand from the workspace (agencies keep many).
     const launchUrl = parsed.data.launch?.url ?? (/\bon (https?:\/\/\S+)/.exec(await readFile(join(project, "launch.md"), "utf8").catch(() => ""))?.[1] ?? null);
     // The whole conversation so far (the first message holds the brief; later ones are answers and changes).
     const convo = (await db.studioMessage.findMany({ where: { sessionId, role: "user", createdAt: { lte: userMsg.createdAt } }, orderBy: { createdAt: "asc" }, select: { content: true } })).map((m) => m.content.trim()).filter(Boolean);
     const forClient = convo.some(isForSomeoneElse);
-    const bp = forClient || (launchUrl && latestBp && !sameSite(latestBp.url, launchUrl)) ? null : latestBp;
+    // The brand is the site (or business name) the conversation names as the advertised business: agencies keep many
+    // profiles, so "the latest updated" once put another client's green on a Komendly ad. The latest profile is used only
+    // when nothing is named; a named site without a profile goes brandless (never another brand's look).
+    const profiles = await db.brandProfile.findMany({ where: { workspaceId: session.workspaceId }, select: { id: true, url: true, updatedAt: true, name: true } });
+    const brandPick = studioBrandPick({ text: convo.join("\n") || userMsg.content, profiles, launchUrl, forClient });
+    const bp = brandPick.profileId ? await db.brandProfile.findFirst({ where: { id: brandPick.profileId, workspaceId: session.workspaceId } }) : null;
+    log("info", "studio brand pick", { sessionId, profileId: brandPick.profileId, missingHost: brandPick.missingHost, contentSites: brandPick.contentHosts.length });
     let logoFile: string | null = null;
     if (bp?.logoKey) {
       logoFile = `logo${extname(bp.logoKey) || ".png"}`;
@@ -278,9 +301,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       photos,
       site,
     } : null;
-    await installStudioKit(project, brand).catch((e) => log("warn", "studio kit install failed", { error: errMsg(e) }));
+    await installStudioKit(project, brand, convo.join("\n")).catch((e) => log("warn", "studio kit install failed", { error: errMsg(e) }));
     // The recipe is picked from the whole conversation (the first message holds the brief), so "bigger text" keeps the job's recipe.
-    await writeFile(join(project, "studio.md"), studioBrief({ brand, uploads: briefUploads, paid, userText: convo.join("\n") || userMsg.content }));
+    await writeFile(join(project, "studio.md"), studioBrief({ brand, uploads: briefUploads, paid, userText: convo.join("\n") || userMsg.content, missingBrandSite: brandPick.missingHost, contentSites: brandPick.contentHosts }));
     // Launch video: real recorded footage + the launch structure (./launch.md stays in the project for revisions).
     const launch = parsed.data.launch;
     if (launch) {
@@ -288,12 +311,35 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       uploads.forEach((u, i) => { if (!byName.has(u.filename)) byName.set(u.filename, names[i] ?? ""); });
       await writeFile(join(project, "launch.md"), launchBrief(launch, (n) => byName.get(n) || null));
     }
+    // Real ad images of the other businesses the chat names (a testimonial customer's site with an ad pack here), for scenes
+    // that show "the ads he got": installed into ./content/<host>/ and listed in the brief (never fails the turn).
+    if (process.env.STUDIO_CONTENT_ADS !== "0") {
+      const profiles = await db.brandProfile.findMany({ where: { workspaceId: session.workspaceId }, select: { id: true, url: true, updatedAt: true, name: true } }).catch(() => []);
+      const choice = chooseBrandProfile(convo.join("\n") || userMsg.content, profiles);
+      const sites = contentAdSites(choice.content, bp?.id ?? (choice.kind === "named" ? choice.profileId : null));
+      const installed = await Promise.all(sites.map(async (c) => ({ host: c.host, ads: await installContentAds({ db, storage, project, workspaceId: session.workspaceId, profileId: c.profileId, host: c.host, max: 6, log: (m, d) => log("warn", m, { sessionId, ...d }) }) })));
+      const section = contentAdsBrief(installed);
+      if (section) {
+        await appendFile(join(project, "studio.md"), section);
+        log("info", "studio content ads", { sessionId, sites: installed.map((x) => ({ host: x.host, ads: x.ads.length })) });
+      }
+    }
     if (await access(join(project, "launch.md")).then(() => true, () => false)) {
       await appendFile(join(project, "studio.md"), "\n## Launch video\n- This chat is a product launch video: read ./launch.md (what they shipped, the recorded footage of their product and the structure). Their recorded footage is the hero, shown inside a device or browser frame in a lit scene with depth; never full-bleed with captions over it (the site's own text clashes with yours). Your words go in clear space beside, above or below the frame, on a calm background, and only one caption at a time.\n");
     }
+    // Testimonial ad from an uploaded talking clip: kit/bin/testimonial.mjs builds every variant and ratio from the
+    // starter, so no concept or brand world this turn (they designed their own piece and the agent followed it).
+    const requestText = convo.join("\n\n") || userMsg.content;
+    const testimonial = !editTurn && process.env.STUDIO_TESTIMONIAL !== "0" && isTestimonialTurn(requestText, clipInfo)
+      ? { variants: requestedVariants(requestText), ratios: requestedRatios(requestText) }
+      : null;
+    if (testimonial) {
+      await appendFile(join(project, "studio.md"), testimonialBrief(testimonial));
+      log("info", "studio testimonial turn", { sessionId, ...testimonial });
+    }
     // Brand world: the director designs this brand's world, type and components once (cached per brand version).
     let world: string | null = null;
-    if (!editTurn && bp && brand && process.env.STUDIO_CONCEPT !== "0") {
+    if (!editTurn && !testimonial && bp && brand && process.env.STUDIO_CONCEPT !== "0") {
       tm.phase("world");
       mapper.setPhase("thinking", "Designing your brand's look");
       const imgs = [
@@ -310,14 +356,21 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // Creative direction: the strong text model writes ./concept.md for a new video (world, atmosphere, scenes, images,
     // sound); the builder follows it and the same director reviews the frames once at the end (STUDIO_CONCEPT=0 off).
     let concept: string | null = null;
-    if (!editTurn && process.env.STUDIO_CONCEPT !== "0") {
+    // The brand palette the concept and the finished composition are held to (empty: no brand, or the user named colours).
+    const palette = videoPalette(brand?.colors.map((c) => c.hex) ?? [], convo.join("\n") || userMsg.content);
+    if (!editTurn && !testimonial && process.env.STUDIO_CONCEPT !== "0") {
       tm.phase("concept");
       mapper.setPhase("thinking", "Planning the look");
-      concept = await writeConcept(ctx.provider, { userText: convo.length > 1 ? convo.map((c, i) => (i === 0 ? c : `Then the user added: ${c}`)).join("\n\n") : userMsg.content, brand, uploads: briefUploads, launch: Boolean(parsed.data.launch), ...(world ? { world } : {}) }, ctx.usage, turnAbort.signal).catch((e) => { log("warn", "studio concept failed", { error: errMsg(e) }); return null; });
+      concept = await writeConcept(ctx.provider, { userText: convo.length > 1 ? convo.map((c, i) => (i === 0 ? c : `Then the user added: ${c}`)).join("\n\n") : userMsg.content, brand, uploads: briefUploads, launch: Boolean(parsed.data.launch), missingBrandSite: brandPick.missingHost, ...(world ? { world } : {}) }, ctx.usage, turnAbort.signal).catch((e) => { log("warn", "studio concept failed", { error: errMsg(e) }); return null; });
+      if (concept && palette.length) {
+        const fixed = await fixConceptPalette(ctx.provider, concept, palette, ctx.usage, turnAbort.signal);
+        if (fixed.off.length) log("info", "studio concept palette corrected", { sessionId, off: fixed.off });
+        concept = fixed.text;
+      }
       if (concept) await writeFile(join(project, "concept.md"), `${concept}\n`);
     }
     const promptFile = join(root, "prompt.txt");
-    await writeFile(promptFile, turnPrompt({ userText: userMsg.content, firstTurn, attached, concept: Boolean(concept) }));
+    await writeFile(promptFile, turnPrompt({ userText: userMsg.content, firstTurn, attached, concept: Boolean(concept), extra: testimonial ? testimonialTurnNote(testimonial) : null, design: !editTurn }));
     if (attached.some((a) => a.reference)) mapper.setPhase("looking", "Studying the ad");
     else if (attached.some((a) => a.kind === "video")) mapper.setPhase("looking", "Watching your footage");
 
@@ -325,6 +378,11 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // 3. Login for the child (leased; a refreshed pair is adopted back after the run).
     await writeAgentSettings(home);
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, EZCODER_NO_UPDATE_CHECK: "1", HYPERFRAMES_NO_TELEMETRY: "1", HYPERFRAMES_NO_UPDATE_CHECK: "1" };
+    // kit/bin/testimonial.mjs keeps the whole story unless the user explicitly asked for a short cut.
+    if (wantsShortCut(convo.join("\n\n") || userMsg.content)) env.STUDIO_ALLOW_SHORT = "1";
+    else delete env.STUDIO_ALLOW_SHORT;
+    if (testimonial) env.STUDIO_TESTIMONIAL_TURN = "1";
+    else delete env.STUDIO_TESTIMONIAL_TURN;
     delete env.DATABASE_URL; delete env.POSTGRES_URL_NON_POOLING; delete env.S3_SECRET_ACCESS_KEY; delete env.STRIPE_SECRET_KEY; delete env.CODEX_AUTH_FILE;
     const browser = studioBrowserPath(process.env, await access(OPT_SHELL).then(() => true, () => false));
     if (browser) { env.HYPERFRAMES_BROWSER_PATH = browser; env.PRODUCER_HEADLESS_SHELL_PATH = browser; }
@@ -476,19 +534,65 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // Revisions get it too (STUDIO_EDIT_TASTE=0 off): did the requested change land, is anything broken. They rework only for that.
     const editReview = editTurn && process.env.STUDIO_EDIT_TASTE !== "0";
     if (editReview) concept = await readFile(join(project, "concept.md"), "utf8").catch(() => null);
-    if ((concept || editReview) && result.ok && !outOfTime && !result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile && process.env.STUDIO_TASTE !== "0") {
+    if ((concept || editReview || testimonial) && result.ok && !outOfTime && !result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile && process.env.STUDIO_TASTE !== "0") {
       tm.phase("taste");
       // Director loop: review -> rework, up to STUDIO_TASTE_ROUNDS times for a new video (revisions: once), keeping
       // whichever version the director scored best. STUDIO_TASTE_BAR is the score that ends the loop (default 7).
       const rounds = editReview ? 1 : Math.max(1, Math.min(4, Number(process.env.STUDIO_TASTE_ROUNDS) || 1));
       const bar = Number(process.env.STUDIO_TASTE_BAR) || 7;
       let best: { score: number; html: string } | null = null;
+      // Shrink guard (testimonial turns): the agent once rewrote ./deliverables.json to fewer videos than were asked
+      // for; requested ones it declared earlier and whose folders still exist are put back.
+      let declaredMax: Deliverable[] = [];
+      const guardDeliverables = async (): Promise<Deliverable[]> => {
+        const now = parseDeliverables(await readFile(join(project, DELIVERABLES_FILE), "utf8").catch(() => ""));
+        if (!testimonial) return now;
+        const prev = (await Promise.all(declaredMax.map(async (d) => (d.composition && await access(join(project, d.composition, "index.html")).then(() => true, () => false) ? d : null)))).filter((d): d is Deliverable => d !== null);
+        const { list, restored } = restoreDeliverables(testimonial.variants, testimonial.ratios, prev, now);
+        if (restored.length) {
+          await writeFile(join(project, DELIVERABLES_FILE), JSON.stringify({ videos: list }, null, 2));
+          log("info", "studio deliverables restored", { sessionId, restored });
+        }
+        if (list.length >= declaredMax.length) declaredMax = list;
+        return list;
+      };
+      const design = editReview ? null : await readFile(join(project, "design.md"), "utf8").catch(() => null);
       for (let round = 0; round <= rounds && !turnAbort.signal.aborted; round++) {
-        const compPath = await changedComposition(project, turnStart);
+        const declaredNow = await guardDeliverables();
+        // New videos: review the hero deliverable (the framed tall cut of a testimonial set), not whichever folder was
+        // saved last; revisions review what changed.
+        const hero = editReview ? null : heroComposition(declaredNow);
+        const heroPath = hero && await access(join(project, hero, "index.html")).then(() => true, () => false) ? join(project, hero) : null;
+        const compPath = heroPath ?? await changedComposition(project, turnStart);
         const html = compPath ? await readFile(join(compPath, "index.html"), "utf8").catch(() => "") : "";
         const dur = Number(/data-duration="([\d.]+)"/.exec(html)?.[1] ?? 0);
         const sheet = compPath && dur > 0 ? await compositionSheet(compPath, dur, turnAbort.signal).catch(() => null) : null;
-        const taste = sheet ? await tasteCheck(ctx.provider, { sheet, concept, userText: convo.join("\n\n") || userMsg.content, ...(editReview ? { latest: userMsg.content } : {}) }, ctx.usage, turnAbort.signal) : null;
+        const exemplar = editReview ? null : await loadExemplar(exemplarFor({ testimonial: Boolean(testimonial), width: Number(/data-width="(\d+)"/.exec(html)?.[1] ?? 0), height: Number(/data-height="(\d+)"/.exec(html)?.[1] ?? 0) }));
+        // Deterministic frame QA on every declared composition (or the one built): cut-off text, covered words, messy
+        // scene changes, blown-up/badly cropped pictures. Skipped on the last review (nothing left to fix) and on any failure.
+        const renders = Math.max(1, declaredNow.length);
+        const qaDirs = round < rounds ? [...new Set(declaredNow.flatMap((d) => (d.composition ? [d.composition] : [])))].map((c) => join(project, c)) : [];
+        if (round < rounds && !qaDirs.length && compPath) qaDirs.push(compPath);
+        const qaRuns: { label: string; qa: FrameQa }[] = [];
+        for (const dir of qaDirs.slice(0, 6)) {
+          if (turnAbort.signal.aborted) break;
+          const qa = await frameQaSafe(dir, { projectDir: project, signal: turnAbort.signal, timeoutMs: 90_000 });
+          if (qa) qaRuns.push({ label: relative(project, dir), qa });
+          else log("warn", "studio frame qa skipped", { sessionId, round, comp: relative(project, dir) });
+        }
+        const qaAll = qaRuns.length ? mergeQa(qaRuns) : null;
+        // The director can't see motion in 10 stills: give it the measured motion of each checked composition.
+        const motion = qaRuns.flatMap((r) => { const m = motionSummary(r.qa.motion ?? null); return m ? [qaRuns.length > 1 ? `[${r.label}] ${m}` : m] : []; }).join("\n") || null;
+        if (qaRuns.length) log("info", "studio motion", { sessionId, round, comps: qaRuns.map((r) => ({ comp: r.label, median: r.qa.motion?.median ?? null, moving: r.qa.motion?.movingShare ?? null, still: r.qa.motion?.still ?? null })) });
+        const review = sheet ? await tasteCheck(ctx.provider, { sheet, concept, userText: convo.join("\n\n") || userMsg.content, ...(editReview ? { latest: userMsg.content } : {}), motion, design, exemplar, candidates: (qaAll?.candidates ?? []).map((c, i) => ({ jpeg: c.jpeg, note: candidateNotes(qaAll!.candidates)[i]! })) }, ctx.usage, turnAbort.signal) : null;
+        // Brand palette: foreign accent hues in the composition become one more note for the same rework round (new videos).
+        const reviewed = withPaletteNote(review, !editReview && palette.length && compPath ? paletteNote(offPalette(await compositionStyles(compPath), palette), palette, "The video") : null);
+        // Testimonial turns: every requested variant and ratio must be declared; a missing one is an unfinished request.
+        const missing = testimonial ? missingDeliverables(testimonial.variants, testimonial.ratios, declaredNow) : [];
+        const missedLine = missing.length ? `Build and declare in ./deliverables.json the missing video(s): ${missing.join(", ")} (node kit/bin/testimonial.mjs work/testimonial.json --only <a|b> --ratio <ratio>).` : "";
+        const taste = missing.length
+          ? { ...(reviewed ?? { score: 7, templated: false, broken: [], notes: [] }), requestDone: false, missed: [missedLine, reviewed?.requestDone === false ? reviewed.missed : ""].filter(Boolean).join(" ") }
+          : reviewed;
         if (taste && html && compPath) {
           if (best && taste.score < best.score) {
             // The last rework made it worse: put the better version back and stop.
@@ -498,23 +602,27 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
           }
           if (!best || taste.score >= best.score) best = { score: taste.score, html };
         }
-        const rework = taste ? needsRework(taste, editReview) || (!editReview && taste.score < bar) : false;
-        log("info", "studio taste", { sessionId, round, edit: editReview, score: taste?.score ?? null, templated: taste?.templated ?? null, broken: taste?.broken.length ?? null, requestDone: taste?.requestDone ?? null, rework });
-        if (round === rounds || !taste || !rework || !compPath) break;
-        // The rework must leave time to render and deliver; a run that is cut short puts the checked composition back.
-        const reworkBudget = reworkBudgetMs(studioTurnTimeoutMs() - (Date.now() - started));
-        if (reworkBudget <= 0) { log("info", "studio rework skipped: no time left", { sessionId, round }); break; }
+        // Hard frame-QA findings (and layering the director says blocks) force the rework; advisories only ride along.
+        const qaNotes: QaNotes | null = qaAll ? qaRework(qaAll, taste?.blocks ?? [], { edit: editReview }) : null;
+        const rework = needsReworkWithQa(taste, qaNotes, editReview, bar);
+        log("info", "studio taste", { sessionId, round, edit: editReview, score: taste?.score ?? null, motion: taste?.motion ?? null, transitions: taste?.transitions ?? null, slideshow: taste?.slideshow ?? null, templated: taste?.templated ?? null, broken: taste?.broken.length ?? null, requestDone: taste?.requestDone ?? null, qaHard: qaNotes?.hard.length ?? null, qaAdvisory: qaNotes?.advisory.length ?? null, candidates: qaAll?.candidates.length ?? 0, blocks: taste?.blocks ?? [], remove: taste?.remove?.length ?? 0, exemplar: Boolean(exemplar), hero, rework });
+        if (qaNotes?.hard.length) log("info", "studio frame qa", { sessionId, round, hard: qaNotes.hard.slice(0, 4) });
+        if (round === rounds || (!taste && !qaNotes?.hard.length) || !rework || !compPath) break;
+        // The rework must leave time to render and deliver every declared video; a run that is cut short puts the checked composition back.
+        const reworkBudget = reworkBudgetMs(studioTurnTimeoutMs() - (Date.now() - started), renders);
+        if (reworkBudget <= 0) { log("info", "studio rework skipped: no time left", { sessionId, round, renders }); break; }
         mapper.setPhase("building", "Polishing the details");
         const reworkFile = join(root, `rework-${round}.txt`);
-        await writeFile(reworkFile, editReview ? editReworkPrompt(taste) : reworkPrompt(taste));
+        const notes = qaNotes ?? undefined;
+        await writeFile(reworkFile, editReview ? editReworkPrompt(taste, notes) : reworkPrompt(taste, notes, { concept: Boolean(concept), design: Boolean(design) }));
         let again = await runAgent(reworkFile, sessionFile, reworkBudget);
         // A long build session can outgrow the model's request limit ("Bad Request"): redo the rework in a fresh session.
         if (!again.ok && !turnAbort.signal.aborted && /bad request|context|too long|maximum|too large/i.test(again.error ?? "")) {
           log("warn", "studio rework: fresh session", { sessionId, error: (again.error ?? "").slice(0, 120) });
           if (html) await writeFile(join(compPath, "index.html"), html);
           const fresh = join(root, `rework-fresh-${round}.txt`);
-          await writeFile(fresh, `Read ./studio.md and ./concept.md first. The video's composition is ${relative(project, compPath)}/index.html (already built; keep its structure, words and assets).\n\n${editReview ? editReworkPrompt(taste) : reworkPrompt(taste)}`);
-          const left = reworkBudgetMs(studioTurnTimeoutMs() - (Date.now() - started));
+          await writeFile(fresh, `Read ./studio.md${concept ? " and ./concept.md" : ""} first. The video's composition is ${relative(project, compPath)}/index.html (already built; keep its structure, words and assets).\n\n${editReview ? editReworkPrompt(taste, notes) : reworkPrompt(taste, notes, { concept: Boolean(concept), design: Boolean(design) })}`);
+          const left = reworkBudgetMs(studioTurnTimeoutMs() - (Date.now() - started), renders);
           if (left > 0) again = await runAgent(fresh, null, left);
         }
         if (again.ok) result = again;
@@ -524,6 +632,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
           break;
         }
       }
+      // The last rework may have shrunk the list too.
+      await guardDeliverables().catch(() => undefined);
     }
     tm.phase("agent_after");
     mapper.flush();
@@ -546,73 +656,128 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     const attachments: object[] = [];
     let delivered: { renderId: string; version: number } | null = null;
     let renderFailed = false;
-    if (!reason && !asked) {
-      const agentRel = pickDelivered(before, await videoFiles(project));
+    /** Declared videos that didn't finish (the reply names them). */
+    const unfinished: string[] = [];
+    // Render one composition the engine's way (retries, missing audio, music safety net, flash check). Null = not deliverable.
+    const renderComp = async (comp: string, workDir: string, label: string): Promise<string | null> => {
+      let source: string | null = null;
+      musicCredits.push(...(await compositionMusicCredits(await readFile(join(comp, "index.html"), "utf8").catch(() => "")).catch(() => [])));
+      tm.phase("render");
+      mapper.setPhase("rendering", label);
+      const out = join(workDir, "engine-render.mp4");
+      const prog = progressThrottle(ev.write, label, Date.now);
+      prog.emit({ pct: 0, stage: "start" }, true);
+      const fixedUrls = await fixCompositionScripts(comp).catch(() => 0);
+      if (fixedUrls) log("warn", "studio render: repaired library URLs", { sessionId, fixed: fixedUrls });
+      // Retries with backoff (longer when the box is out of threads/Chrome slots); later tries use one Chrome worker.
+      let rr = await renderWithRetries(
+        ({ attempt, workers1 }) => renderComposition(comp, out, { fps: 30, signal: turnAbort.signal, timeoutMs: 10 * 60_000, onProgress: (p) => prog.emit(p, attempt > 0 && p.pct === 0), ...(workers1 ? { workers: 1 } : {}) }),
+        { signal: turnAbort.signal, onRetry: (attempt, r) => log("warn", "studio render retry", { sessionId, attempt, overload: isRenderOverload(r), error: (r.stderr || r.stdout).slice(-300) }) },
+      );
+      // A dangling music/audio reference blocks the whole render: drop it and render once more.
+      if (rr.code !== 0 && !turnAbort.signal.aborted && isMissingAudioError(rr.stderr || rr.stdout) && (await dropMissingAudio(comp)) > 0) {
+        log("warn", "studio render: dropped missing audio, rendering again", {});
+        rr = await renderComposition(comp, out, { fps: 30, signal: turnAbort.signal, timeoutMs: 10 * 60_000, onProgress: (p) => prog.emit(p, p.pct === 0) });
+      }
+      log("info", "studio render", { ms: rr.ms, code: rr.code });
+      if (rr.code === 0 && (await stat(out).catch(() => null))?.size) {
+        source = out;
+        // Safety net: no sound in the finished video (and silence wasn't asked for) -> original music fitted to the request.
+        if (process.env.STUDIO_MUSIC_FALLBACK !== "0") {
+          const info = await probe(out, turnAbort.signal).catch(() => null);
+          const withMusic = info ? await ensureMusic({ video: out, workDir, composition: comp, userText: userMsg.content, durationSec: info.durationSec, salt: sessionId, signal: turnAbort.signal }).catch((e) => { log("warn", "studio music fallback failed", { error: errMsg(e) }); return null; }) : null;
+          if (withMusic) { source = withMusic.file; if (withMusic.credit) musicCredits.push(withMusic.credit); log("info", "studio music fallback", { sessionId, style: withMusic.style, track: withMusic.trackId ?? null }); }
+        }
+        // Flash safety (WCAG 2.3.1): soften failing seconds; still flashing -> not delivered (handled as a failed render).
+        if (process.env.STUDIO_FLASH_CHECK !== "0") {
+          const fs = await flashSafe(source, { ffmpeg: (await ffmpegPath()) ?? undefined, signal: turnAbort.signal }).catch(() => null);
+          if (fs) log(fs.ok ? "info" : "warn", "studio flash check", { sessionId, ok: fs.ok, windows: fs.windows, softened: fs.softened, ms: fs.ms });
+          if (fs && !fs.ok) source = null;
+          else if (fs?.file) source = fs.file;
+        }
+        if (source) prog.emit({ pct: 100, stage: "done" }, true);
+      }
+      else log("warn", "studio render failed", { error: (rr.stderr || rr.stdout).slice(-300) });
+      return source;
+    };
+    // Several videos declared in ./deliverables.json (variants x ratios): each is rendered and delivered on its own.
+    const afterVideos = await videoFiles(project);
+    const manifestAt = (await stat(join(project, DELIVERABLES_FILE)).catch(() => null))?.mtimeMs ?? null;
+    const declared = manifestAt !== null ? parseDeliverables(await readFile(join(project, DELIVERABLES_FILE), "utf8").catch(() => "")) : [];
+    const changedPaths = new Set<string>();
+    for (const d of declared) {
+      if (d.file && afterVideos.has(d.file) && before.get(d.file) !== afterVideos.get(d.file)) changedPaths.add(d.file);
+      if (d.composition && ((await stat(join(project, d.composition, "index.html")).catch(() => null))?.mtimeMs ?? 0) >= turnStart) changedPaths.add(d.composition);
+    }
+    const set = !reason && !asked ? selectDeliverables(declared, { manifestFresh: manifestAt !== null && manifestAt >= turnStart, rerender, changed: (d) => changedPaths.has(d.composition ?? d.file ?? "") }) : [];
+    if (set.length) {
+      log("info", "studio deliverables", { sessionId, declared: declared.length, delivering: set.map((d) => d.label) });
+      const made: Array<{ d: Deliverable; source: string; dir: string }> = [];
+      for (const [i, d] of set.entries()) {
+        if (turnAbort.signal.aborted) break;
+        const dir = join(root, `deliverable-${i + 1}`);
+        await mkdir(dir, { recursive: true });
+        let src: string | null = null;
+        if (d.file) {
+          if (afterVideos.has(d.file)) { src = join(project, d.file); deliveredRels.add(d.file); }
+        } else if (d.composition) {
+          const comp = join(project, d.composition);
+          const html = await readFile(join(comp, "index.html"), "utf8").catch(() => "");
+          if (html && !placeholderComposition(html)) src = await renderComp(comp, dir, set.length > 1 ? `Rendering ${d.label} (${i + 1} of ${set.length})` : "Rendering your video");
+        }
+        if (src) made.push({ d, source: src, dir });
+        else { unfinished.push(d.label); log("warn", "studio deliverable not rendered", { sessionId, label: d.label, path: d.composition ?? d.file }); }
+      }
+      // The set is priced once, on its longest video.
+      const lengths = await Promise.all(made.map((m) => probe(m.source, turnAbort.signal).then((x) => x?.durationSec ?? 0, () => 0)));
+      const chargeSeconds = Math.max(0, ...lengths);
+      let lastError: unknown = null;
+      for (const m of made) {
+        if (turnAbort.signal.aborted) break;
+        try {
+          const r = await deliver(ctx, { sessionId, assistantMessageId, workspaceId: session.workspaceId, source: m.source, root: m.dir, costMicros: delivered ? 0 : usage.costMicros, signal: turnAbort.signal, ev: ev.write, mapper, tm, label: m.d.label, declaredRatio: m.d.ratio, chargeSeconds });
+          delivered ??= r;
+          renderAtts.push({ renderId: r.renderId, label: m.d.label });
+        } catch (e) {
+          lastError = e;
+          unfinished.push(m.d.label);
+          log("warn", "studio deliverable delivery failed", { sessionId, label: m.d.label, error: errMsg(e) });
+        }
+      }
+      if (!delivered && lastError) throw lastError;
+      renderFailed = !delivered && !reason && !turnAbort.signal.aborted;
+    } else if (!reason && !asked) {
+      const agentRel = pickDelivered(before, afterVideos);
       const agentMtime = agentRel ? (before.get(agentRel) === undefined ? (await stat(join(project, agentRel)).catch(() => null))?.mtimeMs ?? 0 : 0) : 0;
       const comp = (await changedComposition(project, turnStart)) ?? (rerender ? await changedComposition(project, 0) : null);
       const compMtime = comp ? (await stat(join(comp, "index.html")).catch(() => null))?.mtimeMs ?? 0 : 0;
       let source: string | null = null;
-      if (comp) musicCredits.push(...(await compositionMusicCredits(await readFile(join(comp, "index.html"), "utf8").catch(() => "")).catch(() => [])));
       // The engine owns the final render; an agent MP4 wins only as a footage-only edit newer than any composition.
       // ...but not a clip the composition itself uses, nor a scratch cut much shorter than the composition (a 3 s trim once shipped as the ad).
       const agentIsFinal = agentRel && comp ? await agentCutIsFinal(join(project, agentRel), comp, turnAbort.signal) : true;
       if (agentRel && agentIsFinal && (!comp || agentMtime > compMtime)) {
-        deliveredRel = agentRel;
+        deliveredRels.add(agentRel);
         source = join(project, agentRel);
       } else if (comp && placeholderComposition(await readFile(join(comp, "index.html"), "utf8").catch(() => ""))) {
         // Never deliver the starter canvas or the sample ad as the user's video.
         log("warn", "studio: composition still placeholder, not delivering", { sessionId });
         renderFailed = true;
       } else if (comp) {
-        tm.phase("render");
-        mapper.setPhase("rendering", "Rendering your video");
-        const out = join(root, "engine-render.mp4");
-        const prog = progressThrottle(ev.write, "Rendering your video", Date.now);
-        prog.emit({ pct: 0, stage: "start" }, true);
-        const fixedUrls = await fixCompositionScripts(comp).catch(() => 0);
-        if (fixedUrls) log("warn", "studio render: repaired library URLs", { sessionId, fixed: fixedUrls });
-        // Retries with backoff (longer when the box is out of threads/Chrome slots); later tries use one Chrome worker.
-        let rr = await renderWithRetries(
-          ({ attempt, workers1 }) => renderComposition(comp, out, { fps: 30, signal: turnAbort.signal, timeoutMs: 10 * 60_000, onProgress: (p) => prog.emit(p, attempt > 0 && p.pct === 0), ...(workers1 ? { workers: 1 } : {}) }),
-          { signal: turnAbort.signal, onRetry: (attempt, r) => log("warn", "studio render retry", { sessionId, attempt, overload: isRenderOverload(r), error: (r.stderr || r.stdout).slice(-300) }) },
-        );
-        // A dangling music/audio reference blocks the whole render: drop it and render once more.
-        if (rr.code !== 0 && !turnAbort.signal.aborted && isMissingAudioError(rr.stderr || rr.stdout) && (await dropMissingAudio(comp)) > 0) {
-          log("warn", "studio render: dropped missing audio, rendering again", {});
-          rr = await renderComposition(comp, out, { fps: 30, signal: turnAbort.signal, timeoutMs: 10 * 60_000, onProgress: (p) => prog.emit(p, p.pct === 0) });
-        }
-        log("info", "studio render", { ms: rr.ms, code: rr.code });
-        if (rr.code === 0 && (await stat(out).catch(() => null))?.size) {
-          source = out;
-          // Safety net: no sound in the finished video (and silence wasn't asked for) -> original music fitted to the request.
-          if (process.env.STUDIO_MUSIC_FALLBACK !== "0") {
-            const info = await probe(out, turnAbort.signal).catch(() => null);
-            const withMusic = info ? await ensureMusic({ video: out, workDir: root, userText: userMsg.content, durationSec: info.durationSec, salt: sessionId, signal: turnAbort.signal }).catch((e) => { log("warn", "studio music fallback failed", { error: errMsg(e) }); return null; }) : null;
-            if (withMusic) { source = withMusic.file; if (withMusic.credit) musicCredits.push(withMusic.credit); log("info", "studio music fallback", { sessionId, style: withMusic.style, track: withMusic.trackId ?? null }); }
-          }
-          // Flash safety (WCAG 2.3.1): soften failing seconds; still flashing -> not delivered (handled as a failed render).
-          if (process.env.STUDIO_FLASH_CHECK !== "0") {
-            const fs = await flashSafe(source, { ffmpeg: (await ffmpegPath()) ?? undefined, signal: turnAbort.signal }).catch(() => null);
-            if (fs) log(fs.ok ? "info" : "warn", "studio flash check", { sessionId, ok: fs.ok, windows: fs.windows, softened: fs.softened, ms: fs.ms });
-            if (fs && !fs.ok) source = null;
-            else if (fs?.file) source = fs.file;
-          }
-          if (source) prog.emit({ pct: 100, stage: "done" }, true);
-        }
-        else log("warn", "studio render failed", { error: (rr.stderr || rr.stdout).slice(-300) });
+        source = await renderComp(comp, root, "Rendering your video");
         // An older agent MP4 is only an intermediate (often a raw footage cut): never pass it off as the finished video.
         if (!source && agentRel) log("warn", "studio render failed; not delivering the older agent file", { sessionId, agentRel });
       }
       renderFailed = !source && Boolean(comp);
       if (source) {
         delivered = await deliver(ctx, { sessionId, assistantMessageId, workspaceId: session.workspaceId, source, root, costMicros: usage.costMicros, signal: turnAbort.signal, ev: ev.write, mapper, tm });
-        if (delivered) attachments.push({ renderId: delivered.renderId });
+        renderAtts.push({ renderId: delivered.renderId });
       }
     }
+    attachments.push(...renderAtts);
     tm.phase("pack");
     // 6. Persist the session (project tar + agent session file).
     const tgz = join(root, "out.tar.gz");
-    const packed = await packProject(project, tgz, new Set(deliveredRel ? [deliveredRel] : []));
+    const packed = await packProject(project, tgz, deliveredRels);
     const update: { projectKey?: string; agentStateKey?: string } = {};
     if (packed.ok) {
       update.projectKey = studioKeys.project(session.workspaceId, sessionId);
@@ -642,7 +807,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     for (const q of mapper.questions) attachments.push({ question: q });
     let content = finalReply(mapper.finalText(), { delivered: Boolean(delivered), asked });
     if (!content && delivered) content = "Here's your video.";
-    if (delivered && musicCredits.length) content = withMusicCredit(content, musicCredits);
+    if (delivered && unfinished.length) content = `${content}\n\n${unfinishedNote(unfinished)}`;
+    if (delivered && musicCredits.length) content = withMusicCredit(content, [...new Set(musicCredits)]);
     mapper.setPhase("done", "Done");
     await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: "done", content, attachments } });
     await db.studioSession.update({ where: { id: sessionId }, data: { ...update, status: asked ? "awaiting_user" : "idle", lastActivityAt: new Date() } });
@@ -651,17 +817,19 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     await ev.drain();
     const timing = tm.summary();
     log("info", "studio turn timing", { sessionId, model, ...timing });
-    return { ok: true, asked, timing, renderId: delivered?.renderId ?? null, version: delivered?.version ?? null, ms: Date.now() - started, costMicros: usage.costMicros };
+    return { ok: true, asked, timing, renderId: delivered?.renderId ?? null, version: delivered?.version ?? null, renders: renderAtts.length, ms: Date.now() - started, costMicros: usage.costMicros };
   } catch (e) {
     if (e instanceof JobAbortedError) throw e;
     const code = (e as { studioCode?: string }).studioCode ?? "failed";
     log("error", "studio turn failed", { sessionId, error: errMsg(e) });
     mapper.flush();
     // The video was already made and charged, then something small failed (saving the project, the title...): it is delivered. Never say "failed" or "not charged" over it.
-    const made = await db.studioRender.findFirst({ where: { messageId: assistantMessageId }, select: { id: true } }).catch(() => null);
+    const madeAll = await db.studioRender.findMany({ where: { messageId: assistantMessageId }, orderBy: { version: "asc" }, select: { id: true } }).catch(() => []);
+    const made = madeAll[0];
     if (made) {
+      const atts = renderAtts.length ? renderAtts : madeAll.map((r) => ({ renderId: r.id }));
       ev.write([{ type: "done", data: { messageId: assistantMessageId } }]);
-      await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: "done", content: userFacingText(mapper.finalText()) || "Here's your video.", attachments: [{ renderId: made.id }] } }).catch(() => undefined);
+      await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: "done", content: userFacingText(mapper.finalText()) || "Here's your video.", attachments: atts } }).catch(() => undefined);
       if (await isLatestReply(db, sessionId, assistantMessageId).catch(() => true)) await db.studioSession.update({ where: { id: sessionId }, data: { status: "idle", lastActivityAt: new Date() } }).catch(() => undefined);
       await ev.drain();
       return { ok: true, renderId: made.id, note: errMsg(e).slice(0, 200) };
@@ -688,25 +856,35 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   }
 }
 
-/** Probe, watermark/cap, upload, then charge + record in one transaction. Null when nothing deliverable. */
-async function deliver(ctx: JobContext, o: { sessionId: string; assistantMessageId: string; workspaceId: string; source: string; root: string; costMicros: number; signal: AbortSignal; ev: (rows: StudioEventRow[]) => void; mapper: StudioEventMapper; tm?: TurnTimer }): Promise<{ renderId: string; version: number } | null> {
+/**
+ * Probe, watermark/cap, upload, then charge + record in one transaction. One call per delivered video; a turn's further
+ * videos (label set, from ./deliverables.json) are recorded on the same message and never charged again (planTurnCharge).
+ * `root` must be a folder of its own per video (its scratch files have fixed names).
+ */
+async function deliver(ctx: JobContext, o: { sessionId: string; assistantMessageId: string; workspaceId: string; source: string; root: string; costMicros: number; signal: AbortSignal; ev: (rows: StudioEventRow[]) => void; mapper: StudioEventMapper; tm?: TurnTimer; label?: string; declaredRatio?: string; chargeSeconds?: number }): Promise<{ renderId: string; version: number }> {
   const { db, storage } = ctx;
   const info = await probeMedia(o.source, o.signal);
   if (!info?.hasVideo || !info.width || !info.height) throw Object.assign(new Error("delivered file is not a video"), { studioCode: "delivery" });
-  o.mapper.setPhase("reviewing", "Finishing your video");
+  const finishing = o.label ? `Finishing ${o.label}` : "Finishing your video";
+  o.mapper.setPhase("reviewing", finishing);
   o.tm?.phase("finalize");
+  const ratio = ratioOf(info.width, info.height);
+  if (o.declaredRatio && o.declaredRatio !== ratio) log("warn", "studio deliverable ratio differs from its declaration", { sessionId: o.sessionId, label: o.label, declared: o.declaredRatio, rendered: ratio });
   const ws = await db.adsWorkspace.findUniqueOrThrow({ where: { id: o.workspaceId } });
   const session = await db.studioSession.findUniqueOrThrow({ where: { id: o.sessionId }, select: { freeVideo: true, autopilotWeek: true } });
-  const priorRenders = await db.studioRender.count({ where: { sessionId: o.sessionId } });
+  const prior = await db.studioRender.findMany({ where: { sessionId: o.sessionId }, orderBy: { version: "asc" }, select: { messageId: true, watermarked: true, free: true, kind: true } });
+  const priorRenders = prior.length;
+  // Watermark and length cap apply to every video of the set.
   const maxSeconds = isPaidStudioWorkspace(ws) ? STUDIO_MAX_SECONDS.paid : STUDIO_MAX_SECONDS.free;
   const seconds = Math.min(info.durationSec ?? 0, maxSeconds);
-  let watermark = decideCharge(ws, { priorRenders, seconds, sessionFree: session.freeVideo, autopilot: session.autopilotWeek !== null }).watermark;
+  const chargeSeconds = o.chargeSeconds !== undefined ? Math.min(Math.max(o.chargeSeconds, seconds), maxSeconds) : undefined;
+  let watermark = planTurnCharge(ws, { prior, messageId: o.assistantMessageId, seconds: chargeSeconds ?? seconds, sessionFree: session.freeVideo, autopilot: session.autopilotWeek !== null }).watermark;
   for (let attempt = 0; attempt < 2; attempt++) {
     const out = join(o.root, `deliver-${attempt}.mp4`);
-    o.ev([{ type: "progress", data: { pct: 0, label: "Finishing your video" } }]);
+    o.ev([{ type: "progress", data: { pct: 0, label: finishing } }]);
     const fin = await finalizeDelivery({ input: o.source, output: out, maxSeconds, watermark, width: info.width, height: info.height, hasAudio: info.hasAudio, pngPath: join(o.root, "wm.png"), signal: o.signal, info });
     if (!fin.ok) throw Object.assign(new Error(`finalize failed: ${fin.error}`), { studioCode: "delivery" });
-    o.ev([{ type: "progress", data: { pct: 100, label: "Finishing your video" } }]);
+    o.ev([{ type: "progress", data: { pct: 100, label: finishing } }]);
     o.tm?.phase("upload");
     const final = await probeMedia(out, o.signal);
     const version = priorRenders + 1 + attempt;
@@ -720,17 +898,23 @@ async function deliver(ctx: JobContext, o: { sessionId: string; assistantMessage
     const r = await chargeAndRecord(db, {
       sessionId: o.sessionId, messageId: o.assistantMessageId, workspaceId: o.workspaceId,
       key: () => key, posterKey: () => (hasPoster ? posterKey : null),
-      ratio: ratioOf(info.width, info.height), seconds: final?.durationSec ?? seconds, width: info.width, height: info.height, costMicros: o.costMicros,
+      ratio, seconds: final?.durationSec ?? seconds, ...(chargeSeconds !== undefined ? { chargeSeconds } : {}), width: info.width, height: info.height, costMicros: o.costMicros,
     }, watermark, ctx.now());
     if (!r.ok) { watermark = true; continue; }
     if (r.version !== version) log("warn", "studio render version moved", { expected: version, got: r.version });
     o.ev([
-      { type: "render", data: { renderId: r.renderId, version: r.version, ratio: ratioOf(info.width, info.height), seconds: Math.round((final?.durationSec ?? seconds) * 10) / 10, watermarked: watermark, free: r.decision.useFreeVideo || session.freeVideo === true || r.decision.insufficient, ...(hasPoster ? { posterKey } : {}) } },
+      { type: "render", data: { renderId: r.renderId, version: r.version, ratio, seconds: Math.round((final?.durationSec ?? seconds) * 10) / 10, watermarked: watermark, free: r.decision.free || r.decision.useFreeVideo || session.freeVideo === true || r.decision.insufficient, ...(hasPoster ? { posterKey } : {}), ...(o.label ? { label: o.label } : {}) } },
       { type: "charge", data: { renderId: r.renderId, credits: r.decision.deducted, free: r.decision.deducted === 0, balanceAfter: r.balanceAfter, freeVideosLeft: r.freeVideosLeft, ...(r.decision.insufficient ? { insufficient: true, neededCredits: r.decision.credits } : {}) } },
     ]);
     return { renderId: r.renderId, version: r.version };
   }
   throw Object.assign(new Error("charge state kept changing"), { studioCode: "delivery" });
+}
+
+/** Pure: the reply line for declared videos that didn't finish (the rest were delivered). */
+export function unfinishedNote(labels: readonly string[]): string {
+  const list = labels.join(", ");
+  return labels.length === 1 ? `${list} didn't finish. Ask me to render it again.` : `${list} didn't finish. Ask me to render them again.`;
 }
 
 /** A 3-6 word title from the first exchange (cheap call, low reasoning). */

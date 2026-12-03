@@ -8,7 +8,7 @@ import { AssistantMessage, UserMessage } from "./message";
 import { LaunchOfferCard, PaywallCard } from "./offer-card";
 import { OzzyPerch } from "./ozzy-perch";
 import { StudioShell } from "./shell";
-import { studioNextPrice, studioPriceLine, studioRetryLabel, studioWaitLine } from "@/lib/studio/contracts";
+import { studioDeliveredTurns, studioNextPrice, studioPriceLine, studioRetryLabel, studioWaitLine } from "@/lib/studio/contracts";
 import { pendingKey } from "./studio-home";
 import type { SessionSummary, ThreadData } from "./types";
 import { useStickToBottom } from "./use-stick-to-bottom";
@@ -92,7 +92,7 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
 
   const lastIdx = t.messages.length - 1;
   const lastUserIdx = t.messages.map((m) => m.role).lastIndexOf("user");
-  const price = studioNextPrice({ priorRenders: t.renders.length, freeVideosLeft: t.account.freeVideosLeft, isPaidWorkspace: t.account.paid, unlimited: t.account.unlimited, autopilot: t.session.autopilot });
+  const price = studioNextPrice({ priorRenders: studioDeliveredTurns(t.renders), freeVideosLeft: t.account.freeVideosLeft, isPaidWorkspace: t.account.paid, unlimited: t.account.unlimited, autopilot: t.session.autopilot });
   const lastReply = t.messages[lastIdx];
   const failedLast = lastReply?.role === "assistant" && lastReply.status === "error";
   const regenLabel = `Make another version${price.free ? "" : ` (${price.credits} credit${price.credits === 1 ? "" : "s"})`}`;

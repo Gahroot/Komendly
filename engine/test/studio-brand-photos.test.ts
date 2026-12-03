@@ -54,6 +54,6 @@ describe("installBrandPhotos", () => {
     const out = await installBrandPhotos({ storage, project, logoKey: null, timeoutMs: 50, onError: (_m, k) => errs.push(k), assets: [a("ok.jpg", "photo", 1000, 800), a("bad.jpg", "photo", 900, 800), a("slow.jpg", "photo", 800, 800)] });
     expect(out.map((p) => p.file)).toEqual(["photo-1.jpg"]);
     expect(errs.sort()).toEqual(["bad.jpg", "slow.jpg"]);
-    expect(await readdir(join(project, "brand", "photos"))).toEqual(["photo-1.jpg"]);
+    expect((await readdir(join(project, "brand", "photos"))).sort()).toEqual(["manifest.json", "photo-1.jpg"]);
   });
 });
