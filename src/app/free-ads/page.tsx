@@ -67,7 +67,7 @@ const FAQ = [
 // The headline experiment (free_ads_headline_effort) runs only with the done-for-you copy.
 const HERO = AUTOPILOT_SELLING
   ? { headline: `Customers asking for quotes, without you running Facebook ads. First, see ${FREE_TRIAL_ADS} free ads.`, sub: "For local businesses. Paste your website. Your ads come with your own logo and colors. Like them? We run them on Facebook and Instagram and email you the leads." }
-  : { headline: `Fresh ads for your online store, made from your store. First, see ${FREE_TRIAL_ADS} free.`, sub: "For Shopify stores and other online shops. Paste your store link. Your ads come with your own logo and colors. Like them? Ozzy can make fresh ones every week for you to post." };
+  : { headline: `Fresh ads from your own store. First, see ${FREE_TRIAL_ADS} free.`, sub: "For Shopify stores and other online shops. Paste your store link. Your ads come with your own logo and colors. Like them? Ozzy can make fresh ones every week for you to post." };
 const H1_CLASS = "font-display mt-3 text-balance text-[2.4rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-6xl";
 const SUB_CLASS = "mt-3 max-w-xl text-pretty text-lg text-foreground/90 sm:text-xl";
 

@@ -14,7 +14,7 @@ import { AUTOPILOT_SELLING, HERO_HEADLINE, HERO_OUTCOME, HERO_PRICE_LINE, PUBLIC
 import { DIY_OFFER_LINE, DIY_OUTCOME, DREAM_HEADLINE } from "@/lib/ads/dream-copy";
 
 export const metadata: Metadata = {
-  title: { absolute: "Pricing: Facebook and Instagram ads for online stores" },
+  title: { absolute: "Pricing: fresh ads for online stores" },
   // Done for you (Growth Autopilot) only while it is on sale; otherwise Ozzy Ad Department (you post the ads).
   description: AUTOPILOT_SELLING
     ? `${HERO_HEADLINE}. ${HERO_OUTCOME} ${HERO_PRICE_LINE}. You pay ad spend to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`

@@ -43,7 +43,7 @@ export function adsPricingFaq(firstMonth: FirstMonthView): { q: string; a: strin
   const starter = getPlan("starter")!;
   const list: { q: string; a: string }[] = [
     { q: "Can I cancel? What about a refund?", a: `Yes, any time, online: open Billing and choose Manage subscription. Your plan runs to the end of the period you paid for. You also have 30 days from your first payment to ask for a full refund, in one click in Billing. ${NO_GUARANTEE_LINE}` },
-    { q: "Who posts the ads?", a: "You do. Download them in every size, with the text to paste, and post them on Facebook and Instagram. If you pay to boost them, you pay Meta directly." },
+    { q: "Who posts the ads?", a: "You do. Download them in every size, with the text to paste, and post them anywhere you advertise. If you pay to boost them, you pay Meta directly." },
     { q: "What do I get each week?", a: "Every Monday Ozzy makes fresh ads and a short video from your website. Ozzy Ad Coach tells you which ads to keep and which to drop." },
   ];
   if (firstMonth.state === "open") list.push({ q: `How does the ${PUBLIC_OFFER.diyFirstMonth} first month work?`, a: `You can have it right now. Start before it ends and your first month is ${PUBLIC_OFFER.diyFirstMonth}. After that it's ${PUBLIC_OFFER.diyPrice}/month. ${PLAN_PRICE_LOCK}` });
@@ -83,13 +83,13 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
     <main className="mx-auto max-w-2xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16">
       <header className="text-center">
         <h1 className="font-display text-balance text-4xl font-medium tracking-[-0.02em] sm:text-5xl">Fresh ads for your business, every week</h1>
-        <p className="mx-auto mt-3 max-w-md text-pretty text-base text-muted-foreground">Ozzy reads your website and makes Facebook and Instagram ads. You post them yourself.</p>
+        <p className="mx-auto mt-3 max-w-md text-pretty text-base text-muted-foreground">Ozzy reads your store and makes ads. You post them yourself.</p>
       </header>
 
       <div className="mt-8"><ProofCard who="max" placement="pricing_above_plans" /></div>
 
       <section aria-labelledby="price-card-h" className="glass relative mt-8 rounded-2xl p-6 ring-2 ring-[var(--studio-gold)] sm:p-8" data-first-month={open ? "open" : firstMonth.state}>
-        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Do it yourself · you post the ads</p>
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">For online stores · you post the ads</p>
         <h2 id="price-card-h" className="font-display mt-2 text-2xl font-medium">{PUBLIC_OFFER.diyName}</h2>
         {open ? (
           <>

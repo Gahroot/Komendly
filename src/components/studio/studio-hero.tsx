@@ -17,7 +17,7 @@ const CONTROL = AUTOPILOT_SELLING
     title: (
       <>{DIY_HEADLINE.split(DIY_HEADLINE_EM)[0]}<em className="not-italic text-[var(--studio-gold)]">{DIY_HEADLINE_EM}</em>{DIY_HEADLINE.split(DIY_HEADLINE_EM)[1]}</>
     ),
-    sub: "For Shopify stores and other online shops. Paste your store link and see 10 free ads in your own logo and colors. Then Ozzy makes fresh ones and a short video every week. A coach tells you what's working. You post them yourself.",
+    sub: "For Shopify stores and other online shops. Paste your store link and see 10 free ads in your own logo and colors. Then Ozzy makes fresh ones and a short video every week. You post them anywhere you advertise. A coach tells you what's working.",
   };
 
 const COPY = {

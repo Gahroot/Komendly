@@ -10,7 +10,7 @@ const DESC = AUTOPILOT_SELLING
 
 export const metadata: Metadata = {
   // absolute: the root title template would append " | Komendly".
-  title: { absolute: "Pricing: Facebook and Instagram ads for online stores" },
+  title: { absolute: "Pricing: fresh ads for online stores" },
   description: DESC,
   openGraph: { title: DREAM_HEADLINE, description: DESC, type: "website", url: "https://www.komendly.com/pricing" },
   alternates: { canonical: "/pricing" },

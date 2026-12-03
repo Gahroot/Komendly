@@ -100,7 +100,7 @@ describe("public /pricing: Cyber Week yearly and the viewer answer parser", () =
 describe("public /pricing: page and SEO source", () => {
   const src = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
   it("the title never gets the ' | Komendly' suffix (absolute), the page does not read the session on the server", () => {
-    expect(src("src/app/pricing/layout.tsx")).toMatch(/title: \{ absolute: "Pricing: Facebook and Instagram ads for online stores" \}/);
+    expect(src("src/app/pricing/layout.tsx")).toMatch(/title: \{ absolute: "Pricing: fresh ads for online stores" \}/);
     expect(src("src/app/pricing/page.tsx")).not.toMatch(/getCurrentUser|cookies\(|headers\(\)/);
     expect(src("src/app/pricing/page.tsx")).toContain("pricingViewer(null)");
   });

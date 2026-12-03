@@ -18,15 +18,15 @@ import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 // Static on purpose (publicly cacheable); first touch is stored by the middleware. Phone first, one field, plain words.
 export const metadata: Metadata = {
   title: `Free ads for your online store`,
-  description: `Paste your store link. Get ${FREE_TRIAL_ADS} ready-to-run Facebook and Instagram ads free. No card.`,
+  description: `Paste your store link. Get ${FREE_TRIAL_ADS} ready-to-run ads free. No card.`,
   alternates: { canonical: "/free-ads/online" },
   openGraph: { title: "Free ads for your online store", description: `${FREE_TRIAL_ADS} ready-to-run ads from your store. Free, no card.`, url: "/free-ads/online" },
 };
 
 const ONLINE_HERO = {
   badge: "For online stores",
-  headline: `Fresh ads for your online store. See ${FREE_TRIAL_ADS} free.`,
-  sub: "Paste your store link. Ozzy makes ready-to-post Facebook and Instagram ads with your logo, colors and words. Like them? He can make fresh ones every week for you to post.",
+  headline: `Fresh ads from your own store. See ${FREE_TRIAL_ADS} free.`,
+  sub: "Paste your store link. Ozzy makes ready-to-post ads with your logo, colors and words. Like them? He can make fresh ones every week for you to post.",
 };
 
 const STACK = [

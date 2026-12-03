@@ -46,7 +46,7 @@ export function DiyOffer({ startHref, freeHref, firstMonth = { state: "after_fre
   return (
     <section aria-labelledby="diy-offer-title" data-first-month={onPlan ? "on_plan" : state} className={cn("grid gap-8 lg:grid-cols-[1.35fr_1fr] lg:items-start", className)}>
       <div className="lg:col-start-1 lg:row-start-1">
-        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Do it yourself · you post the ads</p>
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">For online stores · you post the ads</p>
         <Heading id="diy-offer-title" className="font-display mt-3 text-balance text-4xl font-medium tracking-[-0.02em] sm:text-5xl">
           {before}<em className="text-[var(--studio-gold)]">{DIY_HEADLINE_EM}</em>{after}
         </Heading>
