@@ -68,7 +68,7 @@ describe("score-synth with cues", () => {
     const dir = await mkdtemp(join(tmpdir(), "score-"));
     await writeFile(join(dir, "cues.json"), JSON.stringify({ version: 1, cues: [{ t: 1, sfx: "whoosh", name: "scene 2 in" }, { t: 3, sfx: "impact", name: "price" }] }));
     await writeFile(join(dir, "score.json"), JSON.stringify({ bpm: 120, duration: 6, seed: 3, style: "pulse", key: "D", scale: "minor", sections: [{ name: "a", from: 0, energy: 0.6 }], hits: [{ bar: 2, sfx: "riser" }], cues: "cues.json" }));
-    await run(process.execPath, [join(__dirname, "../src/modules/ezmotion/vendor/bin/score-synth.mjs"), join(dir, "score.json"), dir], { timeout: 60_000 });
+    await run(process.execPath, [join(__dirname, "../src/modules/ezmotion/vendor/bin/score-synth.mjs"), join(dir, "score.json"), dir], { timeout: 60_000, env: { ...process.env, SCORE_ALLOW_MUSIC: "1" } });
     for (const name of ["music.wav", "sfx.wav"]) {
       const wav = await readFile(join(dir, name));
       let peak = 0;
@@ -78,4 +78,16 @@ describe("score-synth with cues", () => {
     const map = JSON.parse(await readFile(join(dir, "tempo-map.json"), "utf8"));
     expect(JSON.stringify(map)).toContain("scene 2 in");
   }, 60_000);
+});
+
+describe("score-synth taste guards", () => {
+  it("leaves out tonal blips and the synthesized bed, keeps whooshes and impacts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "synth-guard-"));
+    await writeFile(join(dir, "score.json"), JSON.stringify({ bpm: 100, duration: 8, seed: 3, style: "pulse", hits: [{ t: 0.5, sfx: "click" }, { t: 1, sfx: "whoosh" }, { t: 3, sfx: "pop" }, { t: 4, sfx: "impact" }, { t: 6, sfx: "chime" }] }));
+    const r = await run(process.execPath, [join(__dirname, "../src/modules/ezmotion/vendor/bin/score-synth.mjs"), join(dir, "score.json"), dir], { timeout: 60_000 });
+    const out = JSON.parse(String(r.stdout).trim().split("\n").pop() ?? "{}");
+    expect(out.files).toEqual(expect.arrayContaining(["sfx.wav"]));
+    expect(out.files).not.toContain("music.wav");
+    expect(out.hits).toBe(2);
+  });
 });

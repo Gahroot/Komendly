@@ -1,5 +1,6 @@
 // The parts of "read a website into brand info" shared by the extract job (an ad run's first step) and the brand_refresh job
 // ("Update from my website"). Moved out of extract/index.ts as-is so both do exactly the same reading; extract's behaviour is unchanged.
+import { settleBrandColors } from "./brand-colors";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -222,6 +223,12 @@ export async function assembleExtraction(
     if (vivid && !colors.some((c) => c.hex.toLowerCase() === vivid.toLowerCase())) colors.unshift({ hex: vivid.toLowerCase(), role: "accent" });
     logoAccent = vivid?.toLowerCase() ?? null;
   }
+
+  // Keep what the brand owns (logo, buttons, headlines) and drop the page's own greys, taupes and near-duplicates.
+  const measuredBy = new Map(crawl.colors.map((c) => [c.hex.toLowerCase(), { weight: c.weight, where: c.where }] as const));
+  const logoSourced = colors.map((c) => (logoAccent && c.hex.toLowerCase() === logoAccent ? { ...c, source: "logo" } : c));
+  const settled = settleBrandColors(logoSourced, measuredBy);
+  if (settled.length >= 1) colors.splice(0, colors.length, ...settled.map((c) => ({ hex: c.hex, role: c.role })));
 
   const landingPage = crawl.pages.some((p) => p.url === llm.landingPage) ? llm.landingPage : crawl.finalUrl;
   const extraction: Extraction = ExtractionSchema.parse({

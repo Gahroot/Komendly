@@ -65,6 +65,14 @@ const SFX_NAMES = [
 // piece). What remains is air and weight: whooshes, risers, swells, impacts, sub-drops, thuds, breaths, paper, shimmer.
 // Effects are also thinned: two short sounds never sit closer than 1.4 s (the stronger one stays), so a video gets a few
 // meaningful hits on its big transitions and its hero moment, not a sound on every animation.
+// Synthesized music beds sound like arcade bells ("ring ding dingle") next to a real track: off unless SCORE_ALLOW_MUSIC=1.
+// Real tracks come from `node kit/bin/music.mjs search|use`; this synth keeps doing what it is good at: sound effects.
+let warnedMusic = false;
+function allowSynthMusic() {
+  if (process.env.SCORE_ALLOW_MUSIC === "1") return true;
+  if (!warnedMusic) { warnedMusic = true; console.error('score-synth: no synthesized music bed (it sounds like arcade bells). Use a real library track: `node kit/bin/music.mjs search <mood and business words> --seconds <length>` then `use <id> <folder>`. This run writes sound effects only.'); }
+  return false;
+}
 const BLIPS = new Set(["click", "tick", "tap", "press", "knock", "snap", "pop", "plip", "chime", "glitch", "typing", "sting"]);
 const MIN_GAP = 1.4;
 function softenHits(timed, strength, isLong) {
@@ -197,7 +205,7 @@ function validate(raw) {
     key: String(raw.key ?? "A"),
     scale: raw.scale === "major" ? "major" : "minor",
     chords: Array.isArray(raw.chords) && raw.chords.length ? raw.chords.map(String) : null,
-    music: raw.music !== false,
+    music: raw.music !== false && allowSynthMusic(),
   };
 }
 

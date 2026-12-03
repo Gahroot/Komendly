@@ -7,6 +7,7 @@
 export const CLEAN_SCENES = "Ensure all scene changes are clean.";
 
 export const LOOK_RULES = [
+  "- Their photos and footage keep their real colours: never greyscale, desaturate, sepia or duotone them (a colourful brand shown in grey is the worst failure). The accent is the brand's most vivid colour (a yellow stays yellow); a muddy grey or taupe from their website is not a design colour: use a deep near-black or off-white ground instead.",
   "- Colour: build the video from the brand's real palette, its tints and shades, and neutrals (white, black, greys, off-whites). Colour that is really in their photos or footage is fine. Don't add foreign accent hues the brand doesn't use (e.g. a violet or navy accent for a teal brand) for text, buttons, rules, glows, light, gradients or the grade. With no palette on file, choose one restrained accent and keep it.",
   "- Layering: bold motion graphics over and around photos are welcome (shapes and lines sweeping, masks, cards, type woven with the subject, words tucked behind a head, a light leak over everything). The one hard limit: decoration must never hide a face or the main subject of a photo or video when it settles, or make words harder to read. Passing across during a move is fine; parking on a face is not.",
   "- Text: designed text is solid and high-contrast (white, near-black or a brand colour that clearly reads on its background, with a scrim over busy photos). Never washed-out grey or see-through text over photos; a fade is only the moment of entering or leaving.",

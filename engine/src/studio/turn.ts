@@ -24,6 +24,8 @@ import { errMsg, log } from "../log";
 import { agentUsage } from "../modules/ezmotion/agent";
 import { SPECIALISTS, pipelineMode, playbookNote, specialistPrompt } from "./specialists";
 import { isPromoStarterTurn, promoBrief, promoStarterMode } from "./promo";
+import { promptColors } from "../render/composed/prompt";
+import { settleBrandColors } from "../jobs/extract/brand-colors";
 // @ts-expect-error plain .mjs helper shared with the agent child process
 import { flashSafe } from "../modules/ezmotion/agent/pixel-qa.mjs";
 import { isRenderOverload, renderWithRetries } from "./render-retry";
@@ -297,7 +299,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     const paid = isPaidStudioWorkspace(ws);
     const brand = bp ? {
       name: bp.name, url: bp.url,
-      colors: (Array.isArray(bp.colors) ? bp.colors : []).flatMap((c) => (c && typeof c === "object" && typeof (c as { hex?: unknown }).hex === "string" ? [{ hex: (c as { hex: string }).hex, role: (c as { role?: string }).role }] : [])).slice(0, 6),
+      // The site's raw palette often holds a muddy grey or taupe (maxteriors' #514F46) next to the real brand colour: lead with the
+      // vivid colours and give the video a deep near-black ground instead of the mud (same cleanup the ad packs use).
+      colors: promptColors({ colors: settleBrandColors((Array.isArray(bp.colors) ? bp.colors : []).flatMap((c) => (c && typeof c === "object" && typeof (c as { hex?: unknown }).hex === "string" ? [{ hex: (c as { hex: string }).hex, role: (c as { role?: string }).role ?? "", ...((c as { source?: string }).source ? { source: (c as { source: string }).source } : {}) }] : []))), fonts: [], brandName: bp.name ?? "" } as unknown as Parameters<typeof promptColors>[0]).map((c) => ({ hex: c.hex, role: c.role || undefined })),
       fonts: (Array.isArray(bp.fonts) ? bp.fonts : []).flatMap((f) => (f && typeof f === "object" && typeof (f as { family?: unknown }).family === "string" ? [{ family: (f as { family: string }).family, role: (f as { role?: string }).role }] : [])).slice(0, 3),
       logoFile,
       photos,
