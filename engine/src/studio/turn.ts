@@ -41,6 +41,19 @@ import { ensureBrandWorld } from "./brand-world";
 import { fixCompositionScripts } from "./script-urls";
 
 /** The user says this video is for someone else (a client, a friend), so their own brand must stay out. */
+
+/** Run a kit script with this Node (no shell), 60 s cap. */
+function runNode(args: string[], cwd: string, signal?: AbortSignal): Promise<{ code: number; stderr: string }> {
+  return new Promise((res) => {
+    const p = spawn(process.execPath, args, { cwd, stdio: ["ignore", "ignore", "pipe"], signal });
+    let err = "";
+    const t = setTimeout(() => p.kill("SIGKILL"), 60_000);
+    p.stderr?.on("data", (d) => { err = (err + String(d)).slice(-2000); });
+    p.on("error", (e) => { clearTimeout(t); res({ code: -1, stderr: String(e) }); });
+    p.on("close", (code) => { clearTimeout(t); res({ code: code ?? -1, stderr: err }); });
+  });
+}
+
 export function isForSomeoneElse(text: string): boolean {
   return /\b(for (a|my) client|client'?s (business|brand)|not (for )?my (own )?(business|brand)|don'?t use my (logo|brand|photos|website))/i.test(text);
 }
@@ -53,7 +66,7 @@ export function sameSite(a: string | null | undefined, b: string | null | undefi
 }
 import { compositionSheet, compositionStyles, editReworkPrompt, exemplarFor, fixConceptPalette, loadExemplar, needsReworkWithQa, type QaNotes, reworkPrompt, tasteCheck, withPaletteNote, writeConcept } from "./creative";
 import { candidateNotes, type FrameQa, frameQaSafe, mergeQa, motionSummary, qaRework } from "./frame-qa";
-import { bigEvents, compositionCues, soundFinding } from "./sound-qa";
+import { autoSound, bigEvents, compositionCues, soundFinding } from "./sound-qa";
 import { studioBrandPick } from "./brand-pick";
 import { offPalette, paletteNote, videoPalette } from "./palette";
 import { guardRoute } from "../jobs/extract/crawl";
@@ -721,6 +734,14 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       const out = join(workDir, "engine-render.mp4");
       const prog = progressThrottle(ev.write, label, Date.now);
       prog.emit({ pct: 0, stage: "start" }, true);
+      // Sound design pass: a composition with no effects track gets its own listed moments scored with the recorded library.
+      try {
+        const planned = (await frameQaSafe(comp, { projectDir: project, signal: turnAbort.signal, timeoutMs: 30_000, cuesOnly: true }))?.cues ?? [];
+        const snd = await autoSound(comp, project, planned, (args, cwd) => runNode(args, cwd, turnAbort.signal));
+        if (snd.added || snd.cues) log("info", "studio auto sound", { sessionId, comp: relative(project, comp), ...snd });
+      } catch (e) {
+        log("warn", "studio auto sound failed", { sessionId, error: String(e).slice(0, 200) });
+      }
       const fixedLanes = await repairAudioAutomation(comp).catch(() => 0);
       if (fixedLanes) log("warn", "studio render: repaired audio volume lanes", { sessionId, fixed: fixedLanes });
       const fixedUrls = await fixCompositionScripts(comp).catch(() => 0);

@@ -53,3 +53,55 @@ export async function compositionCues(compDir: string, projectDir?: string): Pro
   const hasSfxTrack = /<audio\b[^>]*\bsrc\s*=\s*["'][^"']*(sfx|fx|effects)[^"']*\.(wav|mp3|m4a|ogg)["']/i.test(html);
   return { cues: [...new Set(cues.map((t) => Math.round(t * 100) / 100))].sort((a, b) => a - b), hasSfxTrack };
 }
+
+// ---------- automatic sound pass ----------
+// The owner's bar: a pro edit is sound-designed. When a composition reaches the render with no effects track but lists its own
+// sound moments (window.__cues: the promo carrier's whips, slams, risers and logo landing), score them with the recorded library
+// (kit/bin/score-synth.mjs + kit/sfx) and add the track. The agent's own sound design always wins: any effects track = skip.
+// STUDIO_AUTO_SFX=0 turns it off.
+
+/** Pure: thin a cue list to what pros mark (one sound per rapid series, at most ~9 per 10 s, the heaviest kinds first). */
+export function thinCues(cues: { t: number; sfx: string; name?: string }[], duration: number): { t: number; sfx: string; name?: string }[] {
+  const weight: Record<string, number> = { "sub-drop": 5, impact: 4, riser: 4, swell: 3, whoosh: 2, glitch: 2, scratch: 2, "whoosh-short": 1 };
+  const sorted = [...cues].filter((c) => c.t >= 0 && c.t < duration).sort((a, b) => a.t - b.t);
+  const out: typeof sorted = [];
+  for (const c of sorted) {
+    const near = out.find((o) => Math.abs(o.t - c.t) < (c.sfx === "whoosh-short" || o.sfx === "whoosh-short" ? 0.9 : 0.25));
+    if (!near) out.push(c);
+    else if ((weight[c.sfx] ?? 1) > (weight[near.sfx] ?? 1)) out[out.indexOf(near)] = c;
+  }
+  const cap = Math.max(3, Math.round((duration / 10) * 9));
+  if (out.length <= cap) return out;
+  return [...out].sort((a, b) => (weight[b.sfx] ?? 1) - (weight[a.sfx] ?? 1) || a.t - b.t).slice(0, cap).sort((a, b) => a.t - b.t);
+}
+
+/** Pure: the composition's HTML with an effects <audio> added inside its root (after the music when there is one). */
+export function withSfxTrack(html: string, src: string, duration: number): string {
+  const el = `<audio id="sfx" src="${src}" data-start="0" data-duration="${duration}" data-automation='{"version":1,"lanes":[{"target":"volume","points":[{"t":0,"v":0.85}]}]}'></audio>`;
+  const music = /<audio\b[^>]*\bid\s*=\s*["']music["'][^>]*>\s*<\/audio>/i.exec(html);
+  if (music) return html.slice(0, music.index + music[0].length) + `\n  ${el}` + html.slice(music.index + music[0].length);
+  const root = /<div\b[^>]*\bdata-composition-id\s*=[^>]*>/i.exec(html);
+  if (!root) return html;
+  return html.slice(0, root.index + root[0].length) + `\n  ${el}` + html.slice(root.index + root[0].length);
+}
+
+export async function autoSound(compDir: string, projectDir: string, planned: { t: number; sfx: string; name?: string }[], run: (args: string[], cwd: string) => Promise<{ code: number; stderr: string }>): Promise<{ added: boolean; cues: number; reason?: string }> {
+  if (process.env.STUDIO_AUTO_SFX === "0") return { added: false, cues: 0, reason: "off" };
+  const html = await readFile(join(compDir, "index.html"), "utf8").catch(() => "");
+  if (!html) return { added: false, cues: 0, reason: "no composition" };
+  const { hasSfxTrack } = await compositionCues(compDir);
+  if (hasSfxTrack) return { added: false, cues: 0, reason: "has its own sound design" };
+  const duration = Number(/data-duration="([\d.]+)"/.exec(html)?.[1] ?? 0);
+  if (!(duration > 0)) return { added: false, cues: 0, reason: "no duration" };
+  const cues = thinCues(planned, duration);
+  if (cues.length < 3) return { added: false, cues: cues.length, reason: "too few cues" };
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const dir = join(compDir, "audio");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "auto-cues.json"), JSON.stringify({ version: 1, cues }));
+  await writeFile(join(dir, "auto-score.json"), JSON.stringify({ bpm: 100, duration, seed: Math.round(duration * 7), music: false, cues: "auto-cues.json", room: "room" }));
+  const r = await run([join(projectDir, "kit", "bin", "score-synth.mjs"), join(dir, "auto-score.json"), dir], compDir);
+  if (r.code !== 0) return { added: false, cues: cues.length, reason: `score-synth failed: ${r.stderr.slice(-200)}` };
+  await writeFile(join(compDir, "index.html"), withSfxTrack(html, "audio/sfx.wav", duration));
+  return { added: true, cues: cues.length };
+}

@@ -258,6 +258,18 @@ export function mergeQa(list: { label: string; qa: FrameQa }[], maxCandidates = 
   return { findings, candidates };
 }
 
+
+/** The sound moments a composition lists itself (window.__cues or a #CUES JSON block), read from the loaded page. */
+async function readCues(page: import("playwright").Page): Promise<PlannedCue[]> {
+  return page.evaluate(() => {
+      const w = window as unknown as { __cues?: unknown };
+      let list: unknown = w.__cues;
+      if (!list) { try { list = JSON.parse(document.getElementById("CUES")?.textContent || "null"); } catch { list = null; } }
+      const arr = Array.isArray(list) ? list : (list as { cues?: unknown } | null)?.cues;
+      return Array.isArray(arr) ? arr.slice(0, 200).flatMap((c) => (c && typeof c.t === "number" ? [{ t: Math.round(c.t * 100) / 100, sfx: String(c.sfx ?? c.kind ?? "whoosh"), ...(c.name ? { name: String(c.name).slice(0, 60) } : {}) }] : [])) : [];
+    }).catch(() => [] as PlannedCue[]);
+}
+
 /** Frame QA that never throws and gives up after `timeoutMs` (null = skipped). */
 export async function frameQaSafe(compDir: string, opts: Parameters<typeof frameQa>[1] = {}): Promise<FrameQa | null> {
   const ms = opts.timeoutMs ?? 120_000;
@@ -531,7 +543,7 @@ const PAGE_JS = String.raw`(() => {
 })();`;
 
 /** Frame QA of a composition folder (index.html). Null when it can't be measured (no browser, no runtime, broken page). */
-export async function frameQa(compDir: string, opts: { projectDir?: string; signal?: AbortSignal; timeoutMs?: number; step?: number; maxCandidates?: number } = {}): Promise<FrameQa | null> {
+export async function frameQa(compDir: string, opts: { projectDir?: string; signal?: AbortSignal; timeoutMs?: number; step?: number; maxCandidates?: number; /** only load it and read its cue list */ cuesOnly?: boolean } = {}): Promise<FrameQa | null> {
   const t0 = Date.now();
   const html = await readFile(join(compDir, "index.html"), "utf8").catch(() => null);
   const runtimeFile = hyperframesRuntime();
@@ -575,6 +587,7 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
     await page.goto(`${ORIGIN}/`, { waitUntil: "load", timeout: 45_000 });
     await page.waitForFunction(() => (window as unknown as { __playerReady?: boolean }).__playerReady === true, null, { timeout: 15_000 });
     await page.evaluate(() => document.fonts?.ready);
+    if (opts.cuesOnly) return { width, height, duration, samples: 0, boundaries: [], findings: [], candidates: [], motion: null, cues: await readCues(page), ms: Date.now() - t0 };
     const seek = (t: number) => page.evaluate((s) => (window as unknown as { __player: { renderSeek(t: number): void } }).__player.renderSeek(s), t);
     const collect = async (t: number, dense: boolean): Promise<QaSample> => {
       await seek(t);
@@ -595,13 +608,7 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
     }
     const motion = frames.length === dense.length ? motionStats(frames, duration) : null;
     // Sound moments the composition lists itself (window.__cues or a #CUES JSON block), for the sound check.
-    const cues = await page.evaluate(() => {
-      const w = window as unknown as { __cues?: unknown };
-      let list: unknown = w.__cues;
-      if (!list) { try { list = JSON.parse(document.getElementById("CUES")?.textContent || "null"); } catch { list = null; } }
-      const arr = Array.isArray(list) ? list : (list as { cues?: unknown } | null)?.cues;
-      return Array.isArray(arr) ? arr.slice(0, 200).flatMap((c) => (c && typeof c.t === "number" ? [{ t: Math.round(c.t * 100) / 100, sfx: String(c.sfx ?? c.kind ?? "whoosh"), ...(c.name ? { name: String(c.name).slice(0, 60) } : {}) }] : [])) : [];
-    }).catch(() => [] as PlannedCue[]);
+    const cues = await readCues(page);
     // Scene changes: find each one's first frame (1/60 s), measure it and the frame before.
     const extra: QaSample[] = [];
     const found: QaFinding[] = [];

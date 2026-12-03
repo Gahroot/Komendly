@@ -107,7 +107,7 @@
       "headline": "From first visit to _[install.]_", "items": ["Free in-home consultation", "Precise measurements", "Professional installation"] },
     { "type": "map", "dur": 2.1, "in": "wipe", "headline": "Serving _[Metro Detroit]_",
       "places": ["Birmingham", "Royal Oak", "Troy", "Novi", "Rochester", "Grosse Pointe"] },
-    { "type": "end", "dur": 2.5, "in": "iris", "photo": { "src": "assets/a2.jpg", "focus": "50% 50%" },
+    { "type": "end", "dur": 2.5, "in": "iris", "theme": "light", "photo": { "src": "assets/a2.jpg", "focus": "50% 50%" },
       "headline": ["Book your _[free]_", "in-home consult"], "button": "Call 248.971.7434", "sub": "perrdaht.com · [5.0 ★] from 27 reviews" }
   ]
 }
@@ -459,8 +459,10 @@ const B = {
   },
 
   end(sc, s, T, d) {
-    sc.classList.add("light");
-    rays(sc, T, d, { cx: W / 2, cy: 250, color: "color-mix(in srgb, var(--paper-2) 85%, transparent)", n: 18, turn: 60 });
+    // theme follows their site: "dark" for brands that live on black/ink (most trades at night, premium), "light" otherwise
+    const dark = s.theme === "dark";
+    sc.classList.add(dark ? "ink" : "light");
+    rays(sc, T, d, { cx: W / 2, cy: 250, color: dark ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "color-mix(in srgb, var(--paper-2) 85%, transparent)", n: 18, turn: 60 });
     const logo = el("img", { class: "abs", src: D.brand.logo, alt: "", style: px({ left: W / 2 - 200, top: 130, width: 400, height: 182, objectFit: "contain" }) }, sc);
     tl.fromTo(logo, { opacity: 0, y: -90, scale: 1.35 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "power4.in" }, T + 0.1);
     shake(sc, T + 0.4, { amp: 8, dur: 0.26, n: 5, rot: 0.4 });
