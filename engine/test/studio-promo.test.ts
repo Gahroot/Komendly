@@ -21,5 +21,6 @@ describe("photo-led promo carrier", () => {
     const b = promoBrief();
     expect(b).toContain("kit/starters/service-promo.html");
     expect(b).toContain("never invent");
+    expect(b).toContain("Do NOT ask the user anything");
   });
 });
