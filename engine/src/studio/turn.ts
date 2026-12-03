@@ -582,7 +582,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       tm.phase("taste");
       // Director loop: review -> rework, up to STUDIO_TASTE_ROUNDS times for a new video (revisions: once), keeping
       // whichever version the director scored best. STUDIO_TASTE_BAR is the score that ends the loop (default 7).
-      const rounds = editReview ? 1 : Math.max(1, Math.min(4, Number(process.env.STUDIO_TASTE_ROUNDS) || 1));
+      const rounds = editReview ? 1 : Math.max(1, Math.min(4, Number(process.env.STUDIO_TASTE_ROUNDS) || 2));
       const bar = Number(process.env.STUDIO_TASTE_BAR) || 7;
       let best: { score: number; html: string } | null = null;
       // Shrink guard (testimonial turns): the agent once rewrote ./deliverables.json to fewer videos than were asked

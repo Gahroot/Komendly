@@ -3,9 +3,10 @@ import { isPromoStarterTurn, promoBrief, promoStarterMode } from "../src/studio/
 
 const none = { uploads: 0, remix: false, launch: false };
 describe("photo-led promo carrier", () => {
-  it("is off unless asked", () => {
-    expect(promoStarterMode({})).toBe(false);
+  it("is on unless switched off", () => {
+    expect(promoStarterMode({})).toBe(true);
     expect(promoStarterMode({ STUDIO_PROMO: "starter" })).toBe(true);
+    expect(promoStarterMode({ STUDIO_PROMO: "off" })).toBe(false);
   });
   it("takes a promo for a photo-rich business, not software, clips, remixes or launches", () => {
     expect(isPromoStarterTurn("Make a 15-second vertical promo for perrdaht.com, a window treatment company.", { ...none, photos: 8 })).toBe(true);

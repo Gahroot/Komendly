@@ -9,8 +9,9 @@ const PROMO_WORDS = /\b(promo|promotional|ad|ads|advert|advertisement|commercial
 const NOT_PHOTO_LED = /\b(app|apps|software|saas|platform|dashboard|api|plugin|extension|shopify|e-?commerce|online store|product launch|launch video|download|sign ?up|waitlist)\b/i;
 
 export function promoStarterMode(env: Record<string, string | undefined> = process.env): boolean {
+  // On by default (benchmark, 3 Dec 2026: the single agent on the carrier beat the concept-led agent and both crew set-ups on every promo judged).
   const v = (env.STUDIO_PROMO ?? "").toLowerCase();
-  return v === "starter" || v === "1" || v === "on";
+  return !(v === "off" || v === "0" || v === "concept");
 }
 
 /** Pure: is this turn a photo-led business promo (their real photos are the material, no clip or reference ad attached)? */
