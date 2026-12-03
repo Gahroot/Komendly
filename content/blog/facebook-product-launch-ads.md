@@ -16,8 +16,9 @@ image:
   alt: "Illustration of facebook product launch ads shown as cards with a covered lamp, an open parcel, and a lit lamp."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook product launch ads"
 secondary_keywords:
   - "new product launch facebook ads"
