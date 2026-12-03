@@ -13,38 +13,38 @@ import "@/components/studio/studio.css";
 import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 
-// Cold-traffic landing page for people who sell online (stores, coaches, course creators, creators): the always-on Meta
+// Cold-traffic landing page for online stores (market pick 3 Dec 2026: stores, ideally ones already running ads): the always-on Meta
 // campaign from Dec 2026 points here. Same free pack, form and no-card terms as /free-ads; only the words change.
 // Static on purpose (publicly cacheable); first touch is stored by the middleware. Phone first, one field, plain words.
 export const metadata: Metadata = {
-  title: `Free ads for your online store, course or coaching`,
-  description: `Paste your store or sales page. Get ${FREE_TRIAL_ADS} ready-to-run Facebook and Instagram ads free. No card.`,
+  title: `Free ads for your online store`,
+  description: `Paste your store link. Get ${FREE_TRIAL_ADS} ready-to-run Facebook and Instagram ads free. No card.`,
   alternates: { canonical: "/free-ads/online" },
-  openGraph: { title: "Free ads for your online store, course or coaching", description: `${FREE_TRIAL_ADS} ready-to-run ads from your store or sales page. Free, no card.`, url: "/free-ads/online" },
+  openGraph: { title: "Free ads for your online store", description: `${FREE_TRIAL_ADS} ready-to-run ads from your store. Free, no card.`, url: "/free-ads/online" },
 };
 
 const ONLINE_HERO = {
-  badge: "For online stores, coaches and creators",
-  headline: `Fresh ads for what you sell online. See ${FREE_TRIAL_ADS} free.`,
-  sub: "Paste your store, sales page or website. Ozzy makes ready-to-post Facebook and Instagram ads with your logo, colors and words. Like them? He can make fresh ones every week for you to post.",
+  badge: "For online stores",
+  headline: `Fresh ads for your online store. See ${FREE_TRIAL_ADS} free.`,
+  sub: "Paste your store link. Ozzy makes ready-to-post Facebook and Instagram ads with your logo, colors and words. Like them? He can make fresh ones every week for you to post.",
 };
 
 const STACK = [
-  { what: `${FREE_TRIAL_ADS} ready-to-post ads, free`, worth: "Made from your own store or sales page" },
+  { what: `${FREE_TRIAL_ADS} ready-to-post ads, free`, worth: "Made from your own store" },
   { what: "The words for every ad", worth: "Headlines and text written from what you sell" },
   { what: "Your logo and colors", worth: "Every ad looks like your brand, not a template" },
   { what: "The rest of the pack, with an animated video ad", worth: `Unlock it once for $${UNLOCK_PACK.priceCents / 100}, if you want it` },
 ];
 
 const STEPS = [
-  { n: "1", t: "Paste your link", d: "Your store, your sales page or your website. Only the address." },
+  { n: "1", t: "Paste your link", d: "Your store or your website. Only the address." },
   { n: "2", t: "Check what we found", d: "We pull what you sell and who it's for from your page. Fix anything you like." },
   { n: "3", t: "Download your ads", d: "Your ads show up one by one as they're made. We email you when they're all ready." },
 ];
 
 const FAQ = [
   { q: "Is it free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You pay only if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
-  { q: "Does it work for a Shopify store, a course or coaching?", a: "Yes. Paste the page where people buy from you. If we can't read it, you can describe what you sell in a few words instead." },
+  { q: "Does it work for a Shopify store?", a: "Yes. Paste the page where people buy from you. If we can't read it, you can describe what you sell in a few words instead." },
   { q: "Do I need to be good with computers?", a: "No. If you can paste a link, you can do this. We do the design and the writing." },
   { q: "Where can I run the ads?", a: "Facebook, Instagram, or anywhere you post. They're yours to use." },
   { q: "What if I upgrade and don't like it?", a: "Paid plans come with a 30-day money-back guarantee on your first payment. Ask and we refund it." },

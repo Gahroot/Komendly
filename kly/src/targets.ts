@@ -155,6 +155,12 @@ export const ONLINE_SOURCES: readonly string[] = ["adlib", "codex_search"];
  * sends with no positive reply). Growth-system leads (OutboundLead.system) are not affected.
  */
 export const ACTIVE_AUDIENCES: readonly Audience[] = ["online"];
+/**
+ * Market pick (founder: "switch to the best market", 3 Dec 2026, Hormozi's pain / money / easy-to-find / growing test):
+ * online STORES only, ideally ones already paying for Facebook/Instagram ads (Ad Library advertisers). Coaches, course
+ * creators, authors and creators stay defined so their existing leads still parse, but are not discovered or sent to.
+ */
+export const ACTIVE_ONLINE_NICHES: readonly string[] = ["online stores"];
 
 const BY_NICHE = new Map([...NICHES, ...PARTNER_NICHES, ...ONLINE_NICHES].map((n) => [n.niche, n]));
 
@@ -169,5 +175,7 @@ export function audienceOf(niche: string): Audience {
 
 /** Niches whose leads Kly sends to and discovers now (ACTIVE_AUDIENCES). */
 export function activeNiches(): string[] {
-  return [...NICHES, ...PARTNER_NICHES, ...ONLINE_NICHES].filter((n) => ACTIVE_AUDIENCES.includes(n.audience)).map((n) => n.niche);
+  return [...NICHES, ...PARTNER_NICHES, ...ONLINE_NICHES]
+    .filter((n) => ACTIVE_AUDIENCES.includes(n.audience) && (n.audience !== "online" || ACTIVE_ONLINE_NICHES.includes(n.niche)))
+    .map((n) => n.niche);
 }

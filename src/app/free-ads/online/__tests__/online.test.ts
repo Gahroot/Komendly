@@ -7,7 +7,8 @@ import { PROOF } from "@/lib/ads/proof";
 describe("/free-ads/online", () => {
   const src = readFileSync(join(__dirname, "..", "page.tsx"), "utf8");
   it("speaks to online sellers, not local businesses", () => {
-    expect(src).toContain("For online stores, coaches and creators");
+    expect(src).toContain('badge: "For online stores"');
+    expect(src).not.toMatch(/coaching|course creators/i);
     expect(src).not.toMatch(/local business|quote request|your town/i);
   });
   it("keeps the honesty rules", () => {

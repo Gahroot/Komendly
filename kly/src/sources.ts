@@ -326,6 +326,7 @@ export function onlineSearchPrompt(niche: string, known: readonly string[], runI
   return [
     `Use web search. Find up to 20 small, independent US-based ${niche} (focus on ${t[runIndex % t.length]}) that sell from their OWN website.`,
     "Each must have its own domain (not Amazon/Etsy/eBay/AliExpress/Temu, not a myshopify.com, Linktree, Stan, Kajabi, Teachable, Gumroad or Patreon page, not a directory or listicle).",
+    niche === "online stores" ? "Prefer stores that already advertise on Facebook or Instagram (they run ads, post product ads, or link their Instagram shop)." : "",
     "Exclude big national brands, retail chains, public companies, agencies, MLM, adult, gambling and crypto.",
     known.length ? `Skip these domains, already known: ${known.slice(0, 60).join(", ")}.` : "",
     'Answer with JSON only: {"businesses":[{"name":"...","website":"https://...","phone":null}]}.',

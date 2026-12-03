@@ -86,12 +86,13 @@ describe("adlibSegment (warm leads first)", () => {
   const { adlibSegment } = await_import();
   function await_import() { return { adlibSegment: async (...a: Parameters<typeof import("../src/loop").adlibSegment>) => (await import("../src/loop")).adlibSegment(...a) }; }
   const arms = [
-    { id: "a1", dimension: "segment", status: "active", content: { niche: "coaches", cities: ["Online, US"] } },
+    { id: "a1", dimension: "segment", status: "active", content: { niche: "online stores", cities: ["Online, US"] } },
     { id: "a2", dimension: "segment", status: "active", content: { niche: "authors", cities: ["Online, US"] } },
     { id: "a3", dimension: "segment", status: "active", content: { niche: "med spas", cities: ["X, TX"] } },
   ];
   const places = [
-    { niche: "coaches", city: "Online", state: "US" }, { niche: "coaches", city: "Online", state: "US" }, { niche: "authors", city: "Online", state: "US" },
+    // Since the 3 Dec market pick only online stores are active: the bigger coach backlog is held, authors too.
+    { niche: "online stores", city: "Online", state: "US" }, { niche: "coaches", city: "Online", state: "US" }, { niche: "coaches", city: "Online", state: "US" }, { niche: "coaches", city: "Online", state: "US" }, { niche: "authors", city: "Online", state: "US" },
     // Local niches are held since the Dec 3 online-sellers switch: a bigger local backlog is never picked.
     { niche: "med spas", city: "Austin", state: "TX" }, { niche: "med spas", city: "Dallas", state: "TX" }, { niche: "med spas", city: "Austin", state: "TX" }, { niche: "med spas", city: "Austin", state: "TX" }, { niche: "no arm niche", city: "Reno", state: "NV" }, { niche: "no arm niche", city: "Reno", state: "NV" }, { niche: "no arm niche", city: "Reno", state: "NV" }, { niche: "no arm niche", city: "Reno", state: "NV" },
   ];

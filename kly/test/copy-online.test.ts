@@ -55,7 +55,9 @@ describe("online-seller copy arms", () => {
 describe("online audience", () => {
   it("online niches are online, not city-bound, and the only active ones", () => {
     for (const n of ONLINE_NICHES) expect(audienceOf(n.niche)).toBe("online");
-    expect(activeNiches().sort()).toEqual(ONLINE_NICHES.map((n) => n.niche).sort());
+    // Market pick 3 Dec 2026: online stores only; the other online niches stay defined but inactive.
+    expect(activeNiches()).toEqual(["online stores"]);
+    expect(ONLINE_NICHES.map((n) => n.niche)).toContain("coaches");
     const segs = seedArms().filter((a) => a.dimension === "segment" && (a.content as { audience?: string }).audience === "online");
     expect(segs).toHaveLength(ONLINE_NICHES.length);
     for (const s of segs) expect((s.content as { cities: string[] }).cities).toEqual([ONLINE_CITY]);
@@ -81,7 +83,7 @@ describe("online leads go out first, local leads use the capacity left", () => {
     timezone: "America/New_York", repliedAt: null, clickedAt: null, lastSentAt: null, voiceStatus: null, ...extra,
   });
   const local = [lead("l1", "roofers"), lead("l2", "dentists"), lead("lf", "plumbers", { status: "sent", step: 1, mailboxId: "m1", lastSentAt: new Date("2026-11-01T15:00:00Z") })];
-  const online = [lead("o1", "online stores"), lead("o2", "coaches")];
+  const online = [lead("o1", "online stores"), lead("o2", "online stores")];
   const db = () => fakeDb({ outboundLead: { findMany: (a) => ((a as { where: { niche?: unknown } }).where.niche ? online : [...local, ...online]) } }).db;
   it("fills mailboxes with online leads before local ones, keeping a local follow-up in its own mailbox", async () => {
     const plan = await assignLeads(db(), ["m1", "m2", "m3"], now, 4, 2);
@@ -109,5 +111,15 @@ describe("governor window", () => {
     expect(await copyLiveSince(fakeDb({ klyArm: { findMany: () => arms } }).db)).toEqual(new Date("2026-12-03T15:00:00Z"));
     expect(await copyLiveSince(fakeDb({ klyArm: { findMany: () => arms.slice(0, 2) } }).db)).toEqual(new Date("2026-11-29T00:00:00Z"));
     expect(seedArms().some((a) => a.key === "n29-facebook-q")).toBe(true);
+  });
+});
+
+describe("market pick (3 Dec 2026): online stores only", () => {
+  it("coaches, course creators, authors and creators are not active; stores get the ad-runner hint", async () => {
+    const { activeNiches } = await import("../src/targets");
+    const { onlineSearchPrompt } = await import("../src/sources");
+    for (const n of ["coaches", "course creators", "authors", "creators"]) expect(activeNiches()).not.toContain(n);
+    expect(onlineSearchPrompt("online stores", [], 0)).toMatch(/advertise on Facebook or Instagram/);
+    expect(onlineSearchPrompt("coaches", [], 0)).not.toMatch(/advertise on Facebook/);
   });
 });
