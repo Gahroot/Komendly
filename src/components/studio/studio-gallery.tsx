@@ -15,7 +15,7 @@ export function StudioGallery() {
       </div>
       <div className="mt-12"><StudioWorkshop /></div>
       <h3 className="font-display mt-20 text-2xl font-medium tracking-[-0.01em] sm:text-3xl">More real output</h3>
-      <p className="mt-2 text-sm text-muted-foreground">Made from real websites. Every ad targets a different stage of buyer awareness</p>
+      <p className="mt-2 text-sm text-muted-foreground">Sample ads Ozzy made for demo online stores. Every ad targets a different stage of buyer awareness</p>
       <div className="mt-8 grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 md:gap-x-7">
         {AD_SAMPLES.map((s) => (
           <figure key={s.src} className="group">

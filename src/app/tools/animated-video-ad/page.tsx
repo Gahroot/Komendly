@@ -10,7 +10,7 @@ import { toolCtaHref } from "@/lib/growth/free-tools-links";
 import { freeToolsEnabled } from "@/lib/growth/free-tools-server";
 import { absoluteUrl } from "@/lib/site";
 import { breadcrumbJsonLd, faqJsonLd, freeToolJsonLd, graph } from "@/lib/seo/jsonld";
-import { STUDIO_EXAMPLES, studioExamplePoster, studioExampleSrc } from "@/lib/studio/examples";
+import { studioExampleById, studioExamplePoster, studioExampleSrc } from "@/lib/studio/examples";
 import { STUDIO_MAX_SECONDS, STUDIO_PRICE } from "@/lib/studio/contracts";
 import { sampleTrade, STUDIO_TOOL_SLUG } from "@/lib/studio/tool";
 import { AnimatedAdTool } from "./tool-form";
@@ -25,7 +25,7 @@ const DESCRIPTION = "Free animated video ad maker. Type one sentence and your we
 
 export const metadata: Metadata = { title: TITLE, description: DESCRIPTION, alternates: { canonical: PATH }, openGraph: { title: TITLE, description: DESCRIPTION, url: PATH } };
 
-const DEMOS = ["roofer", "dentist", "landscaper"].map((id) => STUDIO_EXAMPLES.find((e) => e.id === id)).filter((e) => e !== undefined);
+const DEMOS = ["roofer", "dentist", "landscaper"].map((id) => studioExampleById(id)).filter((e) => e !== undefined);
 
 const STEPS = [
   { title: "Website", body: "Ozzy reads your site for your name, offer and photos." },

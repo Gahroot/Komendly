@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Loader2 } from "lucide-react";
-import { STUDIO_EXAMPLES, studioExamplePoster, studioExampleSrc } from "@/lib/studio/examples";
+import { studioExampleById, studioExamplePoster, studioExampleSrc } from "@/lib/studio/examples";
 import { sampleTrade, STUDIO_TOOL_MESSAGES, studioToolHref, type StudioToolErrorCode } from "@/lib/studio/tool";
 
 type State =
@@ -43,7 +43,7 @@ export function AnimatedAdTool({ on, freeAdsHref }: { on: boolean; freeAdsHref: 
 
   if (!on) return <p className="rounded-2xl border border-border p-6 text-center text-muted-foreground">{STUDIO_TOOL_MESSAGES.off}</p>;
 
-  const samples = state.kind === "ready" ? state.samples.map((id) => STUDIO_EXAMPLES.find((e) => e.id === id)).filter((e) => e !== undefined) : [];
+  const samples = state.kind === "ready" ? state.samples.map((id) => studioExampleById(id)).filter((e) => e !== undefined) : [];
 
   return (
     <div className="w-full text-left">

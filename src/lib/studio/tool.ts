@@ -2,7 +2,7 @@
 // Studio needs an account, so the page shows 2 real sample videos for the trade, then sign-up opens the Studio with
 // the sentence and website prefilled (the existing studioFreeVideos allowance pays for it). Pure TS + zod, client-safe.
 import { z } from "zod";
-import { STUDIO_EXAMPLES, type StudioExample } from "./examples";
+import { studioExampleById, type StudioExample } from "./examples";
 
 export const STUDIO_TOOL_SLUG = "animated-video-ad";
 /** StudioSession.starterId for sessions opened from the tool page (the daily cap counts these). */
@@ -76,7 +76,7 @@ export function pickToolSamples(sentence: string, site: string | null): StudioEx
   const text = `${sentence} ${site ? site.replace(/^https?:\/\//, "").replace(/[./-]+/g, " ") : ""}`;
   const first = TRADES.find(([, re]) => re.test(text))?.[0] ?? "plumber";
   const ids = [first, NEIGHBOUR[first] ?? "dessert"];
-  return ids.map((id) => STUDIO_EXAMPLES.find((e) => e.id === id)).filter((e): e is StudioExample => Boolean(e));
+  return ids.map((id) => studioExampleById(id)).filter((e): e is StudioExample => Boolean(e));
 }
 
 /** "Roofer: “My roof’s leaking”" -> "Roofer" (the trade part of a sample label). */
