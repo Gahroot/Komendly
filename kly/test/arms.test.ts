@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkArmContent, judgeArms, leadReward, MIN_SAMPLES, pickArm, posteriorMean, seedArms, seededRng, type ArmStats } from "../src/arms";
+import { checkArmContent, isPinnedSegment, judgeArms, pinnedReopens, leadReward, MIN_SAMPLES, pickArm, posteriorMean, seedArms, seededRng, type ArmStats } from "../src/arms";
 
 const arm = (id: string, o: Partial<ArmStats> = {}): ArmStats => ({ id, dimension: "subject", key: id, status: "active", sends: 0, clicks: 0, positiveReplies: 0, signups: 0, paid: 0, revenueCents: 0, ...o });
 
@@ -59,5 +59,18 @@ describe("champion / retire", () => {
 describe("seeds", () => {
   it("every seed arm passes validation", () => {
     for (const a of seedArms()) expect(checkArmContent(a.dimension, a.content), `${a.dimension}/${a.key}`).toBeNull();
+  });
+});
+
+describe("the market is pinned (founder's pick)", () => {
+  const seg = (id: string, niche: string, status = "retired") => ({ id, dimension: "segment", status, content: { niche, cities: ["Online, US"], audience: "online" } });
+  it("never lets the stats retire the active market's segment arm", () => {
+    expect(isPinnedSegment(seg("s", "online stores"))).toBe(true);
+    expect(isPinnedSegment(seg("s", "coaches"))).toBe(false);
+    expect(isPinnedSegment(seg("s", "roofers"))).toBe(false);
+    expect(isPinnedSegment({ dimension: "body", content: { niche: "online stores" } })).toBe(false);
+  });
+  it("reopens a retired active-market segment arm, leaves the others alone", () => {
+    expect(pinnedReopens([seg("a", "online stores"), seg("b", "coaches"), seg("c", "online stores", "active"), { id: "d", dimension: "body", status: "retired", content: { niche: "online stores" } }])).toEqual(["a"]);
   });
 });

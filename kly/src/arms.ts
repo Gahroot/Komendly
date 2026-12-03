@@ -6,7 +6,7 @@ import { checkVariant, EMAIL_FORMATS, GIFT_TIMINGS, NOLAN_COPY, NOLAN_SIGNOFF, S
 import type { Db } from "./db";
 import { partnerSeedArms, syncPartnerArms } from "./partner-segments";
 import { decide } from "./settings";
-import { METROS, NICHES, ONLINE_CITY, ONLINE_NICHES, type Audience } from "./targets";
+import { activeNiches, METROS, NICHES, ONLINE_CITY, ONLINE_NICHES, type Audience } from "./targets";
 
 export const DIMENSIONS = ["subject", "body", "opener_style", "followup", "format", "ad_angle", "segment", "gift_timing"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
@@ -234,6 +234,22 @@ export function rewriteRetirements(arms: ReadonlyArray<{ id: string; dimension: 
     .map((a) => a.id);
 }
 
+/**
+ * The market is the founder's pick (targets.ts ACTIVE_AUDIENCES / ACTIVE_ONLINE_NICHES), not the bandit's: a segment arm
+ * for an active niche is never retired by the stats, and one that was gets reopened. Without its arm discovery stops
+ * (3 Dec 2026: "online stores" was retired after 135 sends with 0 signups everywhere, and store discovery went silent).
+ */
+export function isPinnedSegment(a: { dimension: string; content: unknown }): boolean {
+  if (a.dimension !== "segment") return false;
+  const n = (a.content as { niche?: unknown } | null)?.niche;
+  return typeof n === "string" && activeNiches().includes(n);
+}
+
+/** Retired segment arms of the active market that must be live again. */
+export function pinnedReopens(arms: ReadonlyArray<{ id: string; dimension: string; status: string; content: unknown }>): string[] {
+  return arms.filter((a) => a.status === "retired" && isPinnedSegment(a) && !checkArmContent(a.dimension, a.content)).map((a) => a.id);
+}
+
 export async function ensureSeeds(db: Db): Promise<number> {
   const existing = await db.klyArm.findMany({ select: { id: true, dimension: true, key: true, status: true, content: true, origin: true, createdAt: true } });
   const have = new Set(existing.map((a) => `${a.dimension}:${a.key}`));
@@ -257,6 +273,12 @@ export async function ensureSeeds(db: Db): Promise<number> {
     await db.klyArm.updateMany({ where: { id: { in: rewrite } }, data: { status: "retired", retiredAt: new Date() } });
     await decide(db, "arm_retire", `Retired ${rewrite.length} old copy variants for the founder rewrite (Ozzy Ad Department pitch).`, { ids: rewrite });
     for (const a of existing) if (rewrite.includes(a.id)) a.status = "retired";
+  }
+  const reopen = pinnedReopens(existing);
+  if (reopen.length) {
+    await db.klyArm.updateMany({ where: { id: { in: reopen } }, data: { status: "active", retiredAt: null } });
+    await decide(db, "arm_new", `Reopened ${reopen.length} segment variants of the active market (the founder picks the market, not the stats).`, { ids: reopen });
+    for (const a of existing) if (reopen.includes(a.id)) a.status = "active";
   }
   const stale = existing.filter((a) => a.status !== "retired" && checkArmContent(a.dimension, a.content));
   if (stale.length) {
@@ -329,6 +351,7 @@ export async function promoteAndRetire(db: Db, now: Date): Promise<void> {
   for (const dim of DIMENSIONS) {
     const arms = await db.klyArm.findMany({ where: { dimension: dim }, orderBy: { id: "asc" } });
     const v = judgeArms(arms);
+    v.retire = v.retire.filter((id) => !isPinnedSegment(arms.find((x) => x.id === id) ?? { dimension: "", content: null }));
     for (const id of v.retire) {
       const a = arms.find((x) => x.id === id);
       await db.klyArm.update({ where: { id }, data: { status: "retired", retiredAt: now } });
