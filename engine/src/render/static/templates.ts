@@ -4,7 +4,7 @@ import type { Ratio } from "../../../../src/lib/ads/contracts";
 import { RATIO_PIXELS } from "../../../../src/lib/ads/contracts";
 import { NEUTRAL_DARK, NEUTRAL_LIGHT, mix, pickTextColor, type Palette } from "./color";
 import type { FontPlan } from "./fonts";
-import { logoHeight, logoReadsOn, type LogoInfo } from "./logo";
+import { logoHeight, logoLegibility, logoReadsOn, type LogoInfo } from "./logo";
 import { placeAttr, type ImageMeta, type PlaceHint } from "./imagery";
 import { imageBody, imageCss, isImageTemplate } from "./templates-image";
 import { plateBody, plateCss } from "./templates-plate";
@@ -98,9 +98,31 @@ export function B(text: string | null, max = 44, extra = "", key = "body"): stri
   return text ? `<p class="b ${extra}" data-key="${key}" ${fitAttrs("body", max, BODY_MIN_PX)}>${noOrphan(esc(text))}</p>` : "";
 }
 
+/**
+ * A logo over a photo sits straight on the picture: no box, no outline. A soft, feathered shade of the logo's best-contrast
+ * tone fades in behind it (and a matching drop shadow under the mark), so it reads on any photo and still looks printed on it.
+ */
+export function haloTone(info: LogoInfo | null): "dark" | "light" {
+  if (!info) return "dark";
+  return logoLegibility(info, NEUTRAL_LIGHT) >= logoLegibility(info, NEUTRAL_DARK) ? "light" : "dark";
+}
+
+export function haloLogo(inner: string, tone: "dark" | "light", lockup = false): string {
+  const rgb = tone === "dark" ? "10,11,14" : "255,255,255";
+  return `<div class="logo halo${lockup ? " lockup" : ""}" data-key="logo" data-halo="${tone}" style="--halo:${rgb}">${inner}</div>`;
+}
+
 export function logo(ctx: TemplateCtx, onBg: string, requested = 76, forceChip = false): string {
   if (ctx.hideLogo) return "";
   const size = ctx.logoUri ? logoHeight(requested, ctx.logoInfo?.aspect) : requested;
+  // Over a photo (forceChip): the mark itself, straight on the picture with a soft shade behind it. Never a box.
+  if (forceChip && !ctx.logoInfo?.opaque) {
+    if (!ctx.logoUri) return haloLogo(`<span class="wordmark" style="color:#FFFFFF;font-size:${Math.round(size * 0.72)}px">${esc(ctx.brandName)}</span>`, "dark");
+    if (ctx.logoInfo?.tiny && ctx.brandName.replace(/[^\p{L}]/gu, "").length >= 4) {
+      return haloLogo(`<img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${Math.round(requested * 0.8)}px;border-radius:10px"/><span class="wordmark" style="color:#FFFFFF;font-size:${Math.round(requested * 0.52)}px">${esc(ctx.brandName)}</span>`, "dark", true);
+    }
+    return haloLogo(`<img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${size}px"/>`, haloTone(ctx.logoInfo));
+  }
   // Very short names (e.g. "3:17") are usually what the mark itself shows: don't repeat them.
   if (ctx.logoUri && ctx.logoInfo?.tiny && ctx.brandName.replace(/[^\p{L}]/gu, "").length >= 4) {
     // Tiny square favicon: readable tile + the site's brand name in the brand font (no invented wordmark).
@@ -464,6 +486,9 @@ html,body{width:${width}px;height:${height}px;overflow:hidden;background:${p.bg}
 .logo{display:flex;align-items:center;justify-content:center;flex:none;align-self:flex-start;width:max-content;max-width:100%}
 .logo img{display:block;max-width:420px;object-fit:contain}
 .logo.chip{padding:10px 16px;border-radius:10px}
+.logo.halo{position:relative;isolation:isolate;padding:6px 4px}
+.logo.halo img{filter:drop-shadow(0 0 4px rgba(var(--halo),.9)) drop-shadow(0 0 12px rgba(var(--halo),.6)) drop-shadow(0 2px 24px rgba(var(--halo),.35))}
+.logo.halo .wordmark{text-shadow:0 2px 14px rgba(var(--halo),.6)}
 .logo.lockup{gap:20px}
 .fav{display:inline-flex;padding:8px;border-radius:12px;flex:none}
 .fav img{image-rendering:auto}

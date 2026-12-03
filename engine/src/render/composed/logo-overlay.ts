@@ -1,6 +1,6 @@
 // Places the real logo crisply (min ~14% of frame width) in a corner that touches no ad text.
 // Text boxes come from the vision read-back; the pixel check also rejects busy corners.
-// A solid brand-colour chip (no outline) is added only when the logo would lack contrast.
+// When the logo would lack contrast it gets a soft, feathered shade of its best-contrast tone and a matching shadow: never a box.
 import sharp, { type OverlayOptions } from "sharp";
 import { crispLogo, shortBrandName, wordmark } from "./logo-source";
 
@@ -101,11 +101,27 @@ export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { t
       // Chip only when contrast needs it (low luminance difference, textured ground, or touching text).
       const chip = forceChip || legibleShare(logoLums, calm.lum) < 0.85 || calm.std > 35 || !calm.free;
       const layers: OverlayOptions[] = [];
+      let mark = logo;
       if (chip) {
-        const fill = chipForLogo(logoLums, opts.brandHexes ?? []);
-        layers.push({ input: Buffer.from(`<svg width="${r.width}" height="${r.height}" xmlns="http://www.w3.org/2000/svg"><rect width="${r.width}" height="${r.height}" rx="${Math.round(cp * 1.2)}" fill="${fill}" stroke="none"/></svg>`), left: r.left, top: r.top });
+        // Tone: whichever of near-white / near-black keeps most of the logo's pixels legible (mixed logos: the majority wins).
+        const dark = legibleShare(logoLums, 14) >= legibleShare(logoLums, 241);
+        const rgb = dark ? "10,11,14" : "255,255,255";
+        const strength = forceChip ? 0.78 : 0.66;
+        // A feathered edge shade (like a photo's own vignette) across the full width behind the corner: no visible shape.
+        const top = calm.c[0] === "t";
+        const gh = Math.min(H, Math.round(pad + r.height + H * 0.1));
+        const gl = `<linearGradient id="g" x1="0" y1="${top ? 0 : 1}" x2="0" y2="${top ? 1 : 0}"><stop offset="0" stop-color="rgb(${rgb})" stop-opacity="${strength}"/><stop offset="0.45" stop-color="rgb(${rgb})" stop-opacity="${(strength * 0.55).toFixed(2)}"/><stop offset="1" stop-color="rgb(${rgb})" stop-opacity="0"/></linearGradient>`;
+        layers.push({ input: Buffer.from(`<svg width="${W}" height="${gh}" xmlns="http://www.w3.org/2000/svg"><defs>${gl}</defs><rect width="${W}" height="${gh}" fill="url(#g)"/></svg>`), left: 0, top: top ? 0 : H - gh });
+        // A soft shadow of the mark's own silhouette in the same tone.
+        const lm = await sharp(logo).metadata();
+        const pad2 = 20;
+        const sil = await sharp({ create: { width: (lm.width ?? 1) + pad2 * 2, height: (lm.height ?? 1) + pad2 * 2, channels: 4, background: dark ? "#0a0b0e" : "#ffffff" } })
+          .composite([{ input: await sharp(logo).extend({ top: pad2, bottom: pad2, left: pad2, right: pad2, background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer(), blend: "dest-in" }])
+          .blur(7).png().toBuffer();
+        if (r.left + cp - pad2 >= 0 && r.top + cp - pad2 >= 0 && r.left + cp + (lm.width ?? 0) + pad2 <= W && r.top + cp + (lm.height ?? 0) + pad2 <= H) layers.push({ input: sil, left: r.left + cp - pad2, top: r.top + cp - pad2 });
+        mark = logo;
       }
-      layers.push({ input: logo, left: r.left + cp, top: r.top + cp });
+      layers.push({ input: mark, left: r.left + cp, top: r.top + cp });
       const out = await sharp(ad).composite(layers).png().toBuffer();
       // Blank check: the placed mark must be visible (e.g. not a white logo on a white ground).
       if ((await regionStats(out, r)).std < 12 && !forceChip) continue;

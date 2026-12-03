@@ -5,7 +5,7 @@ import { RATIO_PIXELS } from "../../../../src/lib/ads/contracts";
 import { NEUTRAL_DARK, NEUTRAL_LIGHT, contrastRatio, mix, normalizeHex } from "./color";
 import { safeZone } from "./layout";
 import { logoHeight, logoLegibility } from "./logo";
-import { B, H, esc, shortBody, type TemplateCtx } from "./templates";
+import { B, H, esc, haloLogo, shortBody, type TemplateCtx } from "./templates";
 
 /** Body copy shown on a plate ad: up to this many chars (the composed path rendered up to 90). */
 export const PLATE_BODY_MAX = 120;
@@ -30,14 +30,15 @@ const LOGO_READS = 0.6;
  */
 export function plateLogo(ctx: TemplateCtx): string {
   if (ctx.hideLogo) return "";
+  // The mark sits straight on the photo with a soft shade behind it (haloLogo): never a box or an outline.
   if (!ctx.logoUri) {
-    return `<div class="logo chip" data-key="logo" style="background:${NEUTRAL_LIGHT}"><span class="wordmark" style="color:${NEUTRAL_DARK};font-size:42px">${esc(ctx.brandName)}</span></div>`;
+    return haloLogo(`<span class="wordmark" style="color:#FFFFFF;font-size:42px">${esc(ctx.brandName)}</span>`, "dark");
   }
   const info = ctx.logoInfo;
   const size = logoHeight(88, info?.aspect);
-  // Tiny square favicon: a tile plus the brand name (the name is what the mark alone cannot say).
+  // Tiny square favicon: the brand name beside it (the name is what the mark alone cannot say).
   if (info?.tiny && ctx.brandName.replace(/[^\p{L}]/gu, "").length >= 4) {
-    return `<div class="logo chip lockup" data-key="logo" style="background:${NEUTRAL_LIGHT}"><img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${Math.round(size * 0.78)}px;border-radius:8px"/><span class="wordmark" style="color:${NEUTRAL_DARK};font-size:40px">${esc(ctx.brandName)}</span></div>`;
+    return haloLogo(`<img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${Math.round(size * 0.78)}px;border-radius:10px"/><span class="wordmark" style="color:#FFFFFF;font-size:42px">${esc(ctx.brandName)}</span>`, "dark", true);
   }
   // A fully opaque mark carries its own background and reads on anything.
   if (info?.opaque) {
@@ -46,8 +47,7 @@ export function plateLogo(ctx: TemplateCtx): string {
   const onLight = info ? logoLegibility(info, NEUTRAL_LIGHT) : 1;
   const onDark = info ? logoLegibility(info, NEUTRAL_DARK) : 1;
   if (info && Math.max(onLight, onDark) < LOGO_READS) return "";
-  const chip = onLight >= onDark ? NEUTRAL_LIGHT : NEUTRAL_DARK;
-  return `<div class="logo chip" data-key="logo" data-chip="${chip}" style="background:${chip}"><img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${Math.round(size * 0.78)}px"/></div>`;
+  return haloLogo(`<img class="logo-img" src="${ctx.logoUri}" alt="" style="height:${size}px"/>`, onLight >= onDark ? "light" : "dark");
 }
 
 /** Largest headline size the plate template asks for (px at 1080 wide); the fit pass shrinks it to the room. */
@@ -121,8 +121,9 @@ export function plateCss(ctx: TemplateCtx): string {
 img.full.plate{position:absolute;inset:0;width:100%;height:100%}
 .tz{display:flex;flex-direction:column;gap:28px;min-height:0;overflow:hidden}
 .tz .bar{width:110px;height:12px}
-.logo.chip .wordmark{line-height:1}
+.logo.chip .wordmark,.logo.halo .wordmark{line-height:1}
 .logo.chip.lockup{gap:16px;padding:10px 20px 10px 12px}
+.logo.halo.lockup{gap:16px}
 .pcta{border-bottom:8px solid var(--u,currentColor);padding-bottom:14px;font-weight:800;letter-spacing:-0.015em}
 .measuring .pcta{border-bottom-color:transparent!important}
 `;
