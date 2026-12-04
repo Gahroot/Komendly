@@ -246,7 +246,8 @@ export function motionStats(frames: MotionFrame[], duration: number): MotionStat
 /** Pure: rework notes from the motion stats. Advisory by default; hard only when the video is clearly static (a
  * still stretch of MOTION.hardRun s or more, or a median change so low that most of it is a slideshow). */
 /** Photo-led promo bar (reference study: still-object edits 0.33-0.50, the promo carrier 0.18; a slideshow 0.02). */
-export const PROMO_MOTION = { medianLow: 0.12, medianHard: 0.08 };
+// The untouched carrier measures ~0.23; Sol tends to soften it (prod 4 Dec: 0.09 and 0.024 delivered). Below 0.11 is sent back.
+export const PROMO_MOTION = { medianLow: 0.16, medianHard: 0.11 };
 
 export function motionFindings(m: MotionStats | null, bar: { medianLow: number; medianHard: number } = MOTION): QaFinding[] {
   if (!m) return [];

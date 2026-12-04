@@ -133,8 +133,12 @@ export function reworkBudgetMs(leftMs: number, renders = 1): number {
   return b >= 4 * 60_000 ? b : 0;
 }
 
+/** Time kept back from a reviewed new video's build for the director review + one rework. */
+export const REVIEW_RESERVE_MS = 15 * 60_000;
+
 export function studioTurnTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  return Number(env.STUDIO_TURN_TIMEOUT_MS) || 25 * 60_000;
+  // Sol on high thinking builds in ~20 min (prod 4 Dec); the director review and one rework need ~10-15 more.
+  return Number(env.STUDIO_TURN_TIMEOUT_MS) || 40 * 60_000;
 }
 
 /** Ordered event writer: rows are inserted in emit order, one insert at a time. */
@@ -548,7 +552,10 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     tm.phase("agent");
     // The build gets the turn's time minus 5 minutes: when it runs long (e.g. still polishing after QA),
     // the composition it has so far is delivered instead of the whole turn timing out with nothing.
-    const buildBudget = Math.max(60_000, studioTurnTimeoutMs() - 5 * 60_000 - (Date.now() - started));
+    // A new video that the director reviews keeps 15 minutes for the review and one rework (prod 4 Dec: a 19.6-min build left no time,
+    // so a 4/10 "slideshow" went out unreviewed). Revisions keep 5.
+    const reviewReserve = !editTurn && (concept !== null || !!testimonial || promoStarter) ? REVIEW_RESERVE_MS : 5 * 60_000;
+    const buildBudget = Math.max(60_000, studioTurnTimeoutMs() - reviewReserve - (Date.now() - started));
     // Benchmark arms (off unless STUDIO_PIPELINE is set): "specialists" = a crew of focused agents, one after the other, each with a
     // fresh context on the same project; "playbook" = one agent given the same roles as an ordered playbook. See specialists.ts.
     const crewMode = !editTurn && !testimonial && !resume ? pipelineMode() : "single";
@@ -678,7 +685,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         // The director can't see motion in 10 stills: give it the measured motion of each checked composition.
         const motion = qaRuns.flatMap((r) => { const m = motionSummary(r.qa.motion ?? null); return m ? [qaRuns.length > 1 ? `[${r.label}] ${m}` : m] : []; }).join("\n") || null;
         if (qaRuns.length) log("info", "studio motion", { sessionId, round, comps: qaRuns.map((r) => ({ comp: r.label, median: r.qa.motion?.median ?? null, moving: r.qa.motion?.movingShare ?? null, still: r.qa.motion?.still ?? null })) });
-        const review = sheet ? await tasteCheck(ctx.provider, { sheet, concept, userText: convo.join("\n\n") || userMsg.content, ...(editReview ? { latest: userMsg.content } : {}), motion, design, exemplar, candidates: (qaAll?.candidates ?? []).map((c, i) => ({ jpeg: c.jpeg, note: candidateNotes(qaAll!.candidates)[i]! })) }, ctx.usage, turnAbort.signal) : null;
+        const review = sheet ? await tasteCheck(ctx.provider, { sheet, concept, userText: convo.join("\n\n") || userMsg.content, ...(editReview ? { latest: userMsg.content } : {}), motion, design, exemplar, candidates: (qaAll?.candidates ?? []).map((c, i) => ({ jpeg: c.jpeg, note: candidateNotes(qaAll!.candidates)[i]! })) }, ctx.usage, turnAbort.signal, (e) => log("warn", "studio director review failed", { sessionId, round, error: errMsg(e).slice(0, 300) })) : null;
         // Brand palette: foreign accent hues in the composition become one more note for the same rework round (new videos).
         const reviewed = withPaletteNote(review, !editReview && palette.length && compPath ? paletteNote(offPalette(await compositionStyles(compPath), palette), palette, "The video") : null);
         // Testimonial turns: every requested variant and ratio must be declared; a missing one is an unfinished request.

@@ -221,7 +221,7 @@ export function candidatePrompt(notes: string[]): string {
 export const EXEMPLAR_NOTE = "\n\nThe LAST image is an EXEMPLAR: the contact sheet of a finished video this studio ships at (frames in time order). It is the bar, not a template: compare the video's hierarchy, emphasis, motion and restraint with it, name specific fixes, and list what to take out in remove. Never ask to copy its words, colours or layout.";
 
 /** Sol looks at the finished frames once. Null on any failure (never blocks delivery). */
-export async function tasteCheck(provider: AIProvider, o: { sheet: { jpeg: Buffer; times: number[] }; concept: string | null; userText: string; latest?: string; motion?: string | null; design?: string | null; exemplar?: Buffer | null; candidates?: { jpeg: Buffer; note: string }[] }, usage: UsageMeter[], signal?: AbortSignal): Promise<Taste | null> {
+export async function tasteCheck(provider: AIProvider, o: { sheet: { jpeg: Buffer; times: number[] }; concept: string | null; userText: string; latest?: string; motion?: string | null; design?: string | null; exemplar?: Buffer | null; candidates?: { jpeg: Buffer; note: string }[] }, usage: UsageMeter[], signal?: AbortSignal, onError?: (e: unknown) => void): Promise<Taste | null> {
   const cands = o.candidates ?? [];
   // Revisions keep the user's look: no exemplar for them.
   const ex = !o.latest && o.exemplar ? o.exemplar : null;
@@ -231,5 +231,5 @@ export async function tasteCheck(provider: AIProvider, o: { sheet: { jpeg: Buffe
     images: [{ mediaType: "image/jpeg", base64: o.sheet.jpeg.toString("base64") }, ...cands.map((c) => ({ mediaType: "image/jpeg" as const, base64: c.jpeg.toString("base64") })), ...(ex ? [{ mediaType: "image/jpeg" as const, base64: ex.toString("base64") }] : [])],
     reasoning: "medium",
     ...(signal ? { signal } : {}),
-  }, usage).catch(() => null);
+  }, usage).catch((e: unknown) => { onError?.(e); return null; });
 }

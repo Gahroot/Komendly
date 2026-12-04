@@ -16,7 +16,8 @@ const ACTIVE = ["queued", "streaming"];
 export function studioTurnMaxAgeMs(autopilot: boolean, env: NodeJS.ProcessEnv = process.env): number {
   const own = Number(autopilot ? env.STUDIO_AUTOPILOT_MAX_AGE_MS : env.STUDIO_TURN_MAX_AGE_MS);
   if (own > 0) return own;
-  return autopilot ? 3 * 3600_000 : 60 * 60_000;
+  // Turns run up to 40 min and 2 at a time: a short queue of new videos can wait over an hour without anything being stuck.
+  return autopilot ? 3 * 3600_000 : 2 * 3600_000;
 }
 
 export type FailResult = "failed" | "delivered" | "skipped";

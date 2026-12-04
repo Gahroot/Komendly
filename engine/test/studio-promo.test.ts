@@ -66,7 +66,8 @@ describe("promo carrier staging", () => {
     const m = { step: 0.25, changes: [], median: 0.05, movingShare: 0.9, still: [] as [number, number][] };
     expect(motionFindings(m)).toEqual([]);
     expect(motionFindings(m, PROMO_MOTION)[0]?.level).toBe("hard");
-    expect(motionFindings({ ...m, median: 0.1 }, PROMO_MOTION)[0]?.level).toBe("advisory");
+    expect(motionFindings({ ...m, median: 0.09 }, PROMO_MOTION)[0]?.level).toBe("hard");
+    expect(motionFindings({ ...m, median: 0.13 }, PROMO_MOTION)[0]?.level).toBe("advisory");
     expect(motionFindings({ ...m, median: 0.18 }, PROMO_MOTION)).toEqual([]);
   });
 });

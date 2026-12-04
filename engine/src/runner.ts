@@ -126,7 +126,7 @@ export function isResourceExhaustion(e: unknown): boolean {
 export function jobTimeoutMs(type: string, env: NodeJS.ProcessEnv = process.env): number {
   const own = Number(env[`ENGINE_JOB_TIMEOUT_MS_${type.toUpperCase()}`]);
   if (own > 0) return own;
-  const defaults: Record<string, number> = { render_motion: 45 * 60_000, studio_turn: 40 * 60_000, studio_capture: 8 * 60_000, extract: 15 * 60_000 };
+  const defaults: Record<string, number> = { render_motion: 45 * 60_000, studio_turn: 50 * 60_000, studio_capture: 8 * 60_000, extract: 15 * 60_000 };
   return defaults[type] ?? 30 * 60_000;
 }
 
@@ -272,7 +272,8 @@ export class Runner {
       const free = this.d.config.concurrency - this.active.size;
       let claimed: ClaimedJob[] = [];
       if (free > 0) {
-        const caps = { render_motion: Math.max(1, this.d.config.maxMotion ?? 3) };
+        // Studio turns beyond the handler's concurrency would sit in its in-process queue with their job timer running: leave them in the DB queue.
+        const caps = { render_motion: Math.max(1, this.d.config.maxMotion ?? 3), studio_turn: Math.max(1, Number(process.env.STUDIO_MAX_CONCURRENT) || 3) };
         const activeList = [...this.activeTypes.values()];
         const level = await this.taskBudgetLevel();
         const types = claimableTypes(cappedTypes(this.providerOk ? [...AI_TYPES, ...NON_AI_TYPES] : NON_AI_TYPES, activeList, caps), level);
