@@ -187,6 +187,8 @@ const BACKSTAGE_SENTENCE = /\b(concepts?|concept'?s|concept\.md|(creative|art) d
 /** Drops technical and backstage sentences from a reply shown to the user; keeps paragraph breaks. */
 export function userFacingText(text: string): string {
   return text
+    // Links to the agent's own files ("[Watch the ad](renders/x.mp4)") go nowhere for the user: keep the words, drop the link.
+    .replace(/\[([^\]]+)\]\((?!https?:\/\/)[^)\s]+\)/g, "$1")
     .split(/\n/)
     .map((line) => {
       // A dot inside a word ("concept.md", "index.html", "$4.99") doesn't end a sentence.

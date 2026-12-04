@@ -15,3 +15,11 @@ describe("studio reply filter: no backstage talk", () => {
     expect(finalReply("I built the supplied concept.", { delivered: true, asked: false })).toBe("Here's your video.");
   });
 });
+
+describe("links to the agent's own files", () => {
+  it("keep the words, drop the link; real web links stay", async () => {
+    const { userFacingText } = await import("../src/studio/events");
+    expect(userFacingText("[Watch The Glam Room’s 30-second story ad](renders/the-glam-room-saturday-v2.mp4). It opens on a chandelier.")).toBe("Watch The Glam Room’s 30-second story ad. It opens on a chandelier.");
+    expect(userFacingText("Music by [Kevin MacLeod](https://incompetech.com).")).toBe("Music by [Kevin MacLeod](https://incompetech.com).");
+  });
+});
