@@ -37,6 +37,7 @@ import { pickStudioModel } from "./model-choice";
 import { installStudioKit } from "./kit-install";
 import { installBrandPhotos } from "./brand-photos";
 import { markPhotoWords } from "./photo-words";
+import { LEAN_BAR, leanExemplar, leanPromoBrief, leanStudioMd, leanTurnPrompt } from "./lean-brief";
 import { installSiteComponents } from "./site-components";
 import { compositionMusicCredits, ensureMusic, withMusicCredit } from "./music-fallback";
 import { ensureBrandWorld } from "./brand-world";
@@ -345,6 +346,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     } : null;
     await installStudioKit(project, brand, convo.join("\n")).catch((e) => log("warn", "studio kit install failed", { error: errMsg(e) }));
     // The recipe is picked from the whole conversation (the first message holds the brief), so "bigger text" keeps the job's recipe.
+    const lean = process.env.STUDIO_BRIEF === "lean";
+    const refs = process.env.STUDIO_REFS === "1";
     await writeFile(join(project, "studio.md"), studioBrief({ brand, uploads: briefUploads, paid, userText: convo.join("\n") || userMsg.content, missingBrandSite: brandPick.missingHost, contentSites: brandPick.contentHosts }));
     // Launch video: real recorded footage + the launch structure (./launch.md stays in the project for revisions).
     const launch = parsed.data.launch;
@@ -381,7 +384,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       // The request is complete as given: the generic "you may ask one question" rule would only make it stop and ask.
       const md = await readFile(join(project, "studio.md"), "utf8");
       await writeFile(join(project, "studio.md"), md.replace(/^- Questions: if the request is clear enough[^\n]*$/m, "- Questions: none this turn. The request is complete: decide everything yourself and build (a question card ends the turn with no video)."));
-      await appendFile(join(project, "studio.md"), promoBrief());
+      await appendFile(join(project, "studio.md"), lean ? leanPromoBrief() : promoBrief());
       // The carrier crops and punches into every photo: graphics with words in them stay out of it (when 4+ real photos remain).
       const realPhotos = photos.filter((p) => !p.words);
       const staged = await stagePromoCarrier(project, { name: bp?.name ?? "", logoFile, photos: realPhotos.length >= 4 ? realPhotos : photos }).catch(() => false);
@@ -412,7 +415,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     let concept: string | null = null;
     // The brand palette the concept and the finished composition are held to (empty: no brand, or the user named colours).
     const palette = videoPalette(brand?.colors.map((c) => c.hex) ?? [], convo.join("\n") || userMsg.content);
-    if (!editTurn && !testimonial && !promoStarter && process.env.STUDIO_CONCEPT !== "0") {
+    if (!editTurn && !testimonial && !promoStarter && !lean && process.env.STUDIO_CONCEPT !== "0") {
       tm.phase("concept");
       mapper.setPhase("thinking", "Planning the look");
       concept = await writeConcept(ctx.provider, { userText: convo.length > 1 ? convo.map((c, i) => (i === 0 ? c : `Then the user added: ${c}`)).join("\n\n") : userMsg.content, brand, uploads: briefUploads, launch: Boolean(parsed.data.launch), missingBrandSite: brandPick.missingHost, ...(world ? { world } : {}) }, ctx.usage, turnAbort.signal).catch((e) => { log("warn", "studio concept failed", { error: errMsg(e) }); return null; });
@@ -424,7 +427,11 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       if (concept) await writeFile(join(project, "concept.md"), `${concept}\n`);
     }
     const promptFile = join(root, "prompt.txt");
-    await writeFile(promptFile, turnPrompt({ userText: userMsg.content, firstTurn, attached, concept: Boolean(concept), extra: testimonial ? testimonialTurnNote(testimonial) : null, design: !editTurn }));
+    // Lean brief (STUDIO_BRIEF=lean): style standards out, references in (for a strong model).
+    if (lean) await writeFile(join(project, "studio.md"), leanStudioMd(await readFile(join(project, "studio.md"), "utf8")));
+    // The owner's reference edits as the bar (STUDIO_REFS=1): the full brief plus ./kit/references, and the director compares with them.
+    else if (refs && !editTurn) await appendFile(join(project, "studio.md"), `\n${LEAN_BAR.join("\n")}\n`);
+    await writeFile(promptFile, lean ? leanTurnPrompt({ userText: userMsg.content, firstTurn, attached, extra: testimonial ? testimonialTurnNote(testimonial) : null }) : turnPrompt({ userText: userMsg.content, firstTurn, attached, concept: Boolean(concept), extra: testimonial ? testimonialTurnNote(testimonial) : null, design: !editTurn }));
     if (attached.some((a) => a.reference)) mapper.setPhase("looking", "Studying the ad");
     else if (attached.some((a) => a.kind === "video")) mapper.setPhase("looking", "Watching your footage");
 
@@ -674,7 +681,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         // director review came back empty, so the round ran unreviewed).
         { const w = await waitForTaskRoom({ signal: turnAbort.signal, maxMs: 4 * 60_000 }); if (w.waitedMs > 1000) log("warn", "studio review waited for task room", { sessionId, round, ...w }); }
         const sheet = compPath && dur > 0 ? await compositionSheet(compPath, dur, turnAbort.signal).catch(() => null) : null;
-        const exemplar = editReview ? null : await loadExemplar(exemplarFor({ testimonial: Boolean(testimonial), width: Number(/data-width="(\d+)"/.exec(html)?.[1] ?? 0), height: Number(/data-height="(\d+)"/.exec(html)?.[1] ?? 0) }));
+        const exemplar = editReview ? null : await loadExemplar(((lean || refs) ? leanExemplar({ testimonial: Boolean(testimonial), promo: promoStarter }) : null) ?? exemplarFor({ testimonial: Boolean(testimonial), width: Number(/data-width="(\d+)"/.exec(html)?.[1] ?? 0), height: Number(/data-height="(\d+)"/.exec(html)?.[1] ?? 0) }));
         // Deterministic frame QA on every declared composition (or the one built): cut-off text, covered words, messy
         // scene changes, blown-up/badly cropped pictures. Skipped on the last review (nothing left to fix) and on any failure.
         const renders = Math.max(1, declaredNow.length);
