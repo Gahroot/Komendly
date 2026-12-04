@@ -50,6 +50,9 @@ describe("frame QA: pure rules", () => {
     expect(persists([1])).toBe(false);
     expect(persists([1, 1.03])).toBe(false);
     expect(persists([1, 1.25])).toBe(true);
+    // two blips at different moments (a word sliding past the edge in two wipes) are not one lasting defect
+    expect(persists([2.6, 2.63, 5.5])).toBe(false);
+    expect(persists([2.6, 2.63, 5.5, 5.75])).toBe(true);
   });
   const el = (id: number, r: [number, number, number, number], op = 1) => ({ id, k: "t" as const, sel: `#e${id}`, r, op });
   const s = (t: number, els: ReturnType<typeof el>[]): QaSample => ({ t, dense: true, els, texts: [], covers: [], media: [], decor: [] });

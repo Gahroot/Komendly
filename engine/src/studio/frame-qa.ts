@@ -47,10 +47,17 @@ const area = (r: Rect) => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
 const inter = (a: Rect, b: Rect): Rect => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
 const span = (ts: number[]) => (ts.length ? `${ts[0]}s${ts.length > 1 && ts[ts.length - 1] !== ts[0] ? `-${ts[ts.length - 1]}s` : ""}` : "");
 
-/** Seen long enough to be a real state, not a frame of an entrance: 2+ samples spanning 0.2 s+. */
+/** Seen long enough to be a real state, not a frame of an entrance: one unbroken run (samples <= RUN_GAP apart) of 2+ samples spanning 0.2 s+.
+ * Two split-second blips at different moments (a word sliding past the edge in two wipes) are not one lasting defect. */
+export const RUN_GAP = 0.3;
 export function persists(times: number[], min = 2, minSpan = 0.2): boolean {
   const u = [...new Set(times)].sort((a, b) => a - b);
-  return u.length >= min && (u[u.length - 1] ?? 0) - (u[0] ?? 0) >= minSpan - 1e-9;
+  let start = 0;
+  for (let i = 0; i < u.length; i++) {
+    if (i > 0 && u[i]! - u[i - 1]! > RUN_GAP + 1e-9) start = i;
+    if (i - start + 1 >= min && u[i]! - u[start]! >= minSpan - 1e-9) return true;
+  }
+  return false;
 }
 
 const mainIds = (s: QaSample) => new Set(s.els.filter((e) => e.op >= 0.5).map((e) => e.id));
