@@ -177,17 +177,17 @@ function hyperframesEntry(): string | null {
 }
 
 /** Contact sheet (10 frames, 5 per row) of a composition as a JPEG plus the seconds of each tile, or null. */
-export async function compositionSheet(compDir: string, durationSec: number, signal?: AbortSignal): Promise<{ jpeg: Buffer; times: number[] } | null> {
+export async function compositionSheet(compDir: string, durationSec: number, signal?: AbortSignal, onFail?: (why: string) => void): Promise<{ jpeg: Buffer; times: number[] } | null> {
   const entry = hyperframesEntry();
   const ff = await ffmpegPath();
-  if (!entry || !ff || !(durationSec > 0)) return null;
+  if (!entry || !ff || !(durationSec > 0)) { onFail?.(`setup entry=${!!entry} ffmpeg=${!!ff} duration=${durationSec}`); return null; }
   const times = Array.from({ length: 10 }, (_, i) => Math.round(((i + 0.5) / 10) * durationSec * 100) / 100);
   const out = await mkdtemp(join(tmpdir(), "ozzy-taste-"));
   try {
     const snap = await run(process.execPath, [entry, "snapshot", compDir, "-o", out, "--at", times.join(","), "--no-end", "--describe", "false"], { timeoutMs: 120_000, ...(signal ? { signal } : {}) });
-    if (snap.code !== 0) { process.env.STUDIO_DEBUG && console.error("snap", snap.stderr.slice(-400)); return null; }
+    if (snap.code !== 0) { onFail?.(`snapshot exit ${snap.code}: ${(snap.stderr || snap.stdout).slice(-300)}`); return null; }
     const files = (await readdir(out)).filter((f) => f.endsWith(".png")).sort().slice(0, 10);
-    if (files.length < 6) return null;
+    if (files.length < 6) { onFail?.(`only ${files.length} frames`); return null; }
     const args = ["-y", "-v", "error"];
     for (const f of files) args.push("-i", join(out, f));
     // No drawtext (not in every ffmpeg build): the review prompt lists the seconds of each tile instead.
@@ -196,7 +196,7 @@ export async function compositionSheet(compDir: string, durationSec: number, sig
     const layout = files.map((_, i) => `${(i % cols) === 0 ? "0" : Array.from({ length: i % cols }, (_, k) => `w${k}`).join("+")}_${Math.floor(i / cols) === 0 ? "0" : "h0"}`).join("|");
     const sheet = join(out, "sheet.jpg");
     const r = await run(ff, [...args, "-filter_complex", `${chains};${files.map((_, i) => `[v${i}]`).join("")}xstack=inputs=${files.length}:layout=${layout}:fill=black[o]`, "-map", "[o]", "-frames:v", "1", "-q:v", "4", sheet], { timeoutMs: 60_000 });
-    if (r.code !== 0) { process.env.STUDIO_DEBUG && console.error(r.stderr.slice(-600)); return null; }
+    if (r.code !== 0) { onFail?.(`xstack exit ${r.code}: ${r.stderr.slice(-300)}`); return null; }
     return { jpeg: await readFile(sheet), times: times.slice(0, files.length) };
   } finally {
     await rm(out, { recursive: true, force: true }).catch(() => undefined);

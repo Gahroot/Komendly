@@ -701,7 +701,11 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         // The sheet and the frame check each start Chrome: wait for task room first (prod 4 Dec: at 1000/1000 tasks both failed and the
         // director review came back empty, so the round ran unreviewed).
         { const w = await waitForTaskRoom({ signal: turnAbort.signal, maxMs: 4 * 60_000 }); if (w.waitedMs > 1000) log("warn", "studio review waited for task room", { sessionId, round, ...w }); }
-        const sheet = compPath && dur > 0 ? await compositionSheet(compPath, dur, turnAbort.signal).catch(() => null) : null;
+        if (!compPath || !(dur > 0)) log("warn", "studio review: no composition to review", { sessionId, round, compPath: compPath ? relative(project, compPath) : null, dur });
+        const sheetOnce = () => compositionSheet(compPath!, dur, turnAbort.signal, (why) => log("warn", "studio review sheet failed", { sessionId, round, why })).catch((e) => { log("warn", "studio review sheet failed", { sessionId, round, why: errMsg(e).slice(0, 300) }); return null; });
+        // One retry after waiting for room: under load the snapshot browser fails to start and the round went unreviewed.
+        let sheet = compPath && dur > 0 ? await sheetOnce() : null;
+        if (!sheet && compPath && dur > 0 && !turnAbort.signal.aborted) { await waitForTaskRoom({ signal: turnAbort.signal, maxMs: 2 * 60_000 }); sheet = await sheetOnce(); }
         const exemplar = editReview ? null : await loadExemplar(((lean || refs) ? leanExemplar({ testimonial: Boolean(testimonial), promo: promoStarter }) : null) ?? exemplarFor({ testimonial: Boolean(testimonial), width: Number(/data-width="(\d+)"/.exec(html)?.[1] ?? 0), height: Number(/data-height="(\d+)"/.exec(html)?.[1] ?? 0) }));
         // Deterministic frame QA on every declared composition (or the one built): cut-off text, covered words, messy
         // scene changes, blown-up/badly cropped pictures. Skipped on the last review (nothing left to fix) and on any failure.
