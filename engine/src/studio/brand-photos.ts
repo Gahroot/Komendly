@@ -2,7 +2,7 @@
 // into a project as ./brand/photos/ so videos show their real products, place and people.
 import { mkdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { type BrandAsset, type Box, loadImageMeta } from "../render/static/imagery";
+import { type BrandAsset, type Box, bakedText, imageTextStats, loadImageMeta } from "../render/static/imagery";
 import type { Storage } from "../storage/s3";
 
 export interface StoredAsset {
@@ -26,6 +26,8 @@ export interface BriefPhoto {
   /** Saliency focal point (0..1) as CSS object-position, e.g. "42% 31%". */
   objectPosition?: string;
   hasFace?: boolean;
+  /** A designed graphic with words in it (banner, flyer, ad): shown whole, never cropped or written over. */
+  words?: boolean;
 }
 
 /** One ./brand/photos/manifest.json row: what the agent needs to frame a photo without over-zooming or bad crops. */
@@ -42,6 +44,7 @@ export interface PhotoManifestEntry {
   /** Largest on-screen size before it looks soft (2x natural). */
   maxDisplay: { width: number; height: number };
   alt?: string;
+  words?: boolean;
 }
 
 export const MAX_BRAND_PHOTOS = 8;
@@ -113,6 +116,7 @@ export function photoFileName(a: StoredAsset, i: number): string {
 
 export function describePhoto(p: BriefPhoto): string {
   const frame = p.objectPosition ? `, aspect ${(p.width / p.height).toFixed(2)}, focus ${p.objectPosition}${p.hasFace ? ", has a face" : ""}` : "";
+  if (p.words) return `./brand/photos/${p.file} (GRAPHIC WITH WORDS IN IT, ${p.width}x${p.height}, aspect ${(p.width / p.height).toFixed(2)}: show it whole in a box of its own shape or leave it out; never crop, punch into or write over it${p.alt ? `; "${p.alt}"` : ""})`;
   return `./brand/photos/${p.file} (${p.kind}, ${p.width}x${p.height}${frame}${p.alt ? `, "${p.alt}"` : ""})`;
 }
 
@@ -155,16 +159,18 @@ export async function installBrandPhotos(o: {
         // Real size + saliency focal point (same analysis as Ad Pack imagery); falls back to the stored size, centred.
         const meta = await loadImageMeta({ key: a.key, sourceUrl: a.sourceUrl, kind: a.kind, width: a.width, height: a.height, hasFace: a.hasFace, path: join(dir, file), ...(a.faceBox ? { faceBox: a.faceBox } : {}) } as BrandAsset & { faceBox?: Box }).catch(() => null);
         const m = manifestEntry({ file, kind: a.kind, width: meta?.width ?? a.width, height: meta?.height ?? a.height, hasFace: a.hasFace, faceBox: a.faceBox ?? null, focal: meta?.focal ?? { x: 0.5, y: 0.5 }, ...(a.alt ? { alt: a.alt } : {}) });
-        manifest[i] = m;
-        return { file, kind: a.kind, width: m.width, height: m.height, objectPosition: m.objectPosition, hasFace: a.hasFace, ...(a.alt ? { alt: a.alt } : {}) };
+        const words = bakedText(await imageTextStats(join(dir, file)).catch(() => null));
+        manifest[i] = words ? { ...m, words: true } : m;
+        return { file, kind: a.kind, width: m.width, height: m.height, objectPosition: m.objectPosition, hasFace: a.hasFace, ...(a.alt ? { alt: a.alt } : {}), ...(words ? { words: true } : {}) };
       } catch (e) {
         o.onError?.(e instanceof Error ? e.message : String(e), a.key);
         return null;
       }
     }));
-    const rows = manifest.filter((m): m is PhotoManifestEntry => m !== undefined);
-    if (rows.length) await writeFile(join(dir, "manifest.json"), `${JSON.stringify({ note: "Fill the frame (cover crops are fine), object-position from objectPosition, keep faceBox and the subject in, avoid showing past maxDisplay (2x) on the hero moment, never leave empty bands around a photo.", photos: rows }, null, 2)}\n`);
-    return res.filter((p): p is BriefPhoto => p !== null);
+    // Real photos first, graphics with words in them last.
+    const rows = manifest.filter((m): m is PhotoManifestEntry => m !== undefined).sort((a, b) => Number(!!a.words) - Number(!!b.words));
+    if (rows.length) await writeFile(join(dir, "manifest.json"), `${JSON.stringify({ note: "Photos: fill the frame (cover crops and punch-ins are fine), object-position from objectPosition, keep faceBox and the subject in, never leave empty bands around a photo. Rows with words: true are graphics with words in them (banners, flyers, ads): show them whole in a box of their own aspect (object-fit: contain), never crop, punch into or put your own text over them, or leave them out.", photos: rows }, null, 2)}\n`);
+    return res.filter((p): p is BriefPhoto => p !== null).sort((a, b) => Number(!!a.words) - Number(!!b.words));
   } catch (e) {
     o.onError?.(e instanceof Error ? e.message : String(e), "");
     return [];

@@ -250,6 +250,11 @@ export function looksTexty(a: { width: number; height: number; sourceUrl: string
   const name = `${a.sourceUrl} ${a.key}`.toLowerCase();
   if (a.width / a.height >= 1.8) return true;
   if (/(^|[\/_.-])og([-_.]|image)|open-?graph|social|banner|share-?image|twitter-?card/.test(name)) return true;
+  return bakedText(s);
+}
+
+/** Pixel statistics of a designed graphic with words in it (flat background + crisp glyph edges), whatever its shape or name. */
+export function bakedText(s: TextStats | null): boolean {
   return !!s && s.strong >= 0.02 && s.flat >= 0.75;
 }
 

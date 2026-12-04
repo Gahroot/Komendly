@@ -2,7 +2,7 @@
 // (full-bleed hook with a letter-built hero word, photo tiles with a word swap, split counter, checklist card, map pin, iris
 // into the end card), not from a concept that frames small photos in panels. Like the testimonial path, no concept or brand
 // world is written for these turns: the brand's colours, fonts, photos and logo go into the carrier and the agent remixes it.
-import { DESIGN_STANDARD, MOTION_STANDARD, SOUND_STANDARD, TIMED_PLAN_RULE } from "./look-rules";
+import { DESIGN_STANDARD, MOTION_STANDARD, SOUND_STANDARD, TIMED_PLAN_RULE, WORDS_IN_PICTURES_RULE } from "./look-rules";
 
 const PROMO_WORDS = /\b(promo|promotional|ad|ads|advert|advertisement|commercial|video|reel|spot|teaser)\b/i;
 // Software, apps, shops and launches have their own recipes: the carrier is for businesses shown by their photos.
@@ -33,6 +33,7 @@ export function promoBrief(): string {
     "- Fill the DATA block and :root: their real name, services, offer and call to action; colours and fonts from ./brand (the brand's own palette only; --accent is its most vivid colour, --ink a deep near-black, never a muddy grey; their photos stay in full colour, never greyscale; keep the carrier's structure, not its sample colours). The end card's \"theme\" follows their website: \"dark\" when the site lives on black or a deep ink (most night-time trades, premium brands), \"light\" otherwise; its dur stays 2-2.5 s (a 4 s hold reads as dead air). Use only facts that are in their brand profile or website (a rating, review count, years or service areas only if real): drop the counter or map scene when you have no real numbers or places, never invent one. Remix freely: reorder, repeat or drop scenes, change each scene's \"in\" transition, add your own shapes, wipes and type moves, lift one builder into a design of your own. The bar is a professional motion designer's edit, not a template filled in.",
     "- Keep the carrier's camera at full strength: its push-ins (from ~1.75x), detail punch-ins (~1.8x, 2-3 tight crops), whips and speed ramps are the craft that makes still photos feel filmed. Never tone them down to keep a photo \"fully in frame\" or to hide softness: a big, moving, slightly soft photo beats a small static sharp one. Change WHERE they punch in (DATA photo \"details\" points on the subject), not how hard.",
     TIMED_PLAN_RULE + " The carrier's scene order and lengths give way to their plan.",
+    WORDS_IN_PICTURES_RULE,
     "- Look before you finish: contact sheet of the whole video next to kit/exemplars/promo-9x16.jpg; fix anything that is smaller, flatter or slower than the exemplar, any empty band, any text near an edge.",
     `Sound standard:\n${SOUND_STANDARD.join("\n")}`,
     `Motion standard:\n${MOTION_STANDARD.join("\n")}`,

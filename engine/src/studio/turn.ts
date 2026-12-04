@@ -36,6 +36,7 @@ import { Limiter } from "../providers/limiter";
 import { pickStudioModel } from "./model-choice";
 import { installStudioKit } from "./kit-install";
 import { installBrandPhotos } from "./brand-photos";
+import { markPhotoWords } from "./photo-words";
 import { installSiteComponents } from "./site-components";
 import { compositionMusicCredits, ensureMusic, withMusicCredit } from "./music-fallback";
 import { ensureBrandWorld } from "./brand-world";
@@ -310,7 +311,14 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     const site = bp?.url && process.env.STUDIO_SITE_COMPONENTS !== "0"
       ? await installSiteComponents({ storage, project, workspaceId: session.workspaceId, brandProfileId: bp.id, version: String(bp.updatedAt.getTime()), url: bp.url, browser: () => ctx.shared.renderBrowser(), guard: guardRoute, assertUrl: (u) => assertPublicUrl(u), log: (m, d) => log("warn", m, d) })
       : [];
-    const photos = bp ? await installBrandPhotos({ storage, project, assets: bp.assets, logoKey: bp.logoKey, onError: (error, key) => log("warn", "studio brand photo skipped", { key, error }) }) : [];
+    let photos = bp ? await installBrandPhotos({ storage, project, assets: bp.assets, logoKey: bp.logoKey, onError: (error, key) => log("warn", "studio brand photo skipped", { key, error }) }) : [];
+    // Graphics with words in them (ads, flyers, banners) are shown whole, never cropped or written over: mark them for the agent and the frame check.
+    if (photos.length && !editTurn && process.env.STUDIO_PHOTO_WORDS !== "0") {
+      const pw = await markPhotoWords({ provider: ctx.provider, project, photos, usage: ctx.usage, signal: ctx.signal });
+      photos = pw.photos;
+      const words = photos.filter((p) => p.words).map((p) => p.file);
+      if (words.length) log("info", "studio brand graphics with words", { sessionId, words });
+    }
     const paid = isPaidStudioWorkspace(ws);
     const brand = bp ? {
       name: bp.name, url: bp.url,
@@ -361,7 +369,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       const md = await readFile(join(project, "studio.md"), "utf8");
       await writeFile(join(project, "studio.md"), md.replace(/^- Questions: if the request is clear enough[^\n]*$/m, "- Questions: none this turn. The request is complete: decide everything yourself and build (a question card ends the turn with no video)."));
       await appendFile(join(project, "studio.md"), promoBrief());
-      const staged = await stagePromoCarrier(project, { name: bp?.name ?? "", logoFile, photos }).catch(() => false);
+      // The carrier crops and punches into every photo: graphics with words in them stay out of it (when 4+ real photos remain).
+      const realPhotos = photos.filter((p) => !p.words);
+      const staged = await stagePromoCarrier(project, { name: bp?.name ?? "", logoFile, photos: realPhotos.length >= 4 ? realPhotos : photos }).catch(() => false);
       log("info", "studio promo starter turn", { sessionId, photos: photos.length, staged });
     }
     if (testimonial) {
@@ -655,7 +665,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
           if (qa) {
             // Photo promos: deliberate punch-ins and big pushes crop and enlarge by design (pro edits live on them); crop/upscale
             // notes there only made the agent shrink every move (prod 3 Dec: 1.8x punch-ins cut to 1.12x, motion 0.18 -> 0.096).
-            if (promoStarter) qa.findings = qa.findings.filter((f) => f.kind !== "image-crop" && f.kind !== "image-upscale");
+            if (promoStarter) qa.findings = qa.findings.filter((f) => f.level === "hard" || (f.kind !== "image-crop" && f.kind !== "image-upscale"));
             // The director can't hear: flag big visual moments that have no sound effect (advisory).
             const cues = await compositionCues(dir, project).catch(() => null);
             const sf = cues ? soundFinding(bigEvents(qa), cues.cues, cues.hasSfxTrack, qa.cues ?? []) : null;

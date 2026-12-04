@@ -3,7 +3,7 @@ import { STUDIO_MAX_SECONDS } from "../../../src/lib/studio/contracts";
 import { WRITING_RULES } from "../../../src/lib/writing-style";
 import { brandExtraLines } from "./brand-extras";
 import { type BriefPhoto, describePhoto } from "./brand-photos";
-import { DESIGN_SHORT, DESIGN_STANDARD, LOOK_RULES, LOOK_RULES_SHORT, MOTION_SHORT, MOTION_STANDARD, MOVES_LINE, SOUND_STANDARD, TIMED_PLAN_RULE } from "./look-rules";
+import { DESIGN_SHORT, DESIGN_STANDARD, LOOK_RULES, LOOK_RULES_SHORT, MOTION_SHORT, MOTION_STANDARD, MOVES_LINE, SOUND_STANDARD, TIMED_PLAN_RULE, WORDS_IN_PICTURES_RULE } from "./look-rules";
 import { classifyRecipe, recipeBlock } from "./recipes";
 import { type SiteComponent, describeComponent } from "./site-components";
 
@@ -115,6 +115,7 @@ export const DESIGN_PASS = [
   "## Design pass (new videos, before you build)",
   "1. Write ./design.md, under 200 words: (a) the type scale: 3-4 tiers with px sizes for this frame and the font of each; (b) one line per beat: seconds, the exact words, the emphasised word and how it's set apart, the motion idea, the transition out; (c) what is on screen in each beat. Nothing else goes in the video. When ./concept.md exists its Build spec is the design: skip this file.",
   TIMED_PLAN_RULE,
+  WORDS_IN_PICTURES_RULE,
   "2. Build it. Save a playable version early.",
   "3. Look before you polish: make a contact sheet of the whole video and open it next to the matching exemplar in ./kit/exemplars (testimonial-9x16.jpg, testimonial-16x9.jpg, promo-9x16.jpg; README.md says which is which). Where is yours weaker in hierarchy, emphasis, motion or restraint? Fix that, then look again.",
   "4. Notes from the director and the frame check: fix each one with what's already on screen when you can (resize, retime, move, remove). Add a new element only when a note asks for one.",

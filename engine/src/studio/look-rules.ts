@@ -64,3 +64,6 @@ export const MOVES_LINE = "- ./kit/moves/moves.md (sheet: kit/moves/preview.jpg)
 
 /** A user who wrote a timed plan ("0-3s: hook ...; 3-8s: ...") has already directed the edit: follow it. */
 export const TIMED_PLAN_RULE = "- When the request gives a timed plan (\"0-3s: hook ...\", \"3-8s: ...\"), that plan is the edit: every beat lands at its time (within ~0.3 s) with their exact words and the visuals they named, in their order, and the video runs their total length. You still choose how each beat moves and looks (the carrier's and the kit's moves, transitions and sound), and you fill any gap they left; never drop or reorder one of their beats, and never swap their words for your own.";
+
+/** Pictures with words in them (banners, flyers, finished ads, page captures): the frame check fails a crop of their words or text laid over them. */
+export const WORDS_IN_PICTURES_RULE = "- A picture with words in it (a banner, flyer, finished ad or page capture; manifest rows with words: true) is shown whole: object-fit: contain in a box of its own aspect, no punch-in or tall strip that cuts its words, and none of your text on top of it (put your words beside it or on a clear panel). Real photos are the opposite: crop, punch in and write over them freely.";

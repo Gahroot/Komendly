@@ -18,7 +18,7 @@ let dir = "";
 const comp = async (name: string, body: string, script = "", css = "", duration = 3) => {
   const d = join(dir, name);
   await mkdir(d, { recursive: true });
-  for (const f of ["photo.jpg", "small.jpg", "wide.jpg", "cutout.png"]) await writeFile(join(d, f), images[f]!);
+  for (const f of ["photo.jpg", "small.jpg", "wide.jpg", "cutout.png", "flyer.png"]) await writeFile(join(d, f), images[f]!);
   await writeFile(join(d, "index.html"), `<!doctype html><html><head><meta charset="utf-8"><script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script><style>html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#123}#root{position:relative;width:1080px;height:1920px;overflow:hidden;font-family:Arial,sans-serif;color:#fff}.abs{position:absolute}h1{margin:0;font-size:150px;line-height:1}${css}</style></head><body><div id="root" data-composition-id="main" data-start="0" data-width="1080" data-height="1920" data-duration="${duration}">${body}</div><script>const tl=gsap.timeline({paused:true});tl.to({},{duration:${duration}},0);${script}window.__timelines=window.__timelines||{};window.__timelines.main=tl;</script></body></html>`);
   return d;
 };
@@ -39,6 +39,8 @@ beforeAll(async () => {
   // A wide picture whose subject sits at the far left.
   images["wide.jpg"] = await sharp({ create: { width: 1600, height: 400, channels: 3, background: "#555555" } }).composite([{ input: await sharp(subject).resize(260, 260).toBuffer(), left: 60, top: 70 }]).jpeg().toBuffer();
   // A cut-out (a round "head" on transparency), as for text tucked behind a subject.
+  // A flyer: white page with big words on it (a designed graphic, not a photo).
+  images["flyer.png"] = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#ffffff"/><text x="60" y="220" font-family="Arial" font-weight="700" font-size="150" fill="#0a1f44">The best carpet</text><text x="60" y="420" font-family="Arial" font-weight="700" font-size="150" fill="#0a1f44">cleaning method</text><text x="60" y="640" font-family="Arial" font-weight="700" font-size="170" fill="#2f6b2a">CLEANERS</text></svg>`)).png().toBuffer();
   images["cutout.png"] = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><circle cx="200" cy="200" r="120" fill="#e0b090"/></svg>`)).png().toBuffer();
 });
 afterAll(async () => { if (dir && !process.env.FQA_KEEP) await rm(dir, { recursive: true, force: true }); });
@@ -132,6 +134,18 @@ describe.skipIf(!browserOk)("frame QA in Chromium", () => {
     expect(crop?.target).toBe("#wide");
     expect(crop?.fix).toMatch(/object-position: \d/);
   }, 60_000);
+
+  it("a graphic with words in it: a tall cover crop that cuts its words fails, so does a headline over it; shown whole it passes", async () => {
+    const strip = await frameQa(await comp("words-strip", `<img class="abs" id="flyer" src="flyer.png" style="left:340px;top:300px;width:400px;height:900px;object-fit:cover">`));
+    const crop = layoutHard(strip).find((f) => f.kind === "image-crop");
+    expect(crop?.target).toBe("#flyer");
+    expect(crop?.what).toMatch(/words are cut off/);
+    const over = await frameQa(await comp("words-over", `<img class="abs" id="flyer" src="flyer.png" style="left:40px;top:500px;width:1000px;height:667px;object-fit:contain"><h1 class="abs" id="hl" style="left:120px;top:700px">Ready now</h1>`));
+    expect(layoutHard(over).map((f) => f.kind)).toEqual(["text-covered"]);
+    expect(layoutHard(over)[0]?.what).toMatch(/its own words/);
+    const whole = await frameQa(await comp("words-whole", `<img class="abs" id="flyer" src="flyer.png" style="left:40px;top:500px;width:1000px;height:667px;object-fit:contain"><h1 class="abs" id="hl" style="left:120px;top:1300px">Ready now</h1>`));
+    expect(layoutHard(whole)).toEqual([]);
+  }, 90_000);
 
   it("a clean video passes: cut-off-free text, entrances after a clean cut, sharp pictures", async () => {
     const r = await frameQa(await comp("clean", `<section class="abs" id="s1" style="inset:0"><img class="abs" src="photo.jpg" style="left:90px;top:300px;width:900px;height:900px;object-fit:cover"><h1 class="abs" style="left:90px;top:1300px">BEFORE</h1></section><section class="abs" id="s2" style="inset:0;visibility:hidden"><h1 class="abs" id="after" style="left:90px;top:1280px;opacity:0">AFTER</h1><img class="abs" id="p2" src="photo.jpg" style="left:140px;top:350px;width:800px;height:800px;object-fit:cover;opacity:0"></section>`,

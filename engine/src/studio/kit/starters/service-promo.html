@@ -138,7 +138,7 @@ function rich(str, cls = "w") {
 }
 function splitChars(node) {
   const walk = (n) => [...n.childNodes].forEach((c) => {
-    if (c.nodeType === 3) { const f = document.createDocumentFragment(); for (const ch of c.textContent) { const s = document.createElement("span"); s.className = "ch"; s.textContent = ch; f.appendChild(s); } c.replaceWith(f); }
+    if (c.nodeType === 3) { const f = document.createDocumentFragment(); for (const ch of c.textContent) { if (/\s/.test(ch)) { f.appendChild(document.createTextNode(ch)); continue; } const s = document.createElement("span"); s.className = "ch"; s.textContent = ch; f.appendChild(s); } c.replaceWith(f); }
     else walk(c);
   });
   walk(node); return node.querySelectorAll(".ch");

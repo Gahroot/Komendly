@@ -16,7 +16,8 @@ import { createRequire } from "node:module";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import sharp from "sharp";
 import { gsapPath } from "../modules/ezmotion/runtime";
-import { type BrandAsset, loadImageMeta, placeImage } from "../render/static/imagery";
+import { type BrandAsset, bakedText, imageTextStats, loadImageMeta, placeImage } from "../render/static/imagery";
+import { wordsFiles } from "./photo-words";
 
 export type QaKind = "text-cut" | "text-edge" | "text-covered" | "decor-over-subject" | "scene-change" | "image-upscale" | "image-crop" | "motion-still" | "motion-low" | "sound-missing";
 export type QaLevel = "hard" | "advisory" | "candidate";
@@ -28,16 +29,16 @@ export interface FrameQa { width: number; height: number; duration: number; samp
 
 type Rect = [number, number, number, number]; // left, top, right, bottom
 /** `cp`: the clip-path/mask chain of the element and its ancestors (a changing one = a wipe or mask reveal in progress). */
-export interface QaEl { id: number; k: "t" | "m"; sel: string; r: Rect; op: number; cp?: string }
+export interface QaEl { id: number; k: "t" | "m"; sel: string; r: Rect; op: number; cp?: string; /** a picture with words in it */ w?: 1 }
 export interface QaText { sel: string; text: string; px: number; issue: "frame" | "margin" | "clip"; side: string; by?: string }
 export interface QaCover { sel: string; text: string; px: number; share: number; opaque: number; by: string }
-export interface QaMedia { sel: string; key: string; up: number; loss: number; cover: boolean; focalOut: boolean; bw: number; bh: number; nw: number; nh: number }
+export interface QaMedia { sel: string; key: string; up: number; loss: number; cover: boolean; focalOut: boolean; bw: number; bh: number; nw: number; nh: number; /** a graphic with words in it (banner, flyer, finished ad, page capture) */ words?: boolean }
 export interface QaDecor { mediaSel: string; decoSel: string; share: number; r: Rect; pic?: boolean }
 export interface QaSample { t: number; dense: boolean; els: QaEl[]; texts: QaText[]; covers: QaCover[]; media: QaMedia[]; decor: QaDecor[] }
-export interface ImgMeta { w: number; h: number; focal: { x: number; y: number } | null }
+export interface ImgMeta { w: number; h: number; focal: { x: number; y: number } | null; words?: boolean }
 
 /** Thresholds (owner calibration: hard rules only where a defect is never intentional). */
-export const QA = { step: 0.25, upAdvisory: 1.6, upHard: 2, lossAdvisory: 0.85, coverAdvisory: 0.15, coverHardHeadline: 0.25, coverHardBody: 0.5, headlinePx: 0.045, bodyPx: 0.03, decorShare: 0.15 };
+export const QA = { wordsLoss: 0.06, wordsOverlap: 0.3, step: 0.25, upAdvisory: 1.6, upHard: 2, lossAdvisory: 0.85, coverAdvisory: 0.15, coverHardHeadline: 0.25, coverHardBody: 0.5, headlinePx: 0.045, bodyPx: 0.03, decorShare: 0.15 };
 
 // ---------- pure ----------
 
@@ -125,6 +126,14 @@ export function sampleFindings(samples: QaSample[], frame: { width: number; heig
   for (const [, l] of group((s) => s.media, (x) => x.sel)) {
     const x = l[0]!.x;
     const m = meta[x.key];
+    // A graphic with words in it (banner, flyer, finished ad, page capture): a cover crop or punch-in cuts its words. Never intentional.
+    const wordsCut = l.filter((h) => h.x.words && h.x.cover && h.x.loss > QA.wordsLoss && !inTransition(h.t));
+    if (persists(wordsCut.map((h) => h.t))) {
+      const loss = Math.max(...wordsCut.map((h) => h.x.loss));
+      const aspect = x.nw / x.nh;
+      out.push({ kind: "image-crop", level: "hard", target: x.sel, times: times(wordsCut), what: `this picture has words in it (a banner, flyer, ad or page capture) and ${Math.round(loss * 100)}% of it is cropped away, so its words are cut off`, fix: `show it whole: object-fit: contain in a box of its own ${aspect >= 1 ? `${aspect.toFixed(2)}:1` : `1:${(1 / aspect).toFixed(2)}`} shape (no punch-in, no tall strip), or use a real photo here instead` });
+      continue;
+    }
     const upHard = l.filter((h) => h.x.up > QA.upHard), upSoft = l.filter((h) => h.x.up > QA.upAdvisory);
     if (persists(upSoft.map((h) => h.t))) {
       const up = Math.max(...l.map((h) => h.x.up));
@@ -141,6 +150,27 @@ export function sampleFindings(samples: QaSample[], frame: { width: number; heig
       const fix = `${pos?.fit === "cover" ? `set object-position: ${pos.position} (centres the subject)` : "use object-fit: contain"}${loss > QA.lossAdvisory ? `, or give it a box closer to the picture's ${aspect >= 1 ? `${aspect.toFixed(2)}:1` : `1:${(1 / aspect).toFixed(2)}`} shape` : ""}`;
       out.push({ kind: "image-crop", level: "advisory", target: x.sel, times: times(hardCrop ? cut : lossy), what: hardCrop ? `the crop cuts away the picture's main subject (${Math.round(loss * 100)}% of the picture is cropped off)` : `${Math.round(loss * 100)}% of the picture is cropped away by object-fit: cover`, fix });
     }
+  }
+  // 2c. our words laid over a picture's own words (two layers of text fighting): never intentional
+  const over = new Map<string, { t: number }[]>();
+  for (const s of samples) {
+    if (inTransition(s.t)) continue;
+    const pics = s.els.filter((e) => e.k === "m" && e.w && e.op >= 0.5);
+    if (!pics.length) continue;
+    for (const t of s.els) {
+      if (t.k !== "t" || t.op < 0.5) continue;
+      const ta = Math.max(1, (t.r[2] - t.r[0]) * (t.r[3] - t.r[1]));
+      for (const m of pics) {
+        const ix = Math.max(0, Math.min(t.r[2], m.r[2]) - Math.max(t.r[0], m.r[0])), iy = Math.max(0, Math.min(t.r[3], m.r[3]) - Math.max(t.r[1], m.r[1]));
+        if ((ix * iy) / ta < QA.wordsOverlap) continue;
+        const k = `${t.sel}|${m.sel}`; const l = over.get(k) ?? []; l.push({ t: s.t }); over.set(k, l);
+      }
+    }
+  }
+  for (const [k, l] of over) {
+    if (!persists(l.map((h) => h.t))) continue;
+    const [tsel, msel] = k.split("|");
+    out.push({ kind: "text-covered", level: "hard", target: tsel!, times: times(l), what: `${tsel} sits on top of ${msel}, a picture that has its own words in it: two layers of words fight and neither reads`, fix: `put the words beside or above the picture (or on a clear panel), or shrink the picture and give the words their own space` });
   }
   // 3. decoration over a photo's subject: only candidates for the vision judge
   for (const [, l] of group((s) => s.decor.filter((d) => !(d.pic && inTransition(s.t))), (x) => `${x.decoSel}|${x.mediaSel}`)) {
@@ -316,15 +346,22 @@ function hyperframesRuntime(): string | null {
 /** Saliency focal point and size of every local image the composition references (keyed by URL path). */
 async function imageMeta(html: string, roots: string[]): Promise<Record<string, ImgMeta>> {
   const refs = new Set<string>();
-  for (const m of html.matchAll(/(?:src=["']|url\(["']?)([^"')\s]+)/g)) if (IMG_EXT.test(m[1]!.split("?")[0]!) && !/^(https?:|data:)/.test(m[1]!)) refs.add(m[1]!.split("?")[0]!);
+  for (const m of html.matchAll(/(?:src=["']|url\(["']?|"src"\s*:\s*")([^"')\s]+)/g)) if (IMG_EXT.test(m[1]!.split("?")[0]!) && !/^(https?:|data:)/.test(m[1]!)) refs.add(m[1]!.split("?")[0]!);
   const out: Record<string, ImgMeta> = {};
+  // Brand pictures marked as graphics with words (./brand/photos/manifest.json); copies keep their file names.
+  const marked = new Set<string>();
+  for (const root of roots) for (const f of await wordsFiles(root).catch(() => new Set<string>())) marked.add(f);
   for (const ref of [...refs].slice(0, 24)) {
     const p = decodeURIComponent(new URL(ref, `${ORIGIN}/`).pathname);
     for (const root of roots) {
       const f = normalize(join(root, p));
       if (!f.startsWith(root)) continue;
       const m = await loadImageMeta({ key: p, path: f, kind: "photo", width: 0, height: 0, hasFace: false, sourceUrl: "" } as unknown as BrandAsset).catch(() => null);
-      if (m) { out[p] = { w: m.width, h: m.height, focal: m.focal }; break; }
+      if (m) {
+        const words = marked.has(p.split("/").pop() ?? "") || /(^|\/)(content\/|ad-\d+\.)/i.test(p) || bakedText(await imageTextStats(f).catch(() => null));
+        out[p] = { w: m.width, h: m.height, focal: m.focal, ...(words ? { words: true } : {}) };
+        break;
+      }
     }
   }
   return out;
@@ -507,13 +544,14 @@ const PAGE_JS = String.raw`(() => {
       const vis = inter(r, F);
       if (area(vis) < 0.02 * FA) continue;
       const g = geom(el, META);
-      els.push({ id: idOf(el), k: 'm', sel: sel(el), r, op: o, cp: cpChain(el) });
+      const g0 = g && META[g.key];
+      els.push(Object.assign({ id: idOf(el), k: 'm', sel: sel(el), r, op: o, cp: cpChain(el) }, g0 && g0.words ? { w: 1 } : {}));
       if (!g) continue;
       const m = META[g.key] || null;
       const f = m && m.focal;
       const w = g.win, mg = 0.03;
       const focalOut = !!(g.cover && f && (f.x < w[0] - mg || f.x > w[0] + w[2] + mg || f.y < w[1] - mg || f.y > w[1] + w[3] + mg));
-      media.push({ sel: sel(el), key: g.key, up: Math.round(g.up * 100) / 100, loss: g.cover ? Math.round((1 - Math.min(1, w[2]) * Math.min(1, w[3])) * 100) / 100 : 0, cover: g.cover, focalOut, bw: Math.round(g.bw), bh: Math.round(g.bh), nw: g.nw, nh: g.nh });
+      media.push({ sel: sel(el), key: g.key, up: Math.round(g.up * 100) / 100, loss: g.cover ? Math.round((1 - Math.min(1, w[2]) * Math.min(1, w[3])) * 100) / 100 : 0, cover: g.cover, focalOut, bw: Math.round(g.bw), bh: Math.round(g.bh), nw: g.nw, nh: g.nh, words: !!(m && m.words) });
       // 3. decoration over the subject (focal point area)
       if (!f || focalOut) continue;
       const [cx, cy] = g.toScreen(f.x, f.y);
