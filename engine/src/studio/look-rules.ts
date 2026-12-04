@@ -32,6 +32,7 @@ export const SOUND_STANDARD = [
 ];
 
 export const MOTION_STANDARD = [
+  "- Moves land and settle: one decisive ease (expo/power out) to rest, then still or a slow straight drift. No bobbing, pulsing, wobbling or yoyo bounces, no overshooting back/elastic eases, no camera shake on every beat (the owner reads bounce and jitter as cheap and jagged; one shake on the single biggest impact at most).",
   "- Motion design is the point, not decoration on a slideshow. Every scene has a designed motion idea, chosen from:",
   "  - Kinetic typography: word-by-word or letter slams, masked line reveals, scale/blur/stagger entrances, word swaps, big words that interact with the photo (tucked behind the subject, wiping with a move, cut out of it, riding a camera push).",
   "  - Motion-graphic elements built from the brand: shapes and lines in brand colours that draw, sweep and frame; UI or product cards; counters; icons that draw on; map pins dropping; checklists ticking; before/after wipes; the logo mark building itself.",
