@@ -33,7 +33,7 @@ key_takeaways:
 cta: "ads"
 faq:
   - q: "Which CTR metric should I use for website traffic?"
-    a: "Use outbound CTR as your main click rate. It tracks clicks that leave Meta.[^1] Keep link CTR and landing page views beside it for context."
+    a: "Use outbound CTR as your main click rate. It tracks clicks that leave Meta.[^1] Keep link CTR and landing page views in your notes for context."
   - q: "Why do my Facebook ads get impressions but few link clicks?"
     a: "Check the metric, placement, audience fit and offer in that order. Treat a vague promise or unclear image as a possible cause. A low rate alone does not show which part needs work."
   - q: "How can I tell whether the image needs changing?"
@@ -46,7 +46,7 @@ sources:
   - id: 1
     title: "Marketing API Reference: Ad Account, Insights"
     publisher: "Meta for Developers"
-    url: "https://developers.facebook.com/docs/marketing-api/reference/ad-account/insights/"
+    url: "https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/ad-account/insights"
     accessed: 2026-12-04
   - id: 2
     title: "Ads Manager Guide: Getting Around"
@@ -90,7 +90,7 @@ For Facebook ads low CTR, check what the rate counts before you change the desig
 
 ## Which CTR metric should I use for website traffic?
 
-Use outbound CTR as your main click rate when you want people to visit your site. Keep link CTR beside it. Use CTR (all) for added context.
+Use outbound CTR as your main click rate when you want people to visit your site. Keep link CTR in your notes too. Use CTR (all) for added context.
 
 Here is the key split in Meta’s metric definitions.[^1]
 
@@ -112,7 +112,7 @@ Use my **Four-Gate Click Check**: Count, Place, Person and Picture. Work through
 
 | Gate | Ask this question | Next step |
 | --- | --- | --- |
-| Count | Am I reading the right rate and its click count? | Set a clear report view. |
+| Count | Am I reading the right rate and its click count? | Note the metric, count and dates. |
 | Place | Does the weak response sit in one placement? | Inspect that version of the ad. |
 | Person | Does the offer speak to the buyer I want? | Check the need and promise. |
 | Picture | Can that buyer grasp the offer from the image? | Fix the detail that fails. |
@@ -132,7 +132,7 @@ These are leads to check. Each branch narrows your next task. None proves the ca
 
 Start with the size and shape of the evidence. Meta defines impressions as the times an ad appears on screen.[^1] Treat that count as a place to start your check.
 
-Open Meta Ads Manager. You can choose custom columns and set a date range there.[^2] For this task, build a view with impressions, link clicks, link CTR, outbound clicks, outbound CTR and landing page views.
+Open Meta Ads Manager. You can choose custom columns and set a date range there.[^2] For this task, note the click metric, its count and the dates you check.
 
 Use the same dates for each row you compare. Keep the offer and goal alike where you can. Read the click count beside the rate.
 
@@ -146,7 +146,7 @@ Avoid a rush of edits. Write one sentence about the flaw you suspect. If you can
 
 Check placement rows before you judge the whole ad. Meta Ads Manager offers a Placement breakdown. Its placement charts also show performance across places such as Facebook and Instagram.[^2]
 
-Use that view to ask where the weak response sits. Apply the same check when your ad uses Advantage+ placements.
+Use that view to ask where the weak response sits.
 
 Look at each row’s impressions and clicks. Give rows with enough evidence more weight in your review. Keep thin rows on a watch list.
 
