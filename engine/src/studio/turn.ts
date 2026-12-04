@@ -37,6 +37,7 @@ import { pickStudioModel } from "./model-choice";
 import { installStudioKit } from "./kit-install";
 import { installBrandPhotos } from "./brand-photos";
 import { markPhotoWords } from "./photo-words";
+import { writeDirection } from "./director";
 import { LEAN_BAR, leanExemplar, leanPromoBrief, leanStudioMd, leanTurnPrompt } from "./lean-brief";
 import { installSiteComponents } from "./site-components";
 import { compositionMusicCredits, ensureMusic, withMusicCredit } from "./music-fallback";
@@ -380,7 +381,19 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       : null;
     // Photo-led business promo: the designed carrier (kit/starters/service-promo.html) instead of a concept that frames small photos.
     // Their own creative direction (a concept, skit, story, detailed brief): build their idea, not the carrier or a concept of ours.
-    const ownConcept = !editTurn && !testimonial && hasOwnConcept(requestText);
+    let ownConcept = !editTurn && !testimonial && hasOwnConcept(requestText);
+    // Director (STUDIO_DIRECTOR=1): a plain ask gets a creative brief written for it (idea, hook, timed scenes, sound), built like their own.
+    let direction: string | null = null;
+    if (!editTurn && !testimonial && !ownConcept && process.env.STUDIO_DIRECTOR === "1" && !attached.some((x) => x.reference)) {
+      tm.phase("concept");
+      mapper.setPhase("thinking", "Planning the idea");
+      direction = await writeDirection(ctx.provider, project, { userText: requestText, brand: bp ? { name: bp.name ?? null, url: brand?.url ?? null, colors: brand?.colors.map((c) => c.hex) ?? [] } : null, photos }, ctx.usage, turnAbort.signal);
+      if (direction) {
+        ownConcept = true;
+        await writeFile(join(project, "direction.md"), `${direction}\n`);
+        log("info", "studio direction", { sessionId, words: direction.split(/\s+/).length, head: direction.slice(0, 200) });
+      }
+    }
     const promoStarter = !editTurn && !testimonial && !ownConcept && promoStarterMode() && isPromoStarterTurn(requestText, { photos: photos.length, uploads: attached.length, remix: attached.some((x) => x.reference), launch: await access(join(project, "launch.md")).then(() => true, () => false) });
     if (promoStarter) {
       // The request is complete as given: the generic "you may ask one question" rule would only make it stop and ask.
@@ -395,7 +408,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     if (ownConcept) {
       const md = await readFile(join(project, "studio.md"), "utf8");
       await writeFile(join(project, "studio.md"), md.replace(/^- Questions: if the request is clear enough[^\n]*$/m, "- Questions: none this turn. The request is complete: decide everything yourself and build (a question card ends the turn with no video)."));
-      await appendFile(join(project, "studio.md"), ownConceptBrief());
+      await appendFile(join(project, "studio.md"), ownConceptBrief(direction));
       log("info", "studio own-concept turn", { sessionId });
     }
     if (testimonial) {
@@ -404,7 +417,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     }
     // Brand world: the director designs this brand's world, type and components once (cached per brand version).
     let world: string | null = null;
-    if (!editTurn && !testimonial && !promoStarter && bp && brand && process.env.STUDIO_CONCEPT !== "0") {
+    if (!editTurn && !testimonial && !promoStarter && !ownConcept && bp && brand && process.env.STUDIO_CONCEPT !== "0") {
       tm.phase("world");
       mapper.setPhase("thinking", "Designing your brand's look");
       const imgs = [
@@ -653,7 +666,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // Revisions get it too (STUDIO_EDIT_TASTE=0 off): did the requested change land, is anything broken. They rework only for that.
     const editReview = editTurn && process.env.STUDIO_EDIT_TASTE !== "0";
     if (editReview) concept = await readFile(join(project, "concept.md"), "utf8").catch(() => null);
-    if ((concept || editReview || testimonial || promoStarter) && result.ok && !outOfTime && !result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile && process.env.STUDIO_TASTE !== "0") {
+    if ((concept || editReview || testimonial || promoStarter || ownConcept) && result.ok && !outOfTime && !result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile && process.env.STUDIO_TASTE !== "0") {
       tm.phase("taste");
       // Director loop: review -> rework, up to STUDIO_TASTE_ROUNDS times for a new video (revisions: once), keeping
       // whichever version the director scored best. STUDIO_TASTE_BAR is the score that ends the loop (default 7).
@@ -715,7 +728,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         // The director can't see motion in 10 stills: give it the measured motion of each checked composition.
         const motion = qaRuns.flatMap((r) => { const m = motionSummary(r.qa.motion ?? null); return m ? [qaRuns.length > 1 ? `[${r.label}] ${m}` : m] : []; }).join("\n") || null;
         if (qaRuns.length) log("info", "studio motion", { sessionId, round, comps: qaRuns.map((r) => ({ comp: r.label, median: r.qa.motion?.median ?? null, moving: r.qa.motion?.movingShare ?? null, still: r.qa.motion?.still ?? null })) });
-        const review = sheet ? await tasteCheck(ctx.provider, { sheet, concept, userText: convo.join("\n\n") || userMsg.content, ...(editReview ? { latest: userMsg.content } : {}), motion, design, exemplar, candidates: (qaAll?.candidates ?? []).map((c, i) => ({ jpeg: c.jpeg, note: candidateNotes(qaAll!.candidates)[i]! })) }, ctx.usage, turnAbort.signal, (e) => log("warn", "studio director review failed", { sessionId, round, error: errMsg(e).slice(0, 300) })) : null;
+        const review = sheet ? await tasteCheck(ctx.provider, { sheet, concept: concept ?? direction, userText: convo.join("\n\n") || userMsg.content, ...(editReview ? { latest: userMsg.content } : {}), motion, design, exemplar, candidates: (qaAll?.candidates ?? []).map((c, i) => ({ jpeg: c.jpeg, note: candidateNotes(qaAll!.candidates)[i]! })) }, ctx.usage, turnAbort.signal, (e) => log("warn", "studio director review failed", { sessionId, round, error: errMsg(e).slice(0, 300) })) : null;
         // Brand palette: foreign accent hues in the composition become one more note for the same rework round (new videos).
         const reviewed = withPaletteNote(review, !editReview && palette.length && compPath ? paletteNote(offPalette(await compositionStyles(compPath), palette), palette, "The video") : null);
         // Testimonial turns: every requested variant and ratio must be declared; a missing one is an unfinished request.

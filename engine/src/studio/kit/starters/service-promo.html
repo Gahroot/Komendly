@@ -190,7 +190,7 @@ function smear(node, t, dur, { axis = "x", amt = 60, peak = 0.5 } = {}) {
   tl.set(node, { filter: "none" }, t + dur);
 }
 /** speedRampPush: the camera rushes in (fast, blurred, 0.15-0.25 s) and settles slowly while it keeps drifting. */
-function speedRampPush(node, T, d, { from = 1.6, land = 1.14, end = 1.04, fast = 0.22, drift = 4, blur = 6, ease = "power4.out", name = "speed-ramp push lands" } = {}) {
+function speedRampPush(node, T, d, { from = 1.4, land = 1.1, end = 1.04, fast = 0.22, drift = 4, blur = 6, ease = "power4.out", name = "speed-ramp push lands" } = {}) {
   tl.fromTo(node, { scale: from, xPercent: drift, filter: `blur(${blur}px)` }, { scale: land, xPercent: drift * 0.3, filter: "blur(0px)", duration: fast, ease }, T);
   tl.set(node, { filter: "none" }, T + fast);
   tl.fromTo(node, { scale: land, xPercent: drift * 0.3 }, { scale: end, xPercent: -drift, duration: Math.max(0.2, d - fast), ease: "sine.inOut", immediateRender: false }, T + fast);
@@ -204,7 +204,7 @@ function detailCrops(p) {
   return [[0, 0], [-22, -10], [20, 12]].map(([dx, dy]) => `${c(fx + dx)}% ${c(fy + dy)}%`);
 }
 /** detailPunches: 2-3 hard cuts into tight crops of the SAME photo, each a mini speed ramp with a smear, then a pull back. */
-function detailPunches(ph, T, crops, { step = 0.34, scale = 1.85, name = "detail punch-in", back = 0.45 } = {}) {
+function detailPunches(ph, T, crops, { step = 0.34, scale = 1.45, name = "detail punch-in", back = 0.45 } = {}) {
   crops.forEach((at, i) => {
     const t = T + i * step, dir = i % 2 ? -1 : 1, s = scale + i * 0.15;
     tl.set(ph.pz, { transformOrigin: at }, t);
@@ -305,7 +305,7 @@ const B = {
     el("div", { class: "scrim", style: { background: "linear-gradient(180deg, rgba(0,0,0,.25) 0%, transparent 30%, transparent 45%, rgba(10,10,10,.78) 78%, rgba(10,10,10,.9) 100%)" } }, sc);
     // camera: speed-ramped push that keeps drifting; the hero word lands on a flash + shake; then 3 macro punch-ins
     // frame 0 is the thumbnail: subject sharp, kicker + hero word already readable, the camera already mid-push
-    speedRampPush(ph.img, T, d, { from: 1.75, land: 1.16, end: 1.04, fast: 0.72, drift: 14, blur: 0, ease: "sine.out", name: "hook push-in lands" });
+    speedRampPush(ph.img, T, d, { from: 1.45, land: 1.1, end: 1.04, fast: 0.72, drift: 14, blur: 0, ease: "sine.out", name: "hook push-in lands" });
     tl.fromTo(ph.img, { rotation: -4 }, { rotation: 0.6, duration: 0.72, ease: "sine.out" }, T);
     const x = 110, wTxt = W - 2 * x;
     const bar = el("div", { class: "bar", style: px({ left: 72, top: 1150, width: 10, height: 0 }) }, sc);
@@ -323,7 +323,7 @@ const B = {
     const under = el("div", { class: "bar", style: px({ left: x, top: 1240 + heroSize * 0.98 + 185, width: 0, height: 10 }) }, sc);
     tl.to(under, { width: 520, duration: 0.5, ease: EXPO }, T + 1.6);
     drift([k, hero, line, under], T + 0.3, d - 0.3, { x: -26, y: -14 });
-    detailPunches(ph, T + 1.15, detailCrops(s.photo), { step: 0.34, scale: 1.8, name: "hook detail" });
+    detailPunches(ph, T + 1.15, detailCrops(s.photo), { step: 0.34, scale: 1.45, name: "hook detail" });
   },
 
   tiles(sc, s, T, d) {
@@ -370,7 +370,7 @@ const B = {
     const ph = photo(sc, s.photo, { left: 0, top: 0, width: W, height: split });
     tl.fromTo(ph.box, { clipPath: "inset(0% 0% 100% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.5, ease: "expo.inOut" }, T);
     tl.fromTo(ph.img, { scale: 1.3, xPercent: 4 }, { scale: 1.05, xPercent: -4, duration: d, ease: "power2.out" }, T);
-    detailPunches(ph, T + 0.55, detailCrops(s.photo), { step: 0.42, scale: 1.7, name: "counter detail" });
+    detailPunches(ph, T + 0.55, detailCrops(s.photo), { step: 0.42, scale: 1.4, name: "counter detail" });
     const edge = el("div", { class: "abs", style: px({ left: 0, top: split - 6, width: W, height: 12, background: "var(--paper)", transformOrigin: "0% 50%" }) }, sc);
     tl.fromTo(edge, { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: EXPO }, T + 0.35);
     const k = el("div", { class: "abs kick", style: px({ left: 90, top: 1080, fontSize: 48 }) }, sc, rich(s.kicker || ""));
@@ -413,7 +413,7 @@ const B = {
       tl.fromTo(row.querySelector("span"), { opacity: 0.25, x: 30 }, { opacity: 1, x: 0, duration: 0.35, ease: EXPO }, ti + 0.1);
     });
     // each tick lands with a macro punch-in on the photo behind the card
-    detailPunches(ph, T + 0.75, crops.slice(0, s.items.length), { step, scale: 1.5, name: "checklist detail", back: 0 });
+    detailPunches(ph, T + 0.75, crops.slice(0, s.items.length), { step, scale: 1.3, name: "checklist detail", back: 0 });
   },
 
   map(sc, s, T, d) {
