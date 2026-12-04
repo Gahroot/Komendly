@@ -27,7 +27,9 @@ export function isPromoStarterTurn(text: string, o: { photos: number; uploads: n
  * is the video: no designed carrier and no concept writer (owner 4 Dec: every brief came out as the same template). */
 export function hasOwnConcept(text: string): boolean {
   const unquoted = text.replace(/"[^"\n]{0,200}"|“[^”\n]{0,200}”/g, " ");
-  if (/\b(concept|POV|skit|storyline|story:|parody|spoof|like an? [\w -]{2,30}(commercial|edit|trailer|tiktok|ad|video))\b/i.test(unquoted)) return true;
+  if (/\b(concept|POV|skit|storyline|story:|parody|spoof|like an? [\w -]{2,30}(commercial|edit|trailer|tiktok|ad|video|vlog))\b/i.test(unquoted)) return true;
+  // A named style, story or ad framework is creative direction too (a story, a vlog, a sales letter, problem-agitate-solve...).
+  if (/\b(in the style of|tells? a story|story ad|narrative|three[- ]act|3[- ]act|vlog|video sales letter|VSL|Hormozi|Neistat|StoryBrand|problem[- ]agitate|pain[- ]point|testimonial hook|listicle|\d+ mistakes|us vs\.? them|meme|unboxing|day in the life|behind the scenes|green ?screen)\b/i.test(unquoted)) return true;
   return unquoted.split(/\s+/).filter(Boolean).length > 170;
 }
 

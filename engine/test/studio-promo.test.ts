@@ -104,6 +104,9 @@ describe("a request with its own creative direction skips the carrier", () => {
     expect(hasOwnConcept('Make a 20-second ad for justcallmoe.com. Concept: "POV: the insurance company calls you."')).toBe(true);
     expect(hasOwnConcept("Make a 15-second vertical hype edit for McCarrick Electric, like a car-meet edit but for an electrician.")).toBe(true);
     expect(hasOwnConcept(Array(200).fill("word").join(" "))).toBe(true);
+    expect(hasOwnConcept("Make a 30-second vertical ad for Crown Plumbing in the style of an Alex Hormozi video sales letter.")).toBe(true);
+    expect(hasOwnConcept("Make a 30-second ad for The Glam Room that tells a story like a Casey Neistat vlog.")).toBe(true);
+    expect(hasOwnConcept("Make a 20-second vertical ad for Kodiak Heating & Cooling with a pain-point hook.")).toBe(true);
     expect(hasOwnConcept("Make a 15-second vertical promo for maxteriorslighting.com for Instagram Reels. Ensure all scene changes are clean.")).toBe(false);
     expect(hasOwnConcept('Make a 25-second ad for Pro Team. 0-3s HOOK: "That stain isn\'t permanent." 3-9s: three quick shots with whips.')).toBe(false);
   });
