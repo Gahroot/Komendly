@@ -223,11 +223,18 @@ export async function tasteCheck(provider: AIProvider, o: { sheet: { jpeg: Buffe
   const cands = o.candidates ?? [];
   // Revisions keep the user's look: no exemplar for them.
   const ex = !o.latest && o.exemplar ? o.exemplar : null;
-  return structured(provider, TasteOut, {
+  // One retry on a passing provider error (prod 4 Dec: "servers are currently overloaded" left a round unreviewed).
+  const once = () => structured(provider, TasteOut, {
     system: o.latest ? EDIT_TASTE_SYSTEM : TASTE_SYSTEM,
     prompt: tastePrompt(o) + candidatePrompt(cands.map((c) => c.note)) + (ex ? EXEMPLAR_NOTE : ""),
     images: [{ mediaType: "image/jpeg", base64: o.sheet.jpeg.toString("base64") }, ...cands.map((c) => ({ mediaType: "image/jpeg" as const, base64: c.jpeg.toString("base64") })), ...(ex ? [{ mediaType: "image/jpeg" as const, base64: ex.toString("base64") }] : [])],
     reasoning: "medium",
     ...(signal ? { signal } : {}),
-  }, usage).catch((e: unknown) => { onError?.(e); return null; });
+  }, usage);
+  return once().catch(async (e: unknown) => {
+    if (signal?.aborted || !/overloaded|rate limit|429|5\d\d|timeout|ECONNRESET|fetch failed|temporarily/i.test(String((e as Error)?.message ?? e))) throw e;
+    onError?.(e);
+    await new Promise((res) => setTimeout(res, 20_000));
+    return once();
+  }).catch((e: unknown) => { onError?.(e); return null; });
 }
