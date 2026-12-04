@@ -1052,5 +1052,7 @@ export async function agentCutIsFinal(file: string, comp: string, signal: AbortS
 
 /** Pure: is this still the kit's starter content (the blank canvas placeholder or an unrewritten sample ad)? */
 export function placeholderComposition(html: string): boolean {
-  return />line here\.<|Northside Bikes|Quillo\b|Studio Rue|Priya R\.|Lumen &(amp;)? Lace|lumenandlace\.example|555\.010\.0134|Sample City/.test(html);
+  // Comments and notes are not on screen: only markup, scripts and DATA count.
+  const live = html.replace(/<!--[\s\S]*?-->/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ");
+  return />line here\.<|Northside Bikes|Quillo\b|Studio Rue|Priya R\.|Lumen &(amp;)? Lace|lumenandlace\.example|555\.010\.0134|Sample City/.test(live);
 }

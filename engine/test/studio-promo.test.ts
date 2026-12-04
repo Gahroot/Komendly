@@ -89,6 +89,10 @@ describe("carrier sample copy is a made-up business the engine can spot", () => 
     const html = readFileSync(new URL("../src/studio/kit/starters/service-promo.html", import.meta.url), "utf8");
     expect(html).not.toMatch(/perr.?daht|248\.971|Metro Detroit/i);
     expect(placeholderComposition(html)).toBe(true);
-    expect(placeholderComposition(html.replace(/Lumen &(amp;)? Lace[^"]*|lumenandlace\.example|555\.010\.0134|Sample City/g, "Maxteriors"))).toBe(false);
+    // Filled in the way the agent does it: only the DATA block changes (the header comment stays as shipped).
+    const filled = html.replace(/(<script type="application\/json" id="DATA">)([\s\S]*?)(<\/script>)/, (_m, a: string, d: string, b: string) => a + d.replace(/Lumen &(amp;)? Lace[^"]*|lumenandlace\.example|555\.010\.0134|Sample City/g, "Maxteriors") + b);
+    expect(filled).not.toBe(html);
+    expect(placeholderComposition(filled)).toBe(false);
+    expect(placeholderComposition("<!-- Sample City notes --><div>Maxteriors</div>")).toBe(false);
   });
 });
