@@ -133,6 +133,13 @@ export function reworkBudgetMs(leftMs: number, renders = 1): number {
   return b >= 4 * 60_000 ? b : 0;
 }
 
+/** Model used when the Codex login refuses the configured one. */
+export const STUDIO_FALLBACK_MODEL = "gpt-6.1-sol";
+/** Pure: the agent failed because the login's plan doesn't include the model. */
+export function modelRefused(error: string | undefined): boolean {
+  return /not supported when using Codex with a ChatGPT account|isn't included in your ChatGPT plan|model_not_found|not available through your ChatGPT account/i.test(error ?? "");
+}
+
 /** Time kept back from a reviewed new video's build for the director review + one rework. */
 export const REVIEW_RESERVE_MS = 15 * 60_000;
 
@@ -248,7 +255,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   const creds = ctx.provider.agentCredentials;
   let leased: Awaited<ReturnType<NonNullable<typeof creds>["lease"]>> | null = null;
   // First video of a chat on Sol, edits of an existing video on Luna (see ./model-choice.ts).
-  const { model, thinking, edit: editTurn } = pickStudioModel({ env: process.env, hasVideo: (await db.studioRender.count({ where: { sessionId } })) > 0 });
+  const picked = pickStudioModel({ env: process.env, hasVideo: (await db.studioRender.count({ where: { sessionId } })) > 0 });
+  let model = picked.model;
+  const { thinking, edit: editTurn } = picked;
   let sessionFile: string | null = null;
   /** Agent MP4s delivered as they are (kept out of the project snapshot). */
   const deliveredRels = new Set<string>();
@@ -591,6 +600,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       result = await runAgent(promptFile, resume, buildBudget);
       // Died at launch (spawn EAGAIN, a signal in its first minute) before building anything: wait for room and start it once more.
       if (!result.ok && !result.asked && !turnAbort.signal.aborted && Date.now() - t0 < 90_000 && !(await changedComposition(project, turnStart))) {
+        // The login's plan doesn't include this model (prod 4 Dec: gpt-6.2-sol refused): run on the fallback instead of failing every turn.
+        const fallback = modelRefused(result.error) ? (process.env.STUDIO_AGENT_FALLBACK_MODEL?.trim() || STUDIO_FALLBACK_MODEL) : null;
+        if (fallback && fallback !== model) { log("error", "studio model refused by the Codex login, using the fallback", { sessionId, model, fallback }); model = fallback; }
         log("warn", "studio agent died at launch, starting it again", { sessionId, error: (result.error ?? "").slice(0, 200), ms: Date.now() - t0 });
         await waitForTaskRoom({ signal: turnAbort.signal, maxMs: 3 * 60_000 });
         if (!turnAbort.signal.aborted) result = await runAgent(promptFile, resume, Math.max(60_000, buildBudget - (Date.now() - t0)));

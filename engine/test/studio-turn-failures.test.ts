@@ -96,3 +96,14 @@ describe("render retries under task pressure (prod 4 Dec: spawn EAGAIN with 8 tu
     expect(waits.slice(0, 2)).toEqual([3_000, 15_000]);
   });
 });
+
+describe("model refused by the Codex login", () => {
+  it("is recognised in the raw and the friendly wording; other errors are not", async () => {
+    const { modelRefused, STUDIO_FALLBACK_MODEL } = await import("../src/studio/turn");
+    expect(modelRefused("The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.")).toBe(true);
+    expect(modelRefused("gpt-6.2-sol isn't included in your ChatGPT plan.")).toBe(true);
+    expect(modelRefused("spawn failed: EAGAIN")).toBe(false);
+    expect(modelRefused(undefined)).toBe(false);
+    expect(STUDIO_FALLBACK_MODEL).toBe("gpt-6.1-sol");
+  });
+});

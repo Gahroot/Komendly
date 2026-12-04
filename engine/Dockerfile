@@ -134,7 +134,8 @@ RUN npm ci --include=dev && npm cache clean --force
 # Playwright Chromium (same version as engine's playwright) + its system deps.
 RUN npx playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
 # EZ Motion agent (EZ Coder's Motion mode) for the animated ad; pinned. Its bundle brings HyperFrames 0.8.82.
-RUN npm install -g @prestyj/cli@5.32.2 && npm cache clean --force
+# 5.42.0: the agent that runs gpt-6.2-sol (5.44 moved dist/tools, which run-*-agent.mjs load).
+RUN npm install -g @prestyj/cli@5.42.0 && npm cache clean --force
 ENV EZMOTION_CLI_DIST=/usr/local/lib/node_modules/@prestyj/cli/dist
 
 COPY engine/ ./
