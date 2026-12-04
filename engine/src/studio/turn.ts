@@ -466,7 +466,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // The agent starts its own Chrome previews: wait for task room first (prod 4 Dec: an agent launched at 905/1000 tasks died with SIGSEGV).
     {
       const w = await waitForTaskRoom({ signal: ctx.signal, maxMs: 3 * 60_000 });
-      if (w.waitedMs > 0) log("warn", "studio turn waited for task room", { sessionId, ...w });
+      if (w.waitedMs > 1000) log("warn", "studio turn waited for task room", { sessionId, ...w });
     }
     // A refreshed Codex pair is adopted back (before any switch to MiMo rewrites auth.json).
     const adoptBack = async () => {
@@ -670,6 +670,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         const compPath = heroPath ?? await changedComposition(project, turnStart);
         const html = compPath ? await readFile(join(compPath, "index.html"), "utf8").catch(() => "") : "";
         const dur = Number(/data-duration="([\d.]+)"/.exec(html)?.[1] ?? 0);
+        // The sheet and the frame check each start Chrome: wait for task room first (prod 4 Dec: at 1000/1000 tasks both failed and the
+        // director review came back empty, so the round ran unreviewed).
+        { const w = await waitForTaskRoom({ signal: turnAbort.signal, maxMs: 4 * 60_000 }); if (w.waitedMs > 1000) log("warn", "studio review waited for task room", { sessionId, round, ...w }); }
         const sheet = compPath && dur > 0 ? await compositionSheet(compPath, dur, turnAbort.signal).catch(() => null) : null;
         const exemplar = editReview ? null : await loadExemplar(exemplarFor({ testimonial: Boolean(testimonial), width: Number(/data-width="(\d+)"/.exec(html)?.[1] ?? 0), height: Number(/data-height="(\d+)"/.exec(html)?.[1] ?? 0) }));
         // Deterministic frame QA on every declared composition (or the one built): cut-off text, covered words, messy
@@ -798,7 +801,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         {
           signal: turnAbort.signal,
           onRetry: (attempt, r) => log("warn", "studio render retry", { sessionId, attempt, overload: isRenderOverload(r), error: (r.stderr || r.stdout).slice(-300) }),
-          waitForRoom: async () => { const w = await waitForTaskRoom({ signal: turnAbort.signal }); if (w.waitedMs > 0) log("warn", "studio render waited for task room", { sessionId, ...w }); },
+          waitForRoom: async () => { const w = await waitForTaskRoom({ signal: turnAbort.signal }); if (w.waitedMs > 1000) log("warn", "studio render waited for task room", { sessionId, ...w }); },
         },
       );
       // A dangling music/audio reference blocks the whole render: drop it and render once more.

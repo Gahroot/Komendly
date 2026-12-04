@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetLevel, heartbeatStale, LIVENESS_MS, claimableTypes, CRITICAL_EXIT_MS, isHeavyType, nextCriticalSince, parseTaskBudget, shouldExit, waitForTaskRoom } from "./task-budget";
+import { budgetLevel, heartbeatStale, LIVENESS_MS, claimableTypes, CRITICAL_EXIT_MS, isHeavyType, nextCriticalSince, orphanBrowsers, parseTaskBudget, shouldExit, waitForTaskRoom } from "./task-budget";
 
 describe("task budget", () => {
   it("parses cgroup files; unlimited or missing is no budget", () => {
@@ -41,5 +41,22 @@ describe("waitForTaskRoom", () => {
     let u = 0;
     const g = await waitForTaskRoom({ read: async () => ({ current: 990, max: 1000 }), sleep: async (ms) => { u += ms; }, now: () => u, maxMs: 20_000, pollMs: 5_000 });
     expect(g.level).toBe("critical"); expect(g.waitedMs).toBe(20_000);
+  });
+});
+
+describe("orphanBrowsers", () => {
+  it("picks headless browser mains reparented to init for 2+ min; never our own, their renderers or other orphans", () => {
+    const rows = [
+      { pid: 10, ppid: 1, ageSec: 600, cmd: "/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell --headless --remote-debugging-pipe" },
+      { pid: 11, ppid: 10, ageSec: 600, cmd: "/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell --type=renderer" },
+      { pid: 12, ppid: 7, ageSec: 600, cmd: "/opt/headless-shell --allow-pre-commit-input" },
+      { pid: 13, ppid: 1, ageSec: 30, cmd: "/opt/headless-shell --allow-pre-commit-input" },
+      { pid: 14, ppid: 1, ageSec: 900, cmd: "ffmpeg -i in.mp4 out.mp4" },
+      { pid: 15, ppid: 1, ageSec: 900, cmd: "/opt/headless-shell --type=gpu-process" },
+    ];
+    expect(orphanBrowsers(rows)).toEqual([10]);
+    // reparented, but its run (process group leader 20) is still alive: in use
+    expect(orphanBrowsers([...rows, { pid: 20, ppid: 7, ageSec: 900, cmd: "node run-studio-agent.mjs" }, { pid: 21, ppid: 1, pgid: 20, ageSec: 900, cmd: "/opt/headless-shell" }])).toEqual([10]);
+    expect(orphanBrowsers([{ pid: 21, ppid: 1, pgid: 20, ageSec: 900, cmd: "/opt/headless-shell" }])).toEqual([21]);
   });
 });

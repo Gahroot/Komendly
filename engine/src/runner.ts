@@ -9,7 +9,7 @@ import { ProviderUnavailableError } from "./providers/errors";
 import type { AIProvider, UsageMeter } from "./providers/types";
 import { JobAbortedError } from "./jobs/abort";
 import { cappedTypes, DEFAULT_FAIRNESS, overCap, startLaneLimits } from "./queue/fairness";
-import { budgetLevel, claimableTypes, heartbeatStale, nextCriticalSince, readTaskBudget, shouldExit, type BudgetLevel, type TaskBudget } from "./queue/task-budget";
+import { budgetLevel, claimableTypes, heartbeatStale, nextCriticalSince, readTaskBudget, reapOrphanBrowsers, shouldExit, type BudgetLevel, type TaskBudget } from "./queue/task-budget";
 import { claimJobs, completeJob, enqueueOnce, failJob, recoverOrphanedJobs, recoverStaleJobs, releaseJob, renewLeases, type ClaimedJob } from "./queue/queue";
 import type { Storage } from "./storage/s3";
 import { cleanupJob } from "./jobs/cleanup";
@@ -192,6 +192,11 @@ export class Runner {
       this.timers.push(t);
     };
     every(this.d.config.heartbeatMs, () => this.heartbeat(), "heartbeat");
+    // Browsers orphaned by a killed agent/render keep their tasks until something kills them (prod 4 Dec).
+    every(60_000, async () => {
+      const n = await reapOrphanBrowsers();
+      if (n) log("warn", "killed orphaned headless browsers", { n });
+    }, "orphan reaper");
     // Self-check (30 Nov 2026 freeze): a process that can no longer write its heartbeat is stuck; exit so the platform
     // restarts a clean container instead of leaving paid runs queued for hours.
     every(60_000, async () => {
