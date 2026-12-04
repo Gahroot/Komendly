@@ -16,8 +16,9 @@ image:
   alt: "Illustration of a magnifying glass inspecting ad cards to find the cause of Facebook ads low CTR"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads low ctr"
 secondary_keywords:
   - "improve facebook ads ctr"
