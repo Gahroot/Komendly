@@ -23,7 +23,7 @@ import { PermanentJobError, type JobContext, type JobHandler } from "../jobs/con
 import { errMsg, log } from "../log";
 import { agentUsage } from "../modules/ezmotion/agent";
 import { SPECIALISTS, pipelineMode, playbookNote, specialistPrompt } from "./specialists";
-import { isPromoStarterTurn, promoBrief, promoStarterMode, STAGED_MTIME, stagePromoCarrier } from "./promo";
+import { hasOwnConcept, isPromoStarterTurn, ownConceptBrief, promoBrief, promoStarterMode, STAGED_MTIME, stagePromoCarrier } from "./promo";
 import { promptColors } from "../render/composed/prompt";
 import { settleBrandColors } from "../jobs/extract/brand-colors";
 // @ts-expect-error plain .mjs helper shared with the agent child process
@@ -379,7 +379,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       ? { variants: requestedVariants(requestText), ratios: requestedRatios(requestText) }
       : null;
     // Photo-led business promo: the designed carrier (kit/starters/service-promo.html) instead of a concept that frames small photos.
-    const promoStarter = !editTurn && !testimonial && promoStarterMode() && isPromoStarterTurn(requestText, { photos: photos.length, uploads: attached.length, remix: attached.some((x) => x.reference), launch: await access(join(project, "launch.md")).then(() => true, () => false) });
+    // Their own creative direction (a concept, skit, story, detailed brief): build their idea, not the carrier or a concept of ours.
+    const ownConcept = !editTurn && !testimonial && hasOwnConcept(requestText);
+    const promoStarter = !editTurn && !testimonial && !ownConcept && promoStarterMode() && isPromoStarterTurn(requestText, { photos: photos.length, uploads: attached.length, remix: attached.some((x) => x.reference), launch: await access(join(project, "launch.md")).then(() => true, () => false) });
     if (promoStarter) {
       // The request is complete as given: the generic "you may ask one question" rule would only make it stop and ask.
       const md = await readFile(join(project, "studio.md"), "utf8");
@@ -389,6 +391,12 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       const realPhotos = photos.filter((p) => !p.words);
       const staged = await stagePromoCarrier(project, { name: bp?.name ?? "", logoFile, photos: realPhotos.length >= 4 ? realPhotos : photos }).catch(() => false);
       log("info", "studio promo starter turn", { sessionId, photos: photos.length, staged });
+    }
+    if (ownConcept) {
+      const md = await readFile(join(project, "studio.md"), "utf8");
+      await writeFile(join(project, "studio.md"), md.replace(/^- Questions: if the request is clear enough[^\n]*$/m, "- Questions: none this turn. The request is complete: decide everything yourself and build (a question card ends the turn with no video)."));
+      await appendFile(join(project, "studio.md"), ownConceptBrief());
+      log("info", "studio own-concept turn", { sessionId });
     }
     if (testimonial) {
       await appendFile(join(project, "studio.md"), testimonialBrief(testimonial));
@@ -415,7 +423,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     let concept: string | null = null;
     // The brand palette the concept and the finished composition are held to (empty: no brand, or the user named colours).
     const palette = videoPalette(brand?.colors.map((c) => c.hex) ?? [], convo.join("\n") || userMsg.content);
-    if (!editTurn && !testimonial && !promoStarter && !lean && process.env.STUDIO_CONCEPT !== "0") {
+    if (!editTurn && !testimonial && !promoStarter && !ownConcept && !lean && process.env.STUDIO_CONCEPT !== "0") {
       tm.phase("concept");
       mapper.setPhase("thinking", "Planning the look");
       concept = await writeConcept(ctx.provider, { userText: convo.length > 1 ? convo.map((c, i) => (i === 0 ? c : `Then the user added: ${c}`)).join("\n\n") : userMsg.content, brand, uploads: briefUploads, launch: Boolean(parsed.data.launch), missingBrandSite: brandPick.missingHost, ...(world ? { world } : {}) }, ctx.usage, turnAbort.signal).catch((e) => { log("warn", "studio concept failed", { error: errMsg(e) }); return null; });
@@ -525,7 +533,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     liveTimer = setInterval(() => void live.tick(), 3_000);
     const runAgent = (promptPath: string = promptFile, sessionPath: string | null | undefined = resume, budgetMs?: number) => new Promise<{ ok: boolean; error?: string; asked: boolean; usage?: { inputTokens: number; outputTokens: number; cacheRead: number } }>((resolve) => {
       const brainArgs = brain === "mimo" ? ["--provider", "xiaomi", "--model", process.env.STUDIO_MIMO_MODEL || MIMO_DEFAULT_MODEL] : ["--model", model];
-      const child = spawn(process.execPath, [RUNNER, project, promptPath, ...brainArgs, "--thinking", thinking, "--turn", String(promoStarter ? Math.max(1, priorUserTurns) : priorUserTurns), ...(sessionPath ? ["--session", sessionPath] : [])], { cwd: project, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+      const child = spawn(process.execPath, [RUNNER, project, promptPath, ...brainArgs, "--thinking", thinking, "--turn", String(promoStarter || ownConcept ? Math.max(1, priorUserTurns) : priorUserTurns), ...(sessionPath ? ["--session", sessionPath] : [])], { cwd: project, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
       // The agent's own preview/snapshot servers and background tasks share its process group: kill the whole group.
       const killGroup = (sig: NodeJS.Signals) => {
         try {
@@ -570,7 +578,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // the composition it has so far is delivered instead of the whole turn timing out with nothing.
     // A new video that the director reviews keeps 15 minutes for the review and one rework (prod 4 Dec: a 19.6-min build left no time,
     // so a 4/10 "slideshow" went out unreviewed). Revisions keep 5.
-    const reviewReserve = !editTurn && (concept !== null || !!testimonial || promoStarter) ? REVIEW_RESERVE_MS : 5 * 60_000;
+    const reviewReserve = !editTurn && (concept !== null || !!testimonial || promoStarter || ownConcept) ? REVIEW_RESERVE_MS : 5 * 60_000;
     const buildBudget = Math.max(60_000, studioTurnTimeoutMs() - reviewReserve - (Date.now() - started));
     // Benchmark arms (off unless STUDIO_PIPELINE is set): "specialists" = a crew of focused agents, one after the other, each with a
     // fresh context on the same project; "playbook" = one agent given the same roles as an ordered playbook. See specialists.ts.

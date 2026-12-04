@@ -97,3 +97,14 @@ describe("carrier sample copy is a made-up business the engine can spot", () => 
     expect(placeholderComposition("<!-- Sample City notes --><div>Maxteriors</div>")).toBe(false);
   });
 });
+
+describe("a request with its own creative direction skips the carrier", () => {
+  it("concept / POV / long scene-by-scene briefs are their own idea; short asks and beat lists stay on the carrier", async () => {
+    const { hasOwnConcept } = await import("../src/studio/promo");
+    expect(hasOwnConcept('Make a 20-second ad for justcallmoe.com. Concept: "POV: the insurance company calls you."')).toBe(true);
+    expect(hasOwnConcept("Make a 15-second vertical hype edit for McCarrick Electric, like a car-meet edit but for an electrician.")).toBe(true);
+    expect(hasOwnConcept(Array(200).fill("word").join(" "))).toBe(true);
+    expect(hasOwnConcept("Make a 15-second vertical promo for maxteriorslighting.com for Instagram Reels. Ensure all scene changes are clean.")).toBe(false);
+    expect(hasOwnConcept('Make a 25-second ad for Pro Team. 0-3s HOOK: "That stain isn\'t permanent." 3-9s: three quick shots with whips.')).toBe(false);
+  });
+});

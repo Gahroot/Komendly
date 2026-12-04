@@ -23,6 +23,27 @@ export function isPromoStarterTurn(text: string, o: { photos: number; uploads: n
   return PROMO_WORDS.test(text) && !NOT_PHOTO_LED.test(unquoted);
 }
 
+/** Pure: the user wrote their own creative direction (a concept, a skit, a story, a detailed scene-by-scene brief). Then their idea
+ * is the video: no designed carrier and no concept writer (owner 4 Dec: every brief came out as the same template). */
+export function hasOwnConcept(text: string): boolean {
+  const unquoted = text.replace(/"[^"\n]{0,200}"|“[^”\n]{0,200}”/g, " ");
+  if (/\b(concept|POV|skit|storyline|story:|parody|spoof|like an? [\w -]{2,30}(commercial|edit|trailer|tiktok|ad|video))\b/i.test(unquoted)) return true;
+  return unquoted.split(/\s+/).filter(Boolean).length > 170;
+}
+
+/** The section for a request that brings its own creative direction. */
+export function ownConceptBrief(): string {
+  return [
+    "",
+    "## They wrote the creative direction: their idea IS the video",
+    "- Build THEIR concept faithfully: its story, gags, devices (phone screens, messages, chapters, seasons, loading bars...), beats and tone. Make it as entertaining as they imagine it, then a notch more: that's the job.",
+    "- Do NOT ask anything: the request is complete. Where they left a gap, decide it in the spirit of their idea.",
+    "- Their real photos and logo are in ./brand. Use them where the idea calls for them (big, moving), and build everything else (UI, type, effects, worlds) as designed motion graphics.",
+    "- kit/starters/service-promo.html has tuned camera helpers you may borrow (whip, speedRampPush, detailPunches, flashHit, lightSweep, lensWipe, cue for sound); its scene layout is not your template.",
+    "",
+  ].join("\n");
+}
+
 export function promoBrief(): string {
   return [
     "",
