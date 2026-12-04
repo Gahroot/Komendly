@@ -11,8 +11,8 @@
     CTA pill with a light sweep that breathes, an arch-masked photo that keeps drifting).
   Each scene enters with a designed transition ("in": whip | whip-up | wipe | zoom | lens | iris | cut): whips are real
   pans with directional motion blur, the wipe is a motion-blurred brand panel, zoom is a speed-ramped zoom-through, lens and
-  iris are circle wipes with an accent ring. No crossfades. The sample DATA is a real brand (Perr Daht, perrdaht.com):
-  replace every value with this brand's.
+  iris are circle wipes with an accent ring. No crossfades. The sample DATA is a made-up business (Lumen & Lace,
+  Sample City): replace every value with this brand's (a video that still shows a sample value is sent back).
   MOTION helpers (in the script, reusable in any design; kit/moves/moves.md MOVE 16+): smear() directional blur,
   whip(), speedRampPush(), detailPunches(), flashHit(), shake(), hit(), lightSweep(), lensWipe(), tilt3d(), drift(),
   rays(), buildUp(). Each big event logs a sound cue: window.__cues (and a #CUES JSON block) = {version:1, cues:[{t, sfx,
@@ -94,10 +94,10 @@
 <!-- DATA: scenes run in order; dur in seconds; "in" = the transition into the scene. Remove, reorder or repeat scenes freely. -->
 <script type="application/json" id="DATA">
 {
-  "brand": { "name": "Perr Daht Window Fashions & Design", "logo": "assets/logo.png" },
+  "brand": { "name": "Lumen & Lace Window Studio", "logo": "assets/logo.png" },
   "scenes": [
     { "type": "hook", "dur": 2.6, "in": "cut", "photo": { "src": "assets/p7.jpg", "focus": "50% 30%" },
-      "kicker": "Metro Detroit window fashions", "hero": "Light,", "line": "_[tailored.]_" },
+      "kicker": "Sample City window fashions", "hero": "Light,", "line": "_[tailored.]_" },
     { "type": "tiles", "dur": 3.0, "in": "wipe", "kicker": "Made to measure",
       "photos": [ { "src": "assets/p1.jpg", "focus": "28% 40%" }, { "src": "assets/p3.jpg", "focus": "48% 55%" }, { "src": "assets/a5.jpg", "focus": "72% 50%" } ],
       "words": ["Shades.", "Shutters.", "[Drapery.]"] },
@@ -105,10 +105,10 @@
       "kicker": "Homeowners rate us", "from": 0, "to": 5.0, "decimals": 1, "stars": 5, "label": "from [27] reviews" },
     { "type": "checklist", "dur": 2.5, "in": "whip", "photo": { "src": "assets/p2.jpg", "focus": "45% 45%" },
       "headline": "From first visit to _[install.]_", "items": ["Free in-home consultation", "Precise measurements", "Professional installation"] },
-    { "type": "map", "dur": 2.1, "in": "wipe", "headline": "Serving _[Metro Detroit]_",
-      "places": ["Birmingham", "Royal Oak", "Troy", "Novi", "Rochester", "Grosse Pointe"] },
+    { "type": "map", "dur": 2.1, "in": "wipe", "headline": "Serving _[Sample City]_",
+      "places": ["Northfield", "Oak Park", "Lakeside", "Westbrook", "Hillcrest", "Riverton"] },
     { "type": "end", "dur": 2.5, "in": "iris", "theme": "light", "photo": { "src": "assets/a2.jpg", "focus": "50% 50%" },
-      "headline": ["Book your _[free]_", "in-home consult"], "button": "Call 248.971.7434", "sub": "perrdaht.com · [5.0 ★] from 27 reviews" }
+      "headline": ["Book your _[free]_", "in-home consult"], "button": "Call 555.010.0134", "sub": "lumenandlace.example · [5.0 ★] from 27 reviews" }
   ]
 }
 </script>

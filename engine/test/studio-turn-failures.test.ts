@@ -83,3 +83,16 @@ describe("overlapping turns of one session", () => {
     expect(await isLatestReply(db, "s", "newer")).toBe(true);
   });
 });
+
+describe("render retries under task pressure (prod 4 Dec: spawn EAGAIN with 8 turns)", () => {
+  const ok = { code: 0, stdout: "", stderr: "" };
+  it("a failure with no output is capacity, and a later EAGAIN switches to the long plan", async () => {
+    expect(isRenderOverload({ code: -1, stdout: "", stderr: "" })).toBe(true);
+    const results = [{ code: 1, stdout: "", stderr: "Error: composition broken" }, { code: -1, stdout: "", stderr: "Error: spawn /usr/local/bin/node EAGAIN" }, { code: -1, stdout: "", stderr: "Error: spawn tar EAGAIN" }, ok];
+    const waits: number[] = []; let rooms = 0;
+    const rr = await renderWithRetries(async () => results.shift() ?? ok, { signal: new AbortController().signal, sleep: async (ms) => { waits.push(ms); }, waitForRoom: async () => { rooms++; } });
+    expect(rr.code).toBe(0);
+    expect(rooms).toBe(4);
+    expect(waits.slice(0, 2)).toEqual([3_000, 15_000]);
+  });
+});

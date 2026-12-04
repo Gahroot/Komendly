@@ -61,3 +61,17 @@ export const LIVENESS_MS = 6 * 60_000;
 export function heartbeatStale(lastOkAt: number, now: number, ms: number = LIVENESS_MS): boolean {
   return now - lastOkAt >= ms;
 }
+
+/** Waits (polling) until the container is below the tight share again, at most maxMs; resolves either way. */
+export async function waitForTaskRoom(o: { signal?: AbortSignal; maxMs?: number; pollMs?: number; read?: () => Promise<TaskBudget | null>; sleep?: (ms: number) => Promise<void>; now?: () => number } = {}): Promise<{ waitedMs: number; level: BudgetLevel }> {
+  const read = o.read ?? readTaskBudget;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
+  const now = o.now ?? Date.now;
+  const start = now();
+  const maxMs = o.maxMs ?? 5 * 60_000;
+  for (;;) {
+    const level = budgetLevel(await read().catch(() => null));
+    if (level === "ok" || o.signal?.aborted || now() - start >= maxMs) return { waitedMs: now() - start, level };
+    await sleep(o.pollMs ?? 5_000);
+  }
+}

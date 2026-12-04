@@ -56,6 +56,11 @@ describe("promo carrier staging", () => {
     await access(join(p, "promo", "assets", "d.webp"));
     await access(join(p, "promo", "kit", "fonts", "f.woff2"));
     expect(await stagePromoCarrier(p, { name: "Max", logoFile: null, photos: [] })).toBe(false);
+    // Not this turn's composition until the agent edits it (a dead agent must never deliver the sample copy).
+    const { changedComposition } = await import("../src/studio/project");
+    expect(await changedComposition(p, Date.now() - 60_000)).toBeNull();
+    await writeFile(join(p, "promo", "index.html"), html.replace("Max", "Maxteriors"));
+    expect(await changedComposition(p, Date.now() - 60_000)).toBe(join(p, "promo"));
   });
   it("judges a photo promo against the promo motion bar", () => {
     const m = { step: 0.25, changes: [], median: 0.05, movingShare: 0.9, still: [] as [number, number][] };
@@ -63,5 +68,27 @@ describe("promo carrier staging", () => {
     expect(motionFindings(m, PROMO_MOTION)[0]?.level).toBe("hard");
     expect(motionFindings({ ...m, median: 0.1 }, PROMO_MOTION)[0]?.level).toBe("advisory");
     expect(motionFindings({ ...m, median: 0.18 }, PROMO_MOTION)).toEqual([]);
+  });
+});
+
+describe("promo routing ignores quoted on-screen copy", () => {
+  const none = { photos: 0, uploads: 0, remix: false, launch: false };
+  it("a lighting promo whose copy says \"One app.\" is still photo-led; a promo for an app is not", () => {
+    expect(isPromoStarterTurn('Make a 20-second Reels ad for maxteriorslighting.com. 8-13s: the offer - "Permanent lighting. Every holiday. One app."', { ...none, photos: 8 })).toBe(true);
+    expect(isPromoStarterTurn("Make a 20-second promo video for our budgeting app.", { ...none, photos: 8 })).toBe(false);
+  });
+  it("the promo brief tells the agent a timed plan is the edit", () => {
+    expect(promoBrief()).toMatch(/timed plan/);
+  });
+});
+
+describe("carrier sample copy is a made-up business the engine can spot", () => {
+  it("names no real brand, and leftover sample values count as placeholder", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { placeholderComposition } = await import("../src/studio/turn");
+    const html = readFileSync(new URL("../src/studio/kit/starters/service-promo.html", import.meta.url), "utf8");
+    expect(html).not.toMatch(/perr.?daht|248\.971|Metro Detroit/i);
+    expect(placeholderComposition(html)).toBe(true);
+    expect(placeholderComposition(html.replace(/Lumen &(amp;)? Lace[^"]*|lumenandlace\.example|555\.010\.0134|Sample City/g, "Maxteriors"))).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetLevel, heartbeatStale, LIVENESS_MS, claimableTypes, CRITICAL_EXIT_MS, isHeavyType, nextCriticalSince, parseTaskBudget, shouldExit } from "./task-budget";
+import { budgetLevel, heartbeatStale, LIVENESS_MS, claimableTypes, CRITICAL_EXIT_MS, isHeavyType, nextCriticalSince, parseTaskBudget, shouldExit, waitForTaskRoom } from "./task-budget";
 
 describe("task budget", () => {
   it("parses cgroup files; unlimited or missing is no budget", () => {
@@ -30,5 +30,16 @@ describe("task budget", () => {
   it("heartbeat is stale only after the liveness window", () => {
     expect(heartbeatStale(0, LIVENESS_MS - 1)).toBe(false);
     expect(heartbeatStale(0, LIVENESS_MS)).toBe(true);
+  });
+});
+
+describe("waitForTaskRoom", () => {
+  it("waits while the box is tight and goes once there is room; gives up after maxMs", async () => {
+    let t = 0; const reads = [{ current: 900, max: 1000 }, { current: 800, max: 1000 }, { current: 300, max: 1000 }];
+    const r = await waitForTaskRoom({ read: async () => reads.shift() ?? null, sleep: async (ms) => { t += ms; }, now: () => t, pollMs: 5_000 });
+    expect(r).toEqual({ waitedMs: 10_000, level: "ok" });
+    let u = 0;
+    const g = await waitForTaskRoom({ read: async () => ({ current: 990, max: 1000 }), sleep: async (ms) => { u += ms; }, now: () => u, maxMs: 20_000, pollMs: 5_000 });
+    expect(g.level).toBe("critical"); expect(g.waitedMs).toBe(20_000);
   });
 });

@@ -61,3 +61,6 @@ export const DESIGN_SHORT = "Design: a 3-4 tier type scale (hero number or word,
 
 /** Where the moves library and the exemplars live in a project (./kit is installed into every project). */
 export const MOVES_LINE = "- ./kit/moves/moves.md (sheet: kit/moves/preview.jpg): small proven moves to mix into any design: tiered headline, word captions with an active word, number pop, lower third, typing UI beat, card fan, wipe transition, one-word hero and end card, with the type scale they share. Options, not a template: restyle them for this brand or skip them.";
+
+/** A user who wrote a timed plan ("0-3s: hook ...; 3-8s: ...") has already directed the edit: follow it. */
+export const TIMED_PLAN_RULE = "- When the request gives a timed plan (\"0-3s: hook ...\", \"3-8s: ...\"), that plan is the edit: every beat lands at its time (within ~0.3 s) with their exact words and the visuals they named, in their order, and the video runs their total length. You still choose how each beat moves and looks (the carrier's and the kit's moves, transitions and sound), and you fill any gap they left; never drop or reorder one of their beats, and never swap their words for your own.";

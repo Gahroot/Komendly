@@ -23,12 +23,13 @@ import { PermanentJobError, type JobContext, type JobHandler } from "../jobs/con
 import { errMsg, log } from "../log";
 import { agentUsage } from "../modules/ezmotion/agent";
 import { SPECIALISTS, pipelineMode, playbookNote, specialistPrompt } from "./specialists";
-import { isPromoStarterTurn, promoBrief, promoStarterMode, stagePromoCarrier } from "./promo";
+import { isPromoStarterTurn, promoBrief, promoStarterMode, STAGED_MTIME, stagePromoCarrier } from "./promo";
 import { promptColors } from "../render/composed/prompt";
 import { settleBrandColors } from "../jobs/extract/brand-colors";
 // @ts-expect-error plain .mjs helper shared with the agent child process
 import { flashSafe } from "../modules/ezmotion/agent/pixel-qa.mjs";
 import { isRenderOverload, renderWithRetries } from "./render-retry";
+import { waitForTaskRoom } from "../queue/task-budget";
 import { isLatestReply, studioWorkdir, waitForEarlierTurns } from "./turn-order";
 import { type RenderProgress, ffmpegPath, probe, renderComposition } from "../modules/ezmotion/runtime";
 import { Limiter } from "../providers/limiter";
@@ -439,6 +440,11 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     }
     if (brain === "mimo") log("info", "studio turn on MiMo", { sessionId });
     else log("info", "studio turn model", { sessionId, model, thinking, edit: editTurn });
+    // The agent starts its own Chrome previews: wait for task room first (prod 4 Dec: an agent launched at 905/1000 tasks died with SIGSEGV).
+    {
+      const w = await waitForTaskRoom({ signal: ctx.signal, maxMs: 3 * 60_000 });
+      if (w.waitedMs > 0) log("warn", "studio turn waited for task room", { sessionId, ...w });
+    }
     // A refreshed Codex pair is adopted back (before any switch to MiMo rewrites auth.json).
     const adoptBack = async () => {
       if (!creds || !leased) return;
@@ -465,7 +471,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       const walk = async (d: string, rel: string, depth: number): Promise<void> => {
         if (depth > 4) return;
         for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) {
-          if (e.isDirectory()) { if (!["uploads", "brand", "node_modules", "assets", ".git"].includes(e.name)) await walk(join(d, e.name), `${rel}${e.name}/`, depth + 1); }
+          if (e.isDirectory()) { if (!["uploads", "brand", "node_modules", "assets", ".git", "kit"].includes(e.name)) await walk(join(d, e.name), `${rel}${e.name}/`, depth + 1); }
           else if (/\.(png|jpe?g)$/i.test(e.name)) found.push(`${rel}${e.name}`);
         }
       };
@@ -564,7 +570,14 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       }
       if (result.ok && !(await changedComposition(project, turnStart))) result = { ok: false, asked: false, error: "crew produced no composition", usage: used };
     } else {
+      const t0 = Date.now();
       result = await runAgent(promptFile, resume, buildBudget);
+      // Died at launch (spawn EAGAIN, a signal in its first minute) before building anything: wait for room and start it once more.
+      if (!result.ok && !result.asked && !turnAbort.signal.aborted && Date.now() - t0 < 90_000 && !(await changedComposition(project, turnStart))) {
+        log("warn", "studio agent died at launch, starting it again", { sessionId, error: (result.error ?? "").slice(0, 200), ms: Date.now() - t0 });
+        await waitForTaskRoom({ signal: turnAbort.signal, maxMs: 3 * 60_000 });
+        if (!turnAbort.signal.aborted) result = await runAgent(promptFile, resume, Math.max(60_000, buildBudget - (Date.now() - t0)));
+      }
     }
     let outOfTime = false;
     if (!result.ok && result.error === "round budget used up" && !turnAbort.signal.aborted && (await changedComposition(project, turnStart))) {
@@ -753,7 +766,11 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       // Retries with backoff (longer when the box is out of threads/Chrome slots); later tries use one Chrome worker.
       let rr = await renderWithRetries(
         ({ attempt, workers1 }) => renderComposition(comp, out, { fps: 30, signal: turnAbort.signal, timeoutMs: 10 * 60_000, onProgress: (p) => prog.emit(p, attempt > 0 && p.pct === 0), ...(workers1 ? { workers: 1 } : {}) }),
-        { signal: turnAbort.signal, onRetry: (attempt, r) => log("warn", "studio render retry", { sessionId, attempt, overload: isRenderOverload(r), error: (r.stderr || r.stdout).slice(-300) }) },
+        {
+          signal: turnAbort.signal,
+          onRetry: (attempt, r) => log("warn", "studio render retry", { sessionId, attempt, overload: isRenderOverload(r), error: (r.stderr || r.stdout).slice(-300) }),
+          waitForRoom: async () => { const w = await waitForTaskRoom({ signal: turnAbort.signal }); if (w.waitedMs > 0) log("warn", "studio render waited for task room", { sessionId, ...w }); },
+        },
       );
       // A dangling music/audio reference blocks the whole render: drop it and render once more.
       if (rr.code !== 0 && !turnAbort.signal.aborted && isMissingAudioError(rr.stderr || rr.stdout) && ((await dropMissingAudio(comp)) + (await repairAudioAutomation(comp))) > 0) {
@@ -830,7 +847,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     } else if (!reason && !asked) {
       const agentRel = pickDelivered(before, afterVideos);
       const agentMtime = agentRel ? (before.get(agentRel) === undefined ? (await stat(join(project, agentRel)).catch(() => null))?.mtimeMs ?? 0 : 0) : 0;
-      const comp = (await changedComposition(project, turnStart)) ?? (rerender ? await changedComposition(project, 0) : null);
+      const comp = (await changedComposition(project, turnStart)) ?? (rerender ? await changedComposition(project, STAGED_MTIME * 1000 + 1) : null);
       const compMtime = comp ? (await stat(join(comp, "index.html")).catch(() => null))?.mtimeMs ?? 0 : 0;
       let source: string | null = null;
       // The engine owns the final render; an agent MP4 wins only as a footage-only edit newer than any composition.
@@ -1025,5 +1042,5 @@ export async function agentCutIsFinal(file: string, comp: string, signal: AbortS
 
 /** Pure: is this still the kit's starter content (the blank canvas placeholder or an unrewritten sample ad)? */
 export function placeholderComposition(html: string): boolean {
-  return />line here\.<|Northside Bikes|Quillo\b|Studio Rue|Priya R\./.test(html);
+  return />line here\.<|Northside Bikes|Quillo\b|Studio Rue|Priya R\.|Lumen &(amp;)? Lace|lumenandlace\.example|555\.010\.0134|Sample City/.test(html);
 }
