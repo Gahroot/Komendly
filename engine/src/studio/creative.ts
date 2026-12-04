@@ -1,6 +1,7 @@
 // Ozzy Studio creative direction: the strong model (Sol) writes a short concept before the cheap builder (Luna) starts,
 // then looks at the finished frames once ("taste check") and sends one round of concrete notes if it feels templated,
 // lifeless or broken. This is what gives cheap-model videos atmosphere, life and emotion instead of a template look.
+import sharp from "sharp";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -188,16 +189,13 @@ export async function compositionSheet(compDir: string, durationSec: number, sig
     if (snap.code !== 0) { onFail?.(`snapshot exit ${snap.code}: ${(snap.stderr || snap.stdout).slice(-300)}`); return null; }
     const files = (await readdir(out)).filter((f) => f.endsWith(".png")).sort().slice(0, 10);
     if (files.length < 6) { onFail?.(`only ${files.length} frames`); return null; }
-    const args = ["-y", "-v", "error"];
-    for (const f of files) args.push("-i", join(out, f));
-    // No drawtext (not in every ffmpeg build): the review prompt lists the seconds of each tile instead.
-    const chains = files.map((_, i) => `[${i}:v]scale=480:-2[v${i}]`).join(";");
-    const cols = 5;
-    const layout = files.map((_, i) => `${(i % cols) === 0 ? "0" : Array.from({ length: i % cols }, (_, k) => `w${k}`).join("+")}_${Math.floor(i / cols) === 0 ? "0" : "h0"}`).join("|");
-    const sheet = join(out, "sheet.jpg");
-    const r = await run(ff, [...args, "-filter_complex", `${chains};${files.map((_, i) => `[v${i}]`).join("")}xstack=inputs=${files.length}:layout=${layout}:fill=black[o]`, "-map", "[o]", "-frames:v", "1", "-q:v", "4", sheet], { timeoutMs: 60_000 });
-    if (r.code !== 0) { onFail?.(`xstack exit ${r.code}: ${r.stderr.slice(-300)}`); return null; }
-    return { jpeg: await readFile(sheet), times: times.slice(0, files.length) };
+    // sharp, not ffmpeg xstack: xstack failed whenever one snapshot came back a different size (prod 4 Dec: empty reviews).
+    const first = await sharp(join(out, files[0]!)).metadata();
+    const tw = 480, th = Math.max(2, Math.round(tw * ((first.height ?? 1920) / (first.width ?? 1080))));
+    const cols = 5, rows = Math.ceil(files.length / cols);
+    const tiles = await Promise.all(files.map(async (f, k) => ({ input: await sharp(join(out, f)).resize(tw, th, { fit: "contain", background: "#000" }).toBuffer(), left: (k % cols) * tw, top: Math.floor(k / cols) * th })));
+    const jpeg = await sharp({ create: { width: tw * cols, height: th * rows, channels: 3, background: "#000" } }).composite(tiles).jpeg({ quality: 78 }).toBuffer();
+    return { jpeg, times: times.slice(0, files.length) };
   } finally {
     await rm(out, { recursive: true, force: true }).catch(() => undefined);
   }
