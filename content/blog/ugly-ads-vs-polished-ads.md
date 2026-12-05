@@ -15,8 +15,9 @@ image:
   alt: "Illustration of ugly ads and polished ads shown as rough and neat cards with matching mugs."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "ugly ads"
 secondary_keywords:
   - "ugly facebook ads"
