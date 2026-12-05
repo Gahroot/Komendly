@@ -15,8 +15,9 @@ image:
   alt: "Illustration of Facebook ad text overlay shown through a crowded card and a clear card beside a phone."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "how much text on facebook ad image"
 secondary_keywords:
   - "facebook ad text overlay"
