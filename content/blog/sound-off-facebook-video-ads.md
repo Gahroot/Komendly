@@ -16,8 +16,9 @@ image:
   alt: "Illustration of sound off Facebook video ads told through tote bag scenes beside a muted speaker symbol."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "sound off facebook video ads"
 secondary_keywords:
   - "facebook video ads without sound"
