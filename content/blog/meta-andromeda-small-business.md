@@ -15,8 +15,9 @@ image:
   alt: "Illustration of Meta Andromeda as a sieve sorting ad cards into a small tray beside a shop front"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "meta andromeda"
 secondary_keywords:
   - "meta andromeda small business"
