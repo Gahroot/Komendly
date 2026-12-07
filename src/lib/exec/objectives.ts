@@ -12,6 +12,10 @@ export const OBJECTIVE_TYPES = ["hold_and_measure", "evidence_gathering", "exper
 const OPEN: ObjectiveStatus[] = ["proposed", "approved", "active", "verifying"];
 /** Actions an auto-approved objective may rely on: the optimiser allow-list minus owner_decision, plus passive ones. */
 export const AUTO_ACTIONS: readonly string[] = [...ACTION_TYPES.filter((a) => a !== "owner_decision"), "observe", "report", "run_existing_channels", "ask_customers", "ask_owner"];
+/** The only words the model may use for an objective's actions (strict schema enum). Prose like "Review the evidence" used to
+ *  fail the AUTO_ACTIONS gate and silently send every zero-spend objective to the owner. Anything not in AUTO_ACTIONS (build,
+ *  spend, product/price changes...) still needs the owner. */
+export const AUTHORITY_ACTIONS = [...AUTO_ACTIONS, "owner_decision", "build", "spend", "change_product", "change_pricing", "change_messaging"] as const;
 
 export interface Criterion { metric: string; comparator: ">=" | "<=" | "=" | "observed"; target: number | null; windowDays: number }
 export interface ObjectiveSpec {
@@ -33,7 +37,7 @@ export const OBJECTIVES_JSON_SCHEMA = {
       title: str(120), justification: str(600), outcome: str(400), type: { type: "string", enum: [...OBJECTIVE_TYPES] }, strategy: { type: "string", enum: [...STRATEGIES] }, constraintId: { type: ["string", "null"] },
       evidence: { type: "array", maxItems: 6, items: { type: "object", additionalProperties: false, required: ["level", "text", "eventId"], properties: { level: { type: "string", enum: ["measured", "inferred", "assumed"] }, text: str(300), eventId: { type: ["string", "null"] } } } },
       acceptance: { type: "array", maxItems: 5, items: { type: "object", additionalProperties: false, required: ["metric", "comparator", "target", "windowDays"], properties: { metric: str(120), comparator: { type: "string", enum: [">=", "<=", "=", "observed"] }, target: { type: ["number", "null"] }, windowDays: { type: "number" } } } },
-      authority: { type: "object", additionalProperties: false, required: ["spendCents", "reversible", "actions"], properties: { spendCents: { type: "number" }, reversible: { type: "boolean" }, actions: strs(8) } },
+      authority: { type: "object", additionalProperties: false, required: ["spendCents", "reversible", "actions"], properties: { spendCents: { type: "number" }, reversible: { type: "boolean" }, actions: { type: "array", maxItems: 8, items: { type: "string", enum: [...AUTHORITY_ACTIONS] } } } },
       dependencies: strs(5), risks: strs(5), verification: strs(5), reassessWhen: strs(5),
     } } } },
 } as const;

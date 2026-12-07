@@ -246,3 +246,17 @@ describe("runExecCycle", () => {
     expect([...m.values()][0].status).toBe("approved");
   });
 });
+
+import { AUTHORITY_ACTIONS, AUTO_ACTIONS, OBJECTIVES_JSON_SCHEMA } from "../objectives";
+describe("objective authority actions are named, not prose", () => {
+  it("the strict schema limits actions to the known names", () => {
+    const items = OBJECTIVES_JSON_SCHEMA.properties.objectives.items.properties.authority.properties.actions.items;
+    expect(items.enum).toEqual([...AUTHORITY_ACTIONS]);
+    for (const a of AUTO_ACTIONS) expect(items.enum).toContain(a);
+  });
+  it("a zero-spend, reversible evidence objective using named actions is auto-approved; build/spend still need the owner", () => {
+    expect(approvalFor(spec({ type: "evidence_gathering", authority: { spendCents: 0, reversible: true, actions: ["observe", "ask_customers"] } }))).toBe("auto_approved");
+    expect(approvalFor(spec({ type: "evidence_gathering", authority: { spendCents: 0, reversible: true, actions: ["observe", "build"] } }))).toBe("needs_owner");
+    expect(approvalFor(spec({ type: "experiment", authority: { spendCents: 100, reversible: true, actions: ["observe"] } }))).toBe("needs_owner");
+  });
+});
