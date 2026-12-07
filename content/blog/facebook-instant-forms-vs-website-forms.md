@@ -15,8 +15,9 @@ image:
   alt: "Illustration of Facebook instant forms vs website forms as two paths from an ad card to a phone and shop."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook instant forms vs website forms"
 secondary_keywords:
   - "facebook lead ads vs landing page"
