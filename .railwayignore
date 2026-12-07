@@ -1,0 +1,20 @@
+# Upload context for `railway up` (engine/kly). Keeps the upload under Railway's size limit; Docker (.dockerignore)
+# never copies these into the images anyway. Keep public/brand/ and docs/ops/*.json: engine/Dockerfile COPYs them.
+.git
+**/node_modules
+.next
+generated-avatars
+content
+blog-engine
+ops-coder
+.claude
+.ezcoder
+.env*
+meta.env
+/*.png
+/*.svg
+/*.txt
+docs/*
+!docs/ops/
+public/*
+!public/brand/
