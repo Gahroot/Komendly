@@ -44,12 +44,20 @@ WORKDIR /app
 # The engine imports ../src/lib/ads/contracts.ts and generates Prisma from ../prisma/schema.prisma.
 COPY prisma/schema.prisma prisma/schema.prisma
 COPY src/lib/ads/contracts.ts src/lib/ads/contracts.ts
+COPY src/lib/follow-up/preview.ts src/lib/follow-up/preview.ts
+COPY src/lib/follow-up/activation.ts src/lib/follow-up/activation.ts
+COPY src/lib/follow-up/policy.ts src/lib/follow-up/policy.ts
+COPY src/lib/follow-up/live.ts src/lib/follow-up/live.ts
+COPY src/lib/follow-up/dispatch.ts src/lib/follow-up/dispatch.ts
+COPY src/lib/shopify/follow-up-source.ts src/lib/shopify/follow-up-source.ts
+COPY src/lib/shopify/fixture-payment.ts src/lib/shopify/fixture-payment.ts
 COPY src/lib/ads/described-site.ts src/lib/ads/described-site.ts
 COPY src/lib/ads/edit-contract.ts src/lib/ads/edit-contract.ts
 COPY src/lib/ads/edit-layouts.ts src/lib/ads/edit-layouts.ts
 COPY src/lib/ads/brand-refresh-contract.ts src/lib/ads/brand-refresh-contract.ts
 COPY src/lib/ads/convert-contract.ts src/lib/ads/convert-contract.ts
 COPY src/lib/writing-style.ts src/lib/writing-style.ts
+COPY src/lib/ads/attribution.ts src/lib/ads/attribution.ts
 COPY src/lib/ads/meta/core/ src/lib/ads/meta/core/
 COPY src/lib/ads/google/core/ src/lib/ads/google/core/
 COPY src/lib/ads/trial-confirm.ts src/lib/ads/trial-confirm.ts

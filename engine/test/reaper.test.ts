@@ -53,8 +53,12 @@ describe.skipIf(!hasDb)("reapOrphans (dev DB)", async () => {
     const stuck = await db.adRun.create({ data: { ...base, status: "generating", confirmedAt: hoursAgo(0.2), creditsReserved: 2, ratios: ["1:1"] } });
     await db.creditLedger.create({ data: { workspaceId: wsId, delta: -2, balanceAfter: 0, reason: "reserve", runId: stuck.id } });
     await db.ad.createMany({ data: [ad(stuck.id, 0, "ready"), ad(stuck.id, 1, "rendering")] });
-    const job = (runId: string, status: "queued" | "failed" | "running") => db.adJob.create({ data: { type: `test_${tag}`, runId, workspaceId: wsId, status } });
-    const [jFailed, jOld, jLive, jStuck] = await Promise.all([job(failed.id, "queued"), job(old.id, "failed"), job(live.id, "queued"), job(stuck.id, "queued")]);
+    // Stuck = no pending work left (its render died without failing the ad); `waiting` still has a queued job (outage backlog).
+    const waiting = await db.adRun.create({ data: { ...base, status: "generating", confirmedAt: hoursAgo(0.2), creditsReserved: 2, ratios: ["1:1"] } });
+    await db.ad.createMany({ data: [ad(waiting.id, 0, "planned")] });
+    const job = (runId: string, status: "queued" | "failed" | "running" | "dead") => db.adJob.create({ data: { type: `test_${tag}`, runId, workspaceId: wsId, status } });
+    const [jFailed, jOld, jLive, jStuck] = await Promise.all([job(failed.id, "queued"), job(old.id, "failed"), job(live.id, "queued"), job(stuck.id, "dead")]);
+    const jWaiting = await job(waiting.id, "queued");
     // jOld is as old as its run (left over); jFresh is new work on that old run (QC revision / make-good): kept.
     await db.adJob.update({ where: { id: jOld.id }, data: { createdAt: hoursAgo(0.5) } });
     const jFresh = await job(old.id, "queued");
@@ -65,7 +69,11 @@ describe.skipIf(!hasDb)("reapOrphans (dev DB)", async () => {
     const status = async (id: string) => (await db.adJob.findUniqueOrThrow({ where: { id } })).status;
     expect(await status(jFailed.id)).toBe("canceled");
     expect(await status(jOld.id)).toBe("canceled");
-    expect(await status(jStuck.id)).toBe("canceled");
+    expect(await status(jStuck.id)).toBe("dead");
+    expect(await status(jWaiting.id)).toBe("queued");
+    const w = await db.adRun.findUniqueOrThrow({ where: { id: waiting.id } });
+    expect(w.status).toBe("generating");
+    expect(await db.creditLedger.count({ where: { runId: waiting.id, reason: "release" } })).toBe(0);
     expect(await status(jLive.id)).toBe("queued");
     expect(await status(jFresh.id)).toBe("queued");
 
@@ -78,6 +86,13 @@ describe.skipIf(!hasDb)("reapOrphans (dev DB)", async () => {
     // Idempotent: a second pass touches nothing.
     expect(await reapOrphans(db, { now, maxRunAgeHours: 0.25, stuckRunHours: 0.1, onlyWorkspaceIds: [wsId] })).toEqual({ canceledJobs: 0, finalizedRuns: 0 });
     await db.adJob.update({ where: { id: jFresh.id }, data: { status: "canceled" } });
+
+    // Past maxRunAgeHours the waiting run is reaped even with pending work (hard cap).
+    const later = new Date(now.getTime() + 0.1 * 3600_000);
+    const capped = await reapOrphans(db, { now: later, maxRunAgeHours: 0.25, stuckRunHours: 0.1, onlyWorkspaceIds: [wsId] });
+    expect(capped.finalizedRuns).toBe(1);
+    expect(await status(jWaiting.id)).toBe("canceled");
+    expect((await db.adRun.findUniqueOrThrow({ where: { id: waiting.id } })).status).toBe("failed");
   });
 
   it("fails an extracting run whose latest extract job died (restart recovery), not one with a live re-extract", async () => {

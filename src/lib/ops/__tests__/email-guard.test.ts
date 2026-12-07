@@ -40,6 +40,7 @@ const CLASSIFIED: Record<string, { kind: Kind; why: string }> = {
   "src/lib/ads/verify.ts": { kind: "transactional", why: "email verification code the user asked for" },
   "src/lib/ads/partner-admin.ts": { kind: "transactional", why: "partner onboarding to the partner who applied" },
   "src/lib/ads/password-reset-server.ts": { kind: "transactional", why: "password-reset link, only to the account holder who asked for it (rate limited per email and IP; same answer for unknown emails)" },
+  "engine/src/jobs/follow-up-live.ts": { kind: "marketing", why: "Ozzy follow-up to a merchant's buyer: Shopify SUBSCRIBED consent + Komendly opt-out suppression checked at send time, List-Unsubscribe + opt-out link, test-mode allowlist" },
   "src/lib/studio/invite-server.ts": { kind: "marketing", why: "S-09 fixed: referral invite checks OutboundSuppression, 5/day cap, contact ledger, opt-out note (reply unsubscribe)" },
 };
 

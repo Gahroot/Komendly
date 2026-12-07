@@ -15,6 +15,7 @@ import { isHandoffReady } from "./objectives";
 import type { CycleInput } from "./strategic-cycle";
 import type { PerfInput } from "./performance";
 import { asObj } from "./types";
+import { loadScoreboardCounts } from "./scoreboard-counts";
 
 export const E = { dispatch: "exec_dispatch", perf: "exec_performance", opportunity: "exec_opportunity", risk: "exec_risk", build: "build_request", owner: "exec_owner_item", approval: "exec_approval", template: "exec_template_approved", run: "exec_coordinator_run" } as const;
 const DAY = 86_400_000;
@@ -26,9 +27,10 @@ export interface Measured { signups30d: number; first30d: number; unlocks: numbe
 export async function loadCycleInput(db: any, now: Date, adminUrl: string): Promise<{ input: CycleInput; measured: Measured; ledgerRows: number; blocked: string[] }> {
   const since = (days: number) => new Date(now.getTime() - days * DAY);
   const count = (name: string, days?: number) => soft(() => db.adsEvent.count({ where: { name, ...(days ? { createdAt: { gte: since(days) } } : {}) } }), 0);
-  const [snap, signups30d, first30d, unlocks, repliedEv, klyRows, objRows, ovRows, tplRows, dispRows, ownerRows, apprRows, interv, lastRun, running] = await Promise.all([
+  const [snap, counts, repliedEv, klyRows, objRows, ovRows, tplRows, dispRows, ownerRows, apprRows, interv, lastRun, running] = await Promise.all([
     soft(() => db.adsEvent.findFirst({ where: { name: "revenue_snapshot" }, orderBy: { createdAt: "desc" }, select: { props: true } }), null as any),
-    count("signed_up", 30), count("first_ad_ready", 30), count("purchased"), count("email_replied", 30),
+    // internal/test accounts excluded; a finished pack = one completed trial run (not one first_ad_ready per ad); refunded unlocks dropped
+    soft(() => loadScoreboardCounts(db, now), { signups30d: 0, first30d: 0, unlocks: 0 }), count("email_replied", 30),
     soft(() => db.klyDaily.findMany({ where: { day: { gte: since(30) } }, select: { sent: true, replies: true, complaints: true, bounces: true, day: true } }), [] as any[]),
     soft(() => db.adsEvent.findMany({ where: { name: { in: [EXEC_EVENTS.objective, EXEC_EVENTS.objectiveStatus] } }, orderBy: { createdAt: "asc" }, take: 2000 }), [] as any[]),
     soft(() => db.adsEvent.findMany({ where: { name: EXEC_EVENTS.override }, orderBy: { createdAt: "asc" }, take: 500 }), [] as any[]),
@@ -40,6 +42,7 @@ export async function loadCycleInput(db: any, now: Date, adminUrl: string): Prom
     soft(() => db.adsEvent.findFirst({ where: { name: E.run }, orderBy: { createdAt: "desc" }, select: { props: true } }), null as any),
     soft(() => loadRunningExperiments(db), [] as any[]),
   ]);
+  const { signups30d, first30d, unlocks } = counts;
   const sp = asObj(snap?.props), eco = asObj(sp.economics), st = asObj(sp.stage);
   const paying = Number(eco.payingCustomers ?? 0);
   // ONE constraint source: the strategy engine's 17-constraint diagnosis (same reader as the weekly cycle). Never the optimiser's 6-item list.

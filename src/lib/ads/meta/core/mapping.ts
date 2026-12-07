@@ -105,6 +105,8 @@ export interface CreativeCopy {
   body: string | null;
   cta: string | null;
   link: string;
+  /** Meta url_tags appended to the landing link at click time (Komendly attribution UTMs). */
+  urlTags?: string;
 }
 
 export function creativePayload(input: {
@@ -120,7 +122,7 @@ export function creativePayload(input: {
     input.media.kind === "image"
       ? { page_id: input.pageId, link_data: { image_hash: input.media.imageHash, link: input.copy.link, message, name: input.copy.headline, call_to_action } }
       : { page_id: input.pageId, video_data: { video_id: input.media.videoId, image_url: input.media.thumbnailUrl, title: input.copy.headline, message, call_to_action } };
-  return { name: input.name, object_story_spec };
+  return { name: input.name, object_story_spec, ...(input.copy.urlTags ? { url_tags: input.copy.urlTags } : {}) };
 }
 
 export function adPayload(input: { name: string; adSetId: string; creativeId: string }) {

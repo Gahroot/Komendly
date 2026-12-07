@@ -4,6 +4,7 @@
 // small sample, or it leans on a stated assumption) or insufficient (n < 5 / no data). Rates carry a Wilson 95% interval.
 import { isInternalEmail } from "../internal-email";
 import { systemForTouch } from "../growth/systems";
+import { fullyRefundedWorkspaces } from "../exec/refunded-payers";
 
 export type Confidence = "measured" | "estimated" | "insufficient";
 export const MIN_N_MEASURED = 30;
@@ -64,6 +65,8 @@ export type EconomicsInput = {
   churned: number;
   refundCount: number;
   refundCents: number;
+  /** Workspaces whose first payment was (about) fully refunded: not paying customers unless they still hold an active subscription. */
+  refundedWorkspaces?: string[];
   /** Provider generation cost per workspace (cents) for non-internal workspaces. */
   generationCentsByWorkspace: Record<string, number>;
   klyCents: number;
@@ -81,7 +84,8 @@ export type Economics = {
   rates: { visitToSignup: Rate; signupToActivated: Rate; activatedToPurchase: Rate; signupToPurchase: Rate; upsellShownToBought: Rate; upsellBoughtToSubscriber: Rate; day30Retention: Rate };
   byChannel: ChannelEconomics[];
   payingCustomers: number;
-  revenue: { windowCents: number; allTimeCents: number; firstPurchaseCents: number; recurringCents: number };
+  /** Gross payments; `netCents` = all-time payments minus (de-duplicated) refunds. */
+  revenue: { windowCents: number; allTimeCents: number; netCents: number; firstPurchaseCents: number; recurringCents: number };
   costs: { generationCents: number; klyCents: number; metaCents: number; infraCents: number; acquisitionCents: number; totalCents: number };
   cacCents: Money; firstPurchaseMarginCents: Money; payback30: { ratio: number | null; confidence: Confidence; n: number; note: string };
   ltvCents: Money & { basis: "empirical" | "assumption" | "none" }; ltgpToCac: { ratio: number | null; confidence: Confidence; note: string };
@@ -97,6 +101,37 @@ const sum = (xs: readonly number[]) => xs.reduce((t, x) => t + x, 0);
 export function dedupeRevenueEvents<T extends { name: string }>(rows: readonly T[]): T[] {
   const p = rows.filter((x) => x.name === "purchased" || x.name === "renewed" || x.name === "paid_converted");
   return p.some((x) => x.name === "purchased") ? p.filter((x) => x.name !== "paid_converted") : p;
+}
+
+export type RefundFact = { id: string; workspaceId: string; stripeRefundId: string | null; amountCents: number };
+/**
+ * Refunds are AdsRefund rows (self-serve, admin, Stripe dashboard). Rows with the same Stripe id count once. The same refund can
+ * also land twice under different ids (self-serve stores the re_ id; the charge.refunded webhook may store `ch_<id>:<amount>`),
+ * and nothing on the rows links the two, so a workspace's refunds are capped at what it paid: you cannot refund more than was charged.
+ */
+export function netRefunds(refunds: readonly RefundFact[], payments: readonly PaymentFact[]): { refundCount: number; refundCents: number } {
+  const paid = new Map<string, number>();
+  for (const p of payments) paid.set(p.workspaceId, (paid.get(p.workspaceId) ?? 0) + p.amountCents);
+  const byId = new Map<string, RefundFact>();
+  for (const r of refunds) if (r.amountCents > 0) byId.set(r.stripeRefundId ?? `row:${r.id}`, r);
+  const perWs = new Map<string, { cents: number; n: number; max: number }>();
+  for (const r of byId.values()) { const w = perWs.get(r.workspaceId) ?? { cents: 0, n: 0, max: 0 }; w.cents += r.amountCents; w.n += 1; w.max = Math.max(w.max, r.amountCents); perWs.set(r.workspaceId, w); }
+  let refundCount = 0, refundCents = 0;
+  for (const [ws, w] of perWs) {
+    const cap = paid.get(ws) ?? 0;
+    const cents = Math.min(w.cents, cap);
+    if (cents <= 0) continue;
+    refundCents += cents;
+    refundCount += w.cents > cap ? Math.min(w.n, Math.ceil(cents / w.max)) : w.n; // capped: the fewest refunds that explain the capped amount
+  }
+  return { refundCount, refundCents };
+}
+
+/** workspaceId -> amount of its first payment (input for fullyRefundedWorkspaces). */
+export function firstPaymentCents(payments: readonly PaymentFact[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const p of [...payments].sort((a, b) => a.at.getTime() - b.at.getTime())) if (!m.has(p.workspaceId)) m.set(p.workspaceId, p.amountCents);
+  return m;
 }
 
 export function computeEconomics(i: EconomicsInput): Economics {
@@ -160,8 +195,9 @@ export function computeEconomics(i: EconomicsInput): Economics {
 
   // revenue
   const winPays = i.payments.filter((p) => inWindow(p.at));
-  const revenue = { windowCents: sum(winPays.map((p) => p.amountCents)), allTimeCents: sum(i.payments.map((p) => p.amountCents)), firstPurchaseCents: sum([...firstPay.values()].map((p) => p.amountCents)), recurringCents: sum(i.payments.filter((p) => p.recurring).map((p) => p.amountCents)) };
-  const payingCustomers = new Set([...i.payments.map((p) => p.workspaceId), ...i.subscribers.map((s) => s.workspaceId)]).size;
+  const revenue = { windowCents: sum(winPays.map((p) => p.amountCents)), allTimeCents: sum(i.payments.map((p) => p.amountCents)), netCents: sum(i.payments.map((p) => p.amountCents)) - i.refundCents, firstPurchaseCents: sum([...firstPay.values()].map((p) => p.amountCents)), recurringCents: sum(i.payments.filter((p) => p.recurring).map((p) => p.amountCents)) };
+  const refundedWs = new Set(i.refundedWorkspaces ?? []);
+  const payingCustomers = new Set([...i.payments.map((p) => p.workspaceId).filter((w) => !refundedWs.has(w)), ...i.subscribers.map((s) => s.workspaceId)]).size;
   const newCustomersWin = [...firstPay.values()].filter((p) => inWindow(p.at)).length;
 
   const cac = newCustomersWin > 0 ? money(acquisition / newCustomersWin, newCustomersWin, "tracked acquisition spend (Meta ad spend event + Kly cost) / new paying customers in window; excludes your time") : money(null, 0, "no new paying customers in window");
@@ -218,7 +254,7 @@ export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date()
     db.adsEvent.findMany({ where: { name: { in: ["upsell_shown", "upsell_accepted"] }, workspaceId: { not: null } }, select: { name: true, workspaceId: true } }),
     db.adsEvent.findMany({ where: { name: "ad_spend", createdAt: { gte: from } }, select: { props: true } }),
     db.adsEvent.findMany({ where: { name: "churned", createdAt: { gte: from }, workspaceId: { not: null } }, select: { workspaceId: true } }),
-    db.adsEvent.findMany({ where: { name: { in: ["refunded", "refund", "charge_refunded"] } }, select: { workspaceId: true, props: true } }),
+    db.adsRefund.findMany({ select: { id: true, workspaceId: true, stripeRefundId: true, amountCents: true } }),
     db.adsWorkspace.findMany({ where: { stripeSubscriptionId: { not: null }, subscriptionStatus: { in: ACTIVE } }, select: { id: true, adsPlan: true, ownerId: true, updatedAt: true } }),
     db.adRun.findMany({ where: { isTrial: true, status: { in: ["completed", "partial"] } }, select: { workspaceId: true } }),
   ]);
@@ -250,13 +286,14 @@ export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date()
   const generationCentsByWorkspace: Record<string, number> = {};
   for (const r of runs) generationCentsByWorkspace[r.workspaceId] = (generationCentsByWorkspace[r.workspaceId] ?? 0) + Number(r.costMicros ?? 0) / 10_000;
   const kly = await db.outboundLead?.aggregate?.({ where: { createdAt: { gte: from } }, _sum: { costMicros: true } }).catch(() => null);
-  const refunds = refundRows.filter((r: any) => real(r.workspaceId));
+  const refunds: RefundFact[] = refundRows.filter((r: any) => real(r.workspaceId));
   return {
     now, windowDays,
     visits: landed.filter((l: any) => !(typeof l.props?.bot === "string" && l.props.bot)).map((l: any) => ({ touch: touchOf(l.props), at: l.createdAt })),
     signups, payments, subscribers,
     churned: churnRows.filter((c: any) => real(c.workspaceId)).length,
-    refundCount: refunds.length, refundCents: refunds.reduce((t: number, r: any) => t + Math.abs(amount(r.props)), 0),
+    ...netRefunds(refunds, payments),
+    refundedWorkspaces: [...fullyRefundedWorkspaces(firstPaymentCents(payments), refunds)],
     generationCentsByWorkspace, klyCents: Number(kly?._sum?.costMicros ?? 0) / 10_000,
     metaSpendCents: spendRows.reduce((t: number, r: any) => t + amount(r.props), 0),
     infraMonthlyCents: Number(env.INFRA_MONTHLY_CENTS ?? 0) || 0,

@@ -5,6 +5,7 @@ export const EMERGENCY_FLAGS = [
   "sys_reactivation", "sys_expansion", "sys_winback", "sys_checkout_recovery", "sys_optimizer_digest", "sys_revenue_digest", "sys_ops_digest", "sys_ai_assistant", "sys_activation", "sys_proof", "sys_cancel_save",
   "ops_coder", // ops-coder service: pushes code fixes to main (ops-coder/README.md)
   "ops_agent", // Ozzy Ops agent: customer replies, refunds/credits requests, Nolan escalations (src/lib/ops/agent/)
+  "sys_follow_up", // Ozzy live follow-up to merchants' buyers (engine/src/jobs/follow-up-live.ts)
   "subscriber_success", // Subscriber Success program: always-full re-renders, success emails, usage boosts (engine/src/subsuccess/)
 ] as const;
 export const EMERGENCY_EVENT = "ops_emergency_stop";

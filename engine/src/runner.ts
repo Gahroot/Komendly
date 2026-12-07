@@ -50,6 +50,10 @@ import { COACH_JOB_TYPE } from "../../src/lib/ads/coach/contracts";
 import { coachReviewJob, onCoachDead } from "./coach/job";
 import { REVIEW_QUOTE_JOB_TYPE } from "../../src/lib/kly/review-video";
 import { reviewQuoteJob } from "./growth/review-video";
+import { PREVIEW_JOB } from "../../src/lib/follow-up/preview";
+import { runFollowUpPreview } from "./jobs/follow-up-preview";
+import { LIVE as FOLLOW_UP_LIVE } from "../../src/lib/follow-up/live";
+import { runFollowUpAction, runFollowUpSync, scheduleFollowUpSync, sendWeeklyDigests } from "./jobs/follow-up-live";
 
 export const HANDLERS: Record<string, JobHandler> = {
   extract: (c) => extractJob(c),
@@ -64,6 +68,9 @@ export const HANDLERS: Record<string, JobHandler> = {
   bonus: bonusJob,
   [BONUS_JOB_TYPE]: bonusGenerateJob,
   cleanup: cleanupJob,
+  [PREVIEW_JOB]: ({ db, job, now }) => runFollowUpPreview(db, job, now),
+  [FOLLOW_UP_LIVE.SYNC_JOB]: ({ db, job }) => runFollowUpSync(db, job),
+  [FOLLOW_UP_LIVE.ACTION_JOB]: ({ db, job }) => runFollowUpAction(db, job),
   publish_meta: (c) => handlePublishMeta(c),
   activate_meta: (c) => handleActivateMeta(c),
   publish_google: (c) => handlePublishGoogle(c),
@@ -85,7 +92,7 @@ export const HANDLERS: Record<string, JobHandler> = {
 export const AI_TYPES = ["extract", "plan", "render_static", "render_motion", "qc", "bonus", BONUS_JOB_TYPE, STUDIO_TURN_JOB_TYPE, COACH_JOB_TYPE, CONVERT_JOB_TYPE, BRAND_REFRESH_JOB_TYPE];
 // Testimonial jobs degrade to the free template without Codex, so they never wait on provider health.
 // edit_static re-renders from a stored layout spec with no AI call (like cleanup/publish it must run while the provider is down).
-export const NON_AI_TYPES = ["cleanup", EDIT_JOB_TYPE, STYLE_PREVIEW_JOB_TYPE, "publish_meta", "activate_meta", "publish_google", "activate_google", "sync_google", TEAM_PAUSE_JOB, TESTIMONIAL_JOB_TYPE, TESTIMONIAL_RECOMMEND_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_INGEST_JOB_TYPE, STUDIO_CAPTURE_JOB_TYPE, REVIEW_QUOTE_JOB_TYPE];
+export const NON_AI_TYPES = ["cleanup", EDIT_JOB_TYPE, STYLE_PREVIEW_JOB_TYPE, "publish_meta", "activate_meta", "publish_google", "activate_google", "sync_google", TEAM_PAUSE_JOB, TESTIMONIAL_JOB_TYPE, TESTIMONIAL_RECOMMEND_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_INGEST_JOB_TYPE, STUDIO_CAPTURE_JOB_TYPE, REVIEW_QUOTE_JOB_TYPE, PREVIEW_JOB, FOLLOW_UP_LIVE.SYNC_JOB, FOLLOW_UP_LIVE.ACTION_JOB];
 const START_TYPES = new Set(DEFAULT_FAIRNESS.start);
 
 export interface RunnerDeps {
@@ -214,6 +221,9 @@ export class Runner {
     if (!this.d.scopeRunId) every(this.d.config.cleanupEveryMs, () => this.scheduleCleanup(), "cleanup");
     // Google Ads: refresh serving/policy/metrics of published campaigns (hourly while live/under review, daily otherwise).
     if (!this.d.scopeRunId) every(15 * 60_000, () => scheduleGoogleSync(this.d.db), "google-sync");
+    // Ozzy live follow-up: one Shopify sync per active workflow every 5 min (off unless AdsFeatureFlag sys_follow_up).
+    if (!this.d.scopeRunId) every(5 * 60_000, () => scheduleFollowUpSync(this.d.db).then(() => undefined), "follow-up-sync");
+    if (!this.d.scopeRunId) every(30 * 60_000, () => sendWeeklyDigests(this.d.db).then(() => undefined), "follow-up-weekly");
     await recoverStaleJobs(this.d.db, this.d.config.staleLockMs);
     // Jobs of a dead worker (e.g. the container this deploy replaced): retry now, not after the stale window.
     const orphanDeadMs = Math.max(3 * this.d.config.heartbeatMs, 90_000);

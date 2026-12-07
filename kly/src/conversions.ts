@@ -75,10 +75,12 @@ export async function syncConversions(db: Db, now: Date = new Date()): Promise<n
     n++;
   }
   // Domain-match fallback for contacted leads the cookie didn't link.
-  const leads = await db.outboundLead.findMany({ where: { workspaceId: null, status: { in: ["sent", "opened", "clicked", "replied", "signed_up"] } }, select: { id: true, domain: true, status: true, signedUpAt: true, paidAt: true } });
+  const leads = await db.outboundLead.findMany({ where: { workspaceId: null, status: { in: ["sent", "opened", "clicked", "replied", "signed_up"] } }, select: { id: true, domain: true, status: true, signedUpAt: true, paidAt: true, createdAt: true } });
   for (const l of leads) {
     const brand = await db.brandProfile.findFirst({
-      where: { domain: { in: [l.domain, `www.${l.domain}`] }, runs: { some: { kind: { notIn: ["gift", "nurture"] } } } },
+      // Only a workspace created after Kly found the lead can be a conversion from it. A brand for the same domain in an
+      // older workspace (e.g. Komendly's own comped gift/outreach workspace) once produced a false "paid" lead with $0.
+      where: { domain: { in: [l.domain, `www.${l.domain}`] }, runs: { some: { kind: { notIn: ["gift", "nurture"] } } }, workspace: { createdAt: { gt: l.createdAt } } },
       select: { workspaceId: true, workspace: { select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true } } },
     });
     if (!brand) continue;

@@ -1,5 +1,6 @@
 // Publish orchestration (framework-free): one atomic GoogleAdsService.Mutate per campaign kind (temp ids), everything
 // PAUSED. If one kind fails after another succeeded, the job removes what it created so a retry can't duplicate.
+import { komendlyUrlTags } from "../../attribution";
 import type { GoogleAdsClient, MutateOperation } from "./client";
 import { resultName } from "./client";
 import { toMicros } from "./draft";
@@ -210,7 +211,7 @@ export function searchOperations(cid: string, name: string, p: GooglePublishPayl
   ops.push({ adGroupOperation: { create: { resourceName: adGroup, name: `${name} ad group`, campaign, status: "PAUSED", type: "SEARCH_STANDARD" } } });
   for (const k of p.keywords) ops.push({ adGroupCriterionOperation: { create: { adGroup, status: "ENABLED", keyword: { text: k.text, matchType: k.match } } } });
   ops.push({ adGroupAdOperation: { create: { adGroup, status: "PAUSED", ad: {
-    finalUrls: [p.finalUrl],
+    finalUrls: [p.finalUrl], ...(p.adIds[0] ? { finalUrlSuffix: komendlyUrlTags({ medium: "cpc", adId: p.adIds[0] }) } : {}),
     responsiveSearchAd: {
       headlines: p.search.headlines.slice(0, LIMITS.headlinesMax).map((text) => ({ text })),
       descriptions: p.search.descriptions.slice(0, LIMITS.descriptionsMax).map((text) => ({ text })),
@@ -257,14 +258,14 @@ export function demandGenOperations(cid: string, name: string, p: GooglePublishP
   const headlines = d.headlines.slice(0, LIMITS.demandGenHeadlinesMax).map((text) => ({ text }));
   const descriptions = d.descriptions.slice(0, LIMITS.demandGenDescriptionsMax).map((text) => ({ text }));
   ops.push({ adGroupAdOperation: { create: { adGroup, status: "PAUSED", ad: {
-    name: `${name} images`, finalUrls: [p.finalUrl],
+    name: `${name} images`, finalUrls: [p.finalUrl], ...(p.adIds[0] ? { finalUrlSuffix: komendlyUrlTags({ medium: "cpc", adId: p.adIds[0] }) } : {}),
     demandGenMultiAssetAd: { businessName: d.businessName, headlines, descriptions, logoImages: [{ asset: logo }], ...fields },
   } } } });
   if (d.youtubeVideoId) {
     const video = `customers/${cid}/assets/${temp--}`;
     ops.push({ assetOperation: { create: { resourceName: video, name: `${name} video`, type: "YOUTUBE_VIDEO", youtubeVideoAsset: { youtubeVideoId: d.youtubeVideoId } } } });
     ops.push({ adGroupAdOperation: { create: { adGroup, status: "PAUSED", ad: {
-      name: `${name} video`, finalUrls: [p.finalUrl],
+      name: `${name} video`, finalUrls: [p.finalUrl], ...(p.adIds[0] ? { finalUrlSuffix: komendlyUrlTags({ medium: "cpc", adId: p.adIds[0] }) } : {}),
       demandGenVideoResponsiveAd: { businessName: { text: d.businessName }, headlines, longHeadlines: [{ text: d.longHeadline }], descriptions, logoImages: [{ asset: logo }], videos: [{ asset: video }] },
     } } } });
   }

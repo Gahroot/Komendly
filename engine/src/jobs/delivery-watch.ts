@@ -9,7 +9,8 @@ import { enqueue, priorityFor } from "../queue/queue";
 import { createSmtpSender, smtpConfigured, type SendMail } from "../lifecycle/mail";
 import { errMsg, log } from "../log";
 import { maybeFinalizeRun } from "./finalize";
-import { bonusKindOf } from "./trial-fill";
+import { bonusKindOf, isLocked } from "./trial-fill";
+import { isInternalEmail } from "../../../src/lib/internal-email";
 import { FREE_RUN_KINDS } from "./paid";
 
 export const DELIVERY_EVENT = "delivery_issue";
@@ -21,6 +22,8 @@ const DEAD_JOB_WINDOW_MS = 24 * 3_600_000;
 /** A buyer gets this long to start and finish a pack before an undelivered checkout is flagged. */
 const CHECKOUT_GRACE_MS = 2 * 3_600_000;
 const CHECKOUT_WINDOW_MS = 30 * 24 * 3_600_000;
+/** Finished paid runs looked at for a short/failed pack (bounded scan; each run is alerted once, ever). */
+const SHORT_PACK_WINDOW_MS = 3 * 24 * 3_600_000;
 /** S3 HEADs per run: newest assets + a random slice of older ones. */
 export const HEAD_SAMPLE = 20;
 const MAX_HEALS_PER_RUN = 40;
@@ -28,7 +31,7 @@ const OPEN_JOB = ["queued", "running", "failed"] as const;
 const UNFINISHED_AD = ["planned", "rendering", "qc"] as const;
 const LIVE_RUN = ["queued", "generating", "completed", "partial"] as const;
 
-export type IssueKind = "no_assets" | "missing_object" | "stuck_run" | "stuck_ad" | "dead_job" | "undelivered_checkout";
+export type IssueKind = "no_assets" | "missing_object" | "stuck_run" | "stuck_ad" | "dead_job" | "undelivered_checkout" | "short_pack";
 
 export interface Finding {
   kind: IssueKind;
@@ -221,6 +224,44 @@ export async function detectUndeliveredCheckouts(d: WatchDeps, paid: string[]): 
   return out;
 }
 
+/**
+ * (g) A paid (credit-funded, non-trial, non-gift/nurture) run of an external customer that ended failed, was reaped, or
+ * finished with fewer ready ads than promised (staticCount + motionCount): the refund risk (3 Dec: a $197 subscriber's
+ * first paid pack was reaped after an outage and refunded "no_results"). Report only, once per run: a run that already has
+ * a `short_pack:<runId>` event is skipped, whatever its age.
+ */
+export async function detectShortPaidRuns(d: WatchDeps, paid: string[]): Promise<Finding[]> {
+  const runs = await d.db.adRun.findMany({
+    where: {
+      workspaceId: { in: paid }, isTrial: false, kind: { notIn: FREE_RUN_KINDS }, status: { in: ["completed", "partial", "failed"] },
+      OR: [{ completedAt: { gte: new Date(d.now.getTime() - SHORT_PACK_WINDOW_MS) } }, { completedAt: null, updatedAt: { gte: new Date(d.now.getTime() - SHORT_PACK_WINDOW_MS) } }],
+    },
+    select: { id: true, workspaceId: true, status: true, error: true, staticCount: true, motionCount: true },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+  if (!runs.length) return [];
+  const ids = runs.map((r) => r.id);
+  const seen = await d.db.adsEvent.findMany({ where: { name: DELIVERY_EVENT, runId: { in: ids } }, select: { props: true } });
+  const alerted = new Set(seen.map((e) => (e.props as { key?: unknown } | null)?.key).filter((k): k is string => typeof k === "string"));
+  const ws = await d.db.adsWorkspace.findMany({ where: { id: { in: [...new Set(runs.map((r) => r.workspaceId))] } }, select: { id: true, ownerId: true } });
+  const users = await d.db.user.findMany({ where: { id: { in: ws.map((w) => w.ownerId) } }, select: { id: true, email: true } });
+  const internal = new Set(ws.filter((w) => isInternalEmail(users.find((u) => u.id === w.ownerId)?.email)).map((w) => w.id));
+  const ads = await d.db.ad.findMany({ where: { runId: { in: ids }, status: "ready" }, select: { runId: true, qcReport: true, visualBrief: true } });
+  const out: Finding[] = [];
+  for (const run of runs) {
+    const key = `short_pack:${run.id}`;
+    if (alerted.has(key) || internal.has(run.workspaceId)) continue;
+    const promised = run.staticCount + run.motionCount;
+    const ready = ads.filter((a) => a.runId === run.id && !replaced(a.qcReport) && !isLocked(a.visualBrief)).length;
+    const reaped = /^reaped/.test(run.error ?? "");
+    if (run.status !== "failed" && !reaped && ready >= promised) continue;
+    const reason = run.status === "failed" ? `run failed: ${(run.error ?? "unknown").slice(0, 160)}` : reaped ? `run reaped: ${(run.error ?? "").slice(0, 160)}` : "short pack";
+    out.push({ kind: "short_pack", key, workspaceId: run.workspaceId, runId: run.id, detail: `${reason}; ${ready}/${promised} ads ready (workspace ${run.workspaceId}). Refund risk: reach out or make good.` });
+  }
+  return out;
+}
+
 export const DETECTORS: readonly [IssueKind, (d: WatchDeps, paid: string[]) => Promise<Finding[]>][] = [
   ["no_assets", detectNoAssets],
   ["missing_object", (d, p) => detectMissingObjects(d, p)],
@@ -228,6 +269,7 @@ export const DETECTORS: readonly [IssueKind, (d: WatchDeps, paid: string[]) => P
   ["stuck_ad", detectStuckAds],
   ["dead_job", detectDeadJobs],
   ["undelivered_checkout", detectUndeliveredCheckouts],
+  ["short_pack", detectShortPaidRuns],
 ];
 
 export async function deliveryWatch(d: WatchDeps, paid: string[]): Promise<WatchResult> {
@@ -318,6 +360,7 @@ const LABEL: Record<IssueKind, string> = {
   stuck_ad: "Ad stuck with no job",
   dead_job: "Job dead (retries exhausted)",
   undelivered_checkout: "Paid but nothing delivered",
+  short_pack: "Paid pack failed or short",
 };
 
 export function alertEmail(items: (Finding & { healed: boolean })[], owners: Map<string, string>, appUrl: string): { subject: string; text: string } {

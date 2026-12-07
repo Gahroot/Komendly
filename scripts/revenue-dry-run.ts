@@ -17,7 +17,7 @@ async function main() {
     const input = await loadEconomicsInput(readOnly(db), new Date(), 90);
     const { economics: eco, constraints, stage } = snapshotFromInput(input);
     if (process.argv.includes("--json")) { console.log(JSON.stringify({ eco, constraints, stage }, null, 2)); return; }
-    console.log(`payingCustomers=${eco.payingCustomers} subscribers=${input.subscribers.length} payments=${input.payments.length} revenue(all)=${eco.revenue.allTimeCents}c window=${eco.revenue.windowCents}c`);
+    console.log(`payingCustomers=${eco.payingCustomers} subscribers=${input.subscribers.length} payments=${input.payments.length} revenue(gross)=${eco.revenue.allTimeCents}c refunds=${eco.refunds.cents}c (${eco.refunds.count}) net=${eco.revenue.netCents}c window=${eco.revenue.windowCents}c`);
     console.log(`funnel ${JSON.stringify(eco.funnel)}`);
     console.log(`cac=${JSON.stringify(eco.cacCents)} payback=${JSON.stringify(eco.payback30)}`);
     console.log(`costs ${JSON.stringify(eco.costs)} cash ${JSON.stringify(eco.cashFlow)}`);

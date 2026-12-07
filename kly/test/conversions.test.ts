@@ -41,3 +41,17 @@ describe("syncConversions", () => {
     expect(f.of("klyDaily", "upsert")).toContainEqual(expect.objectContaining({ update: { revenueCents: { increment: 3900 } } }));
   });
 });
+
+describe("domain-match fallback", () => {
+  it("only matches a workspace created after Kly found the lead (not Komendly's own older workspace)", async () => {
+    const found = new Date("2026-11-13T00:00:00Z");
+    let where: unknown = null;
+    const f = fakeDb({
+      outboundLead: { findMany: (a) => ((a as { where: { workspaceId: unknown } }).where.workspaceId === null ? [{ id: "L2", domain: "shop.test", status: "clicked", signedUpAt: null, paidAt: null, createdAt: found }] : []) },
+      brandProfile: { findFirst: (a) => { where = (a as { where: unknown }).where; return null; } },
+    });
+    expect(await syncConversions(f.db, now)).toBe(0);
+    expect(where).toMatchObject({ workspace: { createdAt: { gt: found } } });
+    expect(f.of("outboundLead", "update")).toEqual([]);
+  });
+});

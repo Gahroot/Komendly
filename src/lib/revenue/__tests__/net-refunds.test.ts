@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { computeEconomics, netRefunds, type EconomicsInput, type PaymentFact } from "../economics";
+
+const at = new Date("2026-11-30");
+const pay = (workspaceId: string, amountCents: number): PaymentFact => ({ workspaceId, at, amountCents, recurring: false });
+
+describe("netRefunds", () => {
+  it("counts a refund recorded twice (self-serve re_ row + webhook ch_:amount row) once, capped at what was paid", () => {
+    const r = netRefunds([
+      { id: "a", workspaceId: "w1", stripeRefundId: "re_1", amountCents: 9700 },
+      { id: "b", workspaceId: "w1", stripeRefundId: "ch_1:9700", amountCents: 9700 },
+    ], [pay("w1", 9700), pay("w2", 900)]);
+    expect(r).toEqual({ refundCount: 1, refundCents: 9700 });
+  });
+  it("dedupes the same Stripe id, keeps distinct partial refunds, ignores zero-amount (credit-only) rows", () => {
+    const r = netRefunds([
+      { id: "a", workspaceId: "w1", stripeRefundId: "re_1", amountCents: 2000 },
+      { id: "b", workspaceId: "w1", stripeRefundId: "re_1", amountCents: 2000 },
+      { id: "c", workspaceId: "w1", stripeRefundId: "re_2", amountCents: 3000 },
+      { id: "d", workspaceId: "w1", stripeRefundId: null, amountCents: 0 },
+    ], [pay("w1", 9700)]);
+    expect(r).toEqual({ refundCount: 2, refundCents: 5000 });
+  });
+  it("revenue.netCents is gross minus refunds", () => {
+    const payments = [pay("w1", 9700), pay("w2", 900), pay("w3", 2700)];
+    const i: EconomicsInput = { now: new Date("2026-12-07"), windowDays: 90, visits: [], signups: [], payments, subscribers: [], churned: 0, ...netRefunds([{ id: "a", workspaceId: "w1", stripeRefundId: "re_1", amountCents: 9700 }, { id: "b", workspaceId: "w1", stripeRefundId: "ch_1:9700", amountCents: 9700 }], payments), generationCentsByWorkspace: {}, klyCents: 0, metaSpendCents: 0, infraMonthlyCents: 0 };
+    const e = computeEconomics(i);
+    expect(e.revenue.allTimeCents).toBe(13300);
+    expect(e.revenue.netCents).toBe(3600);
+    expect(e.payingCustomers).toBe(3); // refunds alone don't remove a customer; the loader says who was fully refunded
+  });
+  it("payingCustomers excludes fully refunded workspaces but keeps an active subscriber", () => {
+    const payments = [pay("w1", 9700), pay("w2", 900), pay("w3", 2700)];
+    const base = { now: new Date("2026-12-07"), windowDays: 90, visits: [], signups: [], payments, churned: 0, refundCount: 1, refundCents: 9700, generationCentsByWorkspace: {}, klyCents: 0, metaSpendCents: 0, infraMonthlyCents: 0 };
+    expect(computeEconomics({ ...base, subscribers: [], refundedWorkspaces: ["w1"] }).payingCustomers).toBe(2);
+    expect(computeEconomics({ ...base, subscribers: [{ workspaceId: "w1", monthlyCents: 9700, since: at }], refundedWorkspaces: ["w1"] }).payingCustomers).toBe(3);
+  });
+});

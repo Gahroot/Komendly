@@ -14,7 +14,7 @@ export function snapshotFromInput(input: EconomicsInput): RevenueSnapshot {
   const weeks = new Set<number>();
   for (const t of first.values()) if (now - t < 8 * week) weeks.add(Math.floor((now - t) / week));
   const stage = businessStage({
-    payingCustomers: economics.payingCustomers, totalRevenueCents: economics.revenue.allTimeCents, mrrCents: economics.mrrCents.cents ?? 0,
+    payingCustomers: economics.payingCustomers, totalRevenueCents: economics.revenue.netCents, mrrCents: economics.mrrCents.cents ?? 0,
     recurringCustomers: new Set([...input.payments.filter((p) => p.recurring).map((p) => p.workspaceId), ...input.subscribers.map((s) => s.workspaceId)]).size,
     newPayingLast30d: [...first.values()].filter((t) => now - t < 30 * 86_400_000).length, weeksWithNewCustomersLast8: weeks.size,
   });

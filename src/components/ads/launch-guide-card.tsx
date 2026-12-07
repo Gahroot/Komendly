@@ -1,5 +1,6 @@
 "use client";
 
+import { withKomendlyTags } from "@/lib/ads/attribution";
 import { useEffect, useRef } from "react";
 import Image from "next/image";
 import { ChevronDown, Download, ExternalLink, MessageCircle } from "lucide-react";
@@ -67,7 +68,8 @@ export function LaunchGuideCard({ runId, ready = 0, defaultOpen = true, goal, re
               {s.id === "ads" && url && (
                 <div className="mt-2 space-y-1">
                   <p className="text-sm [overflow-wrap:anywhere]">Your website link: <a href={url} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">{url}</a></p>
-                  <CopyButton text={url} label="Copy my website link" />
+                  <CopyButton text={runId ? withKomendlyTags(url, { medium: "export", adId: runId }) : url} label="Copy my website link" />
+                  {runId && <p className="text-xs text-muted-foreground">The copied link is tagged so your store can show which sales came from these ads.</p>}
                 </div>
               )}
               {s.id === "wait" && (

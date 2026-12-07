@@ -1,5 +1,6 @@
 // Publish orchestration (framework-free): one PAUSED campaign per job, one PAUSED ad set per
 // placement group, one PAUSED ad per (ad x ratio). Persistence goes through PublishStore.
+import { komendlyUrlTags } from "../../attribution";
 import { RATIOS, type Ratio } from "../../contracts";
 import { adsManagerUrl, objectiveForGoal, placementGroupForRatio, type PlacementGroup } from "./mapping";
 import type { MetaMedia, MetaPublisher } from "./types";
@@ -119,7 +120,7 @@ export async function publishToMeta(o: {
       const { adId } = await publisher.createAd(payload.adAccountId, {
         name: `${w.ad.headline.slice(0, 60)} · ${w.ratio}`,
         adSetId, pageId: payload.pageId, objective,
-        copy: { headline: w.ad.headline, body: w.ad.body, cta: w.ad.cta, link: run.landingPage },
+        copy: { headline: w.ad.headline, body: w.ad.body, cta: w.ad.cta, link: run.landingPage, urlTags: komendlyUrlTags({ medium: "paid_social", adId: w.ad.id }) },
         media: uploaded,
       }, signal);
       published++;

@@ -122,6 +122,7 @@ export const JOB_TYPES = [
   "activate_google",
   "sync_google",
   "cleanup",
+  "follow_up_preview", "follow_up_sync", "follow_up_action",
 ] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 

@@ -25,7 +25,7 @@ export function buildRevenueDigest(s: RevenueSnapshot, experiments: ExperimentLi
   const e = s.economics, top = s.constraints[0];
   const lines = [
     `Stage: ${s.stage.label} (${s.stage.roadmap}).`,
-    `Money: ${e.payingCustomers} paying customer${e.payingCustomers === 1 ? "" : "s"}, ${usd(e.revenue.allTimeCents)} lifetime, MRR ${usd(e.mrrCents.cents)}.`,
+    `Money: ${e.payingCustomers} paying customer${e.payingCustomers === 1 ? "" : "s"}, ${usd(e.revenue.netCents ?? e.revenue.allTimeCents)} lifetime net of refunds (${usd(e.revenue.allTimeCents)} gross), MRR ${usd(e.mrrCents.cents)}.`,
     `Funnel (last ${e.windowDays} days): ${e.funnel.visitors} visits, ${e.funnel.signups} sign-ups, ${e.funnel.activated} finished a pack, ${e.funnel.firstPurchases} bought. Sample sizes are small, treat rates as rough.`,
     top ? `#1 constraint: ${top.label} (${top.confidence}). ${top.evidence}` : "No constraint can be ranked yet.",
     `Unit economics: CAC ${usd(e.cacCents.cents)} (${e.cacCents.confidence}); 30-day payback ${e.payback30.ratio ?? "n/a"} (${e.payback30.confidence}); LTGP:CAC ${e.ltgpToCac.ratio ?? "n/a"} (${e.ltgpToCac.confidence}).`,

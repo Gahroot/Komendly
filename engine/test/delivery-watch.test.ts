@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DELIVERY_ALERT_TO, alertEmail, isStorySourceDeath, requeueAd, detectDeadJobs, detectMissingObjects, detectNoAssets, detectStuckAds, detectStuckRuns,
-  detectUndeliveredCheckouts, processFindings, type Finding,
+  detectShortPaidRuns, detectUndeliveredCheckouts, processFindings, type Finding,
 } from "../src/jobs/delivery-watch";
 
 const now = new Date("2026-11-28T12:00:00Z");
@@ -166,5 +166,55 @@ describe("processFindings: heal, record, alert once per 6h", () => {
     const m = alertEmail([{ kind: "dead_job", key: "k", workspaceId: "w", detail: "d", healed: false }], new Map(), "https://x");
     expect(m.subject).toBe("Komendly delivery: 1 paid issue needs you");
     expect(m.text).toContain("[NEEDS YOU] Job dead");
+  });
+});
+
+describe("(g) paid pack failed, reaped or short", () => {
+  const run = (id: string, status: string, error: string | null = null, workspaceId = "w") => ({ id, workspaceId, status, error, staticCount: 10, motionCount: 1 });
+  const ready = (runId: string, n: number, extra: Record<string, unknown> = {}) => Array.from({ length: n }, () => ({ runId, qcReport: null, visualBrief: null, ...extra }));
+  function setup() {
+    const f = fakeDb({
+      adsWorkspace: { findMany: vi.fn().mockResolvedValue([{ id: "w", name: "Acme", ownerId: "u" }, { id: "int", name: "Us", ownerId: "ui" }]) },
+      user: { findMany: vi.fn().mockResolvedValue([{ id: "u", email: "buyer@acme.com" }, { id: "ui", email: "ops@komendly.com" }]) },
+    });
+    f.raw.adRun!.findMany!.mockResolvedValue([
+      run("full", "completed"),
+      run("short", "partial"),
+      run("failed", "failed", "no ad passed QC"),
+      run("reaped", "completed", "reaped: run abandoned or stuck"),
+      run("internal", "failed", "no ad passed QC", "int"),
+    ]);
+    f.raw.ad!.findMany!.mockResolvedValue([
+      ...ready("full", 11),
+      ...ready("short", 5), ...ready("short", 3, { qcReport: { replacedBy: "x" } }), ...ready("short", 2, { visualBrief: { locked: true, bonus: { kind: "story" } } }),
+      ...ready("reaped", 11),
+    ]);
+    return f;
+  }
+
+  it("flags failed, reaped and short paid runs with promised vs ready, skips full and internal runs", async () => {
+    const f = setup();
+    const out = await detectShortPaidRuns({ db: f.db, now }, ["w", "int"]);
+    expect(out.map((o) => o.key)).toEqual(["short_pack:short", "short_pack:failed", "short_pack:reaped"]);
+    expect(out[0]).toMatchObject({ kind: "short_pack", runId: "short", workspaceId: "w" });
+    expect(out[0]!.detail).toMatch(/short pack; 5\/11 ads ready \(workspace w\)/);
+    expect(out[1]!.detail).toMatch(/^run failed: no ad passed QC; 0\/11/);
+    expect(out[2]!.detail).toMatch(/^run reaped: reaped: run abandoned or stuck; 11\/11/);
+    const where = f.raw.adRun!.findMany!.mock.calls[0]![0].where;
+    expect(where).toMatchObject({ isTrial: false, kind: { notIn: ["gift", "nurture"] } });
+  });
+
+  it("alerts the owner once per run, even after the 6h dedupe window", async () => {
+    const f = setup();
+    const sent: { subject: string; text: string }[] = [];
+    const send = vi.fn(async (m: { subject: string; text: string }) => void sent.push(m));
+    const first = await processFindings({ db: f.db, now, send: send as never }, await detectShortPaidRuns({ db: f.db, now }, ["w"]));
+    expect(first).toMatchObject({ recorded: 3, alerted: true });
+    expect(sent[0]!.text).toMatch(/Paid pack failed or short: Acme <buyer@acme.com> \(w\) run short/);
+    // The detector sees the recorded events (all-time, by run) and stays silent a week later.
+    f.raw.adsEvent!.findMany!.mockImplementation(async () => f.events.map((e) => ({ props: e.props })));
+    const later = new Date(now.getTime() + 7 * 86_400_000);
+    expect(await detectShortPaidRuns({ db: f.db, now: later }, ["w"])).toEqual([]);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

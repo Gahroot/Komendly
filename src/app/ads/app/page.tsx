@@ -1,4 +1,7 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
+import { ArrowRight, Zap } from "lucide-react";
+import { previewAvailable } from "@/lib/follow-up/preview-server";
 import { getCurrentUser } from "@/lib/auth";
 import { withQuery } from "@/lib/hub/safe-next";
 import { getOrCreateWorkspace, isPaidWorkspace } from "@/lib/ads/workspace";
@@ -63,6 +66,14 @@ export default async function AdsAppPage({ searchParams }: { searchParams: Promi
             {freePack ? "No card needed. " : ""}{lastBrand ? `This is ${lastBrand.name?.trim() || lastBrand.domain}. Type another website to make ads for a different business.` : "Ozzy reads your site, shows you what he found, then designs your ads."}
           </p>
         </section>
+
+        {previewAvailable() && ws.ownerId === user.id ? (
+          <Link href="/ads/app/follow-up" className="group flex min-h-16 items-center gap-3 rounded-xl border border-violet-300/25 bg-violet-400/10 p-3.5 text-left transition hover:bg-violet-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-violet-300/15 text-violet-200"><Zap size={17} aria-hidden /></span>
+            <span className="min-w-0 grow"><strong className="block text-sm">Try Ozzy follow-up</strong><span className="mt-0.5 block text-xs text-muted-foreground">Start with one product link. No buyer messages sent.</span></span>
+            <ArrowRight size={17} className="shrink-0 text-violet-200 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </Link>
+        ) : null}
 
         {sections.map((id) => {
           switch (id) {

@@ -23,6 +23,8 @@ export interface ReaperResult {
 }
 
 const OPEN_JOB = ["queued", "failed"] as const;
+/** Work that will still happen: queued, retrying, or held by a live worker (a stale lock is recovered to queued). */
+const PENDING_JOB = ["queued", "failed", "running"] as const;
 const UNFINISHED_AD = ["planned", "rendering", "qc"] as const;
 const REAP_NOTE = "reaped: run abandoned or stuck";
 /** Starts with "reaped" so the customer sees the "stopped, credits refunded" copy (src/lib/ads/run-error.ts). */
@@ -54,11 +56,20 @@ export async function reapOrphans(db: Db, o: ReaperOptions): Promise<ReaperResul
         { status: { in: ["extracting", "awaiting_confirm"] }, createdAt: { lt: hours(o.maxRunAgeHours) } },
       ],
     },
-    select: { id: true, status: true },
+    select: { id: true, status: true, confirmedAt: true, createdAt: true },
     orderBy: { createdAt: "asc" },
     take: 200,
   });
   for (const run of stuck) {
+    // A confirmed run whose jobs are still pending is waiting, not stuck: after an engine outage (30 Nov) the reaper ran
+    // on restart before the backlog drained, failed a $197 subscriber's paid pack at 1h45m and refunded its credits
+    // while its plan job was already running; its 10 ads landed minutes later on a run shown as "stopped". Only runs
+    // with no pending work (nothing will ever finish their ads) are reaped early; maxRunAgeHours still caps everything.
+    const started = run.confirmedAt ?? run.createdAt;
+    if (["queued", "generating"].includes(run.status) && started >= hours(o.maxRunAgeHours)) {
+      const pending = await db.adJob.count({ where: { runId: run.id, status: { in: [...PENDING_JOB] } } });
+      if (pending > 0) continue;
+    }
     await db.adJob.updateMany({ where: { runId: run.id, status: { in: [...OPEN_JOB] } }, data: { status: "canceled", finishedAt: o.now, lockedBy: null, lockedAt: null } });
     const open = await db.ad.findMany({ where: { runId: run.id, status: { in: [...UNFINISHED_AD] } }, select: { id: true } });
     for (const ad of open) {
