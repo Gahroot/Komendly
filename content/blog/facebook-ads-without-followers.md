@@ -15,8 +15,9 @@ image:
   alt: "Illustration of Facebook ads without followers shown as ad cards leaving a new shop beside empty chairs."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads without followers"
 secondary_keywords:
   - "facebook ads new business page"
