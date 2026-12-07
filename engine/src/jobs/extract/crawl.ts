@@ -3,6 +3,7 @@
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
 import { assertPublicUrl, BlockedUrlError, safeFetch, UA, type Resolver } from "../../net/ssrf";
 import { crawlFromArchive, imageRelays, type ArchiveDeps } from "./archive";
+import { crawlMarketplace, type MarketplaceReader } from "./marketplace";
 import { isChallengeUrl } from "../../../../src/lib/ads/brand-freshness";
 
 export interface CrawledPage {
@@ -52,8 +53,11 @@ export interface CrawlResult {
   fonts: Array<{ family: string; role: "heading" | "body"; files: Array<{ url: string; bytes: Buffer; mime: string }> }>;
   logo: { sourceUrl: string; bytes: Buffer; mime: string; fetchedFrom?: string } | null;
   images: CrawledImage[];
-  /** "archive": the live site only showed a bot wall; pages/images come from a saved Wayback copy taken at snapshotAt. */
-  source?: "live" | "archive";
+  /**
+   * "archive": the live site only showed a bot wall; pages/images come from a saved Wayback copy taken at snapshotAt.
+   * "feed": a marketplace storefront (Etsy) read from its public shop feed. "profile": the workspace's saved brand profile.
+   */
+  source?: "live" | "archive" | "feed" | "profile";
   snapshotAt?: string;
 }
 
@@ -294,7 +298,7 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
  * Crawl with fallbacks: parallel browser crawl -> fresh browser, single tab ->
  * plain fetch + HTML parse. Only throws SiteUnreachableError/BlockedUrlError when all fail.
  */
-const CHALLENGE_RE = /checking your browser|just a moment\.\.\.|attention required|verify(ing)? you are (a )?human|enable javascript and cookies to continue|ddos protection by|security check to access|are you a robot|access denied|request unsuccessful\. incapsula|checking the site connection|checking if the site connection is secure|sgcaptcha|robot challenge|one moment, please\.\.\./i;
+const CHALLENGE_RE = /checking your browser|please enable js and disable any ad blocker|just a moment\.\.\.|attention required|verify(ing)? you are (a )?human|enable javascript and cookies to continue|ddos protection by|security check to access|are you a robot|access denied|request unsuccessful\. incapsula|checking the site connection|checking if the site connection is secure|sgcaptcha|robot challenge|one moment, please\.\.\./i;
 
 /** Bot-protection interstitials (Cloudflare, SiteGround sgcaptcha, Sucuri, Imperva...): not the site's real content. */
 export function isChallengePage(p: { title: string; text: string; url?: string }): boolean {
@@ -328,7 +332,12 @@ export interface CrawlOptions {
   archiveDeps?: ArchiveDeps;
   attempts?: CrawlAttempt[];
   resolve?: Resolver;
+  /** Marketplace storefront reader (Etsy shop feed), tried before the live site; null for any other address. */
+  marketplace?: MarketplaceReader;
 }
+
+/** A walled answer (403 Forbidden, 429 Too Many Requests): the site is up but refuses robots, so a saved copy is worth trying. */
+const WALL_STATUS = /^HTTP (403|429)\b/;
 
 const DEFAULT_ATTEMPTS: CrawlAttempt[] = [
   { label: "browser(3)", run: (u, l, s) => crawlWithBrowser(u, l, 3, s) },
@@ -349,6 +358,17 @@ export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMIT
     errors.push("browser: bot challenge page (simulated)", "fetch: bot challenge page (simulated)");
     challenged = true;
   }
+  // Marketplaces (Etsy) wall every crawler but publish the shop in a public feed: read that first, no browser needed.
+  if (!opts.simulateChallenge) {
+    try {
+      const m = await (opts.marketplace ?? crawlMarketplace)(url, limits, signal);
+      if (m && hasReadableContent(m)) return m;
+      if (m) errors.push("feed: no readable text");
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      errors.push(`feed: ${e instanceof Error ? (e.message.split("\n")[0] ?? "") : String(e)}`);
+    }
+  }
   for (const a of attempts) {
     try {
       const budget = a.label === "browser(1)" ? Math.round(limits.totalTimeoutMs * 0.7) : limits.totalTimeoutMs;
@@ -359,7 +379,9 @@ export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMIT
       errors.push(`${a.label}: ${wall ? "bot challenge page" : "no readable text"}`);
     } catch (e) {
       if (e instanceof BlockedUrlError || signal?.aborted) throw e;
-      errors.push(`${a.label}: ${e instanceof Error ? (e.message.split("\n")[0] ?? "") : String(e)}`);
+      const msg = e instanceof Error ? (e.message.split("\n")[0] ?? "") : String(e);
+      challenged ||= WALL_STATUS.test(msg);
+      errors.push(`${a.label}: ${msg}`);
     }
   }
   // Only a bot wall (not a dead or wrong address): read the business's own pages from their saved copy instead.
@@ -384,7 +406,7 @@ export function withoutChallengePages(r: CrawlResult, requested: string): CrawlR
 }
 
 // ---- plain fetch fallback ----------------------------------------------------
-function decodeEntities(s: string): string {
+export function decodeEntities(s: string): string {
   return s
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")

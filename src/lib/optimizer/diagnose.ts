@@ -10,7 +10,8 @@ export interface SnapshotView {
   stage?: string | null;
   payingCustomers?: number | null;
   funnel?: FunnelStep[];
-  constraints?: Array<{ name: string; score?: number | null }>;
+  /** Ranked constraints from the revenue snapshot (rev-core measures them; rank 1 first). */
+  constraints?: Array<{ name: string; score?: number | null; label?: string | null; evidence?: string | null; action?: string | null; confidence?: string | null; n?: number | null }>;
   economics?: { paybackDays?: Confident; ltgpCac?: Confident; cacCents?: Confident; ltgpCents?: Confident };
 }
 
@@ -22,16 +23,38 @@ export function parseSnapshot(props: unknown): SnapshotView {
     if (v && typeof v === "object") { const o = v as Record<string, unknown>; return { value: num(o.value), confidence: typeof o.confidence === "string" ? o.confidence : null }; }
     return undefined;
   };
-  const funnelRaw = Array.isArray(p.funnel) ? p.funnel : [];
-  const funnel = funnelRaw.flatMap((f) => { const o = f as Record<string, unknown>; const step = String(o?.step ?? o?.name ?? ""); const count = num(o?.count ?? o?.n); return step && count !== null ? [{ step, count }] : []; });
-  const consRaw = Array.isArray(p.constraints) ? p.constraints : Array.isArray(p.constraint_ranking) ? p.constraint_ranking : [];
-  const constraints = consRaw.flatMap((c) => { const o = (typeof c === "string" ? { name: c } : c) as Record<string, unknown>; return o?.name ? [{ name: String(o.name), score: num(o.score) }] : []; });
   const e = (p.economics && typeof p.economics === "object" ? p.economics : {}) as Record<string, unknown>;
-  return { stage: typeof p.stage === "string" ? p.stage : null, payingCustomers: num(p.payingCustomers ?? p.paying_customers), funnel, constraints, economics: { paybackDays: conf(e.paybackDays ?? e.payback_days), ltgpCac: conf(e.ltgpCac ?? e.ltgp_cac), cacCents: conf(e.cacCents), ltgpCents: conf(e.ltgpCents) } };
+  const funnelRaw = Array.isArray(p.funnel) ? p.funnel : [];
+  let funnel: FunnelStep[] = funnelRaw.flatMap((f) => { const o = f as Record<string, unknown>; const step = String(o?.step ?? o?.name ?? ""); const count = num(o?.count ?? o?.n); return step && count !== null ? [{ step, count }] : []; });
+  if (!funnel.length) funnel = funnelFromRates(e.rates);
+  const consRaw = Array.isArray(p.constraints) ? p.constraints : Array.isArray(p.constraint_ranking) ? p.constraint_ranking : [];
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const constraints = consRaw.flatMap((c) => {
+    const o = (typeof c === "string" ? { name: c } : c) as Record<string, unknown>;
+    const name = str(o?.name) ?? str(o?.key);
+    return name ? [{ name, score: num(o.score ?? o.severity), label: str(o.label), evidence: str(o.evidence), action: str(o.action), confidence: str(o.confidence), n: num(o.n), rank: num(o.rank) }] : [];
+  }).sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9)).map(({ rank: _rank, ...c }) => c);
+  const stageObj = p.stage && typeof p.stage === "object" ? (p.stage as Record<string, unknown>) : null;
+  return { stage: typeof p.stage === "string" ? p.stage : str(stageObj?.code), payingCustomers: num(p.payingCustomers ?? p.paying_customers), funnel, constraints, economics: { paybackDays: conf(e.paybackDays ?? e.payback_days), ltgpCac: conf(e.ltgpCac ?? e.ltgp_cac), cacCents: conf(e.cacCents), ltgpCents: conf(e.ltgpCents) } };
 }
 
-/** Rough step-to-step conversion benchmarks for a small SaaS with a self-serve trial. Used only to rank gaps, never as a promise. */
-export const BENCHMARKS: Record<string, number> = { signup: 0.03, activated: 0.4, free_ad: 0.4, checkout: 0.1, paid: 0.3 };
+/** The snapshot (rev-core) stores the funnel as measured rates; rebuild visit -> signup -> activated -> purchase counts from them. */
+function funnelFromRates(rates: unknown): FunnelStep[] {
+  const r = (rates && typeof rates === "object" ? rates : {}) as Record<string, { n?: unknown; successes?: unknown } | undefined>;
+  const n = (k: string, f: "n" | "successes") => { const v = r[k]?.[f]; return typeof v === "number" && Number.isFinite(v) ? v : null; };
+  const visits = n("visitToSignup", "n"), signups = n("visitToSignup", "successes") ?? n("signupToActivated", "n");
+  const activated = n("signupToActivated", "successes") ?? n("activatedToPurchase", "n"), purchases = n("activatedToPurchase", "successes");
+  const steps: FunnelStep[] = [];
+  if (visits !== null) steps.push({ step: "visit", count: visits });
+  if (signups !== null) steps.push({ step: "signup", count: signups });
+  if (activated !== null) steps.push({ step: "activated", count: activated });
+  if (purchases !== null) steps.push({ step: "purchase", count: purchases });
+  return steps.length >= 2 ? steps : [];
+}
+
+/** Rough step-to-step conversion benchmarks for a small SaaS with a self-serve trial. Used only to rank gaps, never as a promise.
+ *  `purchase` = activated -> first purchase (same 5% the revenue snapshot uses). */
+export const BENCHMARKS: Record<string, number> = { signup: 0.03, activated: 0.4, free_ad: 0.4, checkout: 0.1, paid: 0.3, purchase: 0.05 };
 export const MIN_STEP_SAMPLE = 30;
 
 export type Stage = "pre_revenue" | "first_customers" | "early_traction" | "scaling";
@@ -79,8 +102,15 @@ export function diagnose(snap: SnapshotView | null, extra: { payingCustomers?: n
   if (!snap) cautions.push("No revenue snapshot yet: everything below is assumption until the first snapshot lands.");
   const top = funnel[0]?.count ?? 0;
   const usable = gaps.filter((g) => g.enoughData).sort((a, b) => b.shortfall - a.shortfall);
+  const ranked = s.constraints?.[0];
   let constraint: Constraint;
-  if (!funnel.length || top < MIN_STEP_SAMPLE) {
+  // One diagnosis: when the revenue snapshot already ranks a measured constraint, that is the constraint. The funnel gaps
+  // below stay as supporting detail, so the optimiser and the snapshot can never disagree about what to work on.
+  if (ranked && /measured/i.test(ranked.confidence ?? "") && ranked.evidence) {
+    const volume = /traffic|volume|lead|visit/i.test(ranked.name);
+    constraint = { name: ranked.name, kind: volume ? "volume" : "conversion", detail: `${ranked.label ?? ranked.name}: ${ranked.evidence}${ranked.action ? ` Next: ${ranked.action}` : ""}`, level: "measured", n: ranked.n ?? top };
+    if ((ranked.n ?? top) < 100) cautions.push(`Constraint rests on ${ranked.n ?? top} observations: treat as a lead, not a verdict.`);
+  } else if (!funnel.length || top < MIN_STEP_SAMPLE) {
     constraint = { name: "volume", kind: "volume", detail: `Only ${top} people at the top of the funnel: too few to judge any conversion step. The constraint is getting more people in (Rule of 100: 100 outreach actions a day).`, level: funnel.length ? "inferred" : "assumed", n: top };
     cautions.push(`Top-of-funnel sample is ${top} (< ${MIN_STEP_SAMPLE}): conversion rates are noise.`);
   } else if (!usable.length || usable[0]!.shortfall <= 0) {

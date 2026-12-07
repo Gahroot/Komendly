@@ -67,6 +67,8 @@ export type EconomicsInput = {
   refundCents: number;
   /** Workspaces whose first payment was (about) fully refunded: not paying customers unless they still hold an active subscription. */
   refundedWorkspaces?: string[];
+  /** Workspaces with a VERIFIED customer result (e.g. a Shopify order traced to a Komendly ad). Leading signal for renewals. */
+  outcomeWorkspaces?: string[];
   /** Provider generation cost per workspace (cents) for non-internal workspaces. */
   generationCentsByWorkspace: Record<string, number>;
   klyCents: number;
@@ -80,7 +82,7 @@ export type ChannelEconomics = {
 };
 export type Economics = {
   generatedAt: string; windowDays: number;
-  funnel: { visitors: number; signups: number; activated: number; firstPurchases: number; upsellShown: number; upsellBought: number; subscribers: number; day30Retained: number; day30Eligible: number; deliveryDone: number; deliveryTotal: number };
+  funnel: { visitors: number; signups: number; activated: number; firstPurchases: number; upsellShown: number; upsellBought: number; subscribers: number; day30Retained: number; day30Eligible: number; deliveryDone: number; deliveryTotal: number; outcomesVerified: number; outcomesEligible: number };
   rates: { visitToSignup: Rate; signupToActivated: Rate; activatedToPurchase: Rate; signupToPurchase: Rate; upsellShownToBought: Rate; upsellBoughtToSubscriber: Rate; day30Retention: Rate };
   byChannel: ChannelEconomics[];
   payingCustomers: number;
@@ -134,6 +136,11 @@ export function firstPaymentCents(payments: readonly PaymentFact[]): Map<string,
   return m;
 }
 
+export function outcomeCounts(paying: readonly string[], withOutcome: readonly string[]): { outcomesVerified: number; outcomesEligible: number } {
+  const ok = new Set(withOutcome);
+  return { outcomesVerified: paying.filter((w) => ok.has(w)).length, outcomesEligible: paying.length };
+}
+
 export function computeEconomics(i: EconomicsInput): Economics {
   const now = i.now.getTime();
   const from = now - i.windowDays * DAY;
@@ -156,6 +163,8 @@ export function computeEconomics(i: EconomicsInput): Economics {
     upsellShown: sigs.filter((s) => s.upsellShown).length, upsellBought: sigs.filter((s) => s.upsellAccepted).length,
     subscribers: sigs.filter((s) => subSet.has(s.workspaceId)).length, day30Retained: retained30, day30Eligible,
     deliveryDone: sigs.filter((s) => s.activated).length, deliveryTotal: sigs.length,
+    // Every paying customer (all time, not fully refunded) and how many of them have a verified result.
+    ...outcomeCounts([...firstPay.keys()].filter((w) => !(i.refundedWorkspaces ?? []).includes(w) || subSet.has(w)), i.outcomeWorkspaces ?? []),
   };
   const rates = {
     visitToSignup: rate(funnel.signups, funnel.visitors),
@@ -247,7 +256,7 @@ const PLAN_CENTS: Record<string, number> = { starter: 4900, ad_department: 19700
 /** Reads everything computeEconomics needs. Internal/test accounts are dropped. Read-only. */
 export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date(), windowDays = 90, env: Record<string, string | undefined> = process.env): Promise<EconomicsInput> {
   const from = new Date(now.getTime() - windowDays * DAY);
-  const [signupRows, payRows, landed, upsellRows, spendRows, churnRows, refundRows, subs, trials] = await Promise.all([
+  const [signupRows, payRows, landed, upsellRows, spendRows, churnRows, refundRows, subs, trials, outcomeRows] = await Promise.all([
     db.adsEvent.findMany({ where: { name: "signed_up" }, select: { workspaceId: true, userId: true, props: true, createdAt: true } }),
     db.adsEvent.findMany({ where: { name: { in: ["purchased", "renewed", "paid_converted"] }, workspaceId: { not: null } }, orderBy: { createdAt: "asc" }, select: { workspaceId: true, name: true, props: true, createdAt: true } }),
     db.adsEvent.findMany({ where: { name: "visit_landed", createdAt: { gte: from } }, select: { props: true, createdAt: true } }),
@@ -257,6 +266,8 @@ export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date()
     db.adsRefund.findMany({ select: { id: true, workspaceId: true, stripeRefundId: true, amountCents: true } }),
     db.adsWorkspace.findMany({ where: { stripeSubscriptionId: { not: null }, subscriptionStatus: { in: ACTIVE } }, select: { id: true, adsPlan: true, ownerId: true, updatedAt: true } }),
     db.adRun.findMany({ where: { isTrial: true, status: { in: ["completed", "partial"] } }, select: { workspaceId: true } }),
+    // Verified customer results: Shopify orders traced to a Komendly ad (follow_up_outcome via=komendly_ad, not test).
+    db.adsEvent.findMany({ where: { name: "follow_up_outcome", workspaceId: { not: null }, props: { path: ["via"], equals: "komendly_ad" } }, select: { workspaceId: true, props: true }, take: 5000 }),
   ]);
   const wsIds = [...new Set<string>([...signupRows, ...payRows, ...subs.map((s: any) => ({ workspaceId: s.id }))].map((r: any) => r.workspaceId).filter(Boolean))];
   const owners = await db.adsWorkspace.findMany({ where: { id: { in: wsIds } }, select: { id: true, ownerId: true } });
@@ -294,6 +305,7 @@ export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date()
     churned: churnRows.filter((c: any) => real(c.workspaceId)).length,
     ...netRefunds(refunds, payments),
     refundedWorkspaces: [...fullyRefundedWorkspaces(firstPaymentCents(payments), refunds)],
+    outcomeWorkspaces: [...new Set<string>((outcomeRows ?? []).filter((o: any) => real(o.workspaceId) && o.props?.test !== true && o.props?.status === "verified_paid").map((o: any) => o.workspaceId))],
     generationCentsByWorkspace, klyCents: Number(kly?._sum?.costMicros ?? 0) / 10_000,
     metaSpendCents: spendRows.reduce((t: number, r: any) => t + amount(r.props), 0),
     infraMonthlyCents: Number(env.INFRA_MONTHLY_CENTS ?? 0) || 0,

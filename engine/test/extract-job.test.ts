@@ -164,3 +164,97 @@ describe("extract job", () => {
     expect((full.runUpdates[0]!.confirmDeadline as Date).getTime() - now).toBe(CONFIRM_WINDOW_SECONDS * 1000);
   });
 });
+
+// Etsy walls every crawler (DataDome 403, 2026-12-06: a paid run for etsy.com/shop/dylmiin died at extract). The shop's public feed
+// is read instead; with nothing readable at all the run asks for one sentence and gives every reserved credit back.
+describe("extract job: blocked marketplace sites", async () => {
+  const { crawlSite } = await import("../src/jobs/extract/crawl");
+  const { crawlEtsyShop, etsyShopName, parseEtsyFeed } = await import("../src/jobs/extract/marketplace");
+  const { failRun } = await import("../src/jobs/finalize");
+  const { describeRunError } = await import("../../src/lib/ads/run-error");
+  const ETSY = "https://etsy.com/shop/dylmiin";
+  const esc = (h: string) => h.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const item = (title: string, id: number, price: string, desc: string) =>
+    `<item><title>${title} by DYLMIIN</title><description>${esc(`<p class="image"><img src="https://i.etsystatic.com/1/r/il/ab/${id}/il_570xN.${id}_x.jpg" width="570" height="429" /></p><p class="price">${price}</p><p class="description">${desc}</p>`)}</description><link>https://www.etsy.com/listing/${id}/x?ref=rss</link></item>`;
+  const FEED = `<?xml version="1.0"?><rss><channel><title>Etsy Shop for DYLMIIN</title><link>https://www.etsy.com/shop/DYLMIIN?ref=rss</link>${item("Grumpy Monkey Graphic Hoodie", 11, "45.98 USD", "A little grumpy, wonderfully comfortable. Medium-heavy cotton fleece.")}${item("I&amp;#39;m Authentic Graphic Hoodie", 12, "45.98 USD", "A cozy statement piece for people who choose authenticity.")}</channel></rss>`;
+  const resolve = async () => ["93.184.216.34"];
+  const walled = [
+    { label: "browser(3)", run: async () => crawlOf({ pages: [{ url: ETSY, title: "etsy.com", description: "", og: {}, text: "Please enable JS and disable any ad blocker" }] }) },
+    { label: "fetch", run: async () => { throw new Error("HTTP 403"); } },
+  ];
+  const feedFetches: string[] = [];
+  const etsyReader = (feed: string | null) => (u: string, l: never, s?: AbortSignal) =>
+    crawlEtsyShop(u, l, s, { fetch: async (f) => { feedFetches.push(f); return feed === null ? { url: f, status: 403, contentType: "text/html", body: Buffer.from("") } : { url: f, status: 200, contentType: "text/xml", body: Buffer.from(feed) }; }, images: async (c) => c.map((x) => ({ sourceUrl: x.src, width: 1140, height: 1140, alt: x.alt, bytes: Buffer.from(x.src), mime: "image/jpeg", thumb: Buffer.from("t"), fetchedFrom: x.via?.[0] })) });
+  const crawlVia = (feed: string | null) => ((u: string, l: never, s?: AbortSignal) => crawlSite(u, undefined, s, { attempts: walled, archive: false, resolve, marketplace: etsyReader(feed) as never })) as never;
+
+  it("knows Etsy shop addresses and reads the shop feed (names, prices, descriptions, full-size photos)", async () => {
+    expect([ETSY, "https://www.etsy.com/uk/shop/Dylmiin?ref=x", "https://dylmiin.etsy.com/"].map(etsyShopName)).toEqual(["dylmiin", "Dylmiin", "dylmiin"]);
+    expect(["https://www.etsy.com/listing/1/x", "https://help.etsy.com/", "https://brightsmile.com/shop/x"].map(etsyShopName)).toEqual([null, null, null]);
+    const f = parseEtsyFeed(FEED);
+    expect(f).toMatchObject({ shop: "DYLMIIN", shopUrl: "https://www.etsy.com/shop/DYLMIIN" });
+    expect(f.listings[1]).toMatchObject({ title: "I'm Authentic Graphic Hoodie", url: "https://www.etsy.com/listing/12/x", price: "45.98 USD" });
+    expect(f.listings[0]!.image).toBe("https://i.etsystatic.com/1/r/il/ab/11/il_570xN.11_x.jpg");
+  });
+
+  it("an Etsy shop that answers 403 is read from its feed, and the run goes on to the confirm screen", async () => {
+    feedFetches.length = 0;
+    const w = world({ run: { url: ETSY } });
+    const res = (await extractJob(w.ctx(), crawlVia(FEED))) as Row;
+    expect(feedFetches).toEqual(["https://www.etsy.com/shop/dylmiin/rss"]);
+    expect(res).toMatchObject({ updated: 1, source: "feed", pages: 3, images: 2 });
+    expect(w.runUpdates[0]).toMatchObject({ status: "awaiting_confirm", brandProfileId: "bp1" });
+    const ex = w.runUpdates[0]!.extraction as { url: string; domain: string; assets: Array<{ sourceUrl: string }> };
+    expect(ex).toMatchObject({ url: "https://www.etsy.com/shop/DYLMIIN", domain: "etsy.com" });
+    expect(ex.assets.map((a) => a.sourceUrl)).toContain("https://i.etsystatic.com/1/r/il/ab/11/il_570xN.11_x.jpg");
+    expect(w.mem.objects.size).toBe(2); // both product photos stored under the brand
+  });
+
+  it("a walled site with a saved brand profile continues from that profile (its logo and photos kept, never overwritten)", async () => {
+    const asset = { key: "ws/w1/brand/bp1/assets/a.jpg", sourceUrl: "https://i.etsystatic.com/a.jpg", kind: "product", width: 1140, height: 1140, hasFace: false };
+    const w = world({ run: { url: ETSY }, profile: { id: "bp1", workspaceId: "w1", domain: "etsy.com", url: "https://www.etsy.com/shop/DYLMIIN", name: "DYLMIIN", mainOffer: "Funny graphic hoodies", audience: "Gift shoppers", logoKey: "ws/w1/brand/bp1/logo/l.png", assets: [asset], userEdited: {} } });
+    const res = (await extractJob(w.ctx(), crawlVia(null))) as Row;
+    expect(res).toMatchObject({ updated: 1, source: "profile" });
+    expect(w.profileWrites).toEqual([]);
+    expect(w.runUpdates[0]!.extraction).toMatchObject({ logoKey: "ws/w1/brand/bp1/logo/l.png", assets: [asset] });
+  });
+
+  it("never continues from a DIFFERENT Etsy shop's saved profile (all Etsy shops share the etsy.com domain)", async () => {
+    const w = world({ run: { url: ETSY }, profile: { id: "bp1", workspaceId: "w1", domain: "etsy.com", url: "https://www.etsy.com/shop/SomeOtherShop", name: "Other shop", mainOffer: "Candles", audience: "Gift shoppers", userEdited: {} } });
+    const res = (await extractJob(w.ctx(), crawlVia(null)).catch((e: Error) => ({ failed: e.message }))) as Row;
+    expect(res).not.toMatchObject({ source: "profile" });
+    expect(JSON.stringify(w.runUpdates)).not.toContain("Candles");
+  });
+
+  it("nothing readable and nothing saved: the run fails asking for one sentence, and every reserved credit is released", async () => {
+    const w = world({ run: { url: ETSY } });
+    const err = await extractJob(w.ctx(), crawlVia(null)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PermanentJobError);
+    expect((err as Error).message).toContain("fetch: HTTP 403");
+    expect(w.runUpdates).toEqual([]);
+    expect(w.ai.state.calls).toBe(0);
+    // The runner stores `extract: <message>` through failRun.
+    const ledger: Row[] = [];
+    const runRow = { id: "run1", workspaceId: "w1", userId: "u1", creditsReserved: 11, status: "extracting", kind: "standard", isTrial: false, confirmedAt: null };
+    const runWrites: Row[] = [];
+    const ws = { creditBalance: 4 };
+    const tx = {
+      adRun: { findUnique: async () => runRow, update: async ({ data }: { data: Row }) => void runWrites.push(data) },
+      $queryRaw: async () => [{ creditBalance: ws.creditBalance }],
+      creditLedger: {
+        findFirst: async ({ where }: { where: { note: string } }) => ledger.find((l) => l.note === where.note) ?? null,
+        aggregate: async () => ({ _sum: { delta: ledger.reduce((n, l) => n + (l.delta as number), 0) } }),
+        create: async ({ data }: { data: Row }) => void ledger.push(data),
+      },
+      adsWorkspace: { update: async ({ data }: { data: { creditBalance: number } }) => void (ws.creditBalance = data.creditBalance) },
+    };
+    const db = { ...tx, $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) };
+    await failRun(db as never, "run1", `extract: ${(err as Error).message}`);
+    await failRun(db as never, "run1", `extract: ${(err as Error).message}`); // a second terminal call releases nothing more
+    expect(runWrites[0]).toMatchObject({ status: "failed" });
+    expect(ledger).toEqual([{ workspaceId: "w1", delta: 11, balanceAfter: 15, reason: "release", runId: "run1", note: "release:run1:run" }]);
+    expect(ws.creditBalance).toBe(15);
+    const view = describeRunError(runWrites[0]!.error as string);
+    expect(view.kind).toBe("site"); // the run screen shows RunDescribeForm for site problems
+    expect(view.message).toMatch(/tell Ozzy in one sentence what you sell/i);
+  });
+});

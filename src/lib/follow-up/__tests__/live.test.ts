@@ -121,3 +121,26 @@ describe("next creative", () => {
     expect(nextCreative([src("order_paid", ["hat"], true)], now, "https://s.com")).toBeNull();
   });
 });
+
+import { storeConstraints } from "../live";
+describe("store constraint (shared ranking core with Komendly's revenue loop)", () => {
+  const now = T0 + 864e5;
+  const ev = (type: string, customerRef: string | null, handles = ["hat"], test = false) => ({ id: Math.random().toString(), name: LIVE.SOURCE, createdAt: now - 1000, props: { source: "shopify", type, recordId: Math.random().toString(), occurredAt: now, test, customerRef, handles, komendlyAdId: null, amountMinor: 100, currency: "USD", label: null } });
+  it("names checkout completion when many checkouts are abandoned, and steers the next ad to the hesitation", () => {
+    const rows = [...Array.from({ length: 120 }, (_, i) => ev("checkout_abandoned", `c${i}`)), ...Array.from({ length: 40 }, (_, i) => ev("order_paid", `b${i}`))];
+    const [top] = storeConstraints(rows, now);
+    expect(top).toMatchObject({ key: "checkout", confidence: "measured" });
+    expect(top!.evidence).toContain("40 of 160 started checkouts were paid (25%");
+    expect(nextCreative(rows, now, "https://s.com")?.kind).toBe("checkout_hesitation");
+  });
+  it("names demand for a small store even with some abandoned checkouts (same rule that puts traffic first for Komendly)", () => {
+    const rows = [...Array.from({ length: 12 }, (_, i) => ev("checkout_abandoned", `c${i}`)), ...Array.from({ length: 6 }, (_, i) => ev("order_paid", `b${i}`))];
+    expect(storeConstraints(rows, now)[0]?.key).toBe("demand");
+    expect(nextCreative(rows, now, "https://s.com")?.kind).toBe("checkout_hesitation");
+  });
+  it("names demand when there are few orders and nothing else to read, and ignores test orders", () => {
+    const [top] = storeConstraints([ev("order_paid", "b1"), ev("order_paid", "b2", ["hat"], true)], now);
+    expect(top).toMatchObject({ key: "demand" });
+    expect(top!.evidence).toContain("1 paid order in 30 days");
+  });
+});

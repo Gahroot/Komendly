@@ -36,3 +36,24 @@ describe("netRefunds", () => {
     expect(computeEconomics({ ...base, subscribers: [{ workspaceId: "w1", monthlyCents: 9700, since: at }], refundedWorkspaces: ["w1"] }).payingCustomers).toBe(3);
   });
 });
+
+import { outcomeCounts } from "../economics";
+import { diagnoseConstraint } from "../constraints";
+describe("customer outcomes step", () => {
+  it("counts paying customers with a verified result", () => {
+    expect(outcomeCounts(["a", "b", "c", "d"], ["b", "x"])).toEqual({ outcomesVerified: 1, outcomesEligible: 4 });
+  });
+  it("is ranked as a constraint with honest confidence", () => {
+    const rate = { value: null, successes: 0, n: 0, lo: null, hi: null, confidence: "insufficient" as const };
+    const ranked = diagnoseConstraint({
+      windowDays: 90, payingCustomers: 4,
+      funnel: { visitors: 1677, signups: 104, activated: 79, firstPurchases: 4, upsellShown: 0, upsellBought: 0, subscribers: 0, day30Retained: 0, day30Eligible: 0, deliveryDone: 79, deliveryTotal: 104, outcomesVerified: 0, outcomesEligible: 4 },
+      rates: { visitToSignup: rate, signupToActivated: rate, activatedToPurchase: rate, signupToPurchase: rate, upsellShownToBought: rate, upsellBoughtToSubscriber: rate, day30Retention: rate },
+      payback30: { ratio: null, n: 0 } as never, ltgpToCac: { ratio: null, confidence: "insufficient" } as never,
+    });
+    const o = ranked.find((c) => c.key === "outcomes")!;
+    expect(o.evidence).toContain("0/4 paying customers have a verified result");
+    expect(o.confidence).toBe("insufficient");
+    expect(ranked[0]!.key).toBe("traffic");
+  });
+});

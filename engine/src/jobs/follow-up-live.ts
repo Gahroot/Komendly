@@ -11,7 +11,7 @@ import { dispatchFollowUp, type DispatchResult } from "../../../src/lib/follow-u
 import type { DeliveryObservation, FollowUpAction } from "../../../src/lib/follow-up/policy";
 import {
   actionId, actionPayload, actionProps, attemptId, customerRef, emptySync, firstHandledId, LIVE, LOOKBACK_MS, optOutId, outcomeId, outcomeProps,
-  nextCreative, planFromRecords, recipientAllowed, summarize, weekStart, renderFollowUp, signOptOut, snapshotFor, sourceEvents, subscriptionState, syncJobId, workflowId, workflowState,
+  nextCreative, storeConstraints, planFromRecords, recipientAllowed, summarize, weekStart, renderFollowUp, signOptOut, snapshotFor, sourceEvents, subscriptionState, syncJobId, workflowId, workflowState,
   type ActionPayload, type ActionProps, type FreshRecord, type OrderRecord, type WorkflowState,
 } from "../../../src/lib/follow-up/live";
 import { clientCredentialsToken, freshCheckout, freshCustomer, readCheckouts, readOrders, readStoreName, shopifyClient, ShopifySourceError, type ShopifyClient } from "../../../src/lib/shopify/follow-up-source";
@@ -279,6 +279,9 @@ export async function sendWeeklyDigests(db: Db, deps: { env?: Env; now?: () => n
       .map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt.getTime(), props: r.props }));
     const sum = summarize(rows, lastWeek);
     const next = nextCreative(rows, thisWeek, `https://${st.data.shopDomain}`);
+    const hist = (await db.adsEvent.findMany({ where: { workspaceId: ws, name: LIVE.SOURCE, createdAt: { gte: new Date(thisWeek - 92 * 864e5), lt: new Date(thisWeek) } }, select: { id: true, name: true, createdAt: true, props: true }, take: 3000 }))
+      .map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt.getTime(), props: r.props }));
+    const focus = storeConstraints(hist, thisWeek)[0];
     const base = (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
     const fmt = (m: number) => new Intl.NumberFormat("en", { style: "currency", currency: sum.currency ?? "USD" }).format(m / 100);
     const lines = [
@@ -286,6 +289,7 @@ export async function sendWeeklyDigests(db: Db, deps: { env?: Env; now?: () => n
       sum.matchedRevenueMinor ? `Buyers Ozzy followed up with ordered ${fmt(sum.matchedRevenueMinor)}.` : null,
       `Ozzy saw ${sum.opportunities} buyer event${sum.opportunities === 1 ? "" : "s"}, sent ${sum.delivered} follow-up${sum.delivered === 1 ? "" : "s"} and stopped ${sum.stopped}.`,
       sum.needsReview ? `${sum.needsReview} item${sum.needsReview === 1 ? " needs" : "s need"} you.` : null,
+      focus ? `What's holding sales back: ${focus.label.toLowerCase()}. ${focus.evidence}` : null,
       next ? `Your next ad: ${next.reason}` : "Your next ad: make a fresh version of what's selling.",
     ].filter((l): l is string => Boolean(l));
     const link = next ? `${base}/studio?${new URLSearchParams({ prompt: next.prompt })}` : `${base}/ads/app/follow-up`;

@@ -16,3 +16,7 @@
 **Reading the page** `/admin/ads/executive`: banner (stage/mode and evidence gaps), First-10 card, Needs you (approve/reject), objectives with phase and owner, allocation, risks, org findings. **Brief:** what changed, what was learned, decisions, next, evidence still missing.
 
 **Dry run:** `set -a; . ./.env.local; set +a; npx tsx scripts/exec-dry-run.ts` (read-only proxy; writes nothing).
+
+**Build bridge (`sys_build_to_coder`, default OFF, in EMERGENCY_FLAGS):** each exec tick files pending, complete `build_request`s as ops-coder `code_fix` tasks (`createdBy: "exec"`, key `build:<id>`, max 2/day) and copies ops-coder's terminal update back (`done` + commit, or `blocked`; a DRY-RUN ship stays `blocked` with the patch in `coderNote`). Every ops-coder guard still applies. Code: `src/lib/exec/build-bridge.ts`, `routeBuildRequests` in `engine/src/exec/coordinate.ts`.
+
+**One diagnosis:** the optimizer uses the revenue snapshot's measured top constraint (`src/lib/optimizer/diagnose.ts`); Komendly's constraints and each subscriber store's constraint share one ranking core (`src/lib/revenue/rank.ts`). The ranking includes `outcomes` (paying customers with a verified result), the earliest renewal signal.

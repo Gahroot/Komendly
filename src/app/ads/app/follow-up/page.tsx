@@ -20,7 +20,7 @@ export default async function FollowUpPreviewPage() {
   return (
     <div className="bg-[#fbfaff]">
       <div className="mx-auto w-full max-w-5xl px-4 pt-5 sm:px-6">
-        <LivePanel state={live.state} summary={live.summary} history={live.history} next={live.next} shop={installation?.shopDomain ?? null} canActivate={Boolean(installation && state.rule && !state.rule.paused)} ruleChanged={Boolean(live.state && state.rule && !state.rule.paused && live.state.rules[state.rule.kind]?.version !== `p${state.rule.version}`)} />
+        <LivePanel state={live.state} summary={live.summary} history={live.history} next={live.next} focus={live.focus} shop={installation?.shopDomain ?? null} canActivate={Boolean(installation && state.rule && !state.rule.paused)} ruleChanged={Boolean(live.state && state.rule && !state.rule.paused && live.state.rules[state.rule.kind]?.version !== `p${state.rule.version}`)} />
       </div>
       {panel}
     </div>

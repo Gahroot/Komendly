@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { actionProps, attemptId, emptySync, LIVE, activatedId, productHandleFrom, summarize, nextCreative, workflowId, workflowState, type HistoryRow, type WorkflowState } from "./live";
+import { actionProps, attemptId, emptySync, LIVE, activatedId, storeConstraints, productHandleFrom, summarize, nextCreative, workflowId, workflowState, type HistoryRow, type WorkflowState } from "./live";
 import { PREVIEW_STATE, previewStateKey, previewStateSchema } from "./preview";
 import type { previewOwner } from "./preview-server";
 
@@ -18,12 +18,12 @@ export async function loadLive(ws: string, now = Date.now()) {
   const [state, shop, rows] = await Promise.all([
     loadState(prisma, ws),
     prisma.shopifyShop.findFirst({ where: { workspaceId: ws, uninstalledAt: null, redactedAt: null }, select: { shopDomain: true, storeUrl: true } }),
-    prisma.adsEvent.findMany({ where: { workspaceId: ws, name: { in: [LIVE.SOURCE, LIVE.ACTION, LIVE.OUTCOME] }, createdAt: { gte: new Date(now - 35 * 864e5) } },
-      orderBy: { createdAt: "desc" }, take: 400, select: { id: true, name: true, createdAt: true, props: true } }),
+    prisma.adsEvent.findMany({ where: { workspaceId: ws, name: { in: [LIVE.SOURCE, LIVE.ACTION, LIVE.OUTCOME] }, createdAt: { gte: new Date(now - 92 * 864e5) } },
+      orderBy: { createdAt: "desc" }, take: 3000, select: { id: true, name: true, createdAt: true, props: true } }),
   ]);
   const history: HistoryRow[] = rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt.getTime(), props: r.props }));
   const storeUrl = shop?.storeUrl ?? (shop ? `https://${shop.shopDomain}` : "");
-  return { state, shop, history, summary: summarize(history, now), next: shop ? nextCreative(history, now, storeUrl) : null };
+  return { state, shop, history, summary: summarize(history, now), next: shop ? nextCreative(history, now, storeUrl) : null, focus: state ? storeConstraints(history, now)[0] ?? null : null };
 }
 
 export type LiveCommand = { action: "activate" } | { action: "pause" } | { action: "resume" };

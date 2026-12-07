@@ -3,7 +3,7 @@
 import { useActionState, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ChevronDown, CirclePause, Play, Radio, ShieldCheck, Sparkles, TriangleAlert } from "lucide-react";
-import { actionProps, outcomeProps, sourceProps, type HistoryRow, type NextCreative, type WorkflowState } from "@/lib/follow-up/live";
+import { actionProps, outcomeProps, sourceProps, type HistoryRow, type NextCreative, type StoreConstraint, type WorkflowState } from "@/lib/follow-up/live";
 import { updateLive } from "./actions";
 
 const surface = "min-w-0 rounded-2xl border border-[#e6e1ef] bg-white shadow-[0_2px_4px_#23163b05]";
@@ -38,7 +38,7 @@ function Row({ title, meta, detail, children }: { title: string; meta: string; d
   );
 }
 
-export function LivePanel({ state, summary, history, next, shop, canActivate, ruleChanged = false }: { state: WorkflowState | null; summary: Summary; history: HistoryRow[]; next: NextCreative | null; shop: string | null; canActivate: boolean; ruleChanged?: boolean }) {
+export function LivePanel({ state, summary, history, next, focus = null, shop, canActivate, ruleChanged = false }: { state: WorkflowState | null; summary: Summary; history: HistoryRow[]; next: NextCreative | null; focus?: StoreConstraint | null; shop: string | null; canActivate: boolean; ruleChanged?: boolean }) {
   const [result, act, busy] = useActionState(updateLive, null);
   const acts = history.flatMap((r) => { const p = r.name === "follow_up_action" ? actionProps.safeParse(r.props) : null; return p?.success ? [{ id: r.id, ...p.data }] : []; });
   const outs = history.flatMap((r) => { const p = r.name === "follow_up_outcome" ? outcomeProps.safeParse(r.props) : null; return p?.success && !p.data.test ? [{ id: r.id, ...p.data }] : []; });
@@ -86,6 +86,11 @@ export function LivePanel({ state, summary, history, next, shop, canActivate, ru
         </dl>
         <p className={`mt-3 flex items-start gap-2 text-xs ${muted}`}><ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden /> Sales count only when Shopify confirms the order and links it to a Komendly ad or to a buyer Ozzy emailed. Replies go straight to your inbox. Test orders never count.</p>
       </div>
+
+      {focus && <div className={`${surface} p-4 sm:p-5`}>
+        <h3 className="text-sm font-bold text-[#211631]">What&apos;s holding sales back: {focus.label.toLowerCase()}</h3>
+        <p className={`mt-1 text-sm ${muted}`}>{focus.evidence}{focus.confidence !== "measured" ? " Early read: Ozzy re-checks as more orders come in." : ""}</p>
+      </div>}
 
       {next && <div className={`${surface} border-[#cbbdf0] p-4 sm:p-5`}>
         <h3 className="flex items-center gap-2 text-sm font-bold text-[#211631]"><Sparkles size={16} className="text-[#6038c5]" aria-hidden /> Your next ad</h3>

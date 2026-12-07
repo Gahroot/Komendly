@@ -3,18 +3,55 @@
 import { isFreeRun, isGiftRun, isWeeklyRun } from "../gift-policy";
 import { markGiftGenerating } from "../gift";
 import type { Prisma } from "@prisma/client";
-import { BLANK_CONFIRM_WINDOW_SECONDS, CONFIRM_WINDOW_SECONDS, CorrectionsSchema, extractionNeedsInput } from "../../../../src/lib/ads/contracts";
+import { BLANK_CONFIRM_WINDOW_SECONDS, CONFIRM_WINDOW_SECONDS, CorrectionsSchema, ExtractionSchema, extractionNeedsInput, type Extraction } from "../../../../src/lib/ads/contracts";
 import { describedFrom, nameFromDomain } from "../../../../src/lib/ads/described-site";
 import { looksLikeInjection } from "../../prompts/doctrine";
 import { runKey } from "../../storage/keys";
 import { PermanentJobError, type JobContext } from "../context";
 import { crawlSite, SiteUnreachableError, type CrawlResult } from "./crawl";
 import { shopifyStoreFrom } from "./shopify-store";
+import { etsyShopName } from "./marketplace";
 import { llmExtract } from "./llm";
 import { assembleExtraction, crawlBrandSite, domainOf, editedFields, planBrandUploads, profileFieldsOf, siteBasics } from "./read-site";
+import type { Db } from "../../db";
 import { isChallengeUrl, looksBlockedText } from "../../../../src/lib/ads/brand-freshness";
 
 export { domainOf, editedFields, logoVividColor } from "./read-site";
+
+/** A saved brand profile good enough to make ads from: its words as one page of "site text", and its look as stored. */
+export interface SavedBrand { crawl: CrawlResult; look: Partial<Pick<Extraction, "logoKey" | "assets" | "colors" | "fonts">> }
+
+/** The workspace's profile for this address when it names the business and what it sells; null otherwise. */
+export async function savedBrand(db: Db, workspaceId: string, url: string): Promise<SavedBrand | null> {
+  let domain: string;
+  try {
+    domain = domainOf(url);
+  } catch {
+    return null;
+  }
+  const p = await db.brandProfile.findUnique({ where: { workspaceId_domain: { workspaceId, domain } } });
+  // Marketplaces share one domain across many shops (all Etsy shops are etsy.com): only reuse the profile of the SAME shop.
+  const shop = etsyShopName(url);
+  if (shop && p && etsyShopName(p.url ?? "")?.toLowerCase() !== shop.toLowerCase()) return null;
+  const name = p?.name?.trim();
+  const offer = p?.mainOffer?.trim();
+  if (!p || !name || !offer) return null;
+  const claims = (v: unknown, k: "claim" | "text") => (Array.isArray(v) ? v.flatMap((x) => (x && typeof x === "object" && typeof (x as Record<string, unknown>)[k] === "string" ? [String((x as Record<string, unknown>)[k])] : [])) : []);
+  const text = [
+    `${name}: ${offer}`,
+    p.audience?.trim() ? `Who it is for: ${p.audience.trim()}` : "",
+    ...claims(p.facts, "claim"),
+    ...claims(p.proof, "text"),
+    p.voice?.trim() ? `Voice: ${p.voice.trim()}` : "",
+  ].filter(Boolean).join("\n");
+  const page = { url: p.landingPage || p.url || url, title: name, description: offer, og: { "og:site_name": name }, text: `${text}\n(Saved brand details: the website could not be read today.)` };
+  const look: SavedBrand["look"] = { logoKey: p.logoKey ?? null };
+  for (const k of ["assets", "colors", "fonts"] as const) {
+    const r = ExtractionSchema.shape[k].safeParse(p[k]);
+    if (r.success && r.data.length) Object.assign(look, { [k]: r.data });
+  }
+  return { crawl: { finalUrl: p.url || url, pages: [page], colors: [], fonts: [], logo: null, images: [], source: "profile" }, look };
+}
 
 export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = crawlSite): Promise<unknown> {
   const { db, storage, job } = ctx;
@@ -31,14 +68,19 @@ export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = cr
 
   const t0 = Date.now();
   let crawl: CrawlResult;
+  let saved: SavedBrand | null = null; // the site can't be read now: what the workspace already told us about this brand
   const shopifyStore = shopifyStoreFrom(job.payload);
   const described = describedFrom(job.payload); // "Tell Ozzy what you sell": the owner's own words for a site we couldn't read
   try {
     crawl = await crawlBrandSite(crawlFn, run.url, shopifyStore, ctx.signal, described);
   } catch (e) {
     if (e instanceof Error && e.name === "BlockedUrlError") throw new PermanentJobError(`This address can't be used (it isn't a public website): ${e.message}`);
-    if (e instanceof SiteUnreachableError) throw new PermanentJobError(`${e.userMessage} (${e.message.slice(0, 300)})`);
-    throw e;
+    if (!(e instanceof SiteUnreachableError)) throw e;
+    // Never fail a run the workspace already gave us a brand for (an earlier reading, or the owner's own edits): start from that.
+    // With nothing at all the run fails (credits released by failRun) and the run screen asks for one sentence (RunDescribeForm).
+    saved = await savedBrand(db, run.workspaceId, run.url);
+    if (!saved) throw new PermanentJobError(`${e.userMessage} (${e.message.slice(0, 300)})`);
+    crawl = saved.crawl;
   }
   const crawlMs = Date.now() - t0;
   if (crawl.pages.every((p) => p.text.trim().length < 50)) throw new PermanentJobError("site returned no readable content");
@@ -54,7 +96,7 @@ export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = cr
     const ts = Date.now();
     const domain = domainOf(crawl.finalUrl);
     // Gift for a domain the sender already has a profile for: use that profile as-is (never overwrite it).
-    const prior = gift ? await db.brandProfile.findUnique({ where: { workspaceId_domain: { workspaceId: run.workspaceId, domain } }, select: { id: true } }) : null;
+    const prior = gift || saved ? await db.brandProfile.findUnique({ where: { workspaceId_domain: { workspaceId: run.workspaceId, domain } }, select: { id: true } }) : null;
     const existing = await db.brandProfile.upsert({
       where: { workspaceId_domain: { workspaceId: run.workspaceId, domain } },
       create: { workspaceId: run.workspaceId, domain, url: crawl.finalUrl },
@@ -92,6 +134,7 @@ export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = cr
 
   const { bp, domain, existing, keepProfile, logoKey, imageKeys, fonts, storeMs } = await uploads;
   const { extraction, logoAccent, dropped } = await assembleExtraction(ctx, crawl, llm, { domain, logoKey, imageKeys, fonts });
+  if (saved) Object.assign(extraction, saved.look); // keep the saved logo, photos, colours and fonts (the reading had none)
   const goal = run.goal === "auto" ? llm.suggestedGoal : run.goal;
   const assets = extraction.assets;
 

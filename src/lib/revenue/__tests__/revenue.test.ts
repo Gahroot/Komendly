@@ -69,8 +69,8 @@ describe("constraints", () => {
   it("ranks and shrinks small samples", () => {
     const e = computeEconomics(base({ visits: Array.from({ length: 15000 }, () => ({ touch: null, at: d("2026-11-10") })), signups: Array.from({ length: 40 }, (_, i) => ({ workspaceId: `w${i}`, touch: null, at: d("2026-11-10"), activated: i < 30, upsellShown: false, upsellAccepted: false })) }));
     const c = diagnoseConstraint(e);
-    expect(c).toHaveLength(7);
-    expect(c.map((x) => x.rank)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(c).toHaveLength(8);
+    expect(c.map((x) => x.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(c[0].key).toBe("first_purchase");
     expect(diagnoseConstraint(computeEconomics(base()))[0].severity).toBeLessThanOrEqual(5);
   });

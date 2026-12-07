@@ -216,3 +216,34 @@ describe("knowledge base", () => {
     expect(await getRelevantKnowledge({ adsEvent: { findMany: async () => { throw new Error("db"); } } }, "x")).toEqual([]);
   });
 });
+
+describe("current revenue_snapshot shape (rates + ranked constraints)", () => {
+  const snap = parseSnapshot({
+    stage: { code: "monetize", label: "First revenue" },
+    economics: { rates: {
+      visitToSignup: { n: 1677, successes: 104, confidence: "measured" },
+      signupToActivated: { n: 104, successes: 79, confidence: "measured" },
+      activatedToPurchase: { n: 79, successes: 4, confidence: "measured" },
+    } },
+    constraints: [
+      { key: "delivery", rank: 2, label: "Delivery", evidence: "79/104", confidence: "measured", severity: 1.17, n: 104 },
+      { key: "traffic", rank: 1, label: "Traffic / sign-ups", evidence: "1677 visits in 90d (18.6/day, target 150/day)", action: "Add or scale one lead getter.", confidence: "measured", severity: 5, n: 1677 },
+    ],
+  });
+  it("rebuilds the funnel from rates and reads the stage code", () => {
+    expect(snap.stage).toBe("monetize");
+    expect(snap.funnel).toEqual([{ step: "visit", count: 1677 }, { step: "signup", count: 104 }, { step: "activated", count: 79 }, { step: "purchase", count: 4 }]);
+    expect(snap.constraints?.[0]?.name).toBe("traffic");
+  });
+  it("uses the snapshot's measured top constraint instead of contradicting it", () => {
+    const d = diagnose(snap);
+    expect(d.constraint).toMatchObject({ name: "traffic", kind: "volume", level: "measured", n: 1677 });
+    expect(d.constraint.detail).toContain("18.6/day");
+    expect(d.agreesWithSnapshot).toBe(true);
+    expect(d.cautions.join(" ")).not.toContain("Top-of-funnel sample is 0");
+  });
+  it("falls back to its own funnel diagnosis when the ranking isn't measured", () => {
+    const d = diagnose(parseSnapshot({ economics: { rates: { visitToSignup: { n: 1677, successes: 104 }, signupToActivated: { n: 104, successes: 79 }, activatedToPurchase: { n: 79, successes: 1 } } }, constraints: [{ key: "traffic", confidence: "assumed" }] }));
+    expect(d.constraint.name).toBe("activated_to_purchase");
+  });
+});

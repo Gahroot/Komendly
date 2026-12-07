@@ -3,20 +3,17 @@
 // Benchmarks are ASSUMPTIONS (typical for free-to-paid self-serve), not Komendly data: replace with measured ones as they appear.
 // Small samples are shrunk toward the benchmark (prior strength PRIOR_N) so 0/12 never looks like a proven disaster.
 import { MIN_N_ESTIMATED, type Confidence, type Economics } from "./economics";
+import { rankByEvidence, severityOf } from "./rank";
 
-export type ConstraintKey = "traffic" | "activation" | "first_purchase" | "upsell" | "delivery" | "retention" | "economics";
+export { severityOf };
+
+export type ConstraintKey = "traffic" | "activation" | "first_purchase" | "upsell" | "delivery" | "outcomes" | "retention" | "economics";
 export type Constraint = { key: ConstraintKey; label: string; rank: number; severity: number; observed: number | null; benchmark: number; n: number; confidence: Confidence; evidence: string; action: string };
 export type FunnelFacts = Pick<Economics, "funnel" | "rates" | "payback30" | "ltgpToCac" | "windowDays" | "payingCustomers">;
 
-export const BENCHMARKS = { visitToSignup: 0.03, activation: 0.6, firstPurchase: 0.05, upsell: 0.1, delivery: 0.9, retention30: 0.7, ltgpToCac: 3, payback30: 1, visitorsPerDay: 150 } as const;
-const PRIOR_N = 10;
+export const BENCHMARKS = { visitToSignup: 0.03, activation: 0.6, firstPurchase: 0.05, upsell: 0.1, delivery: 0.9, retention30: 0.7, outcomes: 0.6, ltgpToCac: 3, payback30: 1, visitorsPerDay: 150 } as const;
 const pct = (x: number | null) => (x === null ? "n/a" : `${(x * 100).toFixed(1)}%`);
 
-/** Shrunk rate and "how many times better the funnel would be if this step hit its benchmark" (>= 1). */
-export function severityOf(successes: number, n: number, benchmark: number): { shrunk: number; severity: number } {
-  const shrunk = (successes + PRIOR_N * benchmark) / (n + PRIOR_N);
-  return { shrunk, severity: Math.round(Math.max(1, benchmark / Math.max(shrunk, 0.001)) * 100) / 100 };
-}
 
 export function diagnoseConstraint(f: FunnelFacts): Constraint[] {
   const out: Omit<Constraint, "rank">[] = [];
@@ -35,6 +32,8 @@ export function diagnoseConstraint(f: FunnelFacts): Constraint[] {
   step("first_purchase", "First purchase ($9 unlock)", fu.firstPurchases, fu.activated, BENCHMARKS.firstPurchase, `${fu.firstPurchases}/${fu.activated} activated users bought (${pct(f.rates.activatedToPurchase.value)}, benchmark ${pct(BENCHMARKS.firstPurchase)}).`, "Test the offer, not the price first: value-equation levers (likelihood, speed, effort), bonuses, guarantee wording.");
   step("upsell", "Upsell (after the $9)", fu.upsellBought, fu.upsellShown, BENCHMARKS.upsell, `${fu.upsellBought}/${fu.upsellShown} who saw the upsell took it (${pct(f.rates.upsellShownToBought.value)}, benchmark ${pct(BENCHMARKS.upsell)}).`, "Make the upsell the logical next step of what they just bought; test one change at a time.");
   step("delivery", "Delivery / connection (free pack completes)", fu.deliveryDone, fu.deliveryTotal, BENCHMARKS.delivery, `${fu.deliveryDone}/${fu.deliveryTotal} sign-ups got a finished pack (${pct(fu.deliveryTotal ? fu.deliveryDone / fu.deliveryTotal : null)}, benchmark ${pct(BENCHMARKS.delivery)}); Meta connection failures are not yet counted here.`, "Read failed AdRun errors and Meta connect drop-offs; fix the most common cause first.");
+  // Renewals follow results: before anyone is 30 days into a plan, the earliest renewal signal is a verified customer result.
+  step("outcomes", "Customer outcomes (verified result)", fu.outcomesVerified ?? 0, fu.outcomesEligible ?? 0, BENCHMARKS.outcomes, `${fu.outcomesVerified ?? 0}/${fu.outcomesEligible ?? 0} paying customers have a verified result (a sale traced to a Komendly ad), benchmark ${pct(BENCHMARKS.outcomes)}.`, "Get every paying customer one verified result inside 14 days: ads live on their own account or store, results read back, sales attributed.");
   step("retention", "Retention (day 30)", fu.day30Retained, fu.day30Eligible, BENCHMARKS.retention30, `${fu.day30Retained}/${fu.day30Eligible} subscribers old enough are still active (${pct(f.rates.day30Retention.value)}, benchmark ${pct(BENCHMARKS.retention30)}).`, "Interview/save cancellers; deliver the first win inside 7 days.");
   const ec = f.ltgpToCac.ratio, pb = f.payback30.ratio;
   const ecoN = Math.min(f.payback30.n, f.payingCustomers);
@@ -43,9 +42,7 @@ export function diagnoseConstraint(f: FunnelFacts): Constraint[] {
   const ecoSev = ecoThin ? 1 : ec !== null || pb !== null ? Math.max(ec !== null ? BENCHMARKS.ltgpToCac / Math.max(ec, 0.01) : 1, pb !== null ? BENCHMARKS.payback30 / Math.max(pb, 0.01) : 1, 1) : 1;
   out.push({ key: "economics", label: "Unit economics (30-day payback, LTGP:CAC)", severity: Math.round(Math.min(ecoSev, 5) * 100) / 100, observed: ec, benchmark: BENCHMARKS.ltgpToCac, n: ecoN, confidence: ecoThin || (ec === null && pb === null) ? "insufficient" : f.ltgpToCac.confidence === "measured" ? "measured" : "estimated",
     evidence: ecoThin ? `Only ${f.payingCustomers} paying customer(s): unit economics cannot be judged yet (30-day payback ${pb ?? "n/a"}x, LTGP:CAC ${ec ?? "n/a"} shown for information).` : ec === null && pb === null ? "No customer cost/profit data yet: cannot judge." : `30-day payback ${pb ?? "n/a"}x (target >= 1), LTGP:CAC ${ec ?? "n/a"} (target >= 3).`, action: "Raise first-month cash (upsell/bundle) or cut cost to acquire before scaling spend." });
-  // Weak evidence must not outrank solid evidence: insufficient-data steps sort after anything with data at equal severity.
-  const weight = (c: Omit<Constraint, "rank">) => c.severity * (c.confidence === "insufficient" ? 0.5 : c.confidence === "estimated" ? 0.9 : 1);
-  return out.sort((a, b) => weight(b) - weight(a)).map((c, i) => ({ ...c, rank: i + 1 }));
+  return rankByEvidence(out);
 }
 
 // ---------- business stage ----------

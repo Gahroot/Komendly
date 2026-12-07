@@ -88,6 +88,7 @@ COPY src/lib/internal-email.ts src/lib/internal-email.ts
 COPY src/lib/revenue/experiments.ts src/lib/revenue/experiments.ts
 COPY src/lib/revenue/economics.ts src/lib/revenue/economics.ts
 COPY src/lib/revenue/constraints.ts src/lib/revenue/constraints.ts
+COPY src/lib/revenue/rank.ts src/lib/revenue/rank.ts
 COPY src/lib/revenue/snapshot.ts src/lib/revenue/snapshot.ts
 COPY src/lib/growth/reels-core.ts src/lib/growth/reels-core.ts
 COPY src/lib/growth/reels-learning.ts src/lib/growth/reels-learning.ts

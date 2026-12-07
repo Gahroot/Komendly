@@ -12,6 +12,7 @@ import { markObjective } from "../../../src/lib/exec/objectives";
 import { E, isoWeek, loadCycleInput } from "../../../src/lib/exec/load";
 import { allowedStrategiesFor, buildOpportunityPrompt, judgeOpportunities, OPPORTUNITY_SCHEMA, OPPORTUNITY_SYSTEM, parseOpportunities } from "../../../src/lib/exec/opportunities";
 import { recordSystemRun, systemEnabled } from "../../../src/lib/growth/systems";
+import { BUILD_TO_CODER_FLAG, MAX_BUILDS_TO_CODER_PER_DAY, buildStatusFromCoder, coderKeyFor, coderTaskFor, type BuildRequestRow } from "../../../src/lib/exec/build-bridge";
 import type { Db } from "../db";
 import type { SendMail } from "../lifecycle/mail";
 import { errMsg, log } from "../log";
@@ -162,12 +163,45 @@ async function opportunityPass(d: ExecDeps, stage: Parameters<typeof allowedStra
   }
 }
 
+/** Route approved build requests to ops-coder and copy its results back (flag sys_build_to_coder, default OFF). */
+export async function routeBuildRequests(db: Db, now = new Date()): Promise<{ filed: number; closed: number }> {
+  const res = { filed: 0, closed: 0 };
+  const flag = await db.adsFeatureFlag.findUnique({ where: { key: BUILD_TO_CODER_FLAG } });
+  const rows = (await db.adsEvent.findMany({ where: { name: E.build }, orderBy: { createdAt: "asc" }, take: 200, select: { id: true, props: true } })) as unknown as BuildRequestRow[];
+  // Always copy results back for requests already routed (even if the flag was switched off since).
+  const routed = rows.filter((r) => r.props?.coderKey);
+  if (routed.length) {
+    const ups = await db.adsEvent.findMany({ where: { name: "ops_task_update", props: { path: ["key"], string_starts_with: "build:" } }, orderBy: { createdAt: "asc" }, select: { props: true } });
+    const updates = ups.map((u) => u.props as { key: string; status: string; note?: string; commit?: string });
+    for (const r of routed) {
+      const next = buildStatusFromCoder(r, updates, now);
+      if (next) { await db.adsEvent.update({ where: { id: r.id }, data: { props: next as object } }); res.closed++; }
+    }
+  }
+  if (!flag?.enabled) return res;
+  const since = new Date(now.getTime() - 86_400_000);
+  let today = await db.adsEvent.count({ where: { name: "ops_task", createdAt: { gte: since }, props: { path: ["createdBy"], equals: "exec" } } });
+  for (const r of rows) {
+    if (today >= MAX_BUILDS_TO_CODER_PER_DAY) break;
+    const task = coderTaskFor(r);
+    if (!task) continue;
+    await db.$transaction([
+      db.adsEvent.create({ data: { name: "ops_task", props: task as object } }),
+      db.adsEvent.update({ where: { id: r.id }, data: { props: { ...r.props, status: "sent_to_coder", coderKey: coderKeyFor(r.id), sentAt: now.toISOString() } as object } }),
+    ]);
+    res.filed++; today++;
+  }
+  return res;
+}
+
 export function startExecLoop(opts: { db: Db; send?: SendMail; env?: NodeJS.ProcessEnv }): () => void {
   let busy = false;
   const tick = async () => {
     if (busy) return;
     busy = true;
-    try { await execTick({ db: opts.db, send: opts.send, env: opts.env }); } catch { /* logged in execTick */ } finally { busy = false; }
+    try { await execTick({ db: opts.db, send: opts.send, env: opts.env }); } catch { /* logged in execTick */ }
+    try { const r = await routeBuildRequests(opts.db); if (r.filed || r.closed) log("info", "exec build bridge", r); } catch (e) { log("warn", "exec build bridge failed", { error: errMsg(e) }); }
+    finally { busy = false; }
   };
   const first = setTimeout(() => void tick(), 150_000);
   const timer = setInterval(() => void tick(), 6 * 3_600_000);

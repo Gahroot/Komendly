@@ -3,6 +3,7 @@
 // derived from the action key, so a duplicate event, retry or restart yields at most one intended action.
 import crypto from "node:crypto";
 import { z } from "zod";
+import { confidenceOf, rankByEvidence, severityOf, type RankConfidence } from "../revenue/rank";
 import { planAction, type ApprovedRule, type DispatchSnapshot, type FollowUpAction, type Opportunity, type WorkflowKind } from "./policy";
 
 export const LIVE = {
@@ -237,8 +238,39 @@ export function summarize(rows: HistoryRow[], now: number) {
 
 // ---------- Next creative (the learn -> generate-demand step; cites a specific buyer pattern or result) ----------
 export interface NextCreative { kind: "winning_ad" | "checkout_hesitation" | "best_seller"; handle: string | null; adId: string | null; reason: string; prompt: string }
+// ---------- The store's one constraint (same ranking core as Komendly's own revenue loop: src/lib/revenue/rank.ts) ----------
+export type StoreConstraintKey = "demand" | "checkout" | "repeat";
+export interface StoreConstraint { key: StoreConstraintKey; label: string; evidence: string; severity: number; confidence: RankConfidence; rank: number }
+/** Benchmarks are labelled assumptions for a small Shopify store (replace with measured ones as stores accumulate history). */
+export const STORE_BENCHMARKS = { ordersPer30d: 30, checkoutCompletion: 0.5, repeatShare: 0.2 } as const;
+
+export function storeConstraints(rows: HistoryRow[], now: number): StoreConstraint[] {
+  const since = now - 30 * 864e5;
+  const all = rows.filter((r) => r.name === LIVE.SOURCE && r.createdAt >= now - 90 * 864e5).map((r) => sourceProps.safeParse(r.props)).flatMap((p) => (p.success && !p.data.test ? [p.data] : []));
+  const src = all.filter((s) => s.occurredAt >= since);
+  const orders = src.filter((s) => s.type === "order_paid");
+  const abandoned = src.filter((s) => s.type === "checkout_abandoned").length;
+  // Repeat: only buyers whose first order (90-day window) is 3+ weeks old have had time to come back.
+  const first = new Map<string, number>(), count = new Map<string, number>();
+  for (const o of all) if (o.type === "order_paid" && o.customerRef) { first.set(o.customerRef, Math.min(first.get(o.customerRef) ?? Infinity, o.occurredAt)); count.set(o.customerRef, (count.get(o.customerRef) ?? 0) + 1); }
+  const perBuyer = new Map([...count].filter(([ref]) => (first.get(ref) ?? now) <= now - 21 * 864e5));
+  const repeaters = [...perBuyer.values()].filter((n) => n >= 2).length;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const demandSeverity = Math.round(Math.min(5, Math.max(1, STORE_BENCHMARKS.ordersPer30d / Math.max(orders.length, 1))) * 100) / 100;
+  const checkoutN = orders.length + abandoned;
+  return rankByEvidence<Omit<StoreConstraint, "rank">>([
+    { key: "demand", label: "More buyers", severity: demandSeverity, confidence: orders.length >= 5 ? "measured" : "estimated",
+      evidence: `${orders.length} paid order${orders.length === 1 ? "" : "s"} in 30 days (aim: ${STORE_BENCHMARKS.ordersPer30d}+).` },
+    { key: "checkout", label: "Finish more checkouts", severity: severityOf(orders.length, checkoutN, STORE_BENCHMARKS.checkoutCompletion).severity, confidence: confidenceOf(checkoutN),
+      evidence: `${orders.length} of ${checkoutN} started checkouts were paid (${checkoutN ? pct(orders.length / checkoutN) : "n/a"}, typical ${pct(STORE_BENCHMARKS.checkoutCompletion)}).` },
+    { key: "repeat", label: "Bring buyers back", severity: severityOf(repeaters, perBuyer.size, STORE_BENCHMARKS.repeatShare).severity, confidence: confidenceOf(perBuyer.size),
+      evidence: `${repeaters} of ${perBuyer.size} buyers from 3+ weeks ago ordered again (${perBuyer.size ? pct(repeaters / perBuyer.size) : "n/a"}, typical ${pct(STORE_BENCHMARKS.repeatShare)}).` },
+  ]);
+}
+
 export function nextCreative(rows: HistoryRow[], now: number, storeUrl: string): NextCreative | null {
   const since = now - 7 * 864e5;
+  const focus = storeConstraints(rows, now)[0]?.key ?? "demand";
   const src = rows.filter((r) => r.name === LIVE.SOURCE && r.createdAt >= since).map((r) => sourceProps.safeParse(r.props)).flatMap((p) => (p.success && !p.data.test ? [p.data] : []));
   const outs = rows.filter((r) => r.name === LIVE.OUTCOME && r.createdAt >= since).map((r) => outcomeProps.safeParse(r.props)).flatMap((p) => (p.success && !p.data.test ? [p.data] : []));
   const money = (minor: number, cur: string) => new Intl.NumberFormat("en", { style: "currency", currency: cur }).format(minor / 100);
@@ -248,7 +280,9 @@ export function nextCreative(rows: HistoryRow[], now: number, storeUrl: string):
   if (best) return { kind: "winning_ad", handle: null, adId: best[0], reason: `Your Komendly ad brought ${best[1].n} Shopify-confirmed order${best[1].n === 1 ? "" : "s"} (${money(best[1].minor, best[1].cur)}) this week. Make a fresh version before it wears out.`, prompt: `Make a fresh variation of my best-selling Komendly ad (${best[0]}): same offer, new hook and visuals. Store: ${storeUrl}` };
   const count = (type: SourceProps["type"]) => { const m = new Map<string, number>(); for (const s of src) if (s.type === type) for (const h of s.handles) m.set(h, (m.get(h) ?? 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1])[0]; };
   const hes = count("checkout_abandoned");
-  if (hes && hes[1] >= 2) return { kind: "checkout_hesitation", handle: hes[0], adId: null, reason: `${hes[1]} shoppers left checkout with ${hes[0].replace(/-/g, " ")} this week. An ad that answers their hesitation (price, fit, shipping) can win them and new buyers back.`, prompt: `Make an ad for ${hes[0].replace(/-/g, " ")} that answers why shoppers hesitate at checkout. Product: ${storeUrl.replace(/\/$/, "")}/products/${hes[0]}` };
+  // The store's one constraint decides which ad comes next: checkout drop-off -> answer the hesitation; otherwise demand.
+  const hesitation = hes && (hes[1] >= 2 || (focus === "checkout" && hes[1] >= 1));
+  if (hesitation && hes) return { kind: "checkout_hesitation", handle: hes[0], adId: null, reason: `${hes[1]} shoppers left checkout with ${hes[0].replace(/-/g, " ")} this week. An ad that answers their hesitation (price, fit, shipping) can win them and new buyers back.`, prompt: `Make an ad for ${hes[0].replace(/-/g, " ")} that answers why shoppers hesitate at checkout. Product: ${storeUrl.replace(/\/$/, "")}/products/${hes[0]}` };
   const top = count("order_paid");
   if (top) return { kind: "best_seller", handle: top[0], adId: null, reason: `${top[0].replace(/-/g, " ")} sold ${top[1]} time${top[1] === 1 ? "" : "s"} this week. Put fresh ad spend behind what's already selling.`, prompt: `Make a new ad for my best seller, ${top[0].replace(/-/g, " ")}. Product: ${storeUrl.replace(/\/$/, "")}/products/${top[0]}` };
   return null;
