@@ -16,8 +16,9 @@ image:
   alt: "Illustration of click to WhatsApp ad creative linking a sofa ad card to a phone with chat bubbles."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "click to whatsapp ad creative"
 secondary_keywords:
   - "whatsapp ad examples"
