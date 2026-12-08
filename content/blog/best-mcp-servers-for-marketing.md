@@ -16,8 +16,9 @@ image:
   alt: "Abstract illustration of floating ad cards, video frames and gold stars representing best mcp servers for marketing"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "best mcp servers for marketing"
 secondary_keywords:
   - "mcp server for marketing"
