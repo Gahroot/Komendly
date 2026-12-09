@@ -11,9 +11,11 @@ import { formatMoney } from "@/lib/ads/team/contracts";
 import type { GrowthView } from "@/lib/owner-growth/server";
 import { cn } from "@/lib/utils";
 import { when } from "@/components/ads/team/team-bits";
+import { ProviderConnect } from "./growth-connections";
 
 type Patch = (b: Record<string, unknown>, ok: string) => Promise<boolean>;
-const STAGE: Record<string, string> = { new: "New", responded: "Replied", handed_off: "With you", qualified: "Qualified", booked: "Booked" };
+const STAGE: Record<string, string> = { new: "New", responded: "Replied", handed_off: "With you", qualified: "Qualified", booked: "Call booked", cancelled: "Booking cancelled", no_show: "No-show", held: "Call held", quoted: "Quoted" };
+const COVERS: Record<string, string> = { lead: "inquiries", booking: "bookings", quote: "quotes", invoice: "invoices", payment: "payments", customer: "customers" };
 const DOT: Record<string, string> = { connected: "bg-emerald-400", stale: "bg-[var(--studio-gold)]", error: "bg-red-400", not_connected: "bg-muted-foreground/40" };
 const STATE_TEXT: Record<string, string> = { connected: "Connected", stale: "Stale", error: "Needs reconnecting", not_connected: "Not connected" };
 
@@ -34,7 +36,7 @@ export function MonthSummary({ view }: { view: GrowthView }) {
           ) : (
             <>
               <div className="rounded-lg border border-border p-3">
-                <p className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-gold)]">Verified by Stripe or Jobber</p>
+                <p className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-gold)]">Verified by your payment tools</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">{money(v.cashMinor)}</p>
                 <p className="text-xs text-muted-foreground">
                   {v.outcomes ? `${v.outcomes} paid job${v.outcomes === 1 ? "" : "s"} from your inquiries` : "No paid jobs tied to an inquiry yet"}
@@ -49,6 +51,7 @@ export function MonthSummary({ view }: { view: GrowthView }) {
               </div>
               <p><span className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-cyan)]">You entered</span>{" "}
                 {s.ownerEntered.won + s.ownerEntered.lost ? `${s.ownerEntered.won} won${s.ownerEntered.valueMinor ? ` · ${money(s.ownerEntered.valueMinor)}` : ""}, ${s.ownerEntered.lost} lost` : "Nothing yet."}</p>
+              {s.ownerBankRecord.won > 0 && <p className="text-xs text-muted-foreground">{s.ownerBankRecord.won} of these backed by a bank record you entered ({money(s.ownerBankRecord.valueMinor)}). Still your word, not verified.</p>}
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">Open pipeline</p>
                 {s.pipeline.length ? (
@@ -97,6 +100,7 @@ export function Channels({ view, patch, busy }: { view: GrowthView; patch: Patch
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap justify-between gap-x-2"><span className="font-medium">{c.label}</span><span className="text-xs text-muted-foreground">{STATE_TEXT[c.state]}</span></p>
                   <p className="text-xs text-muted-foreground">{c.gives} · {c.lastEventAt ? `last event ${when(c.lastEventAt)}` : "no events yet"} · {c.note}</p>
+                  {c.covers?.length ? <p className="text-[11px] text-muted-foreground/80">Covers: {c.covers.map((x) => COVERS[x] ?? x).join(", ")}</p> : null}
                 </div>
               </li>
             ))}
@@ -125,6 +129,7 @@ export function Channels({ view, patch, busy }: { view: GrowthView; patch: Patch
                 </form>
               )}
               {stripe?.lastError && <p role="status" className="text-xs text-red-300">{stripe.lastError}</p>}
+              <ProviderConnect view={view} patch={patch} busy={busy} />
               <p className="text-xs text-muted-foreground">Jobber: connect it from <a className="underline" href="/integrations/jobber">the Jobber app page</a>. Requests and paid invoices then flow in here.</p>
             </div>
           )}

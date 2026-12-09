@@ -115,6 +115,8 @@ const publicPrefixes = [
   "/api/free-tools/brand-preview", // /tools generator pages: website -> brand colors, logo, 3 ad drafts (no sign-up; per-IP + AI rate limits, sys_free_tools)
   "/shopify",              // Embedded Shopify admin app (App Bridge session token, no cookies; sys_shopify)
   "/api/shopify/",         // Shopify app API (session-token auth), HMAC-verified webhooks, health, signed open link
+  "/api/integrations/calcom/webhook/", // Cal.com bookings: per-workspace X-Cal-Signature-256 HMAC checked in-route
+  "/api/integrations/quickbooks/", // QuickBooks Online: OAuth authorize/callback (signed state + cookie nonce, session checked in-route), intuit-signature webhook
   "/api/integrations/jobber/", // Jobber app: OAuth authorize/callback (signed state + PKCE), HMAC-verified webhook, link (checks the session itself)
   "/api/newsletter/",     // Ozzy's Ad Report: public double opt-in sign-up (rate-limited, sys_newsletter) + signed confirm/unsubscribe links
   "/api/ad-watch/",        // Competitor ad watch: public double opt-in sign-up (rate-limited, sys_ad_watch) + signed confirm/unsubscribe links

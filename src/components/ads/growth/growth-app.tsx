@@ -16,6 +16,7 @@ import { teamFetch } from "@/components/ads/team/team-app";
 import { when } from "@/components/ads/team/team-bits";
 import { GrowthOnboarding } from "./growth-onboarding";
 import { Channels, MonthSummary } from "./growth-proof";
+import { MarkPaidForm } from "./growth-paid";
 
 const STATE_LABEL: Record<string, { label: string; cls: string }> = {
   sent: { label: "Sent", cls: "border-[var(--studio-gold)]/50 text-[var(--studio-gold)]" },
@@ -201,6 +202,7 @@ function Results({ view, onDone }: { view: GrowthView; onDone: () => Promise<voi
     if (res.ok) toast.success("Saved as owner-entered."); else toast.error(res.error);
     await onDone();
   };
+  const [paying, setPaying] = useState<string | null>(null);
   const stages = Object.entries(r.pipeline);
   return (
     <section aria-labelledby="results">
@@ -217,16 +219,20 @@ function Results({ view, onDone }: { view: GrowthView; onDone: () => Promise<voi
           </dl>
           <div className="space-y-2">
             <p><span className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-gold)]">Verified</span> {r.verified.won ? `${r.verified.won} paid job${r.verified.won === 1 ? "" : "s"} · ${money(r.verified.valueMinor)}` : "None yet. Connect your invoicing or job system to verify payments."}</p>
-            <p><span className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-cyan)]">You entered</span> {r.ownerEntered.won + r.ownerEntered.lost ? `${r.ownerEntered.won} won${r.ownerEntered.valueMinor ? ` · ${money(r.ownerEntered.valueMinor)}` : ""}, ${r.ownerEntered.lost} lost` : "Nothing yet."}</p>
+            <p><span className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-cyan)]">You entered</span> {r.ownerEntered.won + r.ownerEntered.lost ? `${r.ownerEntered.won} won${r.ownerEntered.valueMinor ? ` · ${money(r.ownerEntered.valueMinor)}` : ""}, ${r.ownerEntered.lost} lost` : "Nothing yet."}{r.ownerBankRecord?.won ? ` (${r.ownerBankRecord.won} with a bank record, not verified)` : ""}</p>
             <p><span className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">Pipeline</span> {stages.length ? stages.map(([s, n]) => `${n} ${s.replace("_", " ")}`).join(" · ") : "No open inquiries."}</p>
           </div>
           {view.canDecide && r.openOpportunities.length > 0 && (
             <ul className="divide-y divide-border rounded-lg border border-border">
               {r.openOpportunities.slice(0, 6).map((o) => o && (
-                <li key={o.id} className="flex items-center gap-2 px-3 py-2">
-                  <span className="min-w-0 flex-1 truncate">{o.name || o.email || o.phone}</span>
-                  <Button size="sm" variant="outline" className="min-h-10" onClick={() => mark(o.id, "won")}>Won</Button>
-                  <Button size="sm" variant="ghost" className="min-h-10" onClick={() => mark(o.id, "lost")}>Lost</Button>
+                <li key={o.id} className="space-y-2 px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate">{o.name || o.email || o.phone}{o.stage !== "new" ? <span className="ml-2 text-xs text-muted-foreground">{o.stage.replace("_", " ")}</span> : null}</span>
+                    <Button size="sm" variant="outline" className="min-h-10" onClick={() => setPaying(paying === o.id ? null : o.id)}>Paid</Button>
+                    <Button size="sm" variant="ghost" className="min-h-10" onClick={() => mark(o.id, "won")}>Won</Button>
+                    <Button size="sm" variant="ghost" className="min-h-10" onClick={() => mark(o.id, "lost")}>Lost</Button>
+                  </div>
+                  {paying === o.id && <MarkPaidForm opportunityId={o.id} onDone={async () => { setPaying(null); await onDone(); }} />}
                 </li>
               ))}
             </ul>

@@ -2,15 +2,16 @@
 // Pure TS. Evidence labels follow the PRD "Evidence and economics" table: verified (provider payment) vs owner-entered vs
 // pipeline; an email-only association is shown but never counted as Ozzy's doing. Live data only (tests are excluded).
 
+import type { ChannelCoverage, ConnectionStatus } from "./providers/contract";
+import { covers, coverageRows } from "./providers/registry";
+export { STRIPE_STALE_MS } from "./providers/existing";
+export type { ChannelCoverage, CoverageState } from "./providers/contract";
+
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
-/** A polled payment source is stale when its last good sync is older than this (the sync runs hourly). */
-export const STRIPE_STALE_MS = 6 * HOUR;
 
-// ---------- coverage ----------
-export type ChannelKey = "web_form" | "meta_lead" | "jobber" | "stripe";
-export type CoverageState = "connected" | "not_connected" | "stale" | "error";
-export interface ChannelCoverage { key: ChannelKey; label: string; gives: string; state: CoverageState; lastEventAt: string | null; note: string }
+// ---------- coverage (registry-driven: providers/registry.ts) ----------
+export type ChannelKey = ChannelCoverage["key"];
 
 export interface CoverageInput {
   now: number;
@@ -18,36 +19,28 @@ export interface CoverageInput {
   meta: { connected: boolean; lastEventAt: number | null };
   jobber: { status: string | null; lastEventAt: number | null };
   stripe: { status: string | null; mode: string | null; lastOkAt: number | null; lastEventAt: number | null; lastError: string | null };
+  /** GrowthConnection-backed providers (Cal.com, QuickBooks). Left out = not shown. */
+  calcom?: ConnectionStatus;
+  quickbooks?: ConnectionStatus;
 }
 
-const iso = (t: number | null) => (t ? new Date(t).toISOString() : null);
-
 export function coverage(i: CoverageInput): ChannelCoverage[] {
-  const web: ChannelCoverage = i.webForm.lastEventAt
-    ? { key: "web_form", label: "Website form", gives: "inquiries", state: "connected", lastEventAt: iso(i.webForm.lastEventAt), note: "Inquiries arrive in real time." }
-    : { key: "web_form", label: "Website form", gives: "inquiries", state: "not_connected", lastEventAt: null, note: i.webForm.hasLink ? "Waiting for the first inquiry from your form." : "Inquiry link unavailable." };
-  const meta: ChannelCoverage = i.meta.connected
-    ? { key: "meta_lead", label: "Facebook & Instagram lead ads", gives: "inquiries", state: "connected", lastEventAt: iso(i.meta.lastEventAt), note: i.meta.lastEventAt ? "Leads arrive in real time." : "Connected. No lead yet." }
-    : { key: "meta_lead", label: "Facebook & Instagram lead ads", gives: "inquiries", state: "not_connected", lastEventAt: null, note: "Not connected." };
-  const js = i.jobber.status;
-  const jobber: ChannelCoverage = js === "linked"
-    ? { key: "jobber", label: "Jobber", gives: "requests + paid invoices", state: "connected", lastEventAt: iso(i.jobber.lastEventAt), note: "Requests and paid invoices arrive by webhook." }
-    : js === "reconnect"
-      ? { key: "jobber", label: "Jobber", gives: "requests + paid invoices", state: "error", lastEventAt: iso(i.jobber.lastEventAt), note: "Jobber stopped accepting our access. Reconnect it." }
-      : { key: "jobber", label: "Jobber", gives: "requests + paid invoices", state: "not_connected", lastEventAt: null, note: "Not connected." };
-  const s = i.stripe;
-  let stripe: ChannelCoverage;
-  if (!s.status || s.status === "disconnected") stripe = { key: "stripe", label: "Stripe", gives: "paid invoices + checkouts", state: "not_connected", lastEventAt: null, note: "Not connected." };
-  else if (s.status === "error") stripe = { key: "stripe", label: "Stripe", gives: "paid invoices + checkouts", state: "error", lastEventAt: iso(s.lastEventAt), note: s.lastError ?? "Stripe refused the key. Reconnect it." };
-  else if (!s.lastOkAt || i.now - s.lastOkAt > STRIPE_STALE_MS) stripe = { key: "stripe", label: "Stripe", gives: "paid invoices + checkouts", state: "stale", lastEventAt: iso(s.lastEventAt), note: s.lastOkAt ? `Last synced ${Math.round((i.now - s.lastOkAt) / HOUR)}h ago.` : "Not synced yet." };
-  else stripe = { key: "stripe", label: "Stripe", gives: "paid invoices + checkouts", state: "connected", lastEventAt: iso(s.lastEventAt), note: `${s.mode === "test" ? "Test-mode key: results are labelled test and not counted. " : ""}Synced hourly.` };
-  return [web, meta, jobber, stripe];
+  return coverageRows({
+    web_form: { status: null, lastEventAt: i.webForm.lastEventAt, hasLink: i.webForm.hasLink },
+    meta_lead: { status: i.meta.connected ? "connected" : null, lastEventAt: i.meta.lastEventAt },
+    jobber: { status: i.jobber.status, lastEventAt: i.jobber.lastEventAt },
+    stripe: i.stripe,
+    ...(i.calcom ? { calcom: i.calcom } : {}),
+    ...(i.quickbooks ? { quickbooks: i.quickbooks } : {}),
+  }, i.now);
 }
 
 // ---------- summary ----------
 export interface SummaryOpp {
   id: string; mode: string; stage: string; receivedAt: number; outcome: string | null; outcomeEvidence: string | null; outcomeLink: string | null;
   outcomeValueMinor: number | null; outcomeAt: number | null; ozzyReplied: boolean;
+  /** Owner-entered only: owner_entered | bank_record (the owner pasted a bank reference; still not verified). */
+  outcomeProofType?: string | null;
 }
 export interface SummaryPayment { mode: string; amountMinor: number; refundedMinor: number; currency: string; occurredAt: number; opportunityId: string | null; link: string | null }
 export interface SummaryAttempt { state: string; mode: string; createdAt: number; sentAt: number | null; updatedAt: number; handoff: boolean; test: boolean }
@@ -74,6 +67,8 @@ export interface ResultsSummary {
   newInquiries: number;
   verified: { outcomes: number; cashMinor: number; refundedMinor: number; byReference: number; ozzyLinked: number; associationOnly: number; otherPayments: number; otherCashMinor: number };
   ownerEntered: { won: number; lost: number; valueMinor: number };
+  /** The part of ownerEntered.won the owner backed with a bank record (wire reference / last 4). Still owner-entered. */
+  ownerBankRecord: { won: number; valueMinor: number };
   pipeline: StageAging[];
   handled: { replied: number; practice: number; handedOff: number; blocked: number; problems: number };
   approvals: { pending: number; oldestHours: number | null };
@@ -82,7 +77,7 @@ export interface ResultsSummary {
   next: string;
 }
 
-const OPEN = new Set(["new", "responded", "handed_off", "qualified", "booked"]);
+const OPEN = new Set(["new", "responded", "handed_off", "qualified", "booked", "cancelled", "no_show", "held", "quoted"]);
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)]! : 0; };
 
 export function buildSummary(i: SummaryInput): ResultsSummary {
@@ -116,9 +111,9 @@ export function buildSummary(i: SummaryInput): ResultsSummary {
   if (i.costs.spendNote) notes.push(i.costs.spendNote);
   const blocked: string[] = [];
   for (const c of i.coverage) if (c.state === "error" || c.state === "stale") blocked.push(`${c.label}: ${c.note}`);
-  const payConnected = i.coverage.some((c) => (c.key === "stripe" || c.key === "jobber") && c.state !== "not_connected");
-  const inqConnected = i.coverage.some((c) => c.key !== "stripe" && c.state !== "not_connected");
-  if (!payConnected) blocked.push("No payment source connected: paid jobs can't be verified (connect Stripe or Jobber).");
+  const payConnected = i.coverage.some((c) => covers(c.key, "payment") && c.state !== "not_connected");
+  const inqConnected = i.coverage.some((c) => (covers(c.key, "lead") || covers(c.key, "booking")) && c.state !== "not_connected");
+  if (!payConnected) blocked.push("No payment source connected: paid jobs can't be verified (connect Stripe, QuickBooks or Jobber).");
   const newInquiries = live.filter((o) => inWin(o.receivedAt)).length;
   const verified = {
     outcomes: linkedOpps.size, cashMinor: linked.reduce((s, p) => s + net(p), 0), refundedMinor: pays.reduce((s, p) => s + (p.currency === currency ? p.refundedMinor : 0), 0),
@@ -133,13 +128,14 @@ export function buildSummary(i: SummaryInput): ResultsSummary {
     : i.pendingCreatedAt.length ? `Review ${i.pendingCreatedAt.length} repl${i.pendingCreatedAt.length === 1 ? "y" : "ies"} waiting for you${oldestPending ? ` (oldest ${Math.max(1, Math.round((i.now - oldestPending) / HOUR))}h)` : ""}.`
     : errored ? `Reconnect ${errored.label}.`
     : !inqConnected ? "Connect your website form (or lead ads, or Jobber) so Ozzy sees new inquiries."
-    : !payConnected ? "Connect Stripe or Jobber so paid jobs count as verified results."
+    : !payConnected ? "Connect Stripe, QuickBooks or Jobber so paid jobs count as verified results."
     : !i.hasStandingPolicy ? "Let Ozzy send first replies on its own inside your rules (today every reply waits for you)."
     : oldestOpen ? `Follow up on ${oldestOpen} inquir${oldestOpen === 1 ? "y" : "ies"} open for more than a week.`
     : "Keep replying to every new inquiry within minutes.";
   return {
     days: i.days, from: new Date(from).toISOString(), to: new Date(i.now).toISOString(), nothingHappened, currency, newInquiries, verified,
     ownerEntered: { won: ownerWon.length, lost: ownerLost, valueMinor: ownerWon.reduce((s, o) => s + (o.outcomeValueMinor ?? 0), 0) },
+    ownerBankRecord: { won: ownerWon.filter((o) => o.outcomeProofType === "bank_record").length, valueMinor: ownerWon.filter((o) => o.outcomeProofType === "bank_record").reduce((s, o) => s + (o.outcomeValueMinor ?? 0), 0) },
     pipeline, handled, approvals: { pending: i.pendingCreatedAt.length, oldestHours: oldestPending === null ? null : Math.round((i.now - oldestPending) / HOUR) },
     costs: { feeMinor: i.costs.feeMinor, feeLabel: i.costs.feeLabel, trackedSpendMinor: i.costs.trackedSpendMinor, notes }, blocked, next,
   };
@@ -167,6 +163,7 @@ export function summaryLines(s: ResultsSummary): string[] {
   if (v.otherPayments) out.push(`  Other payments not tied to an inquiry: ${v.otherPayments}, ${money(v.otherCashMinor, s.currency)}.`);
   const o = s.ownerEntered;
   out.push(`You entered: ${o.won + o.lost ? `${o.won} won${o.valueMinor ? ` (${money(o.valueMinor, s.currency)})` : ""}, ${o.lost} lost` : "nothing"}.`);
+  if (s.ownerBankRecord.won) out.push(`  ${plural(s.ownerBankRecord.won, "payment")} you backed with a bank record (${money(s.ownerBankRecord.valueMinor, s.currency)}): still owner-entered until a bank connection confirms it.`);
   out.push(`New inquiries: ${s.newInquiries}.`);
   out.push(`Open pipeline: ${s.pipeline.length ? s.pipeline.map((p) => `${p.count} ${p.stage.replace("_", " ")} (oldest ${p.oldestDays}d)`).join(", ") : "nothing open"}.`);
   const h = s.handled;

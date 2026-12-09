@@ -8,8 +8,9 @@ export const INQUIRY_REPLY_FLAG = "sys_inquiry_reply";
 /** AdsFeatureFlag for the owners' opt-in weekly results email. Missing/off = nothing is sent. Listed in EMERGENCY_FLAGS. */
 export const GROWTH_DIGEST_FLAG = "sys_growth_digest";
 
-export const OPPORTUNITY_SOURCES = ["web_form", "webhook", "email_forward", "meta_lead", "jobber", "shopify"] as const;
-export const OPPORTUNITY_STAGES = ["new", "responded", "handed_off", "qualified", "booked", "won", "lost", "closed"] as const;
+export const OPPORTUNITY_SOURCES = ["web_form", "webhook", "email_forward", "meta_lead", "jobber", "shopify", "calcom", "quickbooks"] as const;
+/** booked / cancelled / no_show / held come from a booking tool (Cal.com); quoted from an estimate (QuickBooks). */
+export const OPPORTUNITY_STAGES = ["new", "responded", "handed_off", "qualified", "booked", "cancelled", "no_show", "held", "quoted", "won", "lost", "closed"] as const;
 export type OpportunitySource = (typeof OPPORTUNITY_SOURCES)[number];
 /** How a verified payment is tied to an opportunity. reference = an explicit id (Stripe metadata/client_reference_id,
  *  Jobber request -> job -> invoice); association = same customer email only (never counted as Ozzy's doing). */
@@ -41,7 +42,27 @@ export const GROWTH_ACTION_KINDS = {
   outcome: "outcome_recorded",
   paymentVerified: "payment_verified",
   sourceConnected: "source_connected",
+  stageUpdated: "stage_updated",
 } as const;
+
+// ---------- owner-entered payment (no provider saw it: wire to the bank, cash, check) ----------
+/** owner_entered = the owner's word; bank_record = the owner also pasted the bank's wire reference / last 4 / date, so a
+ *  later bank-feed adapter can match amount + date + reference and upgrade it. Both stay owner-entered (never verified). */
+export const OWNER_PROOF_TYPES = ["owner_entered", "bank_record"] as const;
+export const ownerPaidSchema = z.object({
+  outcome: z.enum(["won", "lost", "paid"]),
+  value: z.union([z.number(), z.string().max(30)]).optional().nullable(),
+  /** YYYY-MM-DD, the day the money arrived. Default today. */
+  paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  proofType: z.enum(OWNER_PROOF_TYPES).optional().nullable(),
+  note: z.string().trim().max(500).optional().nullable(),
+  /** A file name or link the owner keeps (remittance PDF, screenshot); we store the reference, not the file. */
+  fileRef: z.string().trim().max(500).optional().nullable(),
+  bankReference: z.string().trim().max(120).optional().nullable(),
+  accountLast4: z.string().trim().regex(/^\d{4}$/, "Last 4 digits only.").optional().nullable().or(z.literal("").transform(() => null)),
+});
+export type OwnerPaidInput = z.infer<typeof ownerPaidSchema>;
+export interface OwnerProof { type: (typeof OWNER_PROOF_TYPES)[number]; note: string | null; fileRef: string | null; bankReference: string | null; accountLast4: string | null; paidOn: string | null; enteredAt: string; enteredByUserId: string }
 
 /** What counts as success for this business (owner picks one). */
 export const SUCCESS_DEFINITIONS = ["booked_estimate", "booked_consult", "accepted_quote", "paid_job", "qualified_inquiry"] as const;

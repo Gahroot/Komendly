@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireTeamAccess } from "@/lib/ads/team/server";
 import { adsErrorResponse, AdsHttpError } from "@/lib/ads/workspace";
 import { connectStripe, disconnectStripe, setDigest } from "@/lib/owner-growth/results-server";
+import { connectCalcom, disconnectCalcom, disconnectQuickBooks } from "@/lib/owner-growth/providers-server";
 import { loadGrowthView, rereadSite, saveBrief, sendTestInquiry, setPaused, setStandingPolicy, startBriefFromUrl } from "@/lib/owner-growth/server";
 
 export const dynamic = "force-dynamic";
@@ -20,13 +21,15 @@ export async function GET(req: NextRequest) {
  * { action: "pause" | "resume" } | { action: "site", url } | { action: "reread" } | { action: "brief", brief, notifyEmail, confirm? }
  * | { action: "policy", autoSend, ..., agreed } | { action: "test_inquiry" }
  * | { action: "stripe_connect", key } (restricted read-only key) | { action: "stripe_disconnect" } | { action: "digest", on }
+ * | { action: "calcom_connect", key? } (API key, or none = webhook + generated secret) | { action: "calcom_disconnect" }
+ * | { action: "quickbooks_disconnect" } (QuickBooks connects through /api/integrations/quickbooks/authorize)
  */
 export async function PATCH(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => null)) as { action?: unknown; url?: unknown; key?: unknown; on?: unknown } | null;
     const action = body?.action;
     // Pausing is safe from anywhere (incl. agents); granting send authority is for a signed-in human.
-    const access = await requireTeamAccess({ human: action === "policy" || action === "resume" || action === "stripe_connect" || action === "stripe_disconnect" || action === "digest" });
+    const access = await requireTeamAccess({ human: action === "policy" || action === "resume" || action === "stripe_connect" || action === "stripe_disconnect" || action === "digest" || action === "calcom_connect" || action === "calcom_disconnect" || action === "quickbooks_disconnect" });
     const origin = req.nextUrl.origin;
     if (action === "pause" || action === "resume") await setPaused(access, action === "pause", origin);
     else if (action === "site") await startBriefFromUrl(access, body?.url);
@@ -37,6 +40,9 @@ export async function PATCH(req: NextRequest) {
     else if (action === "stripe_connect") await connectStripe(access, body?.key);
     else if (action === "stripe_disconnect") await disconnectStripe(access);
     else if (action === "digest") await setDigest(access, body?.on);
+    else if (action === "calcom_connect") await connectCalcom(access, { key: body?.key }, origin);
+    else if (action === "calcom_disconnect") await disconnectCalcom(access);
+    else if (action === "quickbooks_disconnect") await disconnectQuickBooks(access);
     else throw new AdsHttpError(400, "invalid", "Unknown action.");
     return NextResponse.json(await loadGrowthView(access, origin), { headers: { "cache-control": "private, no-store" } });
   } catch (e) {

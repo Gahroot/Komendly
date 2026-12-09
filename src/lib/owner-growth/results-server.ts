@@ -19,14 +19,16 @@ import { fetchInvoice, fetchRequest, JobberAuthError } from "@/lib/integrations/
 import { accessToken, CONNECTION_EVENT, findConnection, WEBHOOK_EVENT } from "@/lib/integrations/jobber/server";
 import { GROWTH_ACTION_KINDS as K, GROWTH_DIGEST_FLAG, INQUIRY_WORKFLOW, type NormalizedOpportunity } from "./contracts";
 import { businessName, feed, isUniqueViolation, markMilestone, who } from "./pipeline";
-import { applyRefunds, jobberInvoiceToPayment, jobberRequestToOpportunity, matchPayment, metaLeadToOpportunity, opportunityOutcome, type MetaLeadRow, type PaymentInput } from "./results";
+import { applyRefunds, matchPayment, metaLeadToOpportunity, opportunityOutcome, type MetaLeadRow, type PaymentInput } from "./results";
+import type { ConnectionStatus, NormalizedEvent } from "./providers/contract";
+import { getProvider } from "./providers/registry";
 import { checkKeyShape, fetchStripeBatch, probeKey, StripeKeyError } from "./stripe-read";
 import { buildSummary, coverage, renderDigest, type ChannelCoverage, type ResultsSummary } from "./summary";
 
 const db = prisma;
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
-const OPEN_STAGES = ["new", "responded", "handed_off", "qualified", "booked"];
+const OPEN_STAGES = ["new", "responded", "handed_off", "qualified", "booked", "cancelled", "no_show", "held", "quoted"];
 
 function sealKey(): Buffer {
   try {
@@ -102,7 +104,7 @@ export async function mirrorRecentMetaLeads(now = new Date(), days = 7): Promise
 }
 
 // ---------- verified payments ----------
-async function recomputeOutcome(opportunityId: string, now: Date) {
+export async function recomputeOutcome(opportunityId: string, now: Date) {
   const opp = await db.growthOpportunity.findUnique({ where: { id: opportunityId } });
   if (!opp) return;
   const pays = await db.growthPayment.findMany({ where: { opportunityId, mode: opp.mode } });
@@ -239,9 +241,8 @@ export async function syncDueStripe(now = new Date(), limit = 25): Promise<numbe
   return n;
 }
 
-// ---------- Jobber ----------
-/** Jobber currency: the GraphQL fields we read carry none, so amounts are taken in the workspace's currency (USD). */
-const JOBBER_CURRENCY = "USD";
+// ---------- Jobber (normalized through the provider registry: providers/existing.ts) ----------
+const firstOf = <T extends NormalizedEvent["type"]>(evs: NormalizedEvent[], type: T) => evs.find((e): e is Extract<NormalizedEvent, { type: T }> => e.type === type) ?? null;
 
 export type JobberGrowthResult = "request" | "duplicate" | "payment" | "no_payment" | "ignored" | "no_connection" | "no_growth_service" | "off" | "auth_failed" | "no_env";
 
@@ -259,7 +260,7 @@ export async function ingestJobberEvent(hook: JobberWebhook, deps: { fetch?: typ
   try {
     const token = await accessToken(db, env, conn.id, deps);
     if (hook.topic === "REQUEST_CREATE") {
-      const n = jobberRequestToOpportunity((await fetchRequest(env, token, hook.itemId, deps.fetch ?? fetch)) ?? { id: "" }, now.getTime());
+      const n = firstOf(getProvider("jobber").normalize.request!(await fetchRequest(env, token, hook.itemId, deps.fetch ?? fetch), { now: now.getTime() }), "opportunity")?.opportunity;
       if (!n) return "ignored";
       const opp = await storeOpportunity(conn.workspaceId, n, "sent a request to the business in Jobber", now);
       if (!opp) return "duplicate";
@@ -268,7 +269,7 @@ export async function ingestJobberEvent(hook: JobberWebhook, deps: { fetch?: typ
       return "request";
     }
     const inv = await fetchInvoice(env, token, hook.itemId, deps.fetch ?? fetch);
-    const p = inv ? jobberInvoiceToPayment(inv, JOBBER_CURRENCY, now.getTime()) : null;
+    const p = firstOf(getProvider("jobber").normalize.invoice!(inv, { now: now.getTime() }), "payment")?.payment ?? null;
     if (!p) return "no_payment";
     await recordPayment(conn.workspaceId, p, now);
     return "payment";
@@ -286,17 +287,22 @@ export interface ResultsBlock {
   digest: { optIn: boolean; to: string | null; available: boolean; lastSentAt: string | null };
 }
 
+const connStatus = (c: { status: string; mode: string; lastOkAt: Date | null; lastEventAt: Date | null; lastError: string | null } | null): ConnectionStatus =>
+  ({ status: c?.status ?? null, mode: c?.mode ?? null, lastOkAt: c?.lastOkAt?.getTime() ?? null, lastEventAt: c?.lastEventAt?.getTime() ?? null, lastError: c?.lastError ?? null });
+
 export async function loadResultsBlock(ws: AdsWorkspace, o: { now?: number; days?: number; paused: boolean; hasStandingPolicy: boolean; hasInboundLink: boolean }): Promise<ResultsBlock> {
   const now = o.now ?? Date.now();
   const days = o.days ?? 30;
   const from = new Date(now - days * DAY);
-  const [lastWeb, metaConn, lastMeta, jobberConn, lastJobber, stripe, recentOpps, openOpps, payments, attempts, pending, spend, svc, owner, digestFlag] = await Promise.all([
+  const [lastWeb, metaConn, lastMeta, jobberConn, lastJobber, stripe, calcom, quickbooks, recentOpps, openOpps, payments, attempts, pending, spend, svc, owner, digestFlag] = await Promise.all([
     db.growthOpportunity.findFirst({ where: { workspaceId: ws.id, source: { in: ["web_form", "webhook", "email_forward"] } }, orderBy: { receivedAt: "desc" }, select: { receivedAt: true } }),
     db.metaConnection.findFirst({ where: { workspaceId: ws.id }, select: { id: true, pageId: true } }),
     db.metaLead.findFirst({ where: { workspaceId: ws.id }, orderBy: { receivedAt: "desc" }, select: { receivedAt: true } }),
     db.adsEvent.findFirst({ where: { name: CONNECTION_EVENT, workspaceId: ws.id }, orderBy: { createdAt: "desc" }, select: { props: true } }),
     db.adsEvent.findFirst({ where: { name: WEBHOOK_EVENT, workspaceId: ws.id }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
     db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "stripe" } } }),
+    db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "calcom" } } }),
+    db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "quickbooks" } } }),
     db.growthOpportunity.findMany({ where: { workspaceId: ws.id, mode: "live", receivedAt: { gte: from } }, include: { attempts: { select: { state: true } } }, take: 2000 }),
     db.growthOpportunity.findMany({ where: { workspaceId: ws.id, mode: "live", outcome: null, stage: { in: OPEN_STAGES } }, include: { attempts: { select: { state: true } } }, take: 2000 }),
     db.growthPayment.findMany({ where: { workspaceId: ws.id, mode: "live", occurredAt: { gte: from } }, take: 5000 }),
@@ -313,6 +319,8 @@ export async function loadResultsBlock(ws: AdsWorkspace, o: { now?: number; days
     meta: { connected: Boolean(metaConn?.pageId), lastEventAt: lastMeta?.receivedAt.getTime() ?? null },
     jobber: { status: (jobberConn?.props as { status?: string } | null)?.status ?? null, lastEventAt: lastJobber?.createdAt.getTime() ?? null },
     stripe: { status: stripe?.status ?? null, mode: stripe?.mode ?? null, lastOkAt: stripe?.lastOkAt?.getTime() ?? null, lastEventAt: stripe?.lastEventAt?.getTime() ?? null, lastError: stripe?.lastError ?? null },
+    calcom: connStatus(calcom),
+    quickbooks: connStatus(quickbooks),
   });
   const opps = new Map([...recentOpps, ...openOpps].map((x) => [x.id, x]));
   const paid = isPaidWorkspace(ws);
@@ -323,7 +331,7 @@ export async function loadResultsBlock(ws: AdsWorkspace, o: { now?: number; days
     now, days, paused: o.paused, hasStandingPolicy: o.hasStandingPolicy,
     opps: [...opps.values()].map((x) => ({
       id: x.id, mode: x.mode, stage: x.stage, receivedAt: x.receivedAt.getTime(), outcome: x.outcome, outcomeEvidence: x.outcomeEvidence, outcomeLink: x.outcomeLink ?? null,
-      outcomeValueMinor: x.outcomeValueMinor, outcomeAt: x.outcomeAt?.getTime() ?? null, ozzyReplied: x.attempts.some((t) => t.state === "sent" || t.state === "confirmed"),
+      outcomeValueMinor: x.outcomeValueMinor, outcomeAt: x.outcomeAt?.getTime() ?? null, outcomeProofType: (x.outcomeProof as { type?: string } | null)?.type ?? null, ozzyReplied: x.attempts.some((t) => t.state === "sent" || t.state === "confirmed"),
     })),
     payments: payments.map((p) => ({ mode: p.mode, amountMinor: p.amountMinor, refundedMinor: p.refundedMinor, currency: p.currency, occurredAt: p.occurredAt.getTime(), opportunityId: p.opportunityId, link: p.link })),
     attempts: attempts.map((t) => ({ state: t.state, mode: t.mode, createdAt: t.createdAt.getTime(), sentAt: t.sentAt?.getTime() ?? null, updatedAt: t.updatedAt.getTime(), handoff: Boolean((t.evidence as { handoffReason?: string | null } | null)?.handoffReason), test: t.opportunity?.mode === "test" })),

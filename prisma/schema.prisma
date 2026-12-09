@@ -1913,6 +1913,7 @@ model GrowthOpportunity {
   outcomeAt         DateTime?
   outcomeRef        String? // provider invoice/job/order id when verified
   outcomeLink       String? // provider outcomes: reference (explicit id) | association (same email; never counted as Ozzy's)
+  outcomeProof      Json? // owner-entered payment proof: { type: owner_entered|bank_record, note, fileRef, bankReference, accountLast4, paidOn } (contracts.ts OwnerProof); never verified
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -1995,41 +1996,51 @@ model GrowthActionAttempt {
   @@index([opportunityId])
 }
 
-/// A results source the owner connected for the growth service (today: Stripe, read-only restricted key, polled).
+/// A source the owner connected for the growth service (src/lib/owner-growth/providers): Stripe (read-only restricted
+/// key, polled), Cal.com (API key and/or webhook secret), QuickBooks Online (OAuth, webhook + hourly CDC).
 /// Jobber uses its existing AdsEvent connection row; Meta its MetaConnection.
 model GrowthConnection {
-  id           String    @id @default(cuid())
-  workspaceId  String
-  provider     String // stripe
-  status       String    @default("connected") // connected | error | disconnected
-  mode         String    @default("live") // live | test (Stripe test-mode key: results are labelled test, never counted)
-  secretEnc    String? // AES-256-GCM sealed restricted key (ADS_TOKEN_KEY); wiped on disconnect
-  accountLabel String? // e.g. "rk_live_…a1b2" (never the key)
-  lastSyncAt   DateTime? // last attempt
-  lastOkAt     DateTime? // last successful sync (freshness)
-  lastEventAt  DateTime? // newest payment/refund seen
-  lastError    String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                String    @id @default(cuid())
+  workspaceId       String
+  provider          String // stripe | calcom | quickbooks
+  status            String    @default("connected") // connected | error | disconnected
+  mode              String    @default("live") // live | test (Stripe test-mode key: results are labelled test, never counted)
+  secretEnc         String? // AES-256-GCM sealed restricted key (ADS_TOKEN_KEY); wiped on disconnect
+  accountLabel      String? // e.g. "rk_live_…a1b2" (never the key)
+  lastSyncAt        DateTime? // last attempt
+  lastOkAt          DateTime? // last successful sync (freshness)
+  lastEventAt       DateTime? // newest payment/refund seen
+  lastError         String?
+  authKind          String    @default("api_key") // oauth | api_key | webhook_secret
+  externalAccountId String? // provider account: QuickBooks realmId, Cal.com user id (webhook lookup)
+  webhookSecretEnc  String? // sealed (ADS_TOKEN_KEY) per-connection webhook signing secret (Cal.com)
+  refreshTokenEnc   String? // sealed OAuth refresh token (QuickBooks; rotates on refresh)
+  tokenExpiresAt    DateTime? // access token expiry (secretEnc holds the sealed access token for OAuth providers)
+  refreshingUntil   DateTime? // single-writer claim while refreshing tokens
+  cursor            String? // polling cursor (QuickBooks CDC changedSince, ISO)
+  meta              Json      @default("{}") // provider details shown to the owner (company name, Cal.com webhook id)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, provider])
+  @@index([provider, externalAccountId])
 }
 
 /// A provider-verified payment (Stripe invoice / checkout, Jobber invoice). Counted once (unique provider id), refunds
 /// tracked per refund id. opportunityId + link tie it to an inquiry: reference = explicit id, association = same email.
 model GrowthPayment {
-  id                String    @id @default(cuid())
+  id                String   @id @default(cuid())
   workspaceId       String
-  provider          String // stripe | jobber
-  providerPaymentId String // Stripe invoice / checkout session id, Jobber invoice id
-  kind              String // invoice | checkout | jobber_invoice
-  mode              String    @default("live") // live | test
-  status            String    @default("paid") // paid | partially_refunded | refunded
+  provider          String // stripe | jobber | quickbooks
+  providerPaymentId String // Stripe invoice / checkout session id, Jobber invoice id, QuickBooks Payment id
+  kind              String // invoice | checkout | jobber_invoice | qbo_payment
+  mode              String   @default("live") // live | test
+  status            String   @default("paid") // paid | partially_refunded | refunded
   amountMinor       Int // collected (Jobber: payments total so far, partial payments included)
-  refundedMinor     Int       @default(0)
-  refundIds         String[]  @default([])
+  refundedMinor     Int      @default(0)
+  refundIds         String[] @default([])
   currency          String // ISO 4217, upper case
   customerEmail     String?
   paymentIntentId   String? // Stripe: matches refunds
@@ -2037,8 +2048,8 @@ model GrowthPayment {
   opportunityId     String?
   link              String? // reference | association | null (not tied to an inquiry)
   occurredAt        DateTime // paid at (provider time)
-  receivedAt        DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  receivedAt        DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   workspace   AdsWorkspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   opportunity GrowthOpportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)

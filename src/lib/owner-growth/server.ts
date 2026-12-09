@@ -9,9 +9,10 @@ import { isPaidWorkspace } from "@/lib/ads/billing-gates";
 import { AdsHttpError } from "@/lib/ads/workspace";
 import type { TeamAccess } from "@/lib/ads/team/server";
 import { loadResultsBlock, type ResultsBlock } from "./results-server";
+import { providerConnectionsView, type ProviderConnectionsView } from "./providers-server";
 import {
   GROWTH_ACTION_KINDS as K, INQUIRY_REPLY_FLAG, INQUIRY_WORKFLOW, OPEN_STATES, parseBrief, briefSchema,
-  standingApprovalText, standingPolicyInputSchema, type Brief,
+  standingApprovalText, standingPolicyInputSchema, type Brief, ownerPaidSchema, type OwnerProof,
 } from "./contracts";
 import { REASON_TEXT, type Reason } from "./enforce";
 import { normalizeInbound } from "./inbound";
@@ -232,22 +233,47 @@ export async function setStandingPolicy(a: TeamAccess, body: unknown) {
   });
 }
 
-/** Owner-entered result (kept apart from provider-verified ones). */
+/**
+ * Owner-entered result (kept apart from provider-verified ones): won / lost, or "paid" with amount, date and optional proof
+ * (a note, a file reference, or a bank record: the wire reference / last 4 of the account / the day it landed). A bank record
+ * is stored so a later bank-feed adapter can match amount + date + reference and upgrade it; until then it is owner-entered.
+ */
 export async function recordOwnerOutcome(a: TeamAccess, opportunityId: string, body: unknown) {
   requireDecider(a);
-  const b = (body ?? {}) as { outcome?: unknown; value?: unknown };
-  if (b.outcome !== "won" && b.outcome !== "lost") throw new AdsHttpError(400, "invalid", "Pick won or lost.");
+  const parsed = ownerPaidSchema.safeParse(body ?? {});
+  if (!parsed.success) {
+    const msg = parsed.error.issues[0]?.path[0] === "outcome" ? "Pick won, lost or paid." : parsed.error.issues[0]?.message ?? "Check the details.";
+    throw new AdsHttpError(400, "invalid", msg);
+  }
+  const b = parsed.data;
   const dollars = typeof b.value === "number" ? b.value : typeof b.value === "string" && b.value.trim() ? Number(b.value.replace(/[$,\s]/g, "")) : null;
   if (dollars !== null && (!Number.isFinite(dollars) || dollars < 0 || dollars > 10_000_000)) throw new AdsHttpError(400, "invalid", "Enter the job value in dollars.");
+  if (b.outcome === "paid" && !(dollars && dollars > 0)) throw new AdsHttpError(400, "invalid", "Enter the amount you were paid.");
+  const now = new Date();
+  let paidAt: Date | null = null;
+  if (b.outcome === "paid" && b.paidOn) {
+    paidAt = new Date(`${b.paidOn}T12:00:00Z`);
+    if (!Number.isFinite(paidAt.getTime()) || paidAt.getTime() > now.getTime() + 86_400_000) throw new AdsHttpError(400, "invalid", "The payment date can't be in the future.");
+  }
   const opp = await db.growthOpportunity.findFirst({ where: { id: opportunityId, workspaceId: a.workspace.id } });
   if (!opp) throw new AdsHttpError(404, "not_found", "Not found.");
   if (opp.outcomeEvidence === "provider") throw new AdsHttpError(409, "verified", "This result is already verified by your billing or job system.");
-  const r = await db.growthOpportunity.update({ where: { id: opp.id }, data: { outcome: b.outcome, outcomeEvidence: "owner", outcomeValueMinor: dollars === null ? null : Math.round(dollars * 100), outcomeAt: new Date(), stage: b.outcome, stageAt: new Date() } });
-  await feed(a.workspace.id, K.outcome, `You marked ${who(opp)} as ${b.outcome}${dollars ? ` ($${dollars.toLocaleString("en-US")})` : ""}.`, { evidence: { opportunityId: opp.id, evidence: "owner" } });
+  const outcome = b.outcome === "lost" ? "lost" : "won";
+  const bank = b.proofType === "bank_record" || Boolean(b.bankReference || b.accountLast4);
+  const proof: OwnerProof | null = b.outcome === "paid" || b.note || b.fileRef || bank
+    ? { type: bank ? "bank_record" : "owner_entered", note: b.note || null, fileRef: b.fileRef || null, bankReference: b.bankReference || null, accountLast4: b.accountLast4 || null, paidOn: b.paidOn ?? null, enteredAt: now.toISOString(), enteredByUserId: a.user.id }
+    : null;
+  const r = await db.growthOpportunity.update({
+    where: { id: opp.id },
+    data: { outcome, outcomeEvidence: "owner", outcomeValueMinor: dollars === null ? null : Math.round(dollars * 100), outcomeAt: paidAt ?? now, outcomeProof: proof ? (proof as unknown as Prisma.InputJsonObject) : Prisma.DbNull, stage: outcome, stageAt: now },
+  });
+  const verb = b.outcome === "paid" ? `as paid${paidAt ? ` on ${b.paidOn}` : ""}` : `as ${outcome}`;
+  await feed(a.workspace.id, K.outcome, `You marked ${who(opp)} ${verb}${dollars ? ` ($${dollars.toLocaleString("en-US")})` : ""}${proof?.type === "bank_record" ? " with a bank record (not verified)" : ""}.`, { evidence: { opportunityId: opp.id, evidence: "owner", proof: proof?.type ?? null } });
   return r;
 }
 
 // ---------- owner view ----------
+const isBankRecord = (o: { outcomeProof?: unknown }) => (o.outcomeProof as { type?: string } | null)?.type === "bank_record";
 export interface GrowthItem {
   id: string; state: string; mode: string; recipient: string | null; subject: string; text: string; reasons: string[]; handoffReason: string | null;
   createdAt: string; sentAt: string | null; providerRef: string | null; editedByOwner: boolean; draftedBy: string | null; fallback: boolean;
@@ -263,10 +289,14 @@ export interface GrowthView {
     windowDays: number;
     inquiries: number; testInquiries: number; replied: number; handedOff: number; medianFirstResponseMin: number | null;
     verified: { won: number; valueMinor: number }; ownerEntered: { won: number; lost: number; valueMinor: number };
+    /** Part of ownerEntered.won the owner backed with a bank record (still owner-entered, not verified). */
+    ownerBankRecord: { won: number; valueMinor: number };
     pipeline: Record<string, number>; openOpportunities: GrowthItem["opportunity"][];
   };
   /** Batch 2: per-channel coverage, rolling month summary (verified vs owner-entered vs pipeline), Stripe + digest settings. */
   proof: ResultsBlock;
+  /** Cal.com + QuickBooks connection details (registry providers backed by GrowthConnection). */
+  connections: ProviderConnectionsView;
 }
 
 const oppView = (o: GrowthOpportunity | null): GrowthItem["opportunity"] => o && {
@@ -307,9 +337,14 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
   const [proposal, owner] = await Promise.all([proposalView(ws.id, service), db.user.findUnique({ where: { id: ws.ownerId }, select: { createdAt: true } })]);
   const t = (d: Date | null | undefined) => d?.getTime() ?? null;
   const inbound = inboundUrl(origin, ws.id, service.inboundKeyVersion);
-  const proof = await loadResultsBlock(ws, { now, days: 30, paused: service.status === "paused", hasStandingPolicy: Boolean(policy), hasInboundLink: Boolean(inbound) });
+  const [proof, calcomConn, qboConn] = await Promise.all([
+    loadResultsBlock(ws, { now, days: 30, paused: service.status === "paused", hasStandingPolicy: Boolean(policy), hasInboundLink: Boolean(inbound) }),
+    db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "calcom" } } }),
+    db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "quickbooks" } } }),
+  ]);
   return {
     proof,
+    connections: providerConnectionsView({ calcom: calcomConn, quickbooks: qboConn }, { origin, workspaceId: ws.id, canDecide: canDecide(a) }),
     onboarding: {
       ...proposal, briefConfirmed: Boolean(service.briefConfirmedAt), gaps: briefGaps(brief), hasTestAction: Boolean(service.firstTestActionAt), hasLiveAction: Boolean(service.firstLiveActionAt),
       minutes: milestoneMinutes({ signupAt: t(owner?.createdAt), briefConfirmedAt: t(service.briefConfirmedAt), firstTestActionAt: t(service.firstTestActionAt), firstLiveActionAt: t(service.firstLiveActionAt), firstVerifiedResultAt: t(service.firstVerifiedResultAt) }),
@@ -327,6 +362,7 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
       medianFirstResponseMin: responseMins.length ? Math.round(responseMins[Math.floor(responseMins.length / 2)] * 10) / 10 : null,
       verified: { won: verifiedWon.length, valueMinor: sum(verifiedWon) },
       ownerEntered: { won: ownerWon.length, lost: liveOpps.filter((o) => o.outcomeEvidence === "owner" && o.outcome === "lost").length, valueMinor: sum(ownerWon) },
+      ownerBankRecord: { won: ownerWon.filter(isBankRecord).length, valueMinor: sum(ownerWon.filter(isBankRecord)) },
       pipeline,
       openOpportunities: liveOpps.filter((o) => !o.outcome).slice(0, 20).map(oppView),
     },

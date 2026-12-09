@@ -401,3 +401,80 @@ describe("verified results (batch 2)", () => {
     expect(mails).toEqual([expect.objectContaining({ to: "owner@acme.test", subject: "Acme: no activity this week" })]);
   });
 });
+
+describe("providers: Cal.com, QuickBooks, owner-confirmed payment", async () => {
+  const P = await import("../providers-server");
+  const { createHmac } = await import("node:crypto");
+  const { encryptToken, tokenKey } = await import("@/lib/ads/meta/core/crypto");
+  const KEY = Buffer.alloc(32, 7).toString("base64");
+  const sealed = (s: string) => encryptToken(s, tokenKey(KEY));
+  beforeEach(() => { vi.stubEnv("ADS_TOKEN_KEY", KEY); });
+  const booking = (trigger: string, email = "jane@example.com") => JSON.stringify({ triggerEvent: trigger, createdAt: new Date().toISOString(), payload: { title: "Consult", startTime: "2026-12-20T15:00:00Z", organizer: { email: "owner@acme.test" }, attendees: [{ email, name: "Jane" }], uid: "BK1" } });
+  const sign = (b: string, s = "whsec") => createHmac("sha256", s).update(b).digest("hex");
+
+  it("Cal.com: bad signature refused; booking links by email, replay ignored, cancel moves the stage; unknown email creates a calcom inquiry", async () => {
+    tables.growthConnection = [{ id: "c1", workspaceId: WS, provider: "calcom", status: "connected", mode: "live", authKind: "webhook_secret", webhookSecretEnc: sealed("whsec"), lastEventAt: null, meta: {} }];
+    const r = await ingest({ id: "cal1" });
+    Object.assign(tables.growthOpportunity[0]!, { stage: "responded", stageAt: new Date(Date.now() - 60_000) });
+    const b = booking("BOOKING_CREATED");
+    expect(await P.ingestCalcomWebhook(WS, b, sign(b, "wrong"))).toMatchObject({ status: 401 });
+    expect(await P.ingestCalcomWebhook("ws_none", b, sign(b))).toMatchObject({ status: 404 });
+    expect(await P.ingestCalcomWebhook(WS, b, sign(b))).toMatchObject({ status: 200, result: "updated" });
+    expect(tables.growthOpportunity[0]).toMatchObject({ id: r.opportunityId, stage: "booked" });
+    expect(await P.ingestCalcomWebhook(WS, b, sign(b))).toMatchObject({ result: "no_change" }); // redelivery: nothing moves, no second feed line
+    expect((tables.marketingAction ?? []).filter((m) => m.kind === "stage_updated")).toHaveLength(1);
+    const c = booking("BOOKING_CANCELLED");
+    expect(await P.ingestCalcomWebhook(WS, c, sign(c))).toMatchObject({ result: "updated" });
+    expect(tables.growthOpportunity[0]!.stage).toBe("cancelled");
+    const n = booking("BOOKING_CREATED", "new@lead.co");
+    expect(await P.ingestCalcomWebhook(WS, n, sign(n))).toMatchObject({ result: "created" });
+    expect(tables.growthOpportunity.find((o) => o.contactEmail === "new@lead.co")).toMatchObject({ source: "calcom", stage: "booked", mode: "live" });
+    expect(tables.growthConnection[0]!.lastEventAt).toBeInstanceOf(Date);
+  });
+
+  it("Cal.com connect without a key generates a webhook secret; the owner view shows URL + secret", async () => {
+    tables.growthService = [{ id: "svc", workspaceId: WS, status: "active", inboundKeyVersion: 1, brief: {}, digestOptIn: false }];
+    await P.connectCalcom(access(), {}, "https://www.komendly.com");
+    const row = tables.growthConnection[0]!;
+    expect(row).toMatchObject({ provider: "calcom", authKind: "webhook_secret", status: "connected" });
+    const v = P.providerConnectionsView({ calcom: row as never, quickbooks: null }, { origin: "https://www.komendly.com", workspaceId: WS, canDecide: true });
+    expect(v.calcom).toMatchObject({ webhookUrl: `https://www.komendly.com/api/integrations/calcom/webhook/${WS}` });
+    expect(v.calcom!.webhookSecret).toMatch(/^[0-9a-f]{64}$/);
+    expect(P.providerConnectionsView({ calcom: row as never, quickbooks: null }, { origin: "https://x", workspaceId: WS, canDecide: false }).calcom!.webhookSecret).toBeNull();
+    await expect(P.connectCalcom(access("member"), {}, "https://x")).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("QuickBooks: payment on an invoice created after the inquiry = verified reference; replay deduped; void reverses", async () => {
+    vi.stubEnv("INTUIT_CLIENT_ID", "cid"); vi.stubEnv("INTUIT_CLIENT_SECRET", "csec"); vi.stubEnv("INTUIT_ENV", "production");
+    const r = await ingest({ id: "q1" });
+    (tables.growthOpportunity[0] as Row).receivedAt = new Date(Date.now() - 5 * 86_400_000);
+    tables.growthConnection = [{ id: "qc", workspaceId: WS, provider: "quickbooks", status: "connected", mode: "live", authKind: "oauth", externalAccountId: "310687", secretEnc: sealed("at"), refreshTokenEnc: sealed("rt"), tokenExpiresAt: new Date(Date.now() + 3_600_000), refreshingUntil: null, lastEventAt: null, meta: {} }];
+    let voided = false;
+    const f = (async (url: string) => {
+      const u = String(url);
+      const body = u.includes("/payment/") ? { Payment: voided ? { Id: "77", TotalAmt: 0, PrivateNote: "Voided" } : { Id: "77", TotalAmt: 30000, TxnDate: new Date().toISOString().slice(0, 10), CurrencyRef: { value: "USD" }, Line: [{ LinkedTxn: [{ TxnId: "130", TxnType: "Invoice" }] }] } }
+        : u.includes("/invoice/") ? { Invoice: { Id: "130", BillEmail: { Address: "jane@example.com" }, MetaData: { CreateTime: new Date(Date.now() - 2 * 86_400_000).toISOString() } } } : {};
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    const ch = [{ realmId: "310687", entity: "Payment", id: "77", operation: "Create", at: Date.now() }];
+    expect(await P.ingestQboChanges(ch, { fetch: f })).toEqual({ payment: 1 });
+    expect(tables.growthPayment[0]).toMatchObject({ provider: "quickbooks", providerPaymentId: "77", amountMinor: 3_000_000, opportunityId: r.opportunityId, link: "reference", mode: "live" });
+    expect(tables.growthOpportunity[0]).toMatchObject({ outcome: "won", outcomeEvidence: "provider", outcomeLink: "reference" });
+    expect(await P.ingestQboChanges(ch, { fetch: f })).toEqual({ duplicate: 1 });
+    voided = true;
+    expect(await P.ingestQboChanges([{ ...ch[0]!, operation: "Void" }], { fetch: f })).toEqual({ voided: 1 });
+    expect(tables.growthPayment[0]).toMatchObject({ status: "refunded", refundedMinor: 3_000_000 });
+    expect(tables.growthPayment).toHaveLength(1);
+  });
+
+  it("owner marks paid with a bank record: owner-entered (not verified), proof kept for later matching", async () => {
+    const r = await ingest({ id: "own1" });
+    await S.recordOwnerOutcome(access(), r.opportunityId, { outcome: "paid", value: "30,000", paidOn: "2026-12-01", bankReference: "FEDWIRE 20261201 IMAD 123", accountLast4: "4321", note: "Wire from client" });
+    expect(tables.growthOpportunity[0]).toMatchObject({ outcome: "won", outcomeEvidence: "owner", outcomeValueMinor: 3_000_000, outcomeProof: expect.objectContaining({ type: "bank_record", bankReference: "FEDWIRE 20261201 IMAD 123", accountLast4: "4321", paidOn: "2026-12-01" }) });
+    const v = await S.loadGrowthView(access(), "https://app.test");
+    expect(v.results.verified).toEqual({ won: 0, valueMinor: 0 });
+    expect(v.results.ownerEntered).toEqual({ won: 1, lost: 0, valueMinor: 3_000_000 });
+    expect(v.results.ownerBankRecord).toEqual({ won: 1, valueMinor: 3_000_000 });
+    await expect(S.recordOwnerOutcome(access(), r.opportunityId, { outcome: "paid" })).rejects.toMatchObject({ status: 400 });
+  });
+});

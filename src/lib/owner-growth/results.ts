@@ -10,9 +10,9 @@ const DAY = 86_400_000;
 export const ASSOCIATION_WINDOW_DAYS = 180;
 
 export interface PaymentInput {
-  provider: "stripe" | "jobber";
+  provider: "stripe" | "jobber" | "quickbooks";
   providerPaymentId: string;
-  kind: "invoice" | "checkout" | "jobber_invoice";
+  kind: "invoice" | "checkout" | "jobber_invoice" | "qbo_payment";
   mode: "live" | "test";
   amountMinor: number;
   currency: string;
