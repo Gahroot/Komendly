@@ -5,7 +5,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { GrowthActionAttempt, GrowthOpportunity, GrowthPolicy, Prisma, PrismaClient } from "@prisma/client";
 import { GROWTH_ACTION_KINDS as K, INQUIRY_WORKFLOW, OPEN_STATES, REACHED_STATES, parseBrief, type NormalizedOpportunity } from "./contracts";
-import { DRAFT_JSON_SCHEMA, DRAFT_SYSTEM, draftPrompt, fallbackDraft, parseDraft, ruleHandoff } from "./draft";
+import { DRAFT_JSON_SCHEMA, DRAFT_SYSTEM, draftProblems, draftPrompt, holdingReply, parseDraft, ruleHandoff, WORKSPACE_NAME } from "./draft";
 import { enforce, REASON_TEXT, type EnforcementResult, type PolicySnapshot, type Reason } from "./enforce";
 
 export type GrowthDb = Pick<PrismaClient, "growthOpportunity" | "growthActionAttempt" | "growthService" | "growthPolicy" | "marketingAction" | "adsWorkspace" | "user" | "brandProfile">;
@@ -90,11 +90,18 @@ export async function markMilestone(db: GrowthDb, workspaceId: string, field: "b
   await db.growthService.updateMany({ where: { workspaceId, [field]: null }, data: { [field]: at } });
 }
 
+/**
+ * The name a customer reply is signed with: the brief's business name, else the website's brand name, else the workspace
+ * name unless it is an auto-made one ("Nolan's workspace"), else the owner's own name. Never "X's workspace".
+ */
 export async function businessName(db: GrowthDb, workspaceId: string, brief: { businessName?: string }): Promise<string> {
-  if (brief.businessName) return brief.businessName;
+  if (brief.businessName?.trim()) return brief.businessName.trim();
   const brand = await db.brandProfile.findFirst({ where: { workspaceId, name: { not: null } }, orderBy: { updatedAt: "desc" }, select: { name: true } });
   if (brand?.name?.trim()) return brand.name.trim();
-  return (await db.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { name: true } }))?.name ?? "our team";
+  const ws = await db.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { name: true, ownerId: true } });
+  if (ws?.name?.trim() && !WORKSPACE_NAME.test(ws.name.trim())) return ws.name.trim();
+  const owner = ws ? await db.user.findUnique({ where: { id: ws.ownerId }, select: { name: true } }) : null;
+  return owner?.name?.trim() || "our team";
 }
 
 async function ownerEmail(db: GrowthDb, workspaceId: string): Promise<string | null> {
@@ -135,14 +142,20 @@ export async function processOpportunity(d: PipelineDeps, opportunityId: string)
   const name = await businessName(db, opp.workspaceId, brief);
   const inquiry = oppAsNormalized(opp);
   const handoff = ruleHandoff(inquiry, brief);
-  let draft = fallbackDraft(name, brief, inquiry);
+  let draft = holdingReply(name, brief, inquiry);
   let aiRequests: string[] = [];
   let aiFallback = true;
   let draftedBy = "fallback template (AI unavailable)";
   try {
     const out = await d.text({ system: DRAFT_SYSTEM, prompt: draftPrompt({ businessName: name, brief, inquiry }), jsonSchema: DRAFT_JSON_SCHEMA as unknown as Record<string, unknown> });
     const parsed = parseDraft(out.json ?? out.text);
-    if (parsed.ok) { draft = parsed.draft; aiRequests = parsed.aiRequests; aiFallback = false; draftedBy = d.textLabel; } else draftedBy = `fallback template (${parsed.error})`;
+    const problems = parsed.ok ? draftProblems(parsed.draft.text, { signoffs: [brief.signature ?? "", name] }) : [];
+    if (parsed.ok && problems.length) {
+      // Keep what the model flagged (handoff, out-of-policy asks) but send the buyer the useful holding reply instead.
+      draft = { ...draft, handoff: parsed.draft.handoff, handoffReason: parsed.draft.handoffReason };
+      aiRequests = parsed.aiRequests;
+      draftedBy = `holding reply (AI draft ${problems.join(", ")})`;
+    } else if (parsed.ok) { draft = parsed.draft; aiRequests = parsed.aiRequests; aiFallback = false; draftedBy = d.textLabel; } else draftedBy = `fallback template (${parsed.error})`;
   } catch (e) {
     draftedBy = `fallback template (${e instanceof Error ? e.message.slice(0, 80) : "AI error"})`;
   }
@@ -221,7 +234,8 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
     const first = await feed(db, a.workspaceId, ev.handoffReason ? K.handoff : K.needsApproval,
       ev.handoffReason ? `Handed to you: ${opp ? who(opp) : "an inquiry"} (${ev.handoffReason}). A draft reply is ready.` : `Reply to ${opp ? who(opp) : "an inquiry"} is waiting for you: ${reasonText}.`,
       { dedupeKey: `inq_wait:${a.id}`, evidence: { attemptId: a.id, reasons } });
-    if (first && opp) await notifyOwner(d, a.workspaceId, opp, ev.handoffReason ?? reasonText).catch((e) => console.error("[owner-growth] notify failed", e));
+    // Meta leads already got their own instant lead alert (src/lib/ads/leads): don't email the owner twice.
+    if (first && opp && opp.source !== "meta_lead") await notifyOwner(d, a.workspaceId, opp, ev.handoffReason ?? reasonText).catch((e) => console.error("[owner-growth] notify failed", e));
     await stampTest();
     return r;
   }

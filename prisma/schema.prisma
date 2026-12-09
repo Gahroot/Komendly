@@ -500,6 +500,8 @@ model AdsWorkspace {
   growthOpportunities GrowthOpportunity[]
   growthPolicies      GrowthPolicy[]
   growthAttempts      GrowthActionAttempt[]
+  growthConnections   GrowthConnection[]
+  growthPayments      GrowthPayment[]
 
   @@index([ownerId])
   @@index([adsPlan])
@@ -1873,6 +1875,8 @@ model GrowthService {
   firstTestActionAt     DateTime? // first action Ozzy took on a test inquiry (drafted for approval or dry-run)
   firstLiveActionAt     DateTime? // first reply actually sent to a real (live) inquiry
   firstVerifiedResultAt DateTime? // first provider-verified result (outcomeEvidence = provider)
+  digestOptIn           Boolean   @default(false) // weekly results email to the owner (flag sys_growth_digest must be on too)
+  digestSentAt          DateTime? // last weekly results email (claim: compare-and-set before sending)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -1908,11 +1912,13 @@ model GrowthOpportunity {
   currency          String    @default("USD")
   outcomeAt         DateTime?
   outcomeRef        String? // provider invoice/job/order id when verified
+  outcomeLink       String? // provider outcomes: reference (explicit id) | association (same email; never counted as Ozzy's)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
   workspace AdsWorkspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   attempts  GrowthActionAttempt[]
+  payments  GrowthPayment[]
 
   @@unique([workspaceId, source, sourceObjectId])
   @@index([workspaceId, receivedAt])
@@ -1986,6 +1992,60 @@ model GrowthActionAttempt {
   opportunity GrowthOpportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, state, createdAt])
+  @@index([opportunityId])
+}
+
+/// A results source the owner connected for the growth service (today: Stripe, read-only restricted key, polled).
+/// Jobber uses its existing AdsEvent connection row; Meta its MetaConnection.
+model GrowthConnection {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  provider     String // stripe
+  status       String    @default("connected") // connected | error | disconnected
+  mode         String    @default("live") // live | test (Stripe test-mode key: results are labelled test, never counted)
+  secretEnc    String? // AES-256-GCM sealed restricted key (ADS_TOKEN_KEY); wiped on disconnect
+  accountLabel String? // e.g. "rk_live_…a1b2" (never the key)
+  lastSyncAt   DateTime? // last attempt
+  lastOkAt     DateTime? // last successful sync (freshness)
+  lastEventAt  DateTime? // newest payment/refund seen
+  lastError    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, provider])
+}
+
+/// A provider-verified payment (Stripe invoice / checkout, Jobber invoice). Counted once (unique provider id), refunds
+/// tracked per refund id. opportunityId + link tie it to an inquiry: reference = explicit id, association = same email.
+model GrowthPayment {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  provider          String // stripe | jobber
+  providerPaymentId String // Stripe invoice / checkout session id, Jobber invoice id
+  kind              String // invoice | checkout | jobber_invoice
+  mode              String    @default("live") // live | test
+  status            String    @default("paid") // paid | partially_refunded | refunded
+  amountMinor       Int // collected (Jobber: payments total so far, partial payments included)
+  refundedMinor     Int       @default(0)
+  refundIds         String[]  @default([])
+  currency          String // ISO 4217, upper case
+  customerEmail     String?
+  paymentIntentId   String? // Stripe: matches refunds
+  reference         String? // explicit reference the provider carried (opportunity id, Jobber request id)
+  opportunityId     String?
+  link              String? // reference | association | null (not tied to an inquiry)
+  occurredAt        DateTime // paid at (provider time)
+  receivedAt        DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  workspace   AdsWorkspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  opportunity GrowthOpportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, provider, providerPaymentId])
+  @@index([workspaceId, occurredAt])
+  @@index([workspaceId, paymentIntentId])
   @@index([opportunityId])
 }
 

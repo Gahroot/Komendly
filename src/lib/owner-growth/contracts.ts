@@ -5,9 +5,16 @@ import { z } from "zod";
 export const INQUIRY_WORKFLOW = "inquiry_first_response" as const;
 /** AdsFeatureFlag that lets inquiry replies really send. Missing/off = dry run. Listed in EMERGENCY_FLAGS. */
 export const INQUIRY_REPLY_FLAG = "sys_inquiry_reply";
+/** AdsFeatureFlag for the owners' opt-in weekly results email. Missing/off = nothing is sent. Listed in EMERGENCY_FLAGS. */
+export const GROWTH_DIGEST_FLAG = "sys_growth_digest";
 
 export const OPPORTUNITY_SOURCES = ["web_form", "webhook", "email_forward", "meta_lead", "jobber", "shopify"] as const;
 export const OPPORTUNITY_STAGES = ["new", "responded", "handed_off", "qualified", "booked", "won", "lost", "closed"] as const;
+export type OpportunitySource = (typeof OPPORTUNITY_SOURCES)[number];
+/** How a verified payment is tied to an opportunity. reference = an explicit id (Stripe metadata/client_reference_id,
+ *  Jobber request -> job -> invoice); association = same customer email only (never counted as Ozzy's doing). */
+export const OUTCOME_LINKS = ["reference", "association"] as const;
+export type OutcomeLink = (typeof OUTCOME_LINKS)[number];
 export const CONSENT_STATES = ["inquiry", "opted_in", "unknown", "opted_out"] as const;
 export const ATTEMPT_STATES = ["drafted", "needs_approval", "approved", "sent", "confirmed", "failed", "unconfirmed", "rejected", "denied"] as const;
 export type AttemptState = (typeof ATTEMPT_STATES)[number];
@@ -32,6 +39,8 @@ export const GROWTH_ACTION_KINDS = {
   resumed: "growth_resumed",
   policySet: "growth_policy_set",
   outcome: "outcome_recorded",
+  paymentVerified: "payment_verified",
+  sourceConnected: "source_connected",
 } as const;
 
 /** What counts as success for this business (owner picks one). */
@@ -52,6 +61,7 @@ export const briefSchema = z.object({
   handoffTopics: z.array(z.string().trim().min(1).max(80)).max(30).default([]), // e.g. "emergency", "pricing exception"
   facts: z.array(z.string().trim().min(1).max(300)).max(30).default([]), // allowed claims
   signature: z.string().trim().max(200).optional(),
+  phone: z.string().trim().max(40).optional(), // the business phone replies may offer ("or call us at ...")
   // Onboarding confirmations (URL -> brief). Facts in `facts` are owner-confirmed; `sources` keeps where each came from.
   offer: z.string().trim().max(200).optional(), // the ONE offer/service Ozzy leads with
   buyer: z.string().trim().max(300).optional(),
@@ -130,7 +140,7 @@ export const inboundSchema = z.object({
 export type InboundPayload = z.infer<typeof inboundSchema>;
 
 export interface NormalizedOpportunity {
-  source: "web_form" | "webhook" | "email_forward";
+  source: OpportunitySource;
   sourceObjectId: string;
   mode: "live" | "test";
   consent: Consent;

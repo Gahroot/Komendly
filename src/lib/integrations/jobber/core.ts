@@ -120,6 +120,8 @@ export function accountKey(id: string): string {
 
 // ---- Webhooks ----
 export const IDEA_TOPICS = ["JOB_CLOSED", "VISIT_COMPLETE"] as const;
+/** Owner growth service topics: a new request becomes an inquiry; an invoice update with money collected a verified payment. */
+export const GROWTH_TOPICS = ["REQUEST_CREATE", "INVOICE_UPDATE", "INVOICE_CREATE"] as const;
 export interface JobberWebhook { topic: string; accountId: string; itemId: string; occurredAt: string | null; appId: string | null }
 
 /** data.webHookEvent (JSON; pre-2022 apps post the same fields form-encoded). Tolerates the old `occuredAt` spelling. */

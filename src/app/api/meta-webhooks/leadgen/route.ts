@@ -10,6 +10,7 @@ import { recordSystemRun, systemEnabled } from "@/lib/growth/systems";
 import { processLeadgen } from "@/lib/ads/leads/alert";
 import { leadAlertDeps } from "@/lib/ads/leads/server";
 import { parseLeadgenPayload, verifyHandshake, verifyMetaSignature } from "@/lib/ads/leads/webhook";
+import { mirrorMetaLead } from "@/lib/owner-growth/results-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +43,9 @@ export async function POST(request: Request) {
       const r = await processLeadgen(c, deps);
       if (r.outcome === "sent") sent++;
       if (r.outcome === "blocked") console.warn("[lead_alerts] blocked by precheck", c.leadgenId, r.reasons);
+      // Owner growth service: the same lead joins the one inbox (GrowthOpportunity, source meta_lead). Never fails the webhook.
+      const lead = await prisma.metaLead.findUnique({ where: { leadgenId: c.leadgenId } }).catch(() => null);
+      if (lead) await mirrorMetaLead(lead).catch((e) => console.warn("[lead_alerts] growth mirror failed", c.leadgenId, e));
     } catch (e) {
       errors.push(`${c.leadgenId}: ${e instanceof Error ? e.message : String(e)}`);
     }

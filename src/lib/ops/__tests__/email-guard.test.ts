@@ -24,6 +24,7 @@ const CLASSIFIED: Record<string, { kind: Kind; why: string }> = {
   "src/lib/ads/auto-reply-server.ts": { kind: "marketing", why: "auto-reply to inbound lead" },
   "src/lib/ads/feature-actions.ts": { kind: "marketing", why: "feature emails" },
   "src/lib/ads/leads/server.ts": { kind: "marketing", why: "lead alerts to customers (opt-out)" },
+  "src/lib/owner-growth/server.ts": { kind: "marketing", why: "owner growth replies to inquiries (opt-out link, do-not-contact) + owner digest" },
   "src/lib/growth/ad-watch-server.ts": { kind: "marketing", why: "double opt-in ad watch" },
   "src/lib/growth/newsletter-server.ts": { kind: "marketing", why: "double opt-in Ozzy's Ad Report" },
   "src/lib/growth/creative-hubs-server.ts": { kind: "marketing", why: "creative hubs / outreach" },

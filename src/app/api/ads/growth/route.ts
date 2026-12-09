@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireTeamAccess } from "@/lib/ads/team/server";
 import { adsErrorResponse, AdsHttpError } from "@/lib/ads/workspace";
+import { connectStripe, disconnectStripe, setDigest } from "@/lib/owner-growth/results-server";
 import { loadGrowthView, rereadSite, saveBrief, sendTestInquiry, setPaused, setStandingPolicy, startBriefFromUrl } from "@/lib/owner-growth/server";
 
 export const dynamic = "force-dynamic";
@@ -18,13 +19,14 @@ export async function GET(req: NextRequest) {
 /**
  * { action: "pause" | "resume" } | { action: "site", url } | { action: "reread" } | { action: "brief", brief, notifyEmail, confirm? }
  * | { action: "policy", autoSend, ..., agreed } | { action: "test_inquiry" }
+ * | { action: "stripe_connect", key } (restricted read-only key) | { action: "stripe_disconnect" } | { action: "digest", on }
  */
 export async function PATCH(req: NextRequest) {
   try {
-    const body = (await req.json().catch(() => null)) as { action?: unknown; url?: unknown } | null;
+    const body = (await req.json().catch(() => null)) as { action?: unknown; url?: unknown; key?: unknown; on?: unknown } | null;
     const action = body?.action;
     // Pausing is safe from anywhere (incl. agents); granting send authority is for a signed-in human.
-    const access = await requireTeamAccess({ human: action === "policy" || action === "resume" });
+    const access = await requireTeamAccess({ human: action === "policy" || action === "resume" || action === "stripe_connect" || action === "stripe_disconnect" || action === "digest" });
     const origin = req.nextUrl.origin;
     if (action === "pause" || action === "resume") await setPaused(access, action === "pause", origin);
     else if (action === "site") await startBriefFromUrl(access, body?.url);
@@ -32,6 +34,9 @@ export async function PATCH(req: NextRequest) {
     else if (action === "brief") await saveBrief(access, body);
     else if (action === "policy") await setStandingPolicy(access, body);
     else if (action === "test_inquiry") await sendTestInquiry(access, origin);
+    else if (action === "stripe_connect") await connectStripe(access, body?.key);
+    else if (action === "stripe_disconnect") await disconnectStripe(access);
+    else if (action === "digest") await setDigest(access, body?.on);
     else throw new AdsHttpError(400, "invalid", "Unknown action.");
     return NextResponse.json(await loadGrowthView(access, origin), { headers: { "cache-control": "private, no-store" } });
   } catch (e) {

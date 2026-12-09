@@ -8,6 +8,7 @@ export const EMERGENCY_FLAGS = [
   "sys_build_to_coder", // exec build_request -> ops-coder tasks (src/lib/exec/build-bridge.ts)
   "sys_follow_up", // Ozzy live follow-up to merchants' buyers (engine/src/jobs/follow-up-live.ts)
   "sys_inquiry_reply", // Owner growth: Ozzy's first reply to a business's website inquiries (src/lib/owner-growth/); off = dry run
+  "sys_growth_digest", // Owner growth: weekly results email to opted-in owners (src/app/api/cron/owner-growth); off = none sent
   "subscriber_success", // Subscriber Success program: always-full re-renders, success emails, usage boosts (engine/src/subsuccess/)
 ] as const;
 export const EMERGENCY_EVENT = "ops_emergency_stop";

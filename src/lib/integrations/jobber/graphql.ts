@@ -2,6 +2,7 @@
 // (verify in the Developer Center GraphiQL with a tester account before review; see docs/integrations/jobber-listing.md).
 import { JOBBER_GRAPHQL_URL, JOBBER_TOKEN_URL, tokenExpiry, type JobberEnv } from "./core";
 import type { JobberJob } from "./mapping";
+import type { JobberInvoice, JobberRequest } from "@/lib/owner-growth/results";
 
 type Fetch = typeof fetch;
 export interface JobberTokens { accessToken: string; refreshToken: string; expiresAt: Date }
@@ -65,4 +66,17 @@ export async function fetchJobFor(env: JobberEnv, token: string, topic: string, 
 
 export async function disconnectApp(env: JobberEnv, token: string, f: Fetch = fetch): Promise<void> {
   await jobberGraphql(env, token, DISCONNECT_MUTATION, {}, f);
+}
+
+// Owner growth service (src/lib/owner-growth/results-server.ts): new requests -> inquiries, invoices -> verified payments.
+// Needs the app's read_requests / read_clients / read_invoices scopes and REQUEST_CREATE + INVOICE_UPDATE webhook topics
+// (Jobber Developer Center). Field names to verify in GraphiQL with a tester account, like the job fields above.
+export const REQUEST_QUERY = "query KomendlyRequest($id: EncodedId!) { request(id: $id) { id title createdAt client { name emails { address primary } phones { number primary } } property { address { postalCode } } } }";
+export const INVOICE_QUERY = "query KomendlyInvoice($id: EncodedId!) { invoice(id: $id) { id invoiceStatus issuedDate receivedDate amounts { total paymentsTotal invoiceBalance } client { emails { address primary } } jobs(first: 3) { nodes { id request { id } } } } }";
+
+export async function fetchRequest(env: JobberEnv, token: string, id: string, f: Fetch = fetch): Promise<JobberRequest | null> {
+  return (await jobberGraphql<{ request?: JobberRequest | null }>(env, token, REQUEST_QUERY, { id }, f)).request ?? null;
+}
+export async function fetchInvoice(env: JobberEnv, token: string, id: string, f: Fetch = fetch): Promise<JobberInvoice | null> {
+  return (await jobberGraphql<{ invoice?: JobberInvoice | null }>(env, token, INVOICE_QUERY, { id }, f)).invoice ?? null;
 }

@@ -9,12 +9,14 @@ let seq = 0;
 const UNIQUE: Record<string, string[][]> = {
   growthService: [["workspaceId"]], growthOpportunity: [["workspaceId", "source", "sourceObjectId"]], growthActionAttempt: [["idempotencyKey"]],
   marketingAction: [["dedupeKey"]], growthPolicy: [["workspaceId", "workflow", "scope", "version"]],
+  growthPayment: [["workspaceId", "provider", "providerPaymentId"]], growthConnection: [["workspaceId", "provider"]],
 };
 
 function match(row: Row, where: Record<string, unknown> = {}, table = ""): boolean {
   return Object.entries(where).every(([k, cond]) => {
     const v = row[k];
-    if (k === "workspaceId_source_sourceObjectId" || k === "workspaceId_domain") return match(row, cond as Record<string, unknown>);
+    if (k === "workspaceId_source_sourceObjectId" || k === "workspaceId_domain" || k === "workspaceId_provider_providerPaymentId" || k === "workspaceId_provider") return match(row, cond as Record<string, unknown>);
+    if (k === "OR") return (cond as Record<string, unknown>[]).some((c) => match(row, c));
     if (k === "attempts" && cond && typeof cond === "object" && "none" in cond) return !(tables.growthActionAttempt ?? []).some((a) => a.opportunityId === row.id);
     if (cond && typeof cond === "object" && !(cond instanceof Date) && !Array.isArray(cond)) {
       const c = cond as Record<string, unknown>;
@@ -37,6 +39,7 @@ const DEFAULTS: Record<string, () => Record<string, unknown>> = {
   growthActionAttempt: () => ({ state: "drafted", mode: "dry_run", decisionReasons: [], sendCount: 0, costMinor: 0, providerRef: null, editedByOwner: false, sentAt: null, policyId: null, policyVersion: null }),
   growthPolicy: () => ({ status: "active", channel: "email", recipientsRule: {}, messageRules: {}, spendLimitMinor: 0, maxAgeMinutes: 1440, quietHours: null, stopTriggers: {}, exactKey: null, payloadHash: null, expiresAt: null }),
   marketingAction: () => ({ outcome: "done", dedupeKey: null }),
+  growthPayment: () => ({ status: "paid", refundedMinor: 0, refundIds: [], opportunityId: null, link: null, paymentIntentId: null, reference: null }),
 };
 function applyData(row: Row, data: Record<string, unknown>) {
   for (const [k, v] of Object.entries(data)) {
@@ -101,10 +104,11 @@ vi.mock("@/lib/ads/brand-refresh-server", () => ({
 }));
 
 const S = await import("../server");
+const R = await import("../results-server");
 
 const WS = "ws_1";
 const access = (role = "owner") => ({ user: { id: "u1", email: "owner@acme.test" }, workspace: tables.adsWorkspace[0], role }) as unknown as Parameters<typeof S.approveAttempt>[0];
-const goodDraft = async () => ({ text: "", json: { handoff: false, handoffReason: "", subject: "Thanks for reaching out", text: "Hi Jane, thanks! We call back within one business day.\n\nSam", factsUsed: [] } });
+const goodDraft = async () => ({ text: "", json: { handoff: false, handoffReason: "", subject: "Thanks for reaching out", text: "Hi Jane, thanks! Is the slow drain in the kitchen or a bathroom? We call back within one business day.\n\nSam, Acme", factsUsed: [] } });
 
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
@@ -345,5 +349,55 @@ describe("sweep (engine): finishes what a crash left behind", () => {
     tables.growthActionAttempt.push({ id: "stuck", workspaceId: WS, opportunityId: r3.opportunityId, workflow: "inquiry_first_response", channel: "email", recipient: "jane@example.com", state: "drafted", mode: "dry_run", decisionReasons: [], sendCount: 0, costMinor: 0, payload: { subject: "Hi", text: "Hello" }, payloadHash: "h", idempotencyKey: `inquiry_first_response:${r3.opportunityId}`, evidence: {}, providerRef: null, policyId: null, policyVersion: null, createdAt: new Date(now), updatedAt: new Date(now) });
     expect(await P.sweepOwnerGrowth(deps(later))).toMatchObject({ dispatched: 1 });
     expect(tables.growthActionAttempt.find((a) => a.id === "stuck")).toMatchObject({ state: "needs_approval" });
+  });
+});
+
+describe("verified results (batch 2)", () => {
+  const pay = (over: Record<string, unknown> = {}) => ({ provider: "stripe" as const, providerPaymentId: "in_1", kind: "invoice" as const, mode: "live" as const, amountMinor: 45000, currency: "USD", customerEmail: "jane@example.com", paymentIntentId: "pi_1", reference: null, occurredAt: Date.now(), ...over });
+
+  it("Stripe payment by explicit reference: verified once, refund tracked, first verified result stamped", async () => {
+    tables.growthService = [{ id: "svc", workspaceId: WS, status: "active", firstVerifiedResultAt: null, brief: {} }];
+    const r = await ingest({ id: "p1" });
+    const first = await R.recordPayment(WS, pay({ reference: r.opportunityId }));
+    expect(first).toEqual({ status: "new", opportunityId: r.opportunityId });
+    expect((await R.recordPayment(WS, pay({ reference: r.opportunityId }))).status).toBe("same"); // replay: counted once
+    expect(tables.growthPayment).toHaveLength(1);
+    const o = tables.growthOpportunity[0] as Row;
+    expect(o).toMatchObject({ outcome: "won", outcomeEvidence: "provider", outcomeLink: "reference", outcomeValueMinor: 45000, currency: "USD", stage: "won" });
+    expect((tables.growthService[0] as Row).firstVerifiedResultAt).toBeInstanceOf(Date);
+    await R.applyStripeRefunds(WS, [{ id: "re_1", amount: 5000, currency: "usd", payment_intent: "pi_1" }]);
+    await R.applyStripeRefunds(WS, [{ id: "re_1", amount: 5000, currency: "usd", payment_intent: "pi_1" }]);
+    expect(tables.growthPayment[0]).toMatchObject({ refundedMinor: 5000, status: "partially_refunded" });
+    expect((tables.growthOpportunity[0] as Row).outcomeValueMinor).toBe(40000);
+  });
+
+  it("same email only = association; test payments never touch live inquiries", async () => {
+    const r = await ingest({ id: "p2" });
+    (tables.growthOpportunity[0] as Row).receivedAt = new Date(Date.now() - 60_000);
+    await R.recordPayment(WS, pay({ providerPaymentId: "in_t", mode: "test" }));
+    expect((tables.growthOpportunity[0] as Row).outcome).toBeNull();
+    await R.recordPayment(WS, pay());
+    expect(tables.growthPayment.find((p) => p.providerPaymentId === "in_1")).toMatchObject({ opportunityId: r.opportunityId, link: "association" });
+    expect((tables.growthOpportunity[0] as Row).outcomeLink).toBe("association");
+  });
+
+  it("Meta leads mirror into the inbox once, only for workspaces using the service", async () => {
+    const lead = { workspaceId: WS, leadgenId: "L1", pageId: "P", name: "Al", email: "al@x.co", phone: null, zip: null, answers: [], receivedAt: new Date() };
+    expect(await R.mirrorMetaLead(lead, { process: false })).toBeNull(); // no GrowthService yet
+    tables.growthService = [{ id: "svc", workspaceId: WS, status: "active", digestOptIn: false, digestSentAt: null, brief: {} }];
+    expect(await R.mirrorMetaLead(lead, { process: false })).toMatchObject({ source: "meta_lead", sourceObjectId: "L1" });
+    expect(await R.mirrorMetaLead(lead, { process: false })).toBeNull();
+    expect(tables.growthOpportunity).toHaveLength(1);
+  });
+
+  it("weekly digest: flag off sends nothing; on sends once a week to opted-in owners", async () => {
+    tables.growthService = [{ id: "svc", workspaceId: WS, status: "active", digestOptIn: true, digestSentAt: null, brief: {} }];
+    const mails: Array<{ to: string; subject: string }> = [];
+    const send = (async (m: { to: string; subject: string }) => { mails.push(m); return "sent"; }) as never;
+    expect(await R.sendDueDigests("https://x", new Date(), { send })).toMatchObject({ sent: 0, skipped: expect.stringContaining("sys_growth_digest") });
+    tables.adsFeatureFlag.push({ id: "f2", key: "sys_growth_digest", enabled: true });
+    expect((await R.sendDueDigests("https://x", new Date(), { send })).sent).toBe(1);
+    expect((await R.sendDueDigests("https://x", new Date(), { send })).sent).toBe(0);
+    expect(mails).toEqual([expect.objectContaining({ to: "owner@acme.test", subject: "Acme: no activity this week" })]);
   });
 });

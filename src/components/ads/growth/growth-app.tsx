@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { teamFetch } from "@/components/ads/team/team-app";
 import { when } from "@/components/ads/team/team-bits";
 import { GrowthOnboarding } from "./growth-onboarding";
+import { Channels, MonthSummary } from "./growth-proof";
 
 const STATE_LABEL: Record<string, { label: string; cls: string }> = {
   sent: { label: "Sent", cls: "border-[var(--studio-gold)]/50 text-[var(--studio-gold)]" },
@@ -115,7 +116,9 @@ export function GrowthApp({ initial }: { initial: GrowthView }) {
         </div>
 
         <div className="space-y-6">
+          <MonthSummary view={view} />
           <Results view={view} onDone={refresh} />
+          <Channels view={view} patch={patch} busy={busy} />
           <Setup view={view} patch={patch} busy={busy} />
         </div>
       </div>
@@ -203,7 +206,7 @@ function Results({ view, onDone }: { view: GrowthView; onDone: () => Promise<voi
     <section aria-labelledby="results">
       <Card>
         <CardHeader>
-          <CardTitle id="results" className="text-base">Business results</CardTitle>
+          <CardTitle id="results" className="text-base">Business results: inquiries</CardTitle>
           <CardDescription>Last {r.windowDays} days, real inquiries only{r.testInquiries ? ` (${r.testInquiries} test${r.testInquiries === 1 ? "" : "s"} not counted)` : ""}.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
@@ -241,6 +244,7 @@ function Setup({ view, patch, busy }: { view: GrowthView; patch: (b: Record<stri
   const [hours, setHours] = useState(b.hours ?? "");
   const [promise, setPromise] = useState(b.responsePromise ?? "");
   const [booking, setBooking] = useState(b.bookingUrl ?? "");
+  const [phone, setPhone] = useState(b.phone ?? "");
   const [handoff, setHandoff] = useState(b.handoffTopics.join(", "));
   const [signature, setSignature] = useState(b.signature ?? "");
   const [notify, setNotify] = useState(view.notifyEmail ?? "");
@@ -275,13 +279,14 @@ function Setup({ view, patch, busy }: { view: GrowthView; patch: (b: Record<stri
 
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void patch({ action: "brief", notifyEmail: notify, brief: {
           ...b, businessName: b.businessName, services: lines(services), serviceZips: zipList, hours: hours || undefined, responsePromise: promise || undefined,
-          bookingUrl: booking || undefined, handoffTopics: lines(handoff), facts: b.facts, signature: signature || undefined } }, "Brief saved."); }}>
+          bookingUrl: booking || undefined, phone: phone || undefined, handoffTopics: lines(handoff), facts: b.facts, signature: signature || undefined } }, "Brief saved."); }}>
           <p className="font-medium">2. What Ozzy may say</p>
           <Label htmlFor="g-services">Services (one per line)</Label><Textarea id="g-services" rows={3} value={services} onChange={(e) => setServices(e.target.value)} />
           <Label htmlFor="g-zips">Service-area ZIP codes</Label><Input id="g-zips" value={zips} onChange={(e) => setZips(e.target.value)} placeholder="10001, 10002" />
           <Label htmlFor="g-hours">Hours</Label><Input id="g-hours" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="Mon–Fri 8am–6pm" />
           <Label htmlFor="g-promise">What happens next</Label><Input id="g-promise" value={promise} onChange={(e) => setPromise(e.target.value)} placeholder="We call back within one business day" />
           <Label htmlFor="g-book">Booking link (optional)</Label><Input id="g-book" value={booking} onChange={(e) => setBooking(e.target.value)} placeholder="https://..." />
+          <Label htmlFor="g-phone">Business phone replies may offer (optional)</Label><Input id="g-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(555) 010-2030" />
           <Label htmlFor="g-handoff">Always hand to me (comma separated)</Label><Input id="g-handoff" value={handoff} onChange={(e) => setHandoff(e.target.value)} placeholder="emergency, insurance claim" />
           <Label htmlFor="g-sig">Sign-off</Label><Input id="g-sig" value={signature} onChange={(e) => setSignature(e.target.value)} placeholder="Sam, Acme Plumbing" />
           <Label htmlFor="g-notify">Send handoffs to</Label><Input id="g-notify" type="email" value={notify} onChange={(e) => setNotify(e.target.value)} placeholder="you@business.com" />

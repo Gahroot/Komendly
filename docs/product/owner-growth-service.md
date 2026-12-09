@@ -76,8 +76,19 @@ These are needs_approval: no standing policy (new workspaces observe + draft), a
   - It is idempotent through the unique attempt key and the pre-send claim.
   - It drafts with the engine's Codex provider, reads `sys_inquiry_reply` and the same secret order as the web app (`GROWTH_INBOUND_SECRET`, then `LIFECYCLE_EMAIL_SECRET`), and sends over the engine's SMTP.
 
+## Batch 2: useful replies, verified results, one inbox, monthly proof
+
+- **Reply quality** (`draft.ts`): every first reply, even a handoff, is a useful holding reply. It restates their request, asks 1-2 diagnostic questions they haven't answered (address/ZIP, size, timing), says what happens next, and offers the brief's booking link / `phone` only if set. It never states a price or a slot. `draftProblems()` rejects model drafts that talk about "review", ask nothing, or are signed as a workspace; the deterministic `holdingReply()` is used instead (and waits for the owner). The sign-off is the brief's business name, then the site's brand name, then a non-auto workspace name, then the owner's name (`pipeline.businessName`). Price asks and Jobber requests are rule handoffs.
+- **Records** (additive): `GrowthConnection` (Stripe restricted key sealed with `ADS_TOKEN_KEY`, status, freshness), `GrowthPayment` (unique per workspace + provider + payment id; refunds per refund id; currency; `link` reference|association), `GrowthOpportunity.outcomeLink`, `GrowthService.digestOptIn` / `digestSentAt`.
+- **Stripe** (`stripe-read.ts`): owners paste a restricted key with Read on Invoices, Checkout Sessions, Charges and Refunds (full `sk_` keys are refused). Hourly cron `/api/cron/owner-growth` pulls paid invoices, one-off paid checkouts and refunds. The repo has no Stripe Connect OAuth, so this is the least-privilege path. Explicit link: invoice/checkout metadata `komendly_ref` (or `client_reference_id`) = the inquiry id.
+- **Jobber**: the existing webhook route also runs `ingestJobberEvent`: `REQUEST_CREATE` -> inquiry (source `jobber`), `INVOICE_CREATE/UPDATE` with `paymentsTotal > 0` -> verified payment (partial payments update the same record; reference = the job's request id). Needs the app's request/client/invoice read scopes and those webhook topics in Jobber's Developer Center; GraphQL field names are unverified against a tester account.
+- **Meta lead ads**: the leadgen webhook mirrors each stored `MetaLead` into `GrowthOpportunity` (source `meta_lead`, no second owner alert); the hourly cron catches up the last 7 days.
+- **Evidence**: verified = provider payment; reference-linked vs association (same email, inquiry first, within 180 days) are shown separately and associations are never counted as Ozzy's. Owner-entered and pipeline (by stage with aging) are separate. Test mode never counts.
+- **Owner view**: "This month with Ozzy" (`summary.ts`: verified cash, owner-entered, pipeline aging, handled, approvals pending, costs, blocked/stale sources, next action; silent month = one line) and "Where Ozzy is listening" (coverage per channel + Stripe connect + weekly email opt-in).
+- **Weekly digest**: opt-in by the owner; flag `sys_growth_digest` (EMERGENCY_FLAGS, default off); claim-before-send on `digestSentAt`.
+- **Entry point**: public `/grow` -> `/ads/signup?next=/ads/growth`.
+
 ## Remaining
-1. Provider-verified results (Jobber invoice paid, Stripe Invoicing) that set `outcomeEvidence = provider` and `firstVerifiedResultAt`. Delivery confirmation (`confirmed`).
-2. Mirror Meta leads (`MetaLead`) and Jobber requests into `GrowthOpportunity`. Add a per-channel coverage card.
-3. A signup -> `/ads/growth` entry point for service-business signups. Add the weekly digest and monthly summary.
-4. **Deploy**: additive `prisma db push`, regenerate engine/kly clients, ship web and engine together. Use the same secret on web and engine. Turn on `sys_inquiry_reply` only after a canary on one friend workspace.
+1. Delivery confirmation (`confirmed`). Verify Jobber request/invoice fields and scopes with a tester account. Jobber amounts assume USD.
+2. GrowthOpportunity copies Meta lead contact details: align with MetaLead retention.
+3. **Deploy**: additive `prisma db push`, regenerate engine/kly clients, ship web and engine together. Use the same secret on web and engine. Turn on `sys_inquiry_reply` only after a canary on one friend workspace.

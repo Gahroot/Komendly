@@ -39,7 +39,7 @@ function withExperiments(request: NextRequest): NextResponse {
 }
 
 // Routes that don't require authentication
-const publicRoutes = ["/", "/testimonials", "/login", "/register", "/pricing", "/ads/pricing", "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt"];
+const publicRoutes = ["/", "/testimonials", "/login", "/register", "/pricing", "/ads/pricing", "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt", "/grow"]; // /grow: service-business landing (owner growth service)
 
 // Routes that start with these prefixes are public
 const publicPrefixes = [

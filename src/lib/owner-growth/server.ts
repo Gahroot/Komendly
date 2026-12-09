@@ -7,7 +7,8 @@ import { gatewayText } from "@/lib/ai-gateway/client";
 import { appBaseUrl, sendAdsMail } from "@/lib/ads/mailer";
 import { isPaidWorkspace } from "@/lib/ads/billing-gates";
 import { AdsHttpError } from "@/lib/ads/workspace";
-import { businessNameFor, type TeamAccess } from "@/lib/ads/team/server";
+import type { TeamAccess } from "@/lib/ads/team/server";
+import { loadResultsBlock, type ResultsBlock } from "./results-server";
 import {
   GROWTH_ACTION_KINDS as K, INQUIRY_REPLY_FLAG, INQUIRY_WORKFLOW, OPEN_STATES, parseBrief, briefSchema,
   standingApprovalText, standingPolicyInputSchema, type Brief,
@@ -19,7 +20,7 @@ import { z } from "zod";
 import { brandRefreshView, ensureBrandRefresh } from "@/lib/ads/brand-refresh-server";
 import { domainOf, normalizeUrl } from "@/lib/ads/run";
 import {
-  dispatchAttempt as pipelineDispatch, ensureService as pipelineEnsure, feed as pipelineFeed, isUniqueViolation, markMilestone, payloadHash,
+  businessName as pipelineBusinessName, dispatchAttempt as pipelineDispatch, ensureService as pipelineEnsure, feed as pipelineFeed, isUniqueViolation, markMilestone, payloadHash,
   optOut as pipelineOptOut, processOpportunity as pipelineProcess, sha256, verifyOptOutToken, who, type OutMail, type PipelineDeps, type SendOutcome, type TextFn,
 } from "./pipeline";
 
@@ -209,7 +210,7 @@ export async function setStandingPolicy(a: TeamAccess, body: unknown) {
   if (v.autoSend) requirePaid(ws);
   const service = await ensureService(ws.id);
   const brief = parseBrief(service.brief);
-  const businessName = brief.businessName || (await businessNameFor(db, ws));
+  const businessName = await pipelineBusinessName(db, ws.id, brief);
   const now = new Date();
   const expiresAt = new Date(now.getTime() + v.expiresInDays * DAY);
   const text = standingApprovalText({ businessName, zips: v.zips, maxSendsPerDay: v.maxSendsPerDay, expiresOn: expiresAt.toISOString().slice(0, 10), quietHours: v.quietHours });
@@ -264,6 +265,8 @@ export interface GrowthView {
     verified: { won: number; valueMinor: number }; ownerEntered: { won: number; lost: number; valueMinor: number };
     pipeline: Record<string, number>; openOpportunities: GrowthItem["opportunity"][];
   };
+  /** Batch 2: per-channel coverage, rolling month summary (verified vs owner-entered vs pipeline), Stripe + digest settings. */
+  proof: ResultsBlock;
 }
 
 const oppView = (o: GrowthOpportunity | null): GrowthItem["opportunity"] => o && {
@@ -291,7 +294,7 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
     db.growthActionAttempt.findMany({ where: { workspaceId: ws.id, state: { in: ["needs_approval", "unconfirmed", "drafted"] } }, include: { opportunity: true }, orderBy: { createdAt: "desc" }, take: 50 }),
     db.growthActionAttempt.findMany({ where: { workspaceId: ws.id, state: { in: ["approved", "sent", "confirmed", "failed", "rejected", "denied"] } }, include: { opportunity: true }, orderBy: { updatedAt: "desc" }, take: 30 }),
     db.growthOpportunity.findMany({ where: { workspaceId: ws.id, receivedAt: { gte: since } }, include: { attempts: { select: { state: true, sentAt: true } } }, orderBy: { receivedAt: "desc" }, take: 1000 }),
-    businessNameFor(db, ws),
+    pipelineBusinessName(db, ws.id, brief),
   ]);
   const liveOpps = opps.filter((o) => o.mode === "live");
   const responseMins = liveOpps.flatMap((o) => o.attempts.filter((t) => t.sentAt).map((t) => (t.sentAt!.getTime() - o.receivedAt.getTime()) / 60_000)).sort((x, y) => x - y);
@@ -303,13 +306,16 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
   const rule = policy ? (policy.recipientsRule as { zips?: string[] }) : null;
   const [proposal, owner] = await Promise.all([proposalView(ws.id, service), db.user.findUnique({ where: { id: ws.ownerId }, select: { createdAt: true } })]);
   const t = (d: Date | null | undefined) => d?.getTime() ?? null;
+  const inbound = inboundUrl(origin, ws.id, service.inboundKeyVersion);
+  const proof = await loadResultsBlock(ws, { now, days: 30, paused: service.status === "paused", hasStandingPolicy: Boolean(policy), hasInboundLink: Boolean(inbound) });
   return {
+    proof,
     onboarding: {
       ...proposal, briefConfirmed: Boolean(service.briefConfirmedAt), gaps: briefGaps(brief), hasTestAction: Boolean(service.firstTestActionAt), hasLiveAction: Boolean(service.firstLiveActionAt),
       minutes: milestoneMinutes({ signupAt: t(owner?.createdAt), briefConfirmedAt: t(service.briefConfirmedAt), firstTestActionAt: t(service.firstTestActionAt), firstLiveActionAt: t(service.firstLiveActionAt), firstVerifiedResultAt: t(service.firstVerifiedResultAt) }),
     },
     paused: service.status === "paused", canDecide: canDecide(a), isOwner: a.role === "owner", paid: isPaidWorkspace(ws), sendingLive: live,
-    inboundUrl: inboundUrl(origin, ws.id, service.inboundKeyVersion), businessName: brief.businessName || businessName, brief, notifyEmail: service.notifyEmail,
+    inboundUrl: inbound, businessName, brief, notifyEmail: service.notifyEmail,
     policy: policy && { version: policy.version, approvalText: policy.approvalText, expiresAt: policy.expiresAt?.toISOString() ?? null, zips: rule?.zips ?? [], maxSendsPerDay: (policy.stopTriggers as { maxSendsPerDay?: number }).maxSendsPerDay ?? 0, quietHours: policy.quietHours },
     needsApproval: pending.map(itemView),
     handled: done.map(itemView),
