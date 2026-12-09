@@ -15,8 +15,9 @@ image:
   alt: "Illustration of AI ad disclosure checks using a magnifying glass, product ad cards, a paper backdrop and a tagged figure."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "do ai generated ads need disclosure"
 secondary_keywords:
   - "facebook ai ad labels"
