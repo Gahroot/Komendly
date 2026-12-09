@@ -15,8 +15,9 @@ image:
   alt: "Illustration of a Facebook ad mockup with an ad card, phone frame, web page card, and gold approval clip."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ad mockup"
 secondary_keywords:
   - "facebook ad preview"
