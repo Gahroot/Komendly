@@ -20,6 +20,8 @@ import { briefGaps, milestoneMinutes, proposeBrief, sampleInquiry, type BriefPro
 import { z } from "zod";
 import { brandRefreshView, ensureBrandRefresh } from "@/lib/ads/brand-refresh-server";
 import { domainOf, normalizeUrl } from "@/lib/ads/run";
+import { logoUrlFor } from "@/lib/ads/brand-logo";
+import { presignGet } from "@/lib/ads/storage";
 import {
   businessName as pipelineBusinessName, dispatchAttempt as pipelineDispatch, ensureService as pipelineEnsure, feed as pipelineFeed, isUniqueViolation, markMilestone, payloadHash,
   optOut as pipelineOptOut, processOpportunity as pipelineProcess, sha256, verifyOptOutToken, who, type OutMail, type PipelineDeps, type SendOutcome, type TextFn,
@@ -403,19 +405,41 @@ export async function rereadSite(a: TeamAccess) {
   await ensureBrandRefresh({ brand: { id: svc.brandProfileId, workspaceId: a.workspace.id }, userId: a.user.id });
 }
 
-export type ProposalView = { status: "none" | "reading" | "ready" | "failed"; message: string | null; proposal: BriefProposal | null; siteUrl: string | null };
+/** What the website read saved about how the business looks (BrandProfile logo, colours, photos). Read-only; empty when unknown. */
+export interface BrandVisuals { id: string; logoUrl: string | null; colors: { hex: string; role: string }[]; photos: { url: string; kind: string }[] }
+export type ProposalView = { status: "none" | "reading" | "ready" | "failed"; message: string | null; proposal: BriefProposal | null; siteUrl: string | null; brand?: BrandVisuals | null };
+
+const HEX_RE = /^#(?:[0-9a-fA-F]{3}){1,2}$/;
+/** Same rule as ads edit-server isOwnImageKey: only this workspace's uploads/brand files are signed. */
+const isOwnImageKey = (ws: string, key: string) => key.startsWith(`ws/${ws}/`) && /^(uploads|brand)\/[A-Za-z0-9_\-./]+$/.test(key.slice(ws.length + 4)) && !key.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
+async function brandVisuals(workspaceId: string, b: { id: string; logoKey: string | null; colors: unknown; assets: unknown }): Promise<BrandVisuals> {
+  const colors = (Array.isArray(b.colors) ? b.colors : [])
+    .filter((c): c is { hex: string; role?: unknown } => typeof c?.hex === "string" && HEX_RE.test(c.hex.trim()))
+    .map((c) => ({ hex: c.hex.trim().toUpperCase(), role: typeof c.role === "string" ? c.role : "brand" }))
+    .filter((c, i, all) => all.findIndex((x) => x.hex === c.hex) === i).slice(0, 6);
+  const keys = (Array.isArray(b.assets) ? b.assets : [])
+    .filter((a): a is { key: string; kind?: unknown } => typeof a?.key === "string" && a.kind !== "icon" && isOwnImageKey(workspaceId, a.key)).slice(0, 6);
+  const photos: BrandVisuals["photos"] = [];
+  for (const a of keys) {
+    try { photos.push({ url: await presignGet(a.key, { seconds: 600 }), kind: typeof a.kind === "string" ? a.kind : "photo" }); } catch { /* one unsignable key never hides the rest */ }
+  }
+  return { id: b.id, logoUrl: b.logoKey ? logoUrlFor(`/api/ads/brands/${b.id}/logo`, b.logoKey) : null, colors, photos };
+}
 
 async function proposalView(workspaceId: string, svc: { siteUrl: string | null; brandProfileId: string | null }): Promise<ProposalView> {
   if (!svc.brandProfileId) return { status: "none", message: null, proposal: null, siteUrl: svc.siteUrl };
   const brand = await db.brandProfile.findFirst({ where: { id: svc.brandProfileId, workspaceId } });
   if (!brand) return { status: "none", message: null, proposal: null, siteUrl: svc.siteUrl };
-  const refresh = await brandRefreshView({ id: brand.id, workspaceId }).catch(() => null);
+  const [refresh, visuals] = await Promise.all([
+    brandRefreshView({ id: brand.id, workspaceId }).catch(() => null),
+    brandVisuals(workspaceId, brand).catch(() => null),
+  ]);
   const proposal = proposeBrief(brand);
   const hasContent = Boolean(brand.mainOffer || brand.name || proposal.facts.length);
-  if (refresh?.state === "pending") return { status: "reading", message: "Ozzy is reading your website. This usually takes a minute or two.", proposal: hasContent ? proposal : null, siteUrl: svc.siteUrl };
-  if (!hasContent && refresh?.state === "failed") return { status: "failed", message: refresh.result && !refresh.result.ok ? refresh.result.message : "We couldn't read your website.", proposal: null, siteUrl: svc.siteUrl };
-  if (!hasContent) return { status: "reading", message: "Waiting for the website read to start.", proposal: null, siteUrl: svc.siteUrl };
-  return { status: "ready", message: null, proposal, siteUrl: svc.siteUrl };
+  if (refresh?.state === "pending") return { status: "reading", message: "Ozzy is reading your website. This usually takes a minute or two.", proposal: hasContent ? proposal : null, siteUrl: svc.siteUrl, brand: visuals };
+  if (!hasContent && refresh?.state === "failed") return { status: "failed", message: refresh.result && !refresh.result.ok ? refresh.result.message : "We couldn't read your website.", proposal: null, siteUrl: svc.siteUrl, brand: visuals };
+  if (!hasContent) return { status: "reading", message: "Waiting for the website read to start.", proposal: null, siteUrl: svc.siteUrl, brand: visuals };
+  return { status: "ready", message: null, proposal, siteUrl: svc.siteUrl, brand: visuals };
 }
 
 const confirmSchema = z.object({

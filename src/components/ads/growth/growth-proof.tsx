@@ -1,150 +1,139 @@
 "use client";
-// Owner growth batch 2: the rolling month (verified vs owner-entered vs pipeline), per-channel coverage, Stripe read-only
-// connect and the opt-in weekly email. Every number comes from GrowthView.proof (src/lib/owner-growth/results-server.ts).
+/* ui-design: keep middot-join — existing results copy joins evidence counts with middots */
+// The desk's numbers. "This month with Ozzy" (GrowthView.proof.summary, results-server.ts) as a few large numbers, and the
+// "Business results" lane (GrowthView.results). Verified, owner-entered and pipeline are drawn three different ways
+// (solid gold mark / dashed cyan / plain outline) and labelled in words, never by colour alone. Tests are never counted.
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { BadgeCheck, Clock, PenLine } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/lib/ads/team/contracts";
 import type { GrowthView } from "@/lib/owner-growth/server";
 import { cn } from "@/lib/utils";
-import { when } from "@/components/ads/team/team-bits";
-import { ProviderConnect } from "./growth-connections";
+import { teamFetch } from "@/components/ads/team/team-app";
+import { MarkPaidForm } from "./growth-paid";
+import { KICKER } from "./growth-items";
 
-type Patch = (b: Record<string, unknown>, ok: string) => Promise<boolean>;
 const STAGE: Record<string, string> = { new: "New", responded: "Replied", handed_off: "With you", qualified: "Qualified", booked: "Call booked", cancelled: "Booking cancelled", no_show: "No-show", held: "Call held", quoted: "Quoted" };
-const COVERS: Record<string, string> = { lead: "inquiries", booking: "bookings", quote: "quotes", invoice: "invoices", payment: "payments", customer: "customers" };
-const DOT: Record<string, string> = { connected: "bg-emerald-400", stale: "bg-[var(--studio-gold)]", error: "bg-red-400", not_connected: "bg-muted-foreground/40" };
-const STATE_TEXT: Record<string, string> = { connected: "Connected", stale: "Stale", error: "Needs reconnecting", not_connected: "Not connected" };
+
+/** Evidence styles, shared by the month numbers and the results lane. */
+export const EVIDENCE = {
+  verified: { label: "Verified", icon: BadgeCheck, box: "border border-[var(--studio-gold)]/45 border-l-4 border-l-[var(--studio-gold)]", ink: "text-[var(--studio-gold)]" },
+  owner: { label: "You entered", icon: PenLine, box: "border border-dashed border-[var(--studio-cyan)]/50", ink: "text-[var(--studio-cyan)]" },
+  pipeline: { label: "Pipeline", icon: Clock, box: "border border-border", ink: "text-muted-foreground" },
+} as const;
+
+function Num({ kind, value, label, sub }: { kind: keyof typeof EVIDENCE | "plain"; value: string; label: string; sub?: string }) {
+  const e = kind === "plain" ? null : EVIDENCE[kind];
+  const Icon = e?.icon;
+  return (
+    <div className={cn("rounded-2xl bg-card p-4", e?.box ?? "border border-border")}>
+      <dt className={cn("flex items-center gap-1.5", KICKER, e?.ink)}>{Icon ? <Icon aria-hidden className="size-3.5" /> : null}{label}</dt>
+      <dd className="mt-2 font-display text-3xl leading-none tabular-nums sm:text-4xl">{value}</dd>
+      {sub ? <dd className="mt-2 text-xs text-muted-foreground">{sub}</dd> : null}
+    </div>
+  );
+}
 
 export function MonthSummary({ view }: { view: GrowthView }) {
   const s = view.proof.summary;
   const money = (m: number) => formatMoney(m, s.currency);
   const v = s.verified;
+  const open = s.pipeline.reduce((n, p) => n + p.count, 0);
   return (
-    <section aria-labelledby="month">
-      <Card>
-        <CardHeader>
-          <CardTitle id="month" className="text-base">This month with Ozzy</CardTitle>
-          <CardDescription>Last {s.days} days, real inquiries and payments only. Tests are never counted.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm">
-          {s.nothingHappened ? (
-            <p className="text-muted-foreground">No activity in the last {s.days} days: no new inquiries, replies or payments.</p>
-          ) : (
-            <>
-              <div className="rounded-lg border border-border p-3">
-                <p className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-gold)]">Verified by your payment tools</p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums">{money(v.cashMinor)}</p>
-                <p className="text-xs text-muted-foreground">
-                  {v.outcomes ? `${v.outcomes} paid job${v.outcomes === 1 ? "" : "s"} from your inquiries` : "No paid jobs tied to an inquiry yet"}
-                  {v.refundedMinor ? ` · ${money(v.refundedMinor)} refunded` : ""}
-                </p>
-                {v.outcomes > 0 && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {v.byReference} linked by invoice or job reference{v.ozzyLinked ? ` (Ozzy replied first on ${v.ozzyLinked})` : ""} · {v.associationOnly} same customer only, not counted as Ozzy&apos;s
-                  </p>
-                )}
-                {v.otherPayments > 0 && <p className="mt-1 text-xs text-muted-foreground">Plus {v.otherPayments} other payment{v.otherPayments === 1 ? "" : "s"} ({money(v.otherCashMinor)}) not tied to an inquiry.</p>}
-              </div>
-              <p><span className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-cyan)]">You entered</span>{" "}
-                {s.ownerEntered.won + s.ownerEntered.lost ? `${s.ownerEntered.won} won${s.ownerEntered.valueMinor ? ` · ${money(s.ownerEntered.valueMinor)}` : ""}, ${s.ownerEntered.lost} lost` : "Nothing yet."}</p>
-              {s.ownerBankRecord.won > 0 && <p className="text-xs text-muted-foreground">{s.ownerBankRecord.won} of these backed by a bank record you entered ({money(s.ownerBankRecord.valueMinor)}). Still your word, not verified.</p>}
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">Open pipeline</p>
-                {s.pipeline.length ? (
-                  <ul className="mt-1 space-y-1">
-                    {s.pipeline.map((p) => (
-                      <li key={p.stage} className="flex justify-between gap-2 tabular-nums"><span>{p.count} {STAGE[p.stage] ?? p.stage}</span><span className="text-xs text-muted-foreground">oldest {p.oldestDays}d · typical {p.medianDays}d</span></li>
-                    ))}
-                  </ul>
-                ) : <p className="text-muted-foreground">Nothing open.</p>}
-              </div>
-              <p><span className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">Ozzy handled</span>{" "}
-                {s.handled.replied} replied · {s.handled.handedOff} handed to you{s.handled.practice ? ` · ${s.handled.practice} practice` : ""}{s.handled.blocked ? ` · ${s.handled.blocked} blocked by your rules` : ""}{s.handled.problems ? ` · ${s.handled.problems} failed or unconfirmed` : ""}</p>
-              <p><span className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">Waiting for you</span>{" "}
-                {s.approvals.pending ? `${s.approvals.pending} (oldest ${s.approvals.oldestHours}h)` : "Nothing"}</p>
-            </>
-          )}
-          <p><span className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">Costs</span>{" "}
-            {s.costs.feeMinor !== null ? `Komendly ${formatMoney(s.costs.feeMinor, "USD")}${s.costs.feeLabel ? ` (${s.costs.feeLabel})` : ""}` : "No Komendly fee"}
-            {s.costs.trackedSpendMinor ? ` · tracked spend ${formatMoney(s.costs.trackedSpendMinor, "USD")}` : ""}</p>
-          {s.costs.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
-          {s.blocked.map((b) => <p key={b} role="status" className="rounded-md border border-[var(--studio-gold)]/40 px-3 py-2 text-xs">{b}</p>)}
-          <p className="rounded-md bg-muted/40 px-3 py-2"><span className="font-medium">Next:</span> {s.next}</p>
-        </CardContent>
-      </Card>
+    <section aria-labelledby="month" className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="month" className="font-display text-2xl">This month with Ozzy</h2>
+        <p className="text-xs text-muted-foreground">Last {s.days} days, real inquiries and payments only. Tests are never counted.</p>
+      </div>
+      {s.nothingHappened ? (
+        <p className="text-muted-foreground">No activity in the last {s.days} days: no new inquiries, replies or payments.</p>
+      ) : (
+        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Num kind="verified" label="Verified by your payment tools" value={money(v.cashMinor)}
+            sub={`${v.outcomes ? `${v.outcomes} paid job${v.outcomes === 1 ? "" : "s"} from your inquiries` : "No paid jobs tied to an inquiry yet"}${v.refundedMinor ? ` · ${money(v.refundedMinor)} refunded` : ""}`} />
+          <Num kind="owner" label="You entered" value={s.ownerEntered.valueMinor ? money(s.ownerEntered.valueMinor) : String(s.ownerEntered.won)}
+            sub={s.ownerEntered.won + s.ownerEntered.lost ? `${s.ownerEntered.won} won, ${s.ownerEntered.lost} lost` : "Nothing yet"} />
+          <Num kind="pipeline" label="Open pipeline" value={String(open)} sub={open ? s.pipeline.map((p) => `${p.count} ${STAGE[p.stage] ?? p.stage}`).join(", ") : "Nothing open"} />
+          <Num kind="plain" label="Ozzy replied" value={String(s.handled.replied)} sub={`${s.handled.handedOff} handed to you${s.handled.practice ? ` · ${s.handled.practice} practice` : ""}`} />
+        </dl>
+      )}
+      <div className="space-y-1.5 text-sm">
+        <p className="rounded-xl bg-muted px-3 py-2"><span className="font-medium">Next:</span> {s.next}</p>
+        {s.blocked.map((b) => <p key={b} role="status" className="rounded-xl border border-[var(--studio-gold)]/40 px-3 py-2 text-xs">{b}</p>)}
+        <details className="group text-xs text-muted-foreground">
+          <summary className="inline-flex min-h-10 cursor-pointer items-center rounded underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring">The detail behind these numbers</summary>
+          <div className="mt-2 space-y-1.5">
+            {v.outcomes > 0 && <p>{v.byReference} linked by invoice or job reference{v.ozzyLinked ? ` (Ozzy replied first on ${v.ozzyLinked})` : ""} · {v.associationOnly} same customer only, not counted as Ozzy&apos;s</p>}
+            {v.otherPayments > 0 && <p>Plus {v.otherPayments} other payment{v.otherPayments === 1 ? "" : "s"} ({money(v.otherCashMinor)}) not tied to an inquiry.</p>}
+            {s.ownerBankRecord.won > 0 && <p>{s.ownerBankRecord.won} of your entries backed by a bank record you entered ({money(s.ownerBankRecord.valueMinor)}). Still your word, not verified.</p>}
+            {s.pipeline.map((p) => <p key={p.stage} className="tabular-nums">{p.count} {STAGE[p.stage] ?? p.stage}: oldest {p.oldestDays}d · typical {p.medianDays}d</p>)}
+            {(s.handled.blocked > 0 || s.handled.problems > 0) && <p>{s.handled.blocked ? `${s.handled.blocked} blocked by your rules` : ""}{s.handled.blocked && s.handled.problems ? " · " : ""}{s.handled.problems ? `${s.handled.problems} failed or unconfirmed` : ""}</p>}
+            <p>Waiting for you: {s.approvals.pending ? `${s.approvals.pending} (oldest ${s.approvals.oldestHours}h)` : "nothing"}</p>
+            <p>Costs: {s.costs.feeMinor !== null ? `Komendly ${formatMoney(s.costs.feeMinor, "USD")}${s.costs.feeLabel ? ` (${s.costs.feeLabel})` : ""}` : "No Komendly fee"}{s.costs.trackedSpendMinor ? ` · tracked spend ${formatMoney(s.costs.trackedSpendMinor, "USD")}` : ""}</p>
+            {s.costs.notes.map((n) => <p key={n}>{n}</p>)}
+          </div>
+        </details>
+      </div>
     </section>
   );
 }
 
-export function Channels({ view, patch, busy }: { view: GrowthView; patch: Patch; busy: string | null }) {
-  const [key, setKey] = useState("");
-  const [open, setOpen] = useState(false);
-  const stripe = view.proof.stripe;
-  const d = view.proof.digest;
+/** "Business results" lane: inquiries in the window, then verified / you entered / pipeline, then mark open inquiries. */
+export function Results({ view, onDone }: { view: GrowthView; onDone: () => Promise<void> }) {
+  const r = view.results;
+  const money = (m: number) => formatMoney(m, "USD");
+  const [paying, setPaying] = useState<string | null>(null);
+  const mark = async (id: string, outcome: "won" | "lost") => {
+    const value = outcome === "won" ? window.prompt("Job value in dollars (optional)") ?? "" : "";
+    const res = await teamFetch(`/api/ads/growth/opportunities/${id}`, { method: "POST", body: JSON.stringify({ outcome, value }) });
+    if (res.ok) toast.success("Saved as owner-entered."); else toast.error(res.error);
+    await onDone();
+  };
+  const stages = Object.entries(r.pipeline);
+  const rows = [
+    { k: "verified" as const, text: r.verified.won ? `${r.verified.won} paid job${r.verified.won === 1 ? "" : "s"} · ${money(r.verified.valueMinor)}` : "None yet. Connect your invoicing or job system to verify payments." },
+    { k: "owner" as const, text: `${r.ownerEntered.won + r.ownerEntered.lost ? `${r.ownerEntered.won} won${r.ownerEntered.valueMinor ? ` · ${money(r.ownerEntered.valueMinor)}` : ""}, ${r.ownerEntered.lost} lost` : "Nothing yet."}${r.ownerBankRecord?.won ? ` (${r.ownerBankRecord.won} with a bank record, not verified)` : ""}` },
+    { k: "pipeline" as const, text: stages.length ? stages.map(([s, n]) => `${n} ${(STAGE[s] ?? s.replace("_", " ")).toLowerCase()}`).join(" · ") : "No open inquiries." },
+  ];
   return (
-    <section aria-labelledby="channels">
-      <Card>
-        <CardHeader>
-          <CardTitle id="channels" className="text-base">Where Ozzy is listening</CardTitle>
-          <CardDescription>Inquiries from every channel land in one inbox. Payments make results verified.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm">
-          <ul className="space-y-2">
-            {view.proof.channels.map((c) => (
-              <li key={c.key} className="flex items-start gap-2">
-                <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOT[c.state])} />
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap justify-between gap-x-2"><span className="font-medium">{c.label}</span><span className="text-xs text-muted-foreground">{STATE_TEXT[c.state]}</span></p>
-                  <p className="text-xs text-muted-foreground">{c.gives} · {c.lastEventAt ? `last event ${when(c.lastEventAt)}` : "no events yet"} · {c.note}</p>
-                  {c.covers?.length ? <p className="text-[11px] text-muted-foreground/80">Covers: {c.covers.map((x) => COVERS[x] ?? x).join(", ")}</p> : null}
+    <div className="space-y-3 text-sm">
+      <p className="text-xs text-muted-foreground">Last {r.windowDays} days, real inquiries only{r.testInquiries ? ` (${r.testInquiries} test${r.testInquiries === 1 ? "" : "s"} not counted)` : ""}.</p>
+      <dl className="grid grid-cols-3 gap-2 text-center">
+        <div className="rounded-xl border border-border p-2"><dt className="text-xs text-muted-foreground">Inquiries</dt><dd className="font-display text-2xl tabular-nums">{r.inquiries}</dd></div>
+        <div className="rounded-xl border border-border p-2"><dt className="text-xs text-muted-foreground">Replied</dt><dd className="font-display text-2xl tabular-nums">{r.replied}</dd></div>
+        <div className="rounded-xl border border-border p-2"><dt className="text-xs text-muted-foreground">Median reply</dt><dd className="font-display text-2xl tabular-nums">{r.medianFirstResponseMin === null ? "–" : `${r.medianFirstResponseMin}m`}</dd></div>
+      </dl>
+      <ul className="space-y-2">
+        {rows.map(({ k, text }) => {
+          const e = EVIDENCE[k];
+          const Icon = e.icon;
+          return (
+            <li key={k} className={cn("rounded-xl bg-card px-3 py-2.5", e.box)}>
+              <p className={cn("flex items-center gap-1.5", KICKER, e.ink)}><Icon aria-hidden className="size-3.5" />{e.label}</p>
+              <p className="mt-1">{text}</p>
+            </li>
+          );
+        })}
+      </ul>
+      {view.canDecide && r.openOpportunities.length > 0 && (
+        <div className="space-y-2">
+          <p className={KICKER}>Mark how it went</p>
+          <ul className="divide-y divide-border rounded-xl border border-border">
+            {r.openOpportunities.slice(0, 6).map((o) => o && (
+              <li key={o.id} className="space-y-2 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="min-w-0 flex-1 basis-32 truncate">{o.name || o.email || o.phone}{o.stage !== "new" ? <span className="ml-2 text-xs text-muted-foreground">{STAGE[o.stage] ?? o.stage}</span> : null}</span>
+                  <Button size="sm" variant="outline" className="min-h-10" aria-expanded={paying === o.id} onClick={() => setPaying(paying === o.id ? null : o.id)}>Paid</Button>
+                  <Button size="sm" variant="ghost" className="min-h-10" onClick={() => mark(o.id, "won")}>Won</Button>
+                  <Button size="sm" variant="ghost" className="min-h-10" onClick={() => mark(o.id, "lost")}>Lost</Button>
                 </div>
+                {paying === o.id && <MarkPaidForm opportunityId={o.id} onDone={async () => { setPaying(null); await onDone(); }} />}
               </li>
             ))}
           </ul>
-          {view.canDecide && (
-            <div className="space-y-2 border-t border-border pt-3">
-              <p className="font-medium">Stripe (read-only)</p>
-              {stripe ? (
-                <div className="flex items-center gap-2">
-                  <p className="min-w-0 flex-1 text-xs text-muted-foreground">{stripe.label} · {stripe.mode === "test" ? "test mode" : "live"}{stripe.lastOkAt ? ` · synced ${when(stripe.lastOkAt)}` : ""}</p>
-                  <Button size="sm" variant="ghost" className="min-h-10" disabled={busy !== null} onClick={() => patch({ action: "stripe_disconnect" }, "Stripe disconnected. Key deleted.")}>Disconnect</Button>
-                </div>
-              ) : !open ? (
-                <Button variant="outline" className="min-h-10 w-full" onClick={() => setOpen(true)}>Connect Stripe</Button>
-              ) : (
-                <form className="space-y-2" onSubmit={async (e) => { e.preventDefault(); if (await patch({ action: "stripe_connect", key }, "Stripe connected.")) { setKey(""); setOpen(false); } }}>
-                  <ol className="list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
-                    <li>In Stripe, open Developers → API keys → Create restricted key.</li>
-                    <li>Set <b>Invoices</b>, <b>Checkout Sessions</b> and <b>Charges and Refunds</b> to Read. Leave everything else at None.</li>
-                    <li>Paste the key (starts with rk_live_). Komendly stores it encrypted and can&apos;t change anything in Stripe.</li>
-                  </ol>
-                  <p className="text-xs text-muted-foreground">To link a payment to an inquiry for sure, add metadata <code>komendly_ref</code> = the inquiry id on the invoice. Otherwise a same-email match is shown as an association only.</p>
-                  <Label htmlFor="g-stripe">Restricted key</Label>
-                  <Input id="g-stripe" value={key} onChange={(e) => setKey(e.target.value)} placeholder="rk_live_..." autoComplete="off" spellCheck={false} />
-                  <Button type="submit" className="min-h-10 w-full" disabled={!key.trim() || busy !== null}>{busy === "stripe_connect" ? <Loader2 className="size-4 animate-spin" /> : null}Connect read-only</Button>
-                </form>
-              )}
-              {stripe?.lastError && <p role="status" className="text-xs text-red-300">{stripe.lastError}</p>}
-              <ProviderConnect view={view} patch={patch} busy={busy} />
-              <p className="text-xs text-muted-foreground">Jobber: connect it from <a className="underline" href="/integrations/jobber">the Jobber app page</a>. Requests and paid invoices then flow in here.</p>
-            </div>
-          )}
-          {view.isOwner && (
-            <div className="space-y-1 border-t border-border pt-3">
-              <label className="flex items-start gap-2">
-                <input type="checkbox" className="mt-1 size-4" checked={d.optIn} disabled={busy !== null} onChange={(e) => patch({ action: "digest", on: e.target.checked }, e.target.checked ? "Weekly email on." : "Weekly email off.")} />
-                <span>Email me a weekly results summary{d.to ? ` at ${d.to}` : ""}</span>
-              </label>
-              {d.optIn && !d.available && <p className="text-xs text-muted-foreground">Saved. Weekly emails start once Komendly turns them on.</p>}
-              {d.lastSentAt && <p className="text-xs text-muted-foreground">Last sent {when(d.lastSentAt)}.</p>}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </section>
+        </div>
+      )}
+    </div>
   );
 }

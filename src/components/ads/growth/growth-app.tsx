@@ -1,47 +1,36 @@
 "use client";
-
+/* ui-design: keep middot-join — Studio brand (DESIGN.md): middots are the product's existing meta separator, ArrowRight matches the homepage spellbar CTA, the sticky Pause bar uses the Studio's night glass material */
+/* ui-design: keep arrow-link — Studio brand (DESIGN.md): middots are the product's existing meta separator, ArrowRight matches the homepage spellbar CTA, the sticky Pause bar uses the Studio's night glass material */
+/* ui-design: keep glass-blur — Studio brand (DESIGN.md): middots are the product's existing meta separator, ArrowRight matches the homepage spellbar CTA, the sticky Pause bar uses the Studio's night glass material */
+// /ads/growth: first-time owners get the guided setup stage (growth-onboarding.tsx); owners who've confirmed their brief and
+// seen a first action land on the desk: three lanes (Needs your approval / Ozzy handled / Business results), Pause always in
+// reach (sticky on phones), the month in a few large numbers, and the tools Ozzy listens to.
 import { useCallback, useState } from "react";
-import { Check, Copy, Loader2, Pause, Play, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Copy, Loader2, Pause, Play } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatMoney } from "@/lib/ads/team/contracts";
 import { standingApprovalText } from "@/lib/owner-growth/contracts";
-import type { GrowthItem, GrowthView } from "@/lib/owner-growth/server";
+import type { GrowthView } from "@/lib/owner-growth/server";
 import { cn } from "@/lib/utils";
 import { teamFetch } from "@/components/ads/team/team-app";
 import { when } from "@/components/ads/team/team-bits";
-import { GrowthOnboarding } from "./growth-onboarding";
-import { Channels, MonthSummary } from "./growth-proof";
-import { MarkPaidForm } from "./growth-paid";
-
-const STATE_LABEL: Record<string, { label: string; cls: string }> = {
-  sent: { label: "Sent", cls: "border-[var(--studio-gold)]/50 text-[var(--studio-gold)]" },
-  confirmed: { label: "Delivered", cls: "border-[var(--studio-gold)]/50 text-[var(--studio-gold)]" },
-  approved: { label: "Approved", cls: "border-[var(--studio-cyan)]/50 text-[var(--studio-cyan)]" },
-  rejected: { label: "You skipped", cls: "border-border text-muted-foreground" },
-  denied: { label: "Blocked by your rules", cls: "border-border text-muted-foreground" },
-  failed: { label: "Failed", cls: "border-red-500/50 text-red-300" },
-  unconfirmed: { label: "May not have sent", cls: "border-amber-500/50 text-amber-300" },
-  needs_approval: { label: "Needs you", cls: "border-amber-500/50 text-amber-300" },
-  drafted: { label: "Drafting", cls: "border-border text-muted-foreground" },
-};
-
-function Tag({ state, mode }: { state: string; mode: string }) {
-  const s = state === "approved" && mode === "dry_run" ? { label: "Dry run, not sent", cls: "border-border text-muted-foreground" }
-    : state === "approved" && mode === "test" ? { label: "Test, not sent", cls: "border-border text-muted-foreground" }
-    : STATE_LABEL[state] ?? { label: state, cls: "border-border text-muted-foreground" };
-  return <span className={cn("rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide", s.cls)}>{s.label}</span>;
-}
+import { GrowthOnboarding, MilestoneLine, type SetupStep } from "./growth-onboarding";
+import { ConnectGrid, DigestToggle } from "./growth-connections";
+import { MonthSummary, Results } from "./growth-proof";
+import { ApprovalCard, FOCUS, GrowthOzzy, KICKER, Tag } from "./growth-items";
 
 const lines = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
 
-export function GrowthApp({ initial }: { initial: GrowthView }) {
+export function GrowthApp({ initial, start }: { initial: GrowthView; /** Dev preview only: open the setup stage on this step. */ start?: SetupStep | "desk" }) {
   const [view, setView] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
+  const ob = initial.onboarding;
+  const onboarded = ob.briefConfirmed && (ob.hasTestAction || ob.hasLiveAction);
+  const [mode, setMode] = useState<"setup" | "desk">(start ? (start === "desk" ? "desk" : "setup") : onboarded ? "desk" : "setup");
 
   const refresh = useCallback(async () => {
     const r = await teamFetch<GrowthView>("/api/ads/growth");
@@ -54,192 +43,129 @@ export function GrowthApp({ initial }: { initial: GrowthView }) {
     setBusy(null);
     return r.ok;
   };
+  const toDesk = () => { setMode("desk"); window.scrollTo({ top: 0 }); };
 
+  if (mode === "setup") return <GrowthOnboarding view={view} patch={patch} busy={busy} refresh={refresh} onDesk={toDesk} start={start && start !== "desk" ? start : undefined} />;
+  return <Desk view={view} patch={patch} busy={busy} refresh={refresh} onSetup={() => { setMode("setup"); window.scrollTo({ top: 0 }); }} />;
+}
+
+function PauseButton({ view, patch, busy, className }: { view: GrowthView; patch: (b: Record<string, unknown>, ok: string) => Promise<boolean>; busy: string | null; className?: string }) {
   return (
-    <div className="space-y-6">
-      <header className="studio-rise flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1">
-          <p className="font-mono text-xs uppercase tracking-widest text-[var(--studio-gold)]">Ozzy&apos;s desk · {view.businessName}</p>
-          <h1 className="font-display text-2xl sm:text-3xl">{view.paused ? "Ozzy is paused" : view.needsApproval.length ? `${view.needsApproval.length} thing${view.needsApproval.length === 1 ? "" : "s"} need${view.needsApproval.length === 1 ? "s" : ""} you` : "You're all caught up"}</h1>
-          <p className="text-sm text-muted-foreground">
+    <Button size="lg" variant={view.paused ? "default" : "outline"} className={cn("min-h-12 px-5 text-base", className)}
+      disabled={busy !== null || (!view.paused ? false : !view.canDecide)}
+      onClick={() => patch({ action: view.paused ? "resume" : "pause" }, view.paused ? "Ozzy is back on." : "Paused. Nothing will be sent.")}>
+      {busy === "pause" || busy === "resume" ? <Loader2 className="size-4 animate-spin" /> : view.paused ? <Play className="size-4" /> : <Pause className="size-4" />}
+      {view.paused ? "Resume Ozzy" : "Pause Ozzy"}
+    </Button>
+  );
+}
+
+function Lane({ id, title, count, children, className }: { id: string; title: string; count?: number; children: React.ReactNode; className?: string }) {
+  return (
+    <section aria-labelledby={id} className={cn("min-w-0 space-y-3", className)}>
+      <h2 id={id} className="flex items-baseline gap-2 font-display text-xl">{title}{count !== undefined && <span className="font-sans text-sm tabular-nums text-muted-foreground">{count}</span>}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Desk({ view, patch, busy, refresh, onSetup }: { view: GrowthView; patch: (b: Record<string, unknown>, ok: string) => Promise<boolean>; busy: string | null; refresh: () => Promise<void>; onSetup: () => void }) {
+  const ob = view.onboarding;
+  const setupDone = ob.briefConfirmed && (ob.hasTestAction || ob.hasLiveAction);
+  const n = view.needsApproval.length;
+  const mood = view.paused ? { form: "chill" as const, expression: "sleepy" as const, motion: "idle" as const, line: "I'm paused. Nothing goes out." }
+    : n ? { form: "classic" as const, expression: "focused" as const, motion: "idle" as const, line: `${n} draft${n === 1 ? "" : "s"} waiting for you.` }
+    : { form: "chill" as const, expression: "happy" as const, motion: "idle" as const, line: "All caught up." };
+  return (
+    <div className="mx-auto max-w-7xl space-y-8 px-4 pb-28 pt-6 sm:px-6 sm:pb-12 sm:pt-8">
+      <header className="studio-rise flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-2">
+          <p className={cn(KICKER, "text-[var(--studio-gold)]")}>Ozzy&apos;s desk · {view.businessName}</p>
+          <h1 className="font-display text-3xl leading-tight sm:text-4xl">{view.paused ? "Ozzy is paused" : n ? `${n} thing${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} you` : "You're all caught up"}</h1>
+          <p className="max-w-prose text-sm text-muted-foreground">
             {view.paused ? "Nothing queued or new will be sent until you turn Ozzy back on." : view.policy ? "Ozzy replies to new inquiries inside the rule you approved and asks you about everything else." : "Ozzy drafts a reply to every new inquiry and waits for your OK."}
           </p>
         </div>
-        <Button
-          size="lg"
-          variant={view.paused ? "default" : "outline"}
-          className="min-h-11 w-full sm:w-auto"
-          disabled={busy !== null || (!view.paused ? false : !view.canDecide)}
-          onClick={() => patch({ action: view.paused ? "resume" : "pause" }, view.paused ? "Ozzy is back on." : "Paused. Nothing will be sent.")}
-        >
-          {busy === "pause" || busy === "resume" ? <Loader2 className="size-4 animate-spin" /> : view.paused ? <Play className="size-4" /> : <Pause className="size-4" />}
-          {view.paused ? "Resume Ozzy" : "Pause Ozzy"}
-        </Button>
+        <PauseButton view={view} patch={patch} busy={busy} className="hidden sm:inline-flex" />
       </header>
 
-      {!view.sendingLive && (
-        <p role="status" className="rounded-lg border border-[var(--studio-cyan)]/40 bg-[var(--studio-cyan)]/5 px-4 py-3 text-sm">
-          Practice mode: Ozzy drafts replies and runs your rules, but no email goes to your customers yet. Items say &ldquo;Dry run&rdquo; when they would have sent.
-        </p>
-      )}
-
-      <GrowthOnboarding view={view} patch={patch} busy={busy} refresh={refresh} />
-
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        <div className="space-y-6">
-          <section aria-labelledby="needs" className="space-y-3">
-            <h2 id="needs" className="text-lg font-semibold">Needs your approval</h2>
-            {view.needsApproval.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">Nothing waiting. New inquiries show up here when they need you.</p>
-            ) : view.needsApproval.map((it) => <ApprovalCard key={it.id} item={it} canDecide={view.canDecide} paused={view.paused} onDone={refresh} />)}
-          </section>
-
-          <section aria-labelledby="handled" className="space-y-3">
-            <h2 id="handled" className="text-lg font-semibold">Ozzy handled</h2>
-            {view.handled.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">Nothing yet. Send a test inquiry from Setup to see Ozzy work.</p>
-            ) : (
-              <Card className="p-0"><ul className="divide-y divide-border">
-                {view.handled.map((it) => (
-                  <li key={it.id} className="space-y-1 px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Tag state={it.state} mode={it.mode} />
-                      {it.opportunity?.mode === "test" && <span className="font-mono text-[10px] uppercase text-muted-foreground">test inquiry</span>}
-                      <span className="ml-auto text-xs text-muted-foreground">{when(it.sentAt ?? it.createdAt)}</span>
-                    </div>
-                    <p className="text-sm">{it.subject} <span className="text-muted-foreground">to {it.recipient ?? "(no email)"}</span></p>
-                    {it.reasons.length > 0 && <p className="text-xs text-muted-foreground">Why: {it.reasons.join(", ")}</p>}
-                  </li>
-                ))}
-              </ul></Card>
-            )}
-          </section>
-        </div>
-
-        <div className="space-y-6">
-          <MonthSummary view={view} />
-          <Results view={view} onDone={refresh} />
-          <Channels view={view} patch={patch} busy={busy} />
-          <Setup view={view} patch={patch} busy={busy} />
-        </div>
+      <div className="space-y-1.5 text-sm">
+        {!view.sendingLive && (
+          <p role="status" className="flex items-start gap-2 text-muted-foreground">
+            <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-[var(--studio-cyan)]" />
+            <span><span className="font-medium text-foreground">Practice mode.</span> Ozzy drafts replies and runs your rules, but no email goes to your customers yet. Items say &ldquo;Dry run&rdquo; when they would have sent.</span>
+          </p>
+        )}
+        {!setupDone && (
+          <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-[var(--studio-gold)]" />Setup isn&apos;t finished yet.
+            <button type="button" onClick={onSetup} className={cn("inline-flex min-h-10 items-center gap-1 rounded font-medium text-[var(--studio-gold)] underline underline-offset-4", FOCUS)}>Finish setup<ArrowRight className="size-3.5" /></button>
+          </p>
+        )}
       </div>
-    </div>
-  );
-}
 
-function ApprovalCard({ item, canDecide, paused, onDone }: { item: GrowthItem; canDecide: boolean; paused: boolean; onDone: () => Promise<void> }) {
-  const [subject, setSubject] = useState(item.subject);
-  const [text, setText] = useState(item.text);
-  const [editing, setEditing] = useState(false);
-  const [suppress, setSuppress] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const o = item.opportunity;
-  const review = item.state === "unconfirmed";
-  const act = async (decision: "approve" | "reject") => {
-    setBusy(true);
-    const body = decision === "approve" ? { decision, subject, text } : { decision, suppress };
-    const r = await teamFetch<{ state: string; mode: string }>(`/api/ads/growth/actions/${item.id}`, { method: "POST", body: JSON.stringify(body) });
-    if (!r.ok) toast.error(r.error);
-    else if (decision === "reject") toast.success("Skipped. Nothing was sent.");
-    else toast.success(r.data.state === "sent" ? "Sent." : r.data.mode === "dry_run" ? "Approved. Practice mode: nothing was sent." : paused ? "Approved. It sends when you resume." : "Approved.");
-    await onDone(); setBusy(false);
-  };
-  return (
-    <Card>
-      <CardHeader className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Tag state={item.state} mode={item.mode} />
-          {o?.mode === "test" && <span className="rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase">test inquiry</span>}
-          <span className="ml-auto text-xs text-muted-foreground">{o ? `arrived ${when(o.receivedAt)}` : when(item.createdAt)}</span>
+      <MonthSummary view={view} />
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] lg:gap-6">
+        <div className="min-w-0">
+          <GrowthOzzy mood={mood} size={72} className="relative z-10 -mb-[10px] ml-2" />
+          <Lane id="needs" title="Needs your approval" count={n} className="rounded-3xl border border-[var(--studio-gold)]/35 bg-card p-4 text-card-foreground">
+            {n === 0 ? (
+              <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">Nothing waiting. New inquiries show up here when they need you.</p>
+            ) : <div className="space-y-4">{view.needsApproval.map((it) => <ApprovalCard key={it.id} item={it} canDecide={view.canDecide} paused={view.paused} onDone={refresh} />)}</div>}
+          </Lane>
         </div>
-        <CardTitle className="text-base">{o?.name || o?.email || o?.phone || "Inquiry"}{o?.service ? ` · ${o.service}` : ""}</CardTitle>
-        <CardDescription>
-          {review ? "This reply may or may not have gone out. Check your sent mail or with the customer before doing anything else." : item.handoffReason ? `Ozzy handed this to you: ${item.handoffReason}.` : `Waiting because: ${item.reasons.join(", ") || "you review every reply"}.`}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {o && (
-          <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
-            <p className="text-xs text-muted-foreground">{[o.email, o.phone, o.zip && `ZIP ${o.zip}`].filter(Boolean).join(" · ")}</p>
-            {o.message && <p className="mt-1 whitespace-pre-wrap break-words">{o.message}</p>}
-          </div>
-        )}
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Ozzy&apos;s draft {item.fallback ? "(simple holding reply)" : ""}</p>
-          {editing ? (
-            <>
-              <Label htmlFor={`s-${item.id}`}>Subject</Label>
-              <Input id={`s-${item.id}`} value={subject} onChange={(e) => setSubject(e.target.value)} />
-              <Label htmlFor={`t-${item.id}`}>Message</Label>
-              <Textarea id={`t-${item.id}`} rows={8} value={text} onChange={(e) => setText(e.target.value)} />
-            </>
+
+        <Lane id="handled" title="Ozzy handled" count={view.handled.length} className="lg:pt-[62px]">
+          {view.handled.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">Nothing yet. Send a test inquiry from setup to see Ozzy work.</p>
           ) : (
-            <div className="rounded-lg border border-border p-3 text-sm"><p className="font-medium">{subject}</p><p className="mt-2 whitespace-pre-wrap break-words">{text}</p></div>
-          )}
-        </div>
-        {item.recipient && <p className="text-[11px] text-muted-foreground">Ozzy adds one line at the bottom so they can ask not to be emailed again.</p>}
-        {!review && canDecide && (
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <Button className="min-h-11" disabled={busy || !item.recipient} onClick={() => act("approve")}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{editing ? "Send my version" : "Approve & send"}</Button>
-            <Button className="min-h-11" variant="outline" disabled={busy} onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>
-            <Button className="min-h-11" variant="ghost" disabled={busy} onClick={() => act("reject")}><X className="size-4" />Don&apos;t send</Button>
-            <label className="flex min-h-11 items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={suppress} onChange={(e) => setSuppress(e.target.checked)} />Never contact this person</label>
-          </div>
-        )}
-        {!item.recipient && <p className="text-xs text-muted-foreground">No email address: call {o?.phone ?? "them"} yourself.</p>}
-        {!canDecide && <p className="text-xs text-muted-foreground">Only the owner or an admin can approve replies.</p>}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Results({ view, onDone }: { view: GrowthView; onDone: () => Promise<void> }) {
-  const r = view.results;
-  const money = (m: number) => formatMoney(m, "USD");
-  const mark = async (id: string, outcome: "won" | "lost") => {
-    const value = outcome === "won" ? window.prompt("Job value in dollars (optional)") ?? "" : "";
-    const res = await teamFetch(`/api/ads/growth/opportunities/${id}`, { method: "POST", body: JSON.stringify({ outcome, value }) });
-    if (res.ok) toast.success("Saved as owner-entered."); else toast.error(res.error);
-    await onDone();
-  };
-  const [paying, setPaying] = useState<string | null>(null);
-  const stages = Object.entries(r.pipeline);
-  return (
-    <section aria-labelledby="results">
-      <Card>
-        <CardHeader>
-          <CardTitle id="results" className="text-base">Business results: inquiries</CardTitle>
-          <CardDescription>Last {r.windowDays} days, real inquiries only{r.testInquiries ? ` (${r.testInquiries} test${r.testInquiries === 1 ? "" : "s"} not counted)` : ""}.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm">
-          <dl className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-lg border border-border p-2"><dt className="text-xs text-muted-foreground">Inquiries</dt><dd className="text-xl font-semibold tabular-nums">{r.inquiries}</dd></div>
-            <div className="rounded-lg border border-border p-2"><dt className="text-xs text-muted-foreground">Replied</dt><dd className="text-xl font-semibold tabular-nums">{r.replied}</dd></div>
-            <div className="rounded-lg border border-border p-2"><dt className="text-xs text-muted-foreground">Median reply</dt><dd className="text-xl font-semibold tabular-nums">{r.medianFirstResponseMin === null ? "–" : `${r.medianFirstResponseMin}m`}</dd></div>
-          </dl>
-          <div className="space-y-2">
-            <p><span className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-gold)]">Verified</span> {r.verified.won ? `${r.verified.won} paid job${r.verified.won === 1 ? "" : "s"} · ${money(r.verified.valueMinor)}` : "None yet. Connect your invoicing or job system to verify payments."}</p>
-            <p><span className="font-mono text-[10px] uppercase tracking-wide text-[var(--studio-cyan)]">You entered</span> {r.ownerEntered.won + r.ownerEntered.lost ? `${r.ownerEntered.won} won${r.ownerEntered.valueMinor ? ` · ${money(r.ownerEntered.valueMinor)}` : ""}, ${r.ownerEntered.lost} lost` : "Nothing yet."}{r.ownerBankRecord?.won ? ` (${r.ownerBankRecord.won} with a bank record, not verified)` : ""}</p>
-            <p><span className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">Pipeline</span> {stages.length ? stages.map(([s, n]) => `${n} ${s.replace("_", " ")}`).join(" · ") : "No open inquiries."}</p>
-          </div>
-          {view.canDecide && r.openOpportunities.length > 0 && (
-            <ul className="divide-y divide-border rounded-lg border border-border">
-              {r.openOpportunities.slice(0, 6).map((o) => o && (
-                <li key={o.id} className="space-y-2 px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate">{o.name || o.email || o.phone}{o.stage !== "new" ? <span className="ml-2 text-xs text-muted-foreground">{o.stage.replace("_", " ")}</span> : null}</span>
-                    <Button size="sm" variant="outline" className="min-h-10" onClick={() => setPaying(paying === o.id ? null : o.id)}>Paid</Button>
-                    <Button size="sm" variant="ghost" className="min-h-10" onClick={() => mark(o.id, "won")}>Won</Button>
-                    <Button size="sm" variant="ghost" className="min-h-10" onClick={() => mark(o.id, "lost")}>Lost</Button>
+            <ul className="space-y-2">
+              {view.handled.map((it) => (
+                <li key={it.id} className="space-y-1 rounded-2xl border border-border bg-card px-4 py-3 text-card-foreground">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Tag state={it.state} mode={it.mode} />
+                    {it.opportunity?.mode === "test" && <span className="font-mono text-[10px] uppercase leading-tight text-muted-foreground">test inquiry</span>}
+                    <span className="ml-auto text-xs text-muted-foreground">{when(it.sentAt ?? it.createdAt)}</span>
                   </div>
-                  {paying === o.id && <MarkPaidForm opportunityId={o.id} onDone={async () => { setPaying(null); await onDone(); }} />}
+                  <p className="break-words text-sm">{it.subject} <span className="text-muted-foreground">to {it.recipient ?? "(no email)"}</span></p>
+                  {it.reasons.length > 0 && <p className="text-xs text-muted-foreground">Why: {it.reasons.join(", ")}</p>}
                 </li>
               ))}
             </ul>
           )}
-        </CardContent>
-      </Card>
-    </section>
+        </Lane>
+
+        <Lane id="results" title="Business results" className="lg:pt-[62px]">
+          <Results view={view} onDone={refresh} />
+        </Lane>
+      </div>
+
+      <section aria-labelledby="channels" className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="channels" className="font-display text-2xl">Where Ozzy is listening</h2>
+          <p className="text-xs text-muted-foreground">Inquiries from every channel land in one inbox. Payments make results verified.</p>
+        </div>
+        <ConnectGrid view={view} patch={patch} busy={busy} compact />
+        <DigestToggle view={view} patch={patch} busy={busy} />
+      </section>
+
+      {(ob.minutes.toBrief !== null || ob.minutes.toFirstTest !== null) && (
+        <details className="group">
+          <summary className={cn("inline-flex min-h-11 cursor-pointer items-center gap-2 rounded font-display text-xl", FOCUS)}>Your first 30 minutes<ChevronDown aria-hidden className="size-5 text-muted-foreground transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" /></summary>
+          <div className="mt-3 max-w-2xl"><MilestoneLine minutes={ob.minutes} /></div>
+        </details>
+      )}
+
+      <details className="group" id="rules">
+        <summary className={cn("inline-flex min-h-11 cursor-pointer items-center gap-2 rounded font-display text-xl", FOCUS)}>Ozzy&apos;s brief and rules<ChevronDown aria-hidden className="size-5 text-muted-foreground transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" /></summary>
+        <div className="mt-3 max-w-2xl"><Setup view={view} patch={patch} busy={busy} /></div>
+      </details>
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-[var(--studio-ink)]/90 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:hidden">
+        <PauseButton view={view} patch={patch} busy={busy} className="w-full" />
+      </div>
+    </div>
   );
 }
 
@@ -277,7 +203,7 @@ function Setup({ view, patch, busy }: { view: GrowthView; patch: (b: Record<stri
           {view.inboundUrl ? (
             <>
               <p className="text-xs text-muted-foreground">Point your website form, Zapier or email-forward webhook here (POST, JSON or form fields: name, email, phone, zip, service, message). Keep it private.</p>
-              <div className="flex gap-2"><Input readOnly value={view.inboundUrl} className="font-mono text-xs" /><Button variant="outline" className="min-h-10" onClick={() => copy(view.inboundUrl!)} aria-label="Copy inquiry link"><Copy className="size-4" /></Button></div>
+              <div className="flex gap-2"><Input readOnly value={view.inboundUrl} aria-label="Your inquiry link" className="font-mono text-xs" /><Button variant="outline" className="min-h-10" onClick={() => copy(view.inboundUrl!)} aria-label="Copy inquiry link"><Copy className="size-4" /></Button></div>
               <Button variant="ghost" size="sm" className="min-h-10" onClick={() => copy(testCurl)}>Copy a test command</Button>
             </>
           ) : <p className="text-xs text-muted-foreground">The inquiry link isn&apos;t available yet (server secret missing).</p>}
