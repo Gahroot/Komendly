@@ -13,6 +13,8 @@ export interface InboundClass {
   subject: string;
   /** First lines of the human text, for the founder alert. */
   snippet: string;
+  /** kind "auto_reply": why it's automatic (header, subject, ticket system, challenge, autoresponder text). */
+  autoReason?: string | null;
 }
 
 function header(head: string, name: string): string {
@@ -34,21 +36,68 @@ export function replyText(body: string): string {
   return lines.join("\n").trim();
 }
 
-function textPart(raw: string, head: string): string {
+function decodePart(ph: string, content: string): string {
+  if (/content-transfer-encoding:\s*base64/i.test(ph)) {
+    try {
+      return Buffer.from(content.replace(/\s+/g, ""), "base64").toString("utf8");
+    } catch {
+      return content;
+    }
+  }
+  return /quoted-printable/i.test(ph) ? content.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))) : content;
+}
+
+function htmlText(html: string): string {
+  return html.replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<br\s*\/?>|<\/(p|div|tr|li)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"');
+}
+
+/**
+ * The readable text of a message: text/plain first, else text/html stripped; walks nested multiparts and decodes base64 /
+ * quoted-printable (Outlook and helpdesk replies are often base64 HTML only, which used to land as raw MIME in snippets).
+ */
+function textPart(raw: string, head: string, depth = 0): string {
   const ctype = header(head, "Content-Type");
-  const body = raw.slice(head.length);
-  const boundary = ctype.match(/boundary="?([^";]+)"?/i)?.[1];
-  if (!boundary) return body;
+  const body = raw.slice(head.length).replace(/^\r?\n/, "");
+  const boundary = ctype.match(/boundary="?([^";\s]+)"?/i)?.[1];
+  if (!boundary || depth > 3) {
+    const decoded = decodePart(head, body);
+    return /text\/html/i.test(ctype) ? htmlText(decoded) : decoded;
+  }
+  let html: string | null = null;
   for (const part of body.split(`--${boundary}`)) {
     const sep = part.search(/\r?\n\r?\n/);
     if (sep === -1) continue;
-    const ph = part.slice(0, sep);
-    if (/content-type:\s*text\/plain/i.test(ph)) {
-      const content = part.slice(sep).trim();
-      return /quoted-printable/i.test(ph) ? content.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))) : content;
+    const ph = part.slice(0, sep).replace(/^\r?\n/, "");
+    if (/content-type:\s*multipart\//i.test(ph)) {
+      const inner = textPart(part.replace(/^\r?\n/, ""), ph, depth + 1);
+      if (inner.trim()) return inner;
+      continue;
     }
+    const content = part.slice(sep).trim();
+    if (/content-type:\s*text\/plain/i.test(ph)) return decodePart(ph, content);
+    if (html === null && /content-type:\s*text\/html/i.test(ph)) html = htmlText(decodePart(ph, content));
   }
-  return body;
+  return html ?? body;
+}
+
+// Automated mail that is not a person answering: helpdesk/ticket acknowledgements, challenge-response ("verify you are
+// a human") filters and autoresponders without the standard headers. Counted apart from real replies (Dec 2026 audit:
+// most Kly "replies" were these).
+const AUTO_SENDER_RE = /^(no-?reply|do-?not-?reply|noreply|mailer|autoreply|auto-?responder|notifications?)([+._-].*)?@|[+._-]no-?reply@|@([a-z0-9-]+\.)*(gorgias|zendesk|freshdesk|helpscout|zohodesk|kayako|intercom-mail|desk-mail|hubspot-inbox|reamaze|gladly|kustomer)\.(com|io|net)$/i;
+const AUTO_SUBJECT_RE = /^(autoresponder|auto[- ]?response|thank you for (contacting|reaching out|your (email|message|inquiry))|thanks for (contacting|reaching out|your (email|message))|we('ve| have)? received your (email|message|request|inquiry)|your (inquiry|request|email|message) (has been|was) received|your email requires verification|verify your email (address )?to deliver|\[?(ticket|case|request) ?#)|\bverify#|\(info request\)\s*$|\bticket #?\d+|\bcase #?\d+/i;
+const AUTO_BODY_RE = /\b(verify that you are a (real )?(live )?human|requires that you verify|this is an automated (response|reply|message)|this (email|message) (is|was) (sent )?automatically|auto(matic|mated)?[- ]?generated (response|reply|message)|do not reply to this (email|message)|we('ve| have) received your (message|email|request|inquiry) and (will|one of)|your (message|email|request) (has been|is) (received|important to us)|we (will|'ll) (get back to|respond to|reply to) you (as soon as|within|shortly)|(reply|respond) to all (messages|emails|inquiries) within|tickets? in (the )?order|a (member of our|colleague) .{0,30}(will|is) (be )?(in touch|looking into it|get back)|for (the )?fastest (reply|response),? (please )?(text|call)|our (support|customer service) team (is available|will)|not hipaa compliant)\b/i;
+
+/** Why a message is automated (not a person answering), or null. Pure; also used to backfill stored replies. */
+export function automatedReason(m: { from: string | null; subject: string; text: string; headers?: string }): string | null {
+  const h = m.headers ?? "";
+  if (/^Auto-Submitted:\s*auto-(replied|generated)/im.test(h) || /^X-Autoreply:/im.test(h) || /^X-Autorespond:/im.test(h)) return "auto-submitted header";
+  if (/^Precedence:\s*(auto_reply|bulk|junk)/im.test(h)) return "precedence header";
+  if (/^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office)/i.test(m.subject.trim())) return "out-of-office subject";
+  if (m.from && AUTO_SENDER_RE.test(m.from.trim())) return "system or helpdesk sender";
+  const subject = m.subject.replace(/^\s*((re|fw|fwd|aw)\s*:\s*)+/i, "").trim();
+  if (AUTO_SUBJECT_RE.test(subject)) return "autoresponder subject";
+  if (AUTO_BODY_RE.test(m.text.slice(0, 3000))) return "autoresponder text";
+  return null;
 }
 
 export function classifyInbound(raw: string): InboundClass {
@@ -71,9 +120,12 @@ export function classifyInbound(raw: string): InboundClass {
     if (/^Action:\s*delayed/im.test(raw) && !/^Action:\s*failed/im.test(raw)) return { ...base, kind: "other" };
     return { ...base, kind: "bounce" };
   }
-  if (/^Auto-Submitted:\s*auto-(replied|generated)/im.test(head) || /^X-Autoreply:/im.test(head) || /^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office)/i.test(subject)) return { ...base, kind: "auto_reply" };
+  if (/^Auto-Submitted:\s*auto-(replied|generated)/im.test(head) || /^X-Autoreply:/im.test(head) || /^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office)/i.test(subject)) return { ...base, kind: "auto_reply", autoReason: "out-of-office header or subject" };
   const human = replyText(text);
+  // Content-based detection comes after: a person typing "stop" wins over any autoresponder pattern (the opt-out must always be honoured).
   if (STOP_RE.test(human) || STOP_RE.test(subject) || (human.length < 400 && STOP_ANY_RE.test(human))) return { ...base, kind: "unsubscribe" };
+  const autoReason = automatedReason({ from: fromAddress, subject, text: human, headers: head });
+  if (autoReason) return { ...base, kind: "auto_reply", autoReason };
   if (refs.length > 0 || /^re:/i.test(subject)) return { ...base, kind: "reply" };
   return { ...base, kind: "other" };
 }

@@ -4,6 +4,7 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 import { confidenceOf, rankByEvidence, severityOf, type RankConfidence } from "../revenue/rank";
+import { claimsOf, outcomeProps, tallyOutcomes } from "./outcomes";
 import { planAction, type ApprovedRule, type DispatchSnapshot, type FollowUpAction, type Opportunity, type WorkflowKind } from "./policy";
 
 export const LIVE = {
@@ -72,7 +73,7 @@ export function productHandleFrom(url: string): string | null {
 // ---------- Provider records (normalized; contact details never leave the send path) ----------
 export const money = z.object({ amountMinor: z.number().int().nonnegative(), currency: z.string().regex(/^[A-Z]{3}$/) });
 export interface CheckoutRecord { id: string; createdAt: number; completedAt: number | null; customerGid: string | null; handles: string[]; total: z.infer<typeof money> | null; recoverUrl: string | null }
-export interface OrderRecord { id: string; name: string; createdAt: number; test: boolean; financial: string; cancelled: boolean; customerGid: string | null; handles: string[]; total: z.infer<typeof money>; refundedMinor: number; komendlyAdId: string | null }
+export interface OrderRecord { id: string; name: string; createdAt: number; test: boolean; financial: string; cancelled: boolean; customerGid: string | null; handles: string[]; total: z.infer<typeof money>; refundedMinor: number; komendlyAdId: string | null; followUpActionId?: string | null }
 
 export const sourceProps = z.object({
   source: z.literal("shopify"), type: z.enum(["checkout_abandoned", "order_paid", "order_refunded"]),
@@ -95,12 +96,8 @@ export const actionProps = z.object({
 });
 export type ActionProps = z.infer<typeof actionProps>;
 
-export const outcomeProps = z.object({
-  orderId: z.string(), orderName: z.string(), status: z.enum(["verified_paid", "refunded"]), matched: z.boolean(), via: z.enum(["ozzy_follow_up", "komendly_ad"]).default("ozzy_follow_up"), adId: z.string().nullable().default(null),
-  actionId: z.string().nullable(), matchEvidence: z.string().nullable(), amountMinor: z.number().int(), refundedMinor: z.number().int(),
-  currency: z.string(), at: z.number(), test: z.boolean(),
-});
-export type OutcomeProps = z.infer<typeof outcomeProps>;
+// Outcome rows and what they may claim are defined once in ./outcomes (re-exported for existing importers).
+export { outcomeProps, type OutcomeProps } from "./outcomes";
 
 const ruleFor = (ws: string, r: LiveRule): ApprovedRule => ({ workspaceId: ws, offerId: r.url, kind: r.kind, version: r.version, approvedAt: r.approvedAt, delayMs: r.delayHours * 3_600_000 });
 const offerMatches = (r: LiveRule, handles: string[]) => !r.productHandle || handles.includes(r.productHandle);
@@ -132,12 +129,13 @@ export function planFromRecords(ws: string, state: WorkflowState, checkouts: Che
   return out;
 }
 
-export function sourceEvents(ws: string, checkouts: CheckoutRecord[], orders: OrderRecord[]): { id: string; props: SourceProps }[] {
+/** `internal` = the store itself is test/internal (Komendly's pilot store): every record is labelled test. */
+export function sourceEvents(ws: string, checkouts: CheckoutRecord[], orders: OrderRecord[], internal = false): { id: string; props: SourceProps }[] {
   const rows: { id: string; props: SourceProps }[] = [];
-  for (const c of checkouts) if (!c.completedAt) rows.push({ id: sourceEventId(ws, "checkout_abandoned", c.id), props: { source: "shopify", type: "checkout_abandoned", recordId: c.id, occurredAt: c.createdAt, test: false, customerRef: c.customerGid ? customerRef(ws, c.customerGid) : null, handles: c.handles.slice(0, 20), amountMinor: c.total?.amountMinor ?? null, currency: c.total?.currency ?? null, label: null, komendlyAdId: null } });
+  for (const c of checkouts) if (!c.completedAt) rows.push({ id: sourceEventId(ws, "checkout_abandoned", c.id), props: { source: "shopify", type: "checkout_abandoned", recordId: c.id, occurredAt: c.createdAt, test: internal, customerRef: c.customerGid ? customerRef(ws, c.customerGid) : null, handles: c.handles.slice(0, 20), amountMinor: c.total?.amountMinor ?? null, currency: c.total?.currency ?? null, label: null, komendlyAdId: null } });
   for (const o of orders) {
-    if (o.financial === "PAID" || o.financial === "PARTIALLY_REFUNDED" || o.financial === "REFUNDED") rows.push({ id: sourceEventId(ws, "order_paid", o.id), props: { source: "shopify", type: "order_paid", recordId: o.id, occurredAt: o.createdAt, test: o.test, customerRef: o.customerGid ? customerRef(ws, o.customerGid) : null, handles: o.handles.slice(0, 20), amountMinor: o.total.amountMinor, currency: o.total.currency, label: o.name, komendlyAdId: o.komendlyAdId } });
-    if (o.refundedMinor > 0) rows.push({ id: sourceEventId(ws, `order_refunded:${o.refundedMinor}`, o.id), props: { source: "shopify", type: "order_refunded", recordId: o.id, occurredAt: o.createdAt, test: o.test, customerRef: o.customerGid ? customerRef(ws, o.customerGid) : null, handles: o.handles.slice(0, 20), amountMinor: o.refundedMinor, currency: o.total.currency, label: o.name, komendlyAdId: o.komendlyAdId } });
+    if (o.financial === "PAID" || o.financial === "PARTIALLY_REFUNDED" || o.financial === "REFUNDED") rows.push({ id: sourceEventId(ws, "order_paid", o.id), props: { source: "shopify", type: "order_paid", recordId: o.id, occurredAt: o.createdAt, test: o.test || internal, customerRef: o.customerGid ? customerRef(ws, o.customerGid) : null, handles: o.handles.slice(0, 20), amountMinor: o.total.amountMinor, currency: o.total.currency, label: o.name, komendlyAdId: o.komendlyAdId } });
+    if (o.refundedMinor > 0) rows.push({ id: sourceEventId(ws, `order_refunded:${o.refundedMinor}`, o.id), props: { source: "shopify", type: "order_refunded", recordId: o.id, occurredAt: o.createdAt, test: o.test || internal, customerRef: o.customerGid ? customerRef(ws, o.customerGid) : null, handles: o.handles.slice(0, 20), amountMinor: o.refundedMinor, currency: o.total.currency, label: o.name, komendlyAdId: o.komendlyAdId } });
   }
   return rows;
 }
@@ -216,7 +214,7 @@ export function summarize(rows: HistoryRow[], now: number) {
   const since = weekStart(now);
   const week = rows.filter((r) => r.createdAt >= since);
   const acts = week.filter((r) => r.name === LIVE.ACTION).map((r) => actionProps.safeParse(r.props)).flatMap((p) => (p.success && !p.data.test ? [p.data] : []));
-  const outs = week.filter((r) => r.name === LIVE.OUTCOME).map((r) => outcomeProps.safeParse(r.props)).flatMap((p) => (p.success && !p.data.test ? [p.data] : []));
+  const outs = tallyOutcomes(week.filter((r) => r.name === LIVE.OUTCOME).map((r) => outcomeProps.safeParse(r.props)).flatMap((p) => (p.success ? [p.data] : [])));
   const src = week.filter((r) => r.name === LIVE.SOURCE).map((r) => sourceProps.safeParse(r.props)).flatMap((p) => (p.success && !p.data.test ? [p.data] : []));
   return {
     since,
@@ -225,13 +223,19 @@ export function summarize(rows: HistoryRow[], now: number) {
     stopped: acts.filter((a) => a.status === "stopped").length,
     needsReview: acts.filter((a) => a.status === "needs_review" || a.status === "handoff").length,
     queued: acts.filter((a) => a.status === "queued").length,
-    verifiedOrders: outs.filter((o) => o.status === "verified_paid").length,
-    matchedOrders: outs.filter((o) => o.matched).length,
-    adOrders: outs.filter((o) => o.via === "komendly_ad").length,
-    adRevenueMinor: outs.filter((o) => o.via === "komendly_ad").reduce((s, o) => s + o.amountMinor - o.refundedMinor, 0),
-    matchedRevenueMinor: outs.filter((o) => o.matched && o.via === "ozzy_follow_up").reduce((s, o) => s + o.amountMinor - o.refundedMinor, 0),
-    refundedMinor: outs.reduce((s, o) => s + o.refundedMinor, 0),
-    currency: outs[0]?.currency ?? null,
+    // Claims follow ./outcomes: results need source evidence; same-customer timing is an association only.
+    verifiedOrders: outs.linkedOrders,
+    matchedOrders: outs.linkedOrders,
+    linkedRevenueMinor: outs.linkedNetMinor,
+    adOrders: outs.acquisitionOrders,
+    adRevenueMinor: outs.acquisitionNetMinor,
+    assistOrders: outs.assistOrders,
+    /** Orders that came back through Ozzy's tagged email link (assist evidence). */
+    matchedRevenueMinor: outs.assistNetMinor,
+    associatedOrders: outs.associatedOrders,
+    associatedRevenueMinor: outs.associatedNetMinor,
+    refundedMinor: outs.refundedMinor,
+    currency: outs.currency,
     replies: null as number | null, // replies go to the owner's own inbox; Komendly does not see them
   };
 }
@@ -275,7 +279,7 @@ export function nextCreative(rows: HistoryRow[], now: number, storeUrl: string):
   const outs = rows.filter((r) => r.name === LIVE.OUTCOME && r.createdAt >= since).map((r) => outcomeProps.safeParse(r.props)).flatMap((p) => (p.success && !p.data.test ? [p.data] : []));
   const money = (minor: number, cur: string) => new Intl.NumberFormat("en", { style: "currency", currency: cur }).format(minor / 100);
   const byAd = new Map<string, { n: number; minor: number; cur: string }>();
-  for (const o of outs) if (o.via === "komendly_ad" && o.adId) { const v = byAd.get(o.adId) ?? { n: 0, minor: 0, cur: o.currency }; v.n++; v.minor += o.amountMinor - o.refundedMinor; byAd.set(o.adId, v); }
+  for (const o of outs) { const adId = claimsOf(o).adId; if (!adId) continue; const v = byAd.get(adId) ?? { n: 0, minor: 0, cur: o.currency }; v.n++; v.minor += o.amountMinor - o.refundedMinor; byAd.set(adId, v); }
   const best = [...byAd.entries()].sort((a, b) => b[1].minor - a[1].minor)[0];
   if (best) return { kind: "winning_ad", handle: null, adId: best[0], reason: `Your Komendly ad brought ${best[1].n} Shopify-confirmed order${best[1].n === 1 ? "" : "s"} (${money(best[1].minor, best[1].cur)}) this week. Make a fresh version before it wears out.`, prompt: `Make a fresh variation of my best-selling Komendly ad (${best[0]}): same offer, new hook and visuals. Store: ${storeUrl}` };
   const count = (type: SourceProps["type"]) => { const m = new Map<string, number>(); for (const s of src) if (s.type === type) for (const h of s.handles) m.set(h, (m.get(h) ?? 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1])[0]; };

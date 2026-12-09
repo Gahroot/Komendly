@@ -3,6 +3,7 @@
 import { useActionState, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ChevronDown, CirclePause, Play, Radio, ShieldCheck, Sparkles, TriangleAlert } from "lucide-react";
+import { claimsOf } from "@/lib/follow-up/outcomes";
 import { actionProps, outcomeProps, sourceProps, type HistoryRow, type NextCreative, type StoreConstraint, type WorkflowState } from "@/lib/follow-up/live";
 import { updateLive } from "./actions";
 
@@ -23,7 +24,7 @@ const REASONS: Record<string, string> = {
 };
 const reasonText = (r: string | null) => (r && (REASONS[r] ?? r)) || "";
 
-type Summary = { opportunities: number; delivered: number; stopped: number; needsReview: number; queued: number; verifiedOrders: number; adOrders: number; adRevenueMinor: number; matchedRevenueMinor: number; currency: string | null };
+type Summary = { opportunities: number; delivered: number; stopped: number; needsReview: number; queued: number; verifiedOrders: number; adOrders: number; adRevenueMinor: number; matchedRevenueMinor: number; associatedOrders: number; associatedRevenueMinor: number; currency: string | null };
 
 function Row({ title, meta, detail, children }: { title: string; meta: string; detail: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -41,7 +42,7 @@ function Row({ title, meta, detail, children }: { title: string; meta: string; d
 export function LivePanel({ state, summary, history, next, focus = null, shop, canActivate, ruleChanged = false }: { state: WorkflowState | null; summary: Summary; history: HistoryRow[]; next: NextCreative | null; focus?: StoreConstraint | null; shop: string | null; canActivate: boolean; ruleChanged?: boolean }) {
   const [result, act, busy] = useActionState(updateLive, null);
   const acts = history.flatMap((r) => { const p = r.name === "follow_up_action" ? actionProps.safeParse(r.props) : null; return p?.success ? [{ id: r.id, ...p.data }] : []; });
-  const outs = history.flatMap((r) => { const p = r.name === "follow_up_outcome" ? outcomeProps.safeParse(r.props) : null; return p?.success && !p.data.test ? [{ id: r.id, ...p.data }] : []; });
+  const outs = history.flatMap((r) => { const p = r.name === "follow_up_outcome" ? outcomeProps.safeParse(r.props) : null; const c = p?.success ? claimsOf(p.data) : null; return p?.success && c && (c.linked || c.association) ? [{ id: r.id, ...p.data, claims: c }] : []; });
   const srcCount = history.filter((r) => r.name === "follow_up_source_event" && sourceProps.safeParse(r.props).success).length;
   const attention = acts.filter((a) => a.status === "needs_review" || a.status === "handoff");
   const handled = acts.filter((a) => a.status !== "needs_review" && a.status !== "handoff").slice(0, 12);
@@ -79,12 +80,13 @@ export function LivePanel({ state, summary, history, next, focus = null, shop, c
         {result && <p role="status" className={`mt-2 text-sm ${result.ok ? "text-[#176542]" : "text-[#8a2c1d]"}`}>{result.message}</p>}
         <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[["Sales from your Komendly ads", summary.adOrders ? `${money(summary.adRevenueMinor, summary.currency)} · ${summary.adOrders}` : "None yet"],
-            ["Orders after Ozzy's follow-up", summary.matchedRevenueMinor ? money(summary.matchedRevenueMinor, summary.currency) : "None yet"],
+            ["Sales through Ozzy's email link", summary.matchedRevenueMinor ? money(summary.matchedRevenueMinor, summary.currency) : "None yet"],
             ["Buyer activity seen", String(summary.opportunities)],
             ["Follow-ups sent / stopped", `${summary.delivered} / ${summary.stopped}`]].map(([k, v]) => (
             <div key={k} className="rounded-xl bg-[#f7f4fc] p-3"><dt className={`text-xs ${muted}`}>{k}</dt><dd className="mt-1 text-lg font-bold text-[#211631]">{v}</dd></div>))}
         </dl>
-        <p className={`mt-3 flex items-start gap-2 text-xs ${muted}`}><ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden /> Sales count only when Shopify confirms the order and links it to a Komendly ad or to a buyer Ozzy emailed. Replies go straight to your inbox. Test orders never count.</p>
+        {summary.associatedOrders > 0 && <p className={`mt-3 text-xs ${muted}`}>{summary.associatedOrders} buyer{summary.associatedOrders === 1 ? "" : "s"} Ozzy emailed ordered within 14 days ({money(summary.associatedRevenueMinor, summary.currency)}). That&apos;s timing only, so it isn&apos;t counted as Ozzy&apos;s result.</p>}
+        <p className={`mt-3 flex items-start gap-2 text-xs ${muted}`}><ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden /> Sales count only when Shopify confirms the order and records the buyer&apos;s visit through a Komendly ad or Ozzy&apos;s email link. Each order counts once. Replies go straight to your inbox. Test orders and test-mode sends never count.</p>
       </div>
 
       {focus && <div className={`${surface} p-4 sm:p-5`}>
@@ -116,7 +118,7 @@ export function LivePanel({ state, summary, history, next, focus = null, shop, c
 
       <div className={`${surface} p-4 sm:p-5`}>
         <h3 className="text-sm font-bold text-[#211631]">Outcomes</h3>
-        {outs.length ? <ul className="mt-1">{outs.map((o) => <Row key={o.id} title={`${o.orderName} · ${money(o.amountMinor - o.refundedMinor, o.currency)}${o.refundedMinor ? " after refund" : ""}`} meta={`${o.via === "komendly_ad" ? "From a Komendly ad" : "After Ozzy's follow-up"} · verified by Shopify`} detail={o.matchEvidence ?? ""} />)}</ul>
+        {outs.length ? <ul className="mt-1">{outs.map((o) => <Row key={o.id} title={`${o.orderName} · ${money(o.amountMinor - o.refundedMinor, o.currency)}${o.refundedMinor ? " after refund" : ""}`} meta={o.claims.linked ? `${[o.claims.acquisition ? "From a Komendly ad" : null, o.claims.assist ? (o.claims.acquisition ? "then back through Ozzy's email" : "Came back through Ozzy's email") : null].filter(Boolean).join(", ")} · verified by Shopify` : "Ordered after Ozzy's email · timing only, not counted"} detail={o.matchEvidence ?? ""} />)}</ul>
           : <p className={`mt-1 text-sm ${muted}`}>No confirmed sales yet. Unknown stays unknown: Ozzy never guesses.</p>}
       </div>
     </section>

@@ -112,7 +112,7 @@ describe("RF-033 replies reach the web inbox", () => {
     expect(await applyInbound(d(f), mailbox, "A", reply, "<m1@x.com>")).toBe("reply: no matching lead");
     expect(f.of("adsEvent", "create")).toEqual([{ data: { name: "email_replied", workspaceId: null, props: { source: "kly", emailId: "kly:<m1@x.com>", from: "stranger@x.com", subject: "Re: your ad", snippet: "who is this?", text: "who is this?", mailbox: "a@one.com", leadId: null, kind: "reply", receivedAt: NOW.toISOString() } } }]);
   });
-  it("records a matched reply with its leadId; skips a message already recorded; never records bounces or auto-replies", async () => {
+  it("records a matched reply with its leadId; skips a message already recorded; never records bounces; auto-replies only flagged auto", async () => {
     const lead = { id: "L1", email: "stranger@x.com", domain: "x.com", workspaceId: null, businessName: "X", website: "x.com", status: "sent", repliedAt: null, claimToken: "c", unsubToken: "u" };
     const f = fakeDb({ outboundLead: { findFirst: () => lead }, outboundSend: none, adsEvent: none });
     await applyInbound(d(f), mailbox, "A", reply, "<m2@x.com>");
@@ -122,8 +122,13 @@ describe("RF-033 replies reach the web inbox", () => {
     expect(dup.of("adsEvent", "create")).toHaveLength(0);
     const other = fakeDb({ outboundLead: { findFirst: () => lead }, outboundSend: none, adsEvent: none });
     await applyInbound(d(other), mailbox, "A", { ...reply, kind: "bounce", failedRecipient: "stranger@x.com" }, "<b@x>");
-    await applyInbound(d(other), mailbox, "A", { ...reply, kind: "auto_reply" }, "<o@x>");
     expect(other.of("adsEvent", "create")).toHaveLength(0);
+    expect(await applyInbound(d(other), mailbox, "A", { ...reply, kind: "auto_reply", autoReason: "autoresponder text" }, "<o@x>")).toBe("auto_reply");
+    const autoRows = other.of("adsEvent", "create") as Array<{ data: { props: { auto?: boolean; autoReason?: string } } }>;
+    expect(autoRows).toHaveLength(1);
+    expect(autoRows[0]?.data.props).toMatchObject({ auto: true, autoReason: "autoresponder text", leadId: "L1" });
+    // An automated message never touches the lead (no repliedAt -> not in KlyDaily.replies).
+    expect(JSON.stringify(other.of("outboundLead", "update"))).not.toContain("repliedAt");
   });
 });
 

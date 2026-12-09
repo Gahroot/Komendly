@@ -1,0 +1,155 @@
+// Owner growth service: shared shapes. Pure TS + zod (no Next/Prisma/Node imports) so engine/kly can reuse it.
+// Design: docs/product/owner-growth-service.md
+import { z } from "zod";
+
+export const INQUIRY_WORKFLOW = "inquiry_first_response" as const;
+/** AdsFeatureFlag that lets inquiry replies really send. Missing/off = dry run. Listed in EMERGENCY_FLAGS. */
+export const INQUIRY_REPLY_FLAG = "sys_inquiry_reply";
+
+export const OPPORTUNITY_SOURCES = ["web_form", "webhook", "email_forward", "meta_lead", "jobber", "shopify"] as const;
+export const OPPORTUNITY_STAGES = ["new", "responded", "handed_off", "qualified", "booked", "won", "lost", "closed"] as const;
+export const CONSENT_STATES = ["inquiry", "opted_in", "unknown", "opted_out"] as const;
+export const ATTEMPT_STATES = ["drafted", "needs_approval", "approved", "sent", "confirmed", "failed", "unconfirmed", "rejected", "denied"] as const;
+export type AttemptState = (typeof ATTEMPT_STATES)[number];
+export type Consent = (typeof CONSENT_STATES)[number];
+export type Stage = (typeof OPPORTUNITY_STAGES)[number];
+
+/** Attempt states that may already have reached the recipient: a second send for the same key is a duplicate. */
+export const REACHED_STATES: readonly AttemptState[] = ["sent", "confirmed", "unconfirmed"];
+/** Attempts still waiting on something (the owner, or dispatch): Pause holds these. */
+export const OPEN_STATES: readonly AttemptState[] = ["drafted", "needs_approval", "approved"];
+
+/** MarketingAction kinds written by this service (role "leads"), the owner feed. */
+export const GROWTH_ACTION_KINDS = {
+  received: "inquiry_received",
+  replied: "inquiry_replied",
+  dryRun: "inquiry_reply_dry_run",
+  needsApproval: "reply_needs_approval",
+  handoff: "inquiry_handoff",
+  rejected: "reply_rejected",
+  denied: "reply_denied",
+  paused: "growth_paused",
+  resumed: "growth_resumed",
+  policySet: "growth_policy_set",
+  outcome: "outcome_recorded",
+} as const;
+
+/** What counts as success for this business (owner picks one). */
+export const SUCCESS_DEFINITIONS = ["booked_estimate", "booked_consult", "accepted_quote", "paid_job", "qualified_inquiry"] as const;
+export const SUCCESS_LABELS: Record<(typeof SUCCESS_DEFINITIONS)[number], string> = {
+  booked_estimate: "A booked estimate or site visit", booked_consult: "A booked consultation", accepted_quote: "An accepted quote",
+  paid_job: "A paid job or invoice", qualified_inquiry: "A qualified inquiry I can call back",
+};
+
+// ---------- business brief (owner-confirmed; grounds every draft) ----------
+export const briefSchema = z.object({
+  businessName: z.string().trim().max(120).optional(),
+  services: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
+  serviceZips: z.array(z.string().regex(/^\d{5}$/)).max(200).default([]),
+  hours: z.string().trim().max(300).optional(),
+  responsePromise: z.string().trim().max(300).optional(), // e.g. "We call back within one business day"
+  bookingUrl: z.string().url().max(500).optional(),
+  handoffTopics: z.array(z.string().trim().min(1).max(80)).max(30).default([]), // e.g. "emergency", "pricing exception"
+  facts: z.array(z.string().trim().min(1).max(300)).max(30).default([]), // allowed claims
+  signature: z.string().trim().max(200).optional(),
+  // Onboarding confirmations (URL -> brief). Facts in `facts` are owner-confirmed; `sources` keeps where each came from.
+  offer: z.string().trim().max(200).optional(), // the ONE offer/service Ozzy leads with
+  buyer: z.string().trim().max(300).optional(),
+  successDefinition: z.enum(SUCCESS_DEFINITIONS).optional(),
+  serviceArea: z.string().trim().max(300).optional(), // plain words ("Austin metro"); ZIPs above are what the rules check
+  capacityPerWeek: z.number().int().min(0).max(10_000).optional(), // new jobs/consults the owner can take a week
+  sources: z.array(z.object({ text: z.string().max(300), url: z.string().max(500) })).max(60).default([]),
+});
+export type Brief = z.infer<typeof briefSchema>;
+export function parseBrief(raw: unknown): Brief {
+  const r = briefSchema.safeParse(raw ?? {});
+  return r.success ? r.data : briefSchema.parse({});
+}
+
+// ---------- policy rules ----------
+export const recipientsRuleSchema = z.object({
+  zips: z.array(z.string().regex(/^\d{5}$/)).max(200).default([]), // empty = any ZIP (or no ZIP given)
+  requireEmail: z.boolean().default(true),
+  consent: z.array(z.enum(CONSENT_STATES)).default(["inquiry", "opted_in"]),
+});
+export const messageRulesSchema = z.object({
+  maxChars: z.number().int().min(100).max(4000).default(1200),
+  allowPrices: z.boolean().default(false),
+  allowLinks: z.boolean().default(false), // the brief's booking URL is always allowed
+  forbidPhrases: z.array(z.string().trim().min(2).max(80)).max(50).default([]),
+});
+export const quietHoursSchema = z.object({
+  start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  timezone: z.string().min(1).max(64),
+});
+export const stopTriggersSchema = z.object({
+  maxSendsPerDay: z.number().int().min(1).max(500).default(25),
+  maxRecentFailures: z.number().int().min(1).max(20).default(3),
+});
+export type RecipientsRule = z.infer<typeof recipientsRuleSchema>;
+export type MessageRules = z.infer<typeof messageRulesSchema>;
+export type QuietHours = z.infer<typeof quietHoursSchema>;
+export type StopTriggers = z.infer<typeof stopTriggersSchema>;
+
+/** Owner's standing-policy form for the inquiry workflow. */
+export const standingPolicyInputSchema = z.object({
+  autoSend: z.boolean(), // false = every reply waits for approval (observe + draft)
+  zips: z.array(z.string().regex(/^\d{5}$/)).max(200).default([]),
+  quietHours: quietHoursSchema.nullable().default(null),
+  maxSendsPerDay: z.number().int().min(1).max(500).default(25),
+  allowPrices: z.boolean().default(false),
+  forbidPhrases: z.array(z.string().trim().min(2).max(80)).max(50).default([]),
+  expiresInDays: z.number().int().min(1).max(365).default(90),
+  agreed: z.literal(true),
+});
+export type StandingPolicyInput = z.infer<typeof standingPolicyInputSchema>;
+
+export function standingApprovalText(o: { businessName: string; zips: string[]; maxSendsPerDay: number; expiresOn: string; quietHours: QuietHours | null }): string {
+  const area = o.zips.length ? `from ${o.zips.length} ZIP code${o.zips.length === 1 ? "" : "s"} in my service area` : "from anyone";
+  const quiet = o.quietHours ? ` It will not send between ${o.quietHours.start} and ${o.quietHours.end} (${o.quietHours.timezone}).` : "";
+  return `I allow Ozzy to email a first reply to new website inquiries ${area} for ${o.businessName}, using only facts from my business brief, at most ${o.maxSendsPerDay} a day, until ${o.expiresOn}.${quiet} Anything else (prices, out-of-area, urgent or unclear requests) comes to me first. I can pause this at any time.`;
+}
+
+// ---------- inbound payload (public endpoint) ----------
+const str = (max: number) => z.string().trim().max(max).optional();
+export const inboundSchema = z.object({
+  id: str(200), // the sender's id for this submission (dedupe); else we hash the content
+  name: str(200),
+  email: z.string().trim().max(320).email().optional().or(z.literal("").transform(() => undefined)),
+  phone: str(50),
+  zip: str(20),
+  service: str(200),
+  message: str(5000),
+  occurredAt: z.union([z.string().max(64), z.number()]).optional(),
+  test: z.union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("1"), z.literal("0")]).optional(),
+  consent: z.enum(CONSENT_STATES).optional(),
+  source: z.enum(["web_form", "webhook", "email_forward"]).optional(),
+  fields: z.record(z.string().max(100), z.string().max(2000)).optional(),
+});
+export type InboundPayload = z.infer<typeof inboundSchema>;
+
+export interface NormalizedOpportunity {
+  source: "web_form" | "webhook" | "email_forward";
+  sourceObjectId: string;
+  mode: "live" | "test";
+  consent: Consent;
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  zip: string | null;
+  service: string | null;
+  message: string | null;
+  details: Record<string, string>;
+  occurredAt: number;
+}
+
+// ---------- AI draft ----------
+export const draftSchema = z.object({
+  handoff: z.boolean(),
+  handoffReason: z.string().max(300).default(""),
+  subject: z.string().trim().min(1).max(160),
+  text: z.string().trim().min(1).max(4000),
+  factsUsed: z.array(z.string().max(300)).max(20).default([]),
+});
+export type Draft = z.infer<typeof draftSchema>;

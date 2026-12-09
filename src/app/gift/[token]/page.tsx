@@ -17,6 +17,8 @@ import { BrandMark } from "@/components/brand-mark";
 import { MadeWithCta } from "@/components/growth/made-with-cta";
 import { StudioSky } from "@/components/studio/studio-sky";
 import { OzzyLazy } from "@/components/ozzy/OzzyLazy";
+import { LANDING_ONE_TAP } from "@/lib/kly/landing-experiment";
+import { outboundLanding } from "@/lib/kly/landing-server";
 
 export const revalidate = 60;
 type Props = { params: Promise<{ token: string }> };
@@ -42,6 +44,9 @@ export default async function GiftPage({ params }: Props) {
   const code = (await prisma.adsReferralCode.findUnique({ where: { workspaceId: gift.senderWorkspaceId }, select: { code: true } }))?.code;
   const hasAccount = await recipientHasAccount(gift.recipientDomainHash);
   const outbound = g.source === "outbound";
+  // Kly experiment "landing" (docs/exec/experiments/kly-one-tap-claim.md): one-tap arm = one button, no sign-up form.
+  const landing = outbound && !hasAccount ? await outboundLanding(token).catch(() => null) : null;
+  const oneTap = landing?.variant === LANDING_ONE_TAP;
   const cta = outbound && !hasAccount
     ? startHref(g.url, "auto", false)
     : hasAccount ? `/ads/login?next=${encodeURIComponent("/ads/app")}` : code ? `/r/${code}?gift=${token}` : `/ads/signup?next=${encodeURIComponent(`/ads/start?url=${encodeURIComponent(g.url)}&goal=auto`)}`;
@@ -78,7 +83,15 @@ export default async function GiftPage({ params }: Props) {
         <section className={`mx-auto max-w-xl rounded-3xl border border-[var(--studio-gold)]/30 bg-white/[0.03] p-6 text-center ${outbound && !hasAccount ? "" : "mt-12"}`}>
           <h2 className="font-display text-2xl font-medium sm:text-3xl">{hasAccount ? "Want more like these?" : outbound ? `Want ${FREE_TRIAL_ADS} more? They're free.` : `Get your full free pack: ${REFERRED_TRIAL_STATIC} ads`}</h2>
           <p className="mt-2 text-sm text-muted-foreground">{hasAccount ? "Your business already has a Komendly account. Log in to make more." : outbound ? `Ozzy makes ${FREE_TRIAL_ADS} more free ads from ${g.domain}, with new angles. We already filled in your website. The ads above come with you. No card needed.` : `${g.senderName}'s gift gets you double the usual free pack for ${g.domain}: ${REFERRED_TRIAL_STATIC} static ads plus an animated one.`}</p>
-          <a href={cta} className="spellbar__cta mt-5 inline-flex h-13 w-full items-center justify-center rounded-2xl px-6 text-base font-semibold sm:w-auto">{hasAccount ? "Log in" : outbound ? "Get my free ads" : "Get your full free pack"}</a>
+          {oneTap && landing ? (
+            <form action="/api/outbound/one-tap" method="post" className="mt-5">
+              <input type="hidden" name="token" value={token} />
+              <button type="submit" className="spellbar__cta inline-flex h-13 w-full items-center justify-center rounded-2xl px-6 text-base font-semibold sm:w-auto">Yes, make my {FREE_TRIAL_ADS} free ads</button>
+              <p className="mt-3 text-xs text-muted-foreground">One tap: no form, no password, no card. We set up your free account on {landing.maskedEmail}, the inbox we wrote to. By tapping you agree to our <a className="underline underline-offset-2" href="/terms">Terms</a> and <a className="underline underline-offset-2" href="/privacy">Privacy Policy</a>.</p>
+            </form>
+          ) : (
+            <a href={cta} className="spellbar__cta mt-5 inline-flex h-13 w-full items-center justify-center rounded-2xl px-6 text-base font-semibold sm:w-auto">{hasAccount ? "Log in" : outbound ? "Get my free ads" : "Get your full free pack"}</a>
+          )}
           {!hasAccount && <ul className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">{["No card", "Ready soon", "Yours to keep"].map((t) => <li key={t} className="inline-flex items-center gap-1"><Check className="size-3.5 text-[var(--studio-gold)]" />{t}</li>)}</ul>}
         </section>
         <GiftPassOn token={token} link={passOnLink} />

@@ -54,6 +54,7 @@ import { PREVIEW_JOB } from "../../src/lib/follow-up/preview";
 import { runFollowUpPreview } from "./jobs/follow-up-preview";
 import { LIVE as FOLLOW_UP_LIVE } from "../../src/lib/follow-up/live";
 import { runFollowUpAction, runFollowUpSync, scheduleFollowUpSync, sendWeeklyDigests } from "./jobs/follow-up-live";
+import { engineGrowthDeps, ownerGrowthSweepTick } from "./jobs/owner-growth-sweep";
 
 export const HANDLERS: Record<string, JobHandler> = {
   extract: (c) => extractJob(c),
@@ -224,6 +225,8 @@ export class Runner {
     // Ozzy live follow-up: one Shopify sync per active workflow every 5 min (off unless AdsFeatureFlag sys_follow_up).
     if (!this.d.scopeRunId) every(5 * 60_000, () => scheduleFollowUpSync(this.d.db).then(() => undefined), "follow-up-sync");
     if (!this.d.scopeRunId) every(30 * 60_000, () => sendWeeklyDigests(this.d.db).then(() => undefined), "follow-up-weekly");
+    // Owner growth: finish inquiries a web crash left undrafted/undispatched (same policy gate; real sends need sys_inquiry_reply).
+    if (!this.d.scopeRunId) every(60_000, () => ownerGrowthSweepTick(engineGrowthDeps(this.d.db, this.d.provider)).then(() => undefined), "owner-growth-sweep");
     await recoverStaleJobs(this.d.db, this.d.config.staleLockMs);
     // Jobs of a dead worker (e.g. the container this deploy replaced): retry now, not after the stale window.
     const orphanDeadMs = Math.max(3 * this.d.config.heartbeatMs, 90_000);

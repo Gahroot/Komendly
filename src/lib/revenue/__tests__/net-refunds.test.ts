@@ -57,3 +57,13 @@ describe("customer outcomes step", () => {
     expect(ranked[0]!.key).toBe("traffic");
   });
 });
+
+import { isTestPayment } from "../economics";
+describe("revenue inputs exclude Stripe test mode", () => {
+  it("drops livemode=false and cs_test_ sessions, keeps live and legacy rows", () => {
+    expect(isTestPayment({ livemode: false, amountCents: 900 })).toBe(true);
+    expect(isTestPayment({ checkoutSessionId: "cs_test_1" })).toBe(true);
+    expect(isTestPayment({ checkoutSessionId: "cs_live_1", livemode: true })).toBe(false);
+    expect(isTestPayment({ invoiceId: "in_1", amountCents: 19700 })).toBe(false);
+  });
+});

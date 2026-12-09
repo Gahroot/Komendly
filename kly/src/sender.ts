@@ -11,7 +11,8 @@ import { buildOutboundEmail, buildOutboundHtml, checkOutboundEmail, claimLink, D
 import { autoPauseReason, autoResumeDue, canSendNow, sendDayStart, DEFAULT_DOMAIN_DAILY_CAP, HEALTH_WINDOW, inBusinessHours, mailboxDayLimit, nextStep, parseMailboxes, sendGapMs, WARMUP_PAUSE_PREFIX, type MailboxEnv } from "../../src/lib/ads/outbound/policy";
 import { autoPauseMailbox, loadMailboxes, MAILBOX_FAIL_LIMIT, mapPool, planRotation, syncEnvMailboxes, type RotationCandidate, type StoredMailbox } from "./mailboxes";
 import { ask, type AIProvider } from "./ai";
-import { chooseArm, type Dimension, type Rng } from "./arms";
+import { chooseArm, landingArmId, type Dimension, type Rng } from "./arms";
+import { LANDING_DIMENSION } from "../../src/lib/kly/landing-experiment";
 import { activeNiches, audienceOf } from "./targets";
 import type { Db } from "./db";
 import { errMsg, log } from "./log";
@@ -75,7 +76,7 @@ export function isOnClickLead(lead: Pick<LeadRow, "adId" | "giftToken" | "qualit
   return !lead.adId && Boolean(lead.giftToken) && lead.qualityNotes === ON_CLICK_NOTE;
 }
 
-export async function copyArms(db: Db, lead: Pick<LeadRow, "armIds" | "niche" | "adId" | "giftToken" | "qualityNotes">, rng: Rng, explorationPct: number): Promise<{ armIds: string[]; variant: CopyVariant; format: EmailFormat; used: Record<string, string> }> {
+export async function copyArms(db: Db, lead: Pick<LeadRow, "armIds" | "niche" | "adId" | "giftToken" | "qualityNotes"> & { id?: string }, rng: Rng, explorationPct: number): Promise<{ armIds: string[]; variant: CopyVariant; format: EmailFormat; used: Record<string, string> }> {
   const have = lead.armIds.length ? await db.klyArm.findMany({ where: { id: { in: lead.armIds }, status: { not: "retired" } } }) : [];
   const byDim = new Map(have.map((a) => [a.dimension, a]));
   for (const d of COPY_DIMENSIONS) {
@@ -89,6 +90,12 @@ export async function copyArms(db: Db, lead: Pick<LeadRow, "armIds" | "niche" | 
   };
   const ids = new Set(lead.armIds);
   for (const a of byDim.values()) ids.add(a.id);
+  // Gift-page experiment (fixed 50/50 by lead id, not the bandit): stamped with the copy arms at the first send.
+  if (lead.id) {
+    const landing = await db.klyArm.findMany({ where: { dimension: LANDING_DIMENSION }, select: { id: true, dimension: true, key: true, status: true } });
+    const id = landingArmId(lead.id, lead.armIds, landing);
+    if (id) ids.add(id);
+  }
   const used: Record<string, string> = {};
   for (const [d, a] of byDim) used[d] = a.id;
   return { armIds: [...ids].sort(), variant: { subject: tpl("subject"), body: tpl("body"), followup: tpl("followup") }, format: (byDim.get("format")?.content as { format?: unknown } | undefined)?.format === "plain" ? "plain" : "html", used };

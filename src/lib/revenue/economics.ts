@@ -3,6 +3,7 @@
 // the engine image can copy it. Every metric says how sure we are: measured (observed, n >= 30), estimated (observed on a
 // small sample, or it leans on a stated assumption) or insufficient (n < 5 / no data). Rates carry a Wilson 95% interval.
 import { isInternalEmail } from "../internal-email";
+import { claimsOf, parseOutcomes } from "../follow-up/outcomes";
 import { systemForTouch } from "../growth/systems";
 import { fullyRefundedWorkspaces } from "../exec/refunded-payers";
 
@@ -253,6 +254,11 @@ const touchOf = (p: any): Touch => { const t = p?.firstTouch ?? p?.meta?.firstTo
 const amount = (p: any) => (typeof p?.amountCents === "number" ? p.amountCents : 0);
 const PLAN_CENTS: Record<string, number> = { starter: 4900, ad_department: 19700, autopilot: 29700, growth: 29700 };
 
+/** Stripe test-mode money (livemode=false, or a cs_test_ checkout session) never enters revenue, CAC or optimizer inputs. */
+export function isTestPayment(p: any): boolean {
+  return p?.livemode === false || (typeof p?.checkoutSessionId === "string" && p.checkoutSessionId.startsWith("cs_test_"));
+}
+
 /** Reads everything computeEconomics needs. Internal/test accounts are dropped. Read-only. */
 export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date(), windowDays = 90, env: Record<string, string | undefined> = process.env): Promise<EconomicsInput> {
   const from = new Date(now.getTime() - windowDays * DAY);
@@ -266,7 +272,7 @@ export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date()
     db.adsRefund.findMany({ select: { id: true, workspaceId: true, stripeRefundId: true, amountCents: true } }),
     db.adsWorkspace.findMany({ where: { stripeSubscriptionId: { not: null }, subscriptionStatus: { in: ACTIVE } }, select: { id: true, adsPlan: true, ownerId: true, updatedAt: true } }),
     db.adRun.findMany({ where: { isTrial: true, status: { in: ["completed", "partial"] } }, select: { workspaceId: true } }),
-    // Verified customer results: Shopify orders traced to a Komendly ad (follow_up_outcome via=komendly_ad, not test).
+    // Verified customer results: Shopify orders traced to a Komendly ad (acquisition claim per src/lib/follow-up/outcomes.ts).
     db.adsEvent.findMany({ where: { name: "follow_up_outcome", workspaceId: { not: null }, props: { path: ["via"], equals: "komendly_ad" } }, select: { workspaceId: true, props: true }, take: 5000 }),
   ]);
   const wsIds = [...new Set<string>([...signupRows, ...payRows, ...subs.map((s: any) => ({ workspaceId: s.id }))].map((r: any) => r.workspaceId).filter(Boolean))];
@@ -287,7 +293,7 @@ export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date()
     seen.add(s.workspaceId); realIds.add(s.workspaceId);
     signups.push({ workspaceId: s.workspaceId, touch: touchOf(s.props), at: s.createdAt, activated: trialSet.has(s.workspaceId), upsellShown: shown.has(s.workspaceId), upsellAccepted: accepted.has(s.workspaceId) });
   }
-  const payEv = dedupeRevenueEvents(payRows.filter((p: any) => real(p.workspaceId)));
+  const payEv = dedupeRevenueEvents(payRows.filter((p: any) => real(p.workspaceId) && !isTestPayment(p.props)));
   const payments: PaymentFact[] = payEv.map((p: any) => ({ workspaceId: p.workspaceId, at: p.createdAt, amountCents: amount(p.props), recurring: p.name === "renewed" || p.props?.kind === "plan" }));
   const subscribers: SubscriberFact[] = subs.filter((s: any) => real(s.id)).map((s: any) => {
     const firstSub = payments.filter((p) => p.workspaceId === s.id && p.recurring).sort((a, b) => a.at.getTime() - b.at.getTime())[0];
@@ -305,7 +311,7 @@ export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date()
     churned: churnRows.filter((c: any) => real(c.workspaceId)).length,
     ...netRefunds(refunds, payments),
     refundedWorkspaces: [...fullyRefundedWorkspaces(firstPaymentCents(payments), refunds)],
-    outcomeWorkspaces: [...new Set<string>((outcomeRows ?? []).filter((o: any) => real(o.workspaceId) && o.props?.test !== true && o.props?.status === "verified_paid").map((o: any) => o.workspaceId))],
+    outcomeWorkspaces: [...new Set<string>((outcomeRows ?? []).filter((o: any) => real(o.workspaceId) && parseOutcomes([o.props]).some((p) => p.status === "verified_paid" && claimsOf(p).acquisition)).map((o: any) => o.workspaceId))],
     generationCentsByWorkspace, klyCents: Number(kly?._sum?.costMicros ?? 0) / 10_000,
     metaSpendCents: spendRows.reduce((t: number, r: any) => t + amount(r.props), 0),
     infraMonthlyCents: Number(env.INFRA_MONTHLY_CENTS ?? 0) || 0,

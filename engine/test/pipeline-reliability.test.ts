@@ -185,6 +185,22 @@ describe("brandkit storage errors", () => {
   });
 });
 
+describe("brandkit: logo the run's QC rejected", () => {
+  it("uses the brand-name wordmark (no logo file) for the rejected key only", async () => {
+    const profile = { name: "Acme", colors: [], fonts: [], logoKey: "ws/w1/brand/logo.png", assets: [] };
+    const dir = await mkdtemp(path.join(os.tmpdir(), "bk-"));
+    try {
+      // Fetching would throw a transient error: proves the rejected logo is never even read.
+      const kit = await buildBrandKit({ get: async () => { throw httpErr(503); } } as never, dir, { extraction: { rejectedLogoKey: "ws/w1/brand/logo.png" }, profile }, []);
+      expect(kit.logoPath).toBeNull();
+      expect(kit.brandName).toBe("Acme");
+      await expect(buildBrandKit({ get: async () => { throw httpErr(503); } } as never, dir, { extraction: { rejectedLogoKey: "ws/w1/brand/old.png" }, profile }, [])).rejects.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("paid QC rescue gate", () => {
   const f = (name: string) => ({ name, pass: false });
   it("rescues a paid static that failed only vision/creative checks, once", () => {

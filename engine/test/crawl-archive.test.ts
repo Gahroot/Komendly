@@ -137,6 +137,22 @@ describe("challenge -> archive fallback", () => {
     expect(r.source).toBeUndefined();
     expect(a.calls).toHaveLength(0);
   });
+
+  it("flags a crawl where our own browser crashed on every try (infra), not a site that is down", async () => {
+    const crash = (label: string, msg: string): CrawlAttempt => ({ label, run: async () => { throw new Error(msg); } });
+    const noText: CrawlAttempt = { label: "fetch", run: async () => ({ finalUrl: SITE, pages: [{ url: SITE, title: "", description: "", og: {}, text: "" }], colors: [], fonts: [], logo: null, images: [] }) };
+    const infra = await crawlSite(SITE, DEFAULT_LIMITS, undefined, { resolve, archive: false, attempts: [crash("browser(3)", "page.waitForTimeout: Page crashed"), crash("browser(1)", "browserType.launch: Target page, context or browser has been closed"), noText] }).catch((x: unknown) => x);
+    expect((infra as SiteUnreachableError).infra).toBe(true);
+    const slow = await crawlSite(SITE, DEFAULT_LIMITS, undefined, { resolve, archive: false, attempts: [crash("browser(3)", "page.goto: Timeout 8000ms exceeded."), crash("browser(1)", "Page crashed"), noText] }).catch((x: unknown) => x);
+    expect((slow as SiteUnreachableError).infra).toBe(false);
+  });
+
+  it("a load that ended on Chrome's error page falls through to the next attempt (never a blocked address)", async () => {
+    const chromeError: CrawlAttempt = { label: "browser(3)", run: async () => { throw new Error("page did not load (browser error page for x)"); } };
+    const ok: CrawlAttempt = { label: "fetch", run: async () => ({ finalUrl: SITE, pages: [{ url: SITE, title: "Home", description: "", og: {}, text: "We install landscape and Christmas lighting across Oakland County." }], colors: [], fonts: [], logo: null, images: [] }) };
+    const r = await crawlSite(SITE, DEFAULT_LIMITS, undefined, { resolve, archive: false, attempts: [chromeError, ok] });
+    expect(r.pages[0]?.title).toBe("Home");
+  });
 });
 type CrawledOk = CrawlAttempt & { run: () => Promise<CrawlResult> };
 

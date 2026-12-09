@@ -97,7 +97,7 @@ describe("weekly summary", () => {
   it("separates delivery, verified orders, ad revenue, and excludes test data", () => {
     const now = T0 + 3 * 864e5;
     const row = (name: string, props: unknown) => ({ id: Math.random().toString(), name, createdAt: now - 1000, props });
-    const out = (o: object) => ({ orderId: "o", orderName: "#1", status: "verified_paid", matched: true, actionId: null, matchEvidence: "e", amountMinor: 2500, refundedMinor: 0, currency: "USD", at: now, test: false, ...o });
+    const out = (o: object) => ({ orderId: Math.random().toString(), orderName: "#1", status: "verified_paid", matched: true, actionId: null, matchEvidence: "e", amountMinor: 2500, refundedMinor: 0, currency: "USD", at: now, test: false, ...o });
     const s = summarize([
       row(LIVE.ACTION, { status: "sent", kind: "conversion", ruleVersion: "3", recordId: "r", customerRef: "c", dueAt: 0, at: 0, reason: null, receiptId: "m", test: false }),
       row(LIVE.ACTION, { status: "stopped", kind: "conversion", ruleVersion: "3", recordId: "r2", customerRef: "c", dueAt: 0, at: 0, reason: "paid", receiptId: null, test: false }),
@@ -105,7 +105,8 @@ describe("weekly summary", () => {
       row(LIVE.OUTCOME, out({ via: "komendly_ad", adId: "ad_1", amountMinor: 4000 })),
       row(LIVE.OUTCOME, out({ via: "komendly_ad", test: true })),
     ], now);
-    expect(s).toMatchObject({ delivered: 1, stopped: 1, verifiedOrders: 2, adOrders: 1, adRevenueMinor: 4000, matchedRevenueMinor: 2500, replies: null });
+    // Legacy via=ozzy_follow_up rows were timing-only matches: shown as an association, never as a result.
+    expect(s).toMatchObject({ delivered: 1, stopped: 1, verifiedOrders: 1, adOrders: 1, adRevenueMinor: 4000, matchedRevenueMinor: 0, associatedOrders: 0, replies: null });
   });
 });
 

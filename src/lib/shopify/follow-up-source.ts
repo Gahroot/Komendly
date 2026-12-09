@@ -1,7 +1,7 @@
 // Read-only Shopify Admin GraphQL adapter for live Ozzy follow-up (pure TS; engine COPYs it). Scopes:
 // read_orders, read_customers (+ protected customer data: Email). Contact details are returned only by fresh*()
 // for the send path and are never stored in history.
-import { komendlyAdFrom } from "../ads/attribution";
+import { followUpActionFrom, komendlyAdFrom } from "../ads/attribution";
 import type { CheckoutRecord, FreshRecord, OrderRecord } from "../follow-up/live";
 
 export const FOLLOW_UP_API_VERSION = "2026-10";
@@ -84,7 +84,8 @@ export async function readOrders(c: ShopifyClient, since: number): Promise<Order
     if (createdAt === null || amt === null || !cur || !/^[A-Z]{3}$/.test(cur)) return [];
     return [{ id: n.id, name: n.name, createdAt, test: n.test === true, financial: n.displayFinancialStatus ?? "UNKNOWN", cancelled: Boolean(n.cancelledAt),
       customerGid: n.customer?.id ?? null, handles: handlesOf(n.lineItems), total: { amountMinor: amt, currency: cur }, refundedMinor: minor(n.totalRefundedSet?.shopMoney?.amount) ?? 0,
-      komendlyAdId: komendlyAdFrom(n.customerJourneySummary?.lastVisit?.utmParameters) ?? komendlyAdFrom(n.customerJourneySummary?.firstVisit?.utmParameters) }];
+      komendlyAdId: komendlyAdFrom(n.customerJourneySummary?.lastVisit?.utmParameters) ?? komendlyAdFrom(n.customerJourneySummary?.firstVisit?.utmParameters),
+      followUpActionId: followUpActionFrom(n.customerJourneySummary?.lastVisit?.utmParameters) ?? followUpActionFrom(n.customerJourneySummary?.firstVisit?.utmParameters) }];
   });
 }
 

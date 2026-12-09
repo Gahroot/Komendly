@@ -49,6 +49,11 @@ COPY src/lib/follow-up/activation.ts src/lib/follow-up/activation.ts
 COPY src/lib/follow-up/policy.ts src/lib/follow-up/policy.ts
 COPY src/lib/follow-up/live.ts src/lib/follow-up/live.ts
 COPY src/lib/follow-up/dispatch.ts src/lib/follow-up/dispatch.ts
+COPY src/lib/follow-up/outcomes.ts src/lib/follow-up/outcomes.ts
+COPY src/lib/owner-growth/contracts.ts src/lib/owner-growth/contracts.ts
+COPY src/lib/owner-growth/draft.ts src/lib/owner-growth/draft.ts
+COPY src/lib/owner-growth/enforce.ts src/lib/owner-growth/enforce.ts
+COPY src/lib/owner-growth/pipeline.ts src/lib/owner-growth/pipeline.ts
 COPY src/lib/shopify/follow-up-source.ts src/lib/shopify/follow-up-source.ts
 COPY src/lib/shopify/fixture-payment.ts src/lib/shopify/fixture-payment.ts
 COPY src/lib/ads/described-site.ts src/lib/ads/described-site.ts

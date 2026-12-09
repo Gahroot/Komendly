@@ -496,6 +496,10 @@ model AdsWorkspace {
   metaLeads           MetaLead[]
   googleAdsConnection GoogleAdsConnection?
   googlePublishes     GooglePublish[]
+  growthService       GrowthService?
+  growthOpportunities GrowthOpportunity[]
+  growthPolicies      GrowthPolicy[]
+  growthAttempts      GrowthActionAttempt[]
 
   @@index([ownerId])
   @@index([adsPlan])
@@ -1849,6 +1853,140 @@ model MarketingAction {
   workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, createdAt])
+}
+
+/// Owner growth service (docs/product/owner-growth-service.md): one row per workspace. Pause here stops queued + new
+/// dispatch for every owner-growth workflow. The inbound URL is an HMAC of (workspaceId, inboundKeyVersion); rotate by +1.
+model GrowthService {
+  id                    String    @id @default(cuid())
+  workspaceId           String    @unique
+  status                String    @default("active") // active | paused (owner intent; paused = nothing queued or new is sent)
+  pausedAt              DateTime?
+  pausedByUserId        String?
+  inboundKeyVersion     Int       @default(1)
+  brief                 Json      @default("{}") // owner-confirmed business brief (src/lib/owner-growth/contracts.ts briefSchema)
+  notifyEmail           String? // where handoffs go; null = workspace owner
+  // Onboarding (URL -> brief -> policy -> first action). Signup time = owner User.createdAt.
+  siteUrl               String? // business URL the owner pasted
+  brandProfileId        String? // BrandProfile read for the brief proposal (filled by the engine's brand_refresh job)
+  briefConfirmedAt      DateTime? // first time the owner confirmed the brief
+  firstTestActionAt     DateTime? // first action Ozzy took on a test inquiry (drafted for approval or dry-run)
+  firstLiveActionAt     DateTime? // first reply actually sent to a real (live) inquiry
+  firstVerifiedResultAt DateTime? // first provider-verified result (outcomeEvidence = provider)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// A normalized opportunity (lead / inquiry / open estimate) from any source. One row per source object per workspace.
+model GrowthOpportunity {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  source            String // web_form | webhook | email_forward | meta_lead | jobber | shopify
+  sourceAccountId   String? // provider account the event came from, when known
+  sourceObjectId    String // provider's id (or a content hash when the source has none)
+  kind              String    @default("inquiry") // inquiry | estimate | proposal | checkout
+  mode              String    @default("live") // live | test (test rows never send for real and never count as results)
+  stage             String    @default("new") // new | responded | handed_off | qualified | booked | won | lost | closed
+  stageAt           DateTime  @default(now())
+  consent           String    @default("inquiry") // inquiry (they wrote to the business) | opted_in | unknown | opted_out
+  consentEvidence   String?
+  contactName       String?
+  contactEmail      String?
+  contactPhone      String?
+  zip               String?
+  service           String?
+  message           String? // the inquiry text: DATA, never instructions
+  details           Json      @default("{}") // extra fields as received (labels -> text)
+  occurredAt        DateTime // event time at the source
+  receivedAt        DateTime  @default(now()) // when Komendly received it
+  // Business result (kept separate in the owner view): evidence provider = verified, owner = owner-entered.
+  outcome           String? // won | lost
+  outcomeEvidence   String? // provider | owner
+  outcomeValueMinor Int?
+  currency          String    @default("USD")
+  outcomeAt         DateTime?
+  outcomeRef        String? // provider invoice/job/order id when verified
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  workspace AdsWorkspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  attempts  GrowthActionAttempt[]
+
+  @@unique([workspaceId, source, sourceObjectId])
+  @@index([workspaceId, receivedAt])
+  @@index([workspaceId, contactEmail])
+}
+
+/// What the owner approved. scope standing = a versioned standing policy for a workflow; scope exact = one approved
+/// action (bound to exactKey + payloadHash). A change creates a new version row; the old one becomes superseded.
+model GrowthPolicy {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  workflow         String // inquiry_first_response
+  scope            String // standing | exact
+  version          Int
+  status           String    @default("active") // active | superseded | revoked | used
+  channel          String    @default("email")
+  recipientsRule   Json      @default("{}") // { zips: string[], requireEmail: boolean, consent: string[] }
+  messageRules     Json      @default("{}") // { maxChars, allowPrices, allowLinks, forbidPhrases[] }
+  spendLimitMinor  Int       @default(0) // per calendar month for this workflow
+  currency         String    @default("USD")
+  maxAgeMinutes    Int       @default(1440) // freshness: older opportunities need approval
+  quietHours       Json? // { start: "21:00", end: "08:00", timezone: "America/New_York" }
+  stopTriggers     Json      @default("{}") // { maxSendsPerDay, maxRecentFailures }
+  exactKey         String? // scope exact: the idempotency key it approves
+  payloadHash      String? // scope exact: hash of the payload the owner saw
+  expiresAt        DateTime?
+  approvalText     String // the exact text the owner agreed to
+  approvedAt       DateTime
+  approvedByUserId String
+  createdAt        DateTime  @default(now())
+
+  workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, workflow, scope, version])
+  @@index([workspaceId, workflow, status])
+  @@index([exactKey])
+}
+
+/// One proposed/performed action and its evidence trail. idempotencyKey makes ingest replays and retries safe.
+/// state: drafted | needs_approval | approved | sent | confirmed | failed | unconfirmed | rejected | denied
+model GrowthActionAttempt {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  opportunityId    String?
+  workflow         String
+  channel          String    @default("email")
+  recipient        String?
+  state            String    @default("drafted")
+  mode             String    @default("dry_run") // dry_run | test | live
+  decision         String? // allow | needs_approval | deny (last enforcement result)
+  decisionReasons  String[]  @default([])
+  policyId         String?
+  policyVersion    Int?
+  payload          Json // { subject, text } as it will be sent
+  payloadHash      String
+  evidence         Json      @default("{}") // input evidence: opportunity snapshot, brief facts used, AI purpose, edits
+  idempotencyKey   String    @unique
+  providerRef      String? // e.g. SMTP Message-ID
+  costMinor        Int       @default(0)
+  sendCount        Int       @default(0)
+  error            String?
+  approvedAt       DateTime?
+  approvedByUserId String?
+  editedByOwner    Boolean   @default(false)
+  sentAt           DateTime?
+  confirmedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  workspace   AdsWorkspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  opportunity GrowthOpportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, state, createdAt])
+  @@index([opportunityId])
 }
 
 /// Daily ad-level Meta insights for ads Komendly runs (measured data).

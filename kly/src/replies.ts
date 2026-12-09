@@ -102,6 +102,8 @@ type Lead = NonNullable<Awaited<ReturnType<Db["outboundLead"]["findFirst"]>>>;
 export async function handleReply(d: ReplyDeps, x: { lead: Lead; sendId: string | undefined; mailboxId: string; c: InboundClass; inboundMessageId: string | null }): Promise<string> {
   const { db, lead, c } = { db: d.db, lead: x.lead, c: x.c };
   const now = d.now?.() ?? new Date();
+  // Automated mail never counts as a reply (no repliedAt, so KlyDaily.replies/positive and arm stats stay human-only).
+  if (c.kind === "auto_reply") return "auto_reply ignored";
   let intent: Intent = "other";
   try {
     const r = await classifyIntent(d.provider, c);
@@ -113,7 +115,10 @@ export async function handleReply(d: ReplyDeps, x: { lead: Lead; sendId: string 
   if (c.kind === "unsubscribe") intent = "unsubscribe";
   const autoReplies = await db.outboundSend.count({ where: { leadId: lead.id, kind: "reply" } });
   const action = planReply({ intent, autoReply: d.autoReply, autoReplies, canSend: Boolean(d.mailbox && d.transport && d.provider) });
-  if (action === "ignore") return "auto_reply ignored";
+  if (action === "ignore") {
+    await markInboundAuto(db, inboundReplyProps(c, { mailbox: d.mailbox?.address ?? null, leadId: lead.id, inboundMessageId: x.inboundMessageId, now }).emailId, "ai: auto_reply");
+    return "auto_reply ignored";
+  }
   // Any human reply ends the sequence.
   if (x.sendId) await db.outboundSend.update({ where: { id: x.sendId }, data: { replied: true, replySnippet: c.snippet.slice(0, 500) } });
   await db.outboundMailbox.update({ where: { id: x.mailboxId }, data: { repliedTotal: { increment: 1 } } });
@@ -176,16 +181,33 @@ export interface InboundReplyProps {
   text: string;
   mailbox: string | null;
   leadId: string | null;
-  /** classifyInbound kind: reply | unsubscribe | other. */
+  /** classifyInbound kind: reply | unsubscribe | auto_reply | other. */
   kind: string;
   receivedAt: string;
+  /** Automated (autoresponder, helpdesk ticket, "verify you are human" challenge): same flag the web inbound route sets
+   * (lifecycle ignores auto rows). Counts of real replies must exclude auto=true. Absent = a person. */
+  auto?: true;
+  autoReason?: string;
 }
 
 /** Pure: the AdsEvent props for one inbound message. */
 export function inboundReplyProps(c: InboundClass, x: { mailbox: string | null; leadId: string | null; inboundMessageId: string | null; now: Date }): InboundReplyProps {
   const snippet = c.snippet.slice(0, 2000);
   const emailId = `kly:${x.inboundMessageId ?? createHash("sha256").update([x.mailbox, c.fromAddress, c.subject, snippet].join("\n")).digest("hex").slice(0, 32)}`;
-  return { source: "kly", emailId, from: c.fromAddress, subject: c.subject.slice(0, 300), snippet, text: snippet, mailbox: x.mailbox, leadId: x.leadId, kind: c.kind, receivedAt: x.now.toISOString() };
+  const auto = c.kind === "auto_reply" ? { auto: true as const, autoReason: (c.autoReason ?? "auto_reply").slice(0, 80) } : {};
+  return { source: "kly", emailId, from: c.fromAddress, subject: c.subject.slice(0, 300), snippet, text: snippet, mailbox: x.mailbox, leadId: x.leadId, kind: c.kind, receivedAt: x.now.toISOString(), ...auto };
+}
+
+/** The AI intent classifier said auto_reply: flag the already-written inbox row so it leaves the real-reply counts. Never throws. */
+export async function markInboundAuto(db: Db, emailId: string, reason: string): Promise<void> {
+  try {
+    const row = await db.adsEvent.findFirst({ where: { name: REPLY_EVENT, props: { path: ["emailId"], equals: emailId } }, select: { id: true, props: true } });
+    if (!row) return;
+    const props = { ...((row.props ?? {}) as Record<string, unknown>), auto: true, autoReason: reason };
+    await db.adsEvent.update({ where: { id: row.id }, data: { props: props as Prisma.InputJsonValue } });
+  } catch (e) {
+    log("warn", "kly reply auto flag not written", { emailId, error: errMsg(e) });
+  }
 }
 
 /** Write the inbox row once per message (a re-polled message is skipped). Never throws; returns true when written. */

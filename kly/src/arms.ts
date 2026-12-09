@@ -6,10 +6,17 @@ import { checkVariant, EMAIL_FORMATS, GIFT_TIMINGS, NOLAN_COPY, NOLAN_SIGNOFF, S
 import type { Db } from "./db";
 import { partnerSeedArms, syncPartnerArms } from "./partner-segments";
 import { decide } from "./settings";
+import { LANDING_DIMENSION, LANDING_KEYS, isLandingKey, landingArmFor } from "../../src/lib/kly/landing-experiment";
 import { activeNiches, METROS, NICHES, ONLINE_CITY, ONLINE_NICHES, type Audience } from "./targets";
 
 export const DIMENSIONS = ["subject", "body", "opener_style", "followup", "format", "ad_angle", "segment", "gift_timing"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
+/**
+ * Fixed-split experiments (NOT bandit dimensions: never sampled, promoted or retired by the stats). "landing" = the gift
+ * page variant (docs/exec/experiments/kly-one-tap-claim.md), assigned 50/50 by lead id at the first send.
+ */
+export const EXPERIMENT_DIMENSIONS = [LANDING_DIMENSION] as const;
+export type ExperimentDimension = (typeof EXPERIMENT_DIMENSIONS)[number];
 export const MAX_ACTIVE = 5;
 export const MAX_ACTIVE_SEGMENTS = 200;
 export const MIN_SAMPLES = 50;
@@ -164,7 +171,7 @@ export const NOV29_COPY: SeedCopy[] = [
 ];
 
 export interface SeedArm {
-  dimension: Dimension;
+  dimension: Dimension | ExperimentDimension;
   key: string;
   content: Record<string, unknown>;
 }
@@ -182,6 +189,7 @@ export function seedArms(): SeedArm[] {
     { dimension: "ad_angle", key: "leads-problem", content: { goal: "leads", awarenessMix: { problem_aware: 1 } } },
     { dimension: "ad_angle", key: "leads-solution", content: { goal: "leads", awarenessMix: { solution_aware: 1 } } },
     { dimension: "ad_angle", key: "traffic-product", content: { goal: "traffic", awarenessMix: { product_aware: 1 } } },
+    ...LANDING_KEYS.map((k) => ({ dimension: LANDING_DIMENSION, key: k, content: { variant: k } })),
   ];
   for (const n of NICHES) out.push({ dimension: "segment", key: n.niche, content: { niche: n.niche, cities: METROS, audience: n.audience, tier: n.tier } });
   for (const n of ONLINE_NICHES) out.push({ dimension: "segment", key: n.niche, content: { niche: n.niche, cities: [ONLINE_CITY], audience: n.audience, tier: n.tier } });
@@ -199,6 +207,7 @@ export function checkArmContent(dim: string, content: unknown): string | null {
     return typeof c.template === "string" ? checkVariant(dim as CopyDimension, c.template) : "template missing";
   }
   if (dim === "gift_timing") return (GIFT_TIMINGS as readonly unknown[]).includes(c.timing) ? null : "timing must be prebuilt|on-click";
+  if (dim === LANDING_DIMENSION) return isLandingKey(c.variant) ? null : "landing variant must be control|one-tap";
   if (dim === "opener_style") return "opener_style is retired (AI openers read robotic)";
   if (dim === "format") return (EMAIL_FORMATS as readonly unknown[]).includes(c.format) ? null : "format must be html|plain";
   if (dim === "ad_angle") {
@@ -300,6 +309,18 @@ export function armAudience(content: unknown): Audience {
 export function armTiming(content: unknown): GiftTiming | "any" {
   const t = (content as { timing?: unknown } | null)?.timing;
   return t === "any" || t === "on-click" ? t : "prebuilt";
+}
+
+/**
+ * The lead's "landing" experiment arm id: kept when already stamped, else the stable 50/50 pick by lead id. Null when
+ * the arms are missing (not seeded yet) or the experiment was stopped (both arms retired).
+ */
+export function landingArmId(leadId: string, leadArmIds: readonly string[], arms: ReadonlyArray<{ id: string; dimension: string; key: string; status: string }>): string | null {
+  const landing = arms.filter((a) => a.dimension === LANDING_DIMENSION);
+  const have = landing.find((a) => leadArmIds.includes(a.id));
+  if (have) return have.id;
+  const want = landing.find((a) => a.key === landingArmFor(leadId) && a.status !== "retired");
+  return want?.id ?? null;
 }
 
 export async function chooseArm(db: Db, dim: Dimension, rng: Rng, explorationPct: number, audience?: Audience, timing?: GiftTiming): Promise<ArmRow | null> {

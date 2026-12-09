@@ -1,16 +1,19 @@
 // Live Ozzy follow-up (Shopify reference setup). Runs with no browser session:
 //  - scheduleFollowUpSync (runner tick, 5 min): one follow_up_sync AdJob per active workflow per 5-min bucket (id-deduped).
 //  - follow_up_sync: read checkouts/orders since activation, record buyer activity, queue due actions (AdJob id per
-//    action key => duplicates/retries/restarts give at most one action), record verified/matched outcomes.
+//    action key => duplicates/retries/restarts give at most one action), record order outcomes with decideOutcome
+//    (src/lib/follow-up/outcomes.ts): results need source evidence; same-customer timing is an association only.
 //  - follow_up_action: dispatchFollowUp (src/lib/follow-up/dispatch.ts) with a fresh provider check right before send,
 //    a durable attempt row before any I/O (a crash mid-send goes to review, never resend), single sending path.
 // Kill switch: AdsFeatureFlag sys_follow_up (EMERGENCY_FLAGS). Test mode: recipients must be allowlisted.
 import nodemailer from "nodemailer";
 import type { Prisma } from "@prisma/client";
 import { dispatchFollowUp, type DispatchResult } from "../../../src/lib/follow-up/dispatch";
+import { decideOutcome, isInternalShop, type SentFollowUp } from "../../../src/lib/follow-up/outcomes";
+import { withFollowUpTag } from "../../../src/lib/ads/attribution";
 import type { DeliveryObservation, FollowUpAction } from "../../../src/lib/follow-up/policy";
 import {
-  actionId, actionPayload, actionProps, attemptId, customerRef, emptySync, firstHandledId, LIVE, LOOKBACK_MS, optOutId, outcomeId, outcomeProps,
+  actionId, actionPayload, actionProps, attemptId, customerRef, emptySync, firstHandledId, LIVE, LOOKBACK_MS, optOutId, outcomeId,
   nextCreative, storeConstraints, planFromRecords, recipientAllowed, summarize, weekStart, renderFollowUp, signOptOut, snapshotFor, sourceEvents, subscriptionState, syncJobId, workflowId, workflowState,
   type ActionPayload, type ActionProps, type FreshRecord, type OrderRecord, type WorkflowState,
 } from "../../../src/lib/follow-up/live";
@@ -22,7 +25,6 @@ type Env = Record<string, string | undefined>;
 export type SendFn = (m: { to: string; from: string; replyTo: string | null; subject: string; text: string; html: string; headers: Record<string, string> }) => Promise<DeliveryObservation>;
 export interface LiveDeps { env?: Env; now?: () => number; client?: (shop: string) => Promise<ShopifyClient>; send?: SendFn }
 
-const MATCH_WINDOW_MS = 14 * 24 * 3_600_000;
 const asJson = (v: unknown) => v as Prisma.InputJsonObject;
 
 async function flagOn(db: Db) {
@@ -93,7 +95,8 @@ export async function runFollowUpSync(db: Db, job: Pick<ClaimedJob, "id" | "work
     await setSync(db, ws, { failingStep: err.step, error: err.message });
     return { status: "failed", step: err.step, permanent: err.permanent };
   }
-  const src = sourceEvents(ws, checkouts, orders);
+  const internal = isInternalShop(state.shopDomain);
+  const src = sourceEvents(ws, checkouts, orders, internal);
   const owner = (await db.adsWorkspace.findUnique({ where: { id: ws }, select: { ownerId: true } }))?.ownerId ?? null;
   const recorded = src.length ? (await db.adsEvent.createMany({ data: src.map((r) => ({ id: r.id, name: LIVE.SOURCE, workspaceId: ws, userId: owner, props: asJson(r.props), createdAt: new Date(r.props.occurredAt) })), skipDuplicates: true })).count : 0;
 
@@ -103,40 +106,34 @@ export async function runFollowUpSync(db: Db, job: Pick<ClaimedJob, "id" | "work
     const id = actionId(p.action.key);
     const ref = customerRef(ws, p.payload.customerGid);
     const created = await db.$transaction(async (tx) => {
-      const hist: ActionProps = { status: "queued", kind: p.payload.kind, ruleVersion: p.payload.ruleVersion, recordId: p.payload.recordId, customerRef: ref, dueAt: p.payload.dueAt, at: now, reason: null, receiptId: null, test: p.payload.test };
+      // Test mode sends only to allowlisted (internal) inboxes and the pilot store is internal: label those actions test.
+      const hist: ActionProps = { status: "queued", kind: p.payload.kind, ruleVersion: p.payload.ruleVersion, recordId: p.payload.recordId, customerRef: ref, dueAt: p.payload.dueAt, at: now, reason: null, receiptId: null, test: p.payload.test || state.testMode || internal };
       const n = (await tx.adsEvent.createMany({ data: [{ id, name: LIVE.ACTION, workspaceId: ws, userId: owner, props: asJson(hist) }], skipDuplicates: true })).count;
       if (n) await tx.adJob.createMany({ data: [{ id, type: LIVE.ACTION_JOB, workspaceId: ws, payload: asJson(p.payload), runAt: new Date(p.payload.dueAt), maxAttempts: 1 }], skipDuplicates: true });
       return n;
     });
     queued += created;
   }
-  const outcomes = await recordOutcomes(db, ws, owner, orders, now);
+  const outcomes = await recordOutcomes(db, ws, owner, orders, now, internal);
   await setSync(db, ws, { lastOkAt: now, failingStep: null, error: null });
   return { status: "synced", checkouts: checkouts.length, orders: orders.length, recorded, queued, outcomes };
 }
 
-/** A paid order counts as matched only when Ozzy delivered to that same buyer before the order, within 14 days. */
-async function recordOutcomes(db: Db, ws: string, owner: string | null, orders: OrderRecord[], now: number) {
+/** One outcome row per paid order (id from the order id, so an order with both a Komendly-ad acquisition and a later
+ *  follow-up assist is stored and counted once). What it may claim is decided by the shared decideOutcome. */
+async function recordOutcomes(db: Db, ws: string, owner: string | null, orders: OrderRecord[], now: number, internal: boolean) {
   let n = 0;
   for (const o of orders) {
-    if (o.komendlyAdId && !o.cancelled && ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(o.financial)) {
-      // Shopify recorded the buyer's visit arriving through a Komendly-tagged ad link (customerJourneySummary UTM).
-      const props = outcomeProps.parse({ orderId: o.id, orderName: o.name, status: o.refundedMinor > 0 ? "refunded" : "verified_paid", matched: true, via: "komendly_ad", adId: o.komendlyAdId, actionId: null,
-        matchEvidence: `Shopify order ${o.name}: the buyer's visit came from Komendly ad ${o.komendlyAdId} (utm_source=komendly)`,
-        amountMinor: o.total.amountMinor, refundedMinor: o.refundedMinor, currency: o.total.currency, at: o.createdAt, test: o.test });
-      await db.adsEvent.upsert({ where: { id: outcomeId(ws, o.id) }, create: { id: outcomeId(ws, o.id), name: LIVE.OUTCOME, workspaceId: ws, userId: owner, props: asJson(props), createdAt: new Date(Math.min(now, o.createdAt)) }, update: { props: asJson(props) } });
-      n++;
-      continue;
-    }
-    if (!o.customerGid || o.cancelled || !["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(o.financial)) continue;
-    const ref = customerRef(ws, o.customerGid);
-    const sent = await db.adsEvent.findMany({ where: { workspaceId: ws, name: LIVE.ACTION, AND: [{ props: { path: ["customerRef"], equals: ref } }, { props: { path: ["status"], equals: "sent" } }] }, select: { id: true, props: true }, take: 20 });
-    const match = sent.map((r) => ({ id: r.id, p: actionProps.safeParse(r.props) })).filter((r) => r.p.success && r.p.data.at < o.createdAt && o.createdAt - r.p.data.at <= MATCH_WINDOW_MS)
-      .sort((a, b) => (b.p.data!.at - a.p.data!.at))[0];
-    if (!match) continue;
-    const props = outcomeProps.parse({ orderId: o.id, orderName: o.name, status: o.refundedMinor > 0 ? "refunded" : "verified_paid", matched: true, actionId: match.id,
-      matchEvidence: `Shopify order ${o.name} by the same customer ${Math.round((o.createdAt - match.p.data!.at) / 3_600_000)}h after Ozzy's email`,
-      amountMinor: o.total.amountMinor, refundedMinor: o.refundedMinor, currency: o.total.currency, at: o.createdAt, test: o.test });
+    if (o.cancelled || !["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(o.financial)) continue;
+    const ref = o.customerGid ? customerRef(ws, o.customerGid) : null;
+    const or: Prisma.AdsEventWhereInput[] = [];
+    if (ref) or.push({ props: { path: ["customerRef"], equals: ref } });
+    if (o.followUpActionId) or.push({ id: o.followUpActionId });
+    if (!o.komendlyAdId && !or.length) continue;
+    const rows = or.length ? await db.adsEvent.findMany({ where: { workspaceId: ws, name: LIVE.ACTION, props: { path: ["status"], equals: "sent" }, OR: or }, select: { id: true, props: true }, take: 50 }) : [];
+    const sent: SentFollowUp[] = rows.flatMap((r) => { const p = actionProps.safeParse(r.props); return p.success ? [{ id: r.id, at: p.data.at, customerRef: p.data.customerRef, test: p.data.test }] : []; });
+    const props = decideOutcome({ ...o, customerRef: ref }, sent, { internal });
+    if (!props) continue;
     await db.adsEvent.upsert({ where: { id: outcomeId(ws, o.id) }, create: { id: outcomeId(ws, o.id), name: LIVE.OUTCOME, workspaceId: ws, userId: owner, props: asJson(props), createdAt: new Date(Math.min(now, o.createdAt)) }, update: { props: asJson(props) } });
     n++;
   }
@@ -218,7 +215,8 @@ export async function runFollowUpAction(db: Db, job: Pick<ClaimedJob, "id" | "wo
       const ownerEmail = (await db.adsWorkspace.findUnique({ where: { id: ws }, select: { ownerId: true } }).then((w) => w && db.user.findUnique({ where: { id: w.ownerId }, select: { email: true } })))?.email ?? null;
       const base = (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
       const optOutUrl = `${base}/api/follow-up/opt-out?t=${signOptOut(ws, ref, env.LIFECYCLE_EMAIL_SECRET ?? "")}`;
-      const link = payload.kind === "conversion" && f.recoverUrl ? f.recoverUrl : rule.url;
+      // Tagged with this action so a later Shopify order can show it came through Ozzy's email (assist evidence).
+      const link = withFollowUpTag(payload.kind === "conversion" && f.recoverUrl ? f.recoverUrl : rule.url, id);
       const mail = renderFollowUp({ message: rule.message, offer: rule.offer, storeName: shop.name, link, optOutUrl });
       const from = `"${shop.name.replace(/["\\]/g, "")}" <${env.FOLLOW_UP_FROM_ADDRESS ?? env.SMTP_FROM?.match(/<([^>]+)>/)?.[1] ?? env.SMTP_FROM ?? "ozzy@komendly.com"}>`;
       return (deps.send ?? smtpSend(env))({ to: f.email, from, replyTo: ownerEmail, ...mail,
@@ -286,7 +284,8 @@ export async function sendWeeklyDigests(db: Db, deps: { env?: Env; now?: () => n
     const fmt = (m: number) => new Intl.NumberFormat("en", { style: "currency", currency: sum.currency ?? "USD" }).format(m / 100);
     const lines = [
       sum.adOrders ? `Your Komendly ads brought ${sum.adOrders} Shopify-confirmed order${sum.adOrders === 1 ? "" : "s"} (${fmt(sum.adRevenueMinor)}).` : "No Shopify-confirmed orders came through your Komendly ads last week.",
-      sum.matchedRevenueMinor ? `Buyers Ozzy followed up with ordered ${fmt(sum.matchedRevenueMinor)}.` : null,
+      sum.assistOrders ? `${sum.assistOrders} order${sum.assistOrders === 1 ? "" : "s"} (${fmt(sum.matchedRevenueMinor)}) came back through Ozzy's follow-up link, confirmed by Shopify.` : null,
+      sum.associatedOrders ? `${sum.associatedOrders} buyer${sum.associatedOrders === 1 ? "" : "s"} Ozzy emailed ordered again within 14 days (${fmt(sum.associatedRevenueMinor)}). That's timing only, not counted as Ozzy's result.` : null,
       `Ozzy saw ${sum.opportunities} buyer event${sum.opportunities === 1 ? "" : "s"}, sent ${sum.delivered} follow-up${sum.delivered === 1 ? "" : "s"} and stopped ${sum.stopped}.`,
       sum.needsReview ? `${sum.needsReview} item${sum.needsReview === 1 ? " needs" : "s need"} you.` : null,
       focus ? `What's holding sales back: ${focus.label.toLowerCase()}. ${focus.evidence}` : null,

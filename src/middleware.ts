@@ -59,6 +59,7 @@ const publicPrefixes = [
   "/api/ads/landed",       // Anonymous landing beacon (visit_landed, deduped per visitor per day)       // First-party device cookie (pre-auth abuse fingerprint)
   "/api/ads/email-img/",   // Signed (HMAC, ~30 days) ad thumbnails in lifecycle emails
   "/api/ads/email-unsubscribe", // Signed one-click unsubscribe from lifecycle emails
+  "/api/ads/inbound/",     // Owner growth inbound inquiries: per-workspace HMAC URL checked in-route (src/lib/owner-growth/server.ts)
   "/api/follow-up/opt-out", // Signed one-click opt-out for buyers emailed by Ozzy follow-up (merchant stores)
   "/api/ads/email-reason", // Signed "why not" answers from the early fresh-ad email (GET shows buttons, POST records)
   "/api/ads/proof-checkin", // Signed "How did your ads do?" one-tap answers (GET shows buttons, POST records + sets an HttpOnly cookie)

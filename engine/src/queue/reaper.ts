@@ -1,6 +1,7 @@
 // Orphan reaper: stops abandoned work from competing with live runs.
 // - Cancels queued/failed jobs whose run is failed/canceled or older than maxRunAgeHours.
-// - Fails runs still "extracting" whose latest extract job is dead (killed by restart recovery, no onDead).
+// - Fails runs still "extracting" whose latest extract job is dead (killed by restart recovery, no onDead); when many
+//   jobs died together (a worker outage), the extract is queued once more instead.
 // - Finalizes runs stuck in queued/generating past stuckRunHours: open jobs canceled,
 //   unfinished ads failed with credits released, run marked partial (or failed if nothing is ready).
 import type { Db } from "../db";
@@ -29,6 +30,28 @@ const UNFINISHED_AD = ["planned", "rendering", "qc"] as const;
 const REAP_NOTE = "reaped: run abandoned or stuck";
 /** Starts with "reaped" so the customer sees the "stopped, credits refunded" copy (src/lib/ads/run-error.ts). */
 export const EXTRACT_DEAD_NOTE = "reaped: extraction stopped (worker restarted too often)";
+
+/** lastError notes of the queue's restart recovery (recoverStaleJobs / recoverOrphanedJobs). */
+export const RESTART_NOTES = ["stale lock recovered", "worker gone (restart): retried"];
+/** Restart deaths within this window of each other count as one outage. */
+const OUTAGE_WINDOW_MS = 5 * 60_000;
+/** At least this many jobs killed by restarts in the window = the worker was down, not one job crashing it. */
+export const OUTAGE_MIN_DEATHS = 3;
+
+/** A dead extract worth one more try (pure part): killed by restart recovery and not already an outage retry. */
+export function restartKilled(job: { status: string; lastError: string | null; payload: unknown }): boolean {
+  const retried = (job.payload as { outageRetry?: unknown } | null)?.outageRetry === true;
+  return job.status === "dead" && !retried && RESTART_NOTES.includes(job.lastError ?? "");
+}
+
+async function outageKilled(db: Db, job: { status: string; lastError: string | null; finishedAt: Date | null; payload: unknown }): Promise<boolean> {
+  if (!restartKilled(job) || !job.finishedAt) return false;
+  const t = job.finishedAt.getTime();
+  const n = await db.adJob.count({
+    where: { status: "dead", lastError: { in: RESTART_NOTES }, finishedAt: { gte: new Date(t - OUTAGE_WINDOW_MS), lte: new Date(t + OUTAGE_WINDOW_MS) } },
+  });
+  return n >= OUTAGE_MIN_DEATHS;
+}
 
 export function reaperOptionsFromEnv(env: NodeJS.ProcessEnv, now: Date): ReaperOptions {
   const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
@@ -86,12 +109,20 @@ export async function reapOrphans(db: Db, o: ReaperOptions): Promise<ReaperResul
   // until maxRunAgeHours (24h): a trial customer watched a spinner all day (30 Nov outage: 38 runs).
   const dying = await db.adRun.findMany({
     where: { workspaceId: ws, status: "extracting", jobs: { some: { type: "extract", status: "dead" } } },
-    select: { id: true, jobs: { where: { type: "extract" }, orderBy: { createdAt: "desc" }, take: 1, select: { status: true } } },
+    select: { id: true, createdAt: true, workspaceId: true, jobs: { where: { type: "extract" }, orderBy: { createdAt: "desc" }, take: 1, select: { status: true, lastError: true, finishedAt: true, payload: true, priority: true } } },
     orderBy: { createdAt: "asc" },
     take: 200,
   });
   for (const run of dying) {
-    if (run.jobs[0]?.status !== "dead") continue; // a newer extract (re-extract after corrections) is still going
+    const last = run.jobs[0];
+    if (last?.status !== "dead") continue; // a newer extract (re-extract after corrections) is still going
+    // Killed by a worker outage, not by its site (30 Nov: 38 gift extracts died together in one freeze): read the site
+    // again once instead of failing the run. A lone restart death (possible poison job) still fails.
+    if (run.createdAt >= hours(o.maxRunAgeHours) && (await outageKilled(db, last))) {
+      const { restarts: _r, ...payload } = (last.payload as Record<string, unknown> | null) ?? {};
+      await db.adJob.create({ data: { type: "extract", runId: run.id, workspaceId: run.workspaceId, priority: last.priority, payload: { ...payload, outageRetry: true } as object } });
+      continue;
+    }
     await failRun(db, run.id, EXTRACT_DEAD_NOTE);
     finalizedRuns++;
   }

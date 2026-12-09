@@ -272,11 +272,21 @@ const BRAND_JS = () => {
   };
 };
 
+/** Our own browser died or could not start (crash, launch failure, box out of threads/memory): not the site's fault. */
+const BROWSER_INFRA_RE = /Target crashed|Page crashed|Target page, context or browser has been closed|Browser has been closed|browser has disconnected|browserType\.launch|Failed to launch|Executable doesn't exist|pthread_create|Resource temporarily unavailable|Cannot allocate memory|\bENOMEM\b|\bEAGAIN\b/i;
+
+export function isBrowserInfraError(msg: string): boolean {
+  return BROWSER_INFRA_RE.test(msg);
+}
+
 export class SiteUnreachableError extends Error {
   readonly userMessage: string;
-  constructor(message: string, opts: { challenged?: boolean } = {}) {
+  /** Every browser attempt failed because our browser crashed or could not start (30 Nov outage): worth retrying later. */
+  readonly infra: boolean;
+  constructor(message: string, opts: { challenged?: boolean; infra?: boolean } = {}) {
     super(message);
     this.name = "SiteUnreachableError";
+    this.infra = Boolean(opts.infra);
     this.userMessage = opts.challenged
       ? "This website showed us a security check instead of its pages, and we found no saved copy of it we could read. Try again in a few minutes, or tell us what you sell."
       : "We couldn't open this website. Check the address is right and the site is publicly reachable, then try again.";
@@ -339,10 +349,13 @@ export interface CrawlOptions {
 /** A walled answer (403 Forbidden, 429 Too Many Requests): the site is up but refuses robots, so a saved copy is worth trying. */
 const WALL_STATUS = /^HTTP (403|429)\b/;
 
+/** The plain-fetch fallback waits longer for a slow homepage than the browser's 8 s (slow WordPress hosts timed out on both). */
+export const FETCH_FALLBACK_PAGE_MS = 15_000;
+
 const DEFAULT_ATTEMPTS: CrawlAttempt[] = [
   { label: "browser(3)", run: (u, l, s) => crawlWithBrowser(u, l, 3, s) },
   { label: "browser(1)", run: (u, l, s) => crawlWithBrowser(u, l, 1, s) },
-  { label: "fetch", run: (u, l, s) => crawlWithFetch(u, l, s) },
+  { label: "fetch", run: (u, l, s) => crawlWithFetch(u, { ...l, pageTimeoutMs: Math.max(l.pageTimeoutMs, FETCH_FALLBACK_PAGE_MS), totalTimeoutMs: Math.max(l.totalTimeoutMs, FETCH_FALLBACK_PAGE_MS + 10_000) }, s) },
 ];
 
 /**
@@ -353,6 +366,8 @@ export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMIT
   await assertPublicUrl(url, opts.resolve);
   const errors: string[] = [];
   let challenged = false;
+  let browserTries = 0;
+  let browserInfra = 0;
   const attempts = opts.simulateChallenge ? [] : (opts.attempts ?? DEFAULT_ATTEMPTS);
   if (opts.simulateChallenge) {
     errors.push("browser: bot challenge page (simulated)", "fetch: bot challenge page (simulated)");
@@ -381,8 +396,10 @@ export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMIT
       if (e instanceof BlockedUrlError || signal?.aborted) throw e;
       const msg = e instanceof Error ? (e.message.split("\n")[0] ?? "") : String(e);
       challenged ||= WALL_STATUS.test(msg);
+      if (a.label.startsWith("browser") && isBrowserInfraError(msg)) browserInfra++;
       errors.push(`${a.label}: ${msg}`);
     }
+    if (a.label.startsWith("browser")) browserTries++;
   }
   // Only a bot wall (not a dead or wrong address): read the business's own pages from their saved copy instead.
   if (challenged && opts.archive !== false) {
@@ -395,7 +412,7 @@ export async function crawlSite(url: string, limits: CrawlLimits = DEFAULT_LIMIT
       errors.push(`archive: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  throw new SiteUnreachableError(`crawl failed: ${errors.join(" | ")}`, { challenged });
+  throw new SiteUnreachableError(`crawl failed: ${errors.join(" | ")}`, { challenged, infra: !challenged && browserTries > 0 && browserInfra === browserTries });
 }
 
 /** Drops challenge pages; a challenge URL never becomes the brand's URL (a profile once stored /.well-known/sgcaptcha/...). */
@@ -748,6 +765,9 @@ async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, 
       })(), limits.pageTimeoutMs + 8_000, "challenge reload");
     }
     const finalUrl = page.url();
+    // A load that ended on Chrome's own error page (chrome-error://chromewebdata/) is a failed load, not a blocked address:
+    // let the next attempt (plain fetch) read the site (1 Dec: a roofing site's gift failed "blocked scheme chrome-error:").
+    if (/^chrome-error:/i.test(finalUrl)) throw new Error(`page did not load (browser error page for ${url})`);
     await assertPublicUrl(finalUrl);
     const brand = await within(page.evaluate(BRAND_JS), 8_000, "brand scan");
     const pages: CrawledPage[] = [

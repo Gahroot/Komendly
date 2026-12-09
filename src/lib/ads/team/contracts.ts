@@ -17,6 +17,9 @@ export const TEAM_ACTION_KINDS = [
   "blocked", "lead_form_created", "campaign_launched", "ads_added", "ad_paused", "ad_rejected",
   "budget_set", "spend_cap_set", "capped", "uncapped", "service_paused", "needs_reconnect",
   "metrics_read", "focus_steered", "drop_requested", "lead_received", "report_sent",
+  // owner growth service (src/lib/owner-growth/contracts.ts GROWTH_ACTION_KINDS)
+  "inquiry_received", "inquiry_replied", "inquiry_reply_dry_run", "reply_needs_approval", "inquiry_handoff", "reply_rejected", "reply_denied",
+  "growth_paused", "growth_resumed", "growth_policy_set", "outcome_recorded",
 ] as const;
 export type TeamActionKind = (typeof TEAM_ACTION_KINDS)[number];
 

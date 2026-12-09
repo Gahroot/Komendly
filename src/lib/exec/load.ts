@@ -26,11 +26,17 @@ export interface Measured { signups30d: number; first30d: number; unlocks: numbe
 
 export async function loadCycleInput(db: any, now: Date, adminUrl: string): Promise<{ input: CycleInput; measured: Measured; ledgerRows: number; blocked: string[] }> {
   const since = (days: number) => new Date(now.getTime() - days * DAY);
-  const count = (name: string, days?: number) => soft(() => db.adsEvent.count({ where: { name, ...(days ? { createdAt: { gte: since(days) } } : {}) } }), 0);
+  // Replies from a person only: email_replied rows flagged props.auto (autoresponders, helpdesk tickets, "verify you are
+  // human" challenges) are subtracted. Counted as total minus auto because a JSON-path NOT also drops rows without the key.
+  const humanReplies = (days: number) => soft(async () => {
+    const where = { name: "email_replied", createdAt: { gte: since(days) } };
+    const [all, auto] = await Promise.all([db.adsEvent.count({ where }), db.adsEvent.count({ where: { ...where, props: { path: ["auto"], equals: true } } })]);
+    return Math.max(0, all - auto);
+  }, 0);
   const [snap, counts, repliedEv, klyRows, objRows, ovRows, tplRows, dispRows, ownerRows, apprRows, interv, lastRun, running] = await Promise.all([
     soft(() => db.adsEvent.findFirst({ where: { name: "revenue_snapshot" }, orderBy: { createdAt: "desc" }, select: { props: true } }), null as any),
     // internal/test accounts excluded; a finished pack = one completed trial run (not one first_ad_ready per ad); refunded unlocks dropped
-    soft(() => loadScoreboardCounts(db, now), { signups30d: 0, first30d: 0, unlocks: 0 }), count("email_replied", 30),
+    soft(() => loadScoreboardCounts(db, now), { signups30d: 0, first30d: 0, unlocks: 0 }), humanReplies(30),
     soft(() => db.klyDaily.findMany({ where: { day: { gte: since(30) } }, select: { sent: true, replies: true, complaints: true, bounces: true, day: true } }), [] as any[]),
     soft(() => db.adsEvent.findMany({ where: { name: { in: [EXEC_EVENTS.objective, EXEC_EVENTS.objectiveStatus] } }, orderBy: { createdAt: "asc" }, take: 2000 }), [] as any[]),
     soft(() => db.adsEvent.findMany({ where: { name: EXEC_EVENTS.override }, orderBy: { createdAt: "asc" }, take: 500 }), [] as any[]),

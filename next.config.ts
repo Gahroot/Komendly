@@ -159,11 +159,11 @@ const nextConfig: NextConfig = {
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
-        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency)/:path*",
+        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency|growth)/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
-        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency)",
+        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency|growth)",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {

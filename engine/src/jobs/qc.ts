@@ -24,6 +24,7 @@ import { log } from "../log";
 import { onBonusTerminal } from "./bonus";
 import { markDeliveredAssets } from "../growth/viral-branding";
 import { isPaidRun } from "./paid";
+import { rejectedLogoKey } from "./brandkit";
 
 /** Intended copy for the vision check; says so when the layout omits the body by design (no false "body missing"). */
 export function intendedCopy(spec: { headline: string; body?: string; cta?: string }, visualBrief: unknown): string {
@@ -94,6 +95,25 @@ export function noUsableLogo(profile: { logoKey?: string | null } | null | undef
   const fileKey = profile?.logoKey ?? (extraction as { logoKey?: unknown } | null)?.logoKey ?? null;
   if (!fileKey) return true;
   return (visualBrief as { render?: { logo?: { kind?: unknown } } } | null)?.render?.logo?.kind === "wordmark";
+}
+
+/** Ads of a run whose logo check failed before the run switches to the brand-name wordmark (counts this ad). */
+export const LOGO_REJECT_AFTER = 2;
+
+function logoFailed(report: unknown): boolean {
+  const checks = (report as { checks?: unknown } | null)?.checks;
+  return Array.isArray(checks) && checks.some((c) => (c as Check | null)?.name === "vision_logo_present" && (c as Check).pass === false);
+}
+
+/**
+ * Run-wide logo switch (pure): the brand's logo FILE failed `vision_logo_present` on LOGO_REJECT_AFTER renders of this run
+ * (this one included; earlier reports of this ad and its siblings). On prod (Nov-Dec 2026) 32 of 45 "no ad passed QC"
+ * packs failed the logo check on nearly every ad: the same unreadable file (tiny site text, script mark) re-rendered 6
+ * times. Later renders use the brand-name wordmark, which the judge still has to find (the check stays on).
+ */
+export function shouldRejectLogo(o: { logoKey: string | null; rejectedKey: string | null; failedNow: boolean; earlierReports: unknown[] }): boolean {
+  if (!o.logoKey || o.rejectedKey === o.logoKey || !o.failedNow) return false;
+  return 1 + o.earlierReports.filter(logoFailed).length >= LOGO_REJECT_AFTER;
 }
 
 /** Vision checks a text-safe (typographic) re-render can fix: photo problems and a layout that crowds or cuts the copy. */
@@ -249,6 +269,19 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
 
   const pass = checks.every((c) => c.pass);
   const now = ctx.now();
+  // The run's logo file keeps failing the logo check: render the brand-name wordmark from now on (run-wide).
+  const logoKey = run.brandProfile?.logoKey ?? (run.extraction as { logoKey?: string | null } | null)?.logoKey ?? null;
+  const priorRejected = rejectedLogoKey(run.extraction);
+  const failedLogoNow = checks.some((c) => c.name === "vision_logo_present" && !c.pass);
+  let logoSwitched = priorRejected !== null && priorRejected === logoKey;
+  if (failedLogoNow && !logoSwitched && logoKey) {
+    const earlier = [ad.qcReport, ...(await db.ad.findMany({ where: { runId: run.id, id: { not: ad.id } }, select: { qcReport: true } })).map((a) => a.qcReport)];
+    if (shouldRejectLogo({ logoKey, rejectedKey: priorRejected, failedNow: true, earlierReports: earlier })) {
+      await db.$executeRaw`UPDATE "AdRun" SET extraction = jsonb_set(COALESCE(extraction, '{}'::jsonb), '{rejectedLogoKey}', to_jsonb(${logoKey}::text)) WHERE id = ${run.id}`;
+      logoSwitched = true;
+      log("info", "qc: logo file keeps failing, run switches to the brand-name wordmark", { runId: run.id, adId: ad.id, logoKey });
+    }
+  }
   const report = { pass, attempt: ad.qcAttempts + 1, checks } as unknown as Prisma.InputJsonValue;
   const cost = BigInt(Math.round(ctx.usage.reduce((a, u) => a + u.costMicros, 0)));
 
@@ -284,7 +317,9 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
     const offTopic = failed.some((c) => c.name === "vision_image_relevant");
     // Trial/gift static that failed ONLY on image relevance, or on cut/garbled text (no_cut_text): keep the (approved)
     // copy, drop the photo/scene and re-render it typographic once (cheap, no image gen, no AI-drawn text).
-    const imageOnly = wantsTypeRetry({ kind: ad.kind, locked: isLocked(ad.visualBrief), trialOrFree: run.isTrial || isFreeRun(run), alreadyType: vb.fallback === "type", failed });
+    // A logo failure the wordmark switch already fixes does not block the typographic retry.
+    const retryFailed = logoSwitched ? failed.filter((c) => c.name !== "vision_logo_present") : failed;
+    const imageOnly = wantsTypeRetry({ kind: ad.kind, locked: isLocked(ad.visualBrief), trialOrFree: run.isTrial || isFreeRun(run), alreadyType: vb.fallback === "type", failed: retryFailed });
     // Capped: past maxTypeAds the ad keeps a photo and gets a different one (swapImage below) instead.
     const retype = imageOnly && countTypeAds(await db.ad.findMany({ where: { runId: run.id, id: { not: ad.id } }, select: { status: true, visualBrief: true, kind: true } })) < maxTypeAds(run);
     if (offTopic && bansAssetsOnImageFail(ad.visualBrief, spec.visual.assetKeys)) {

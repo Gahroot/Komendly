@@ -19,6 +19,8 @@ COPY src/lib/ads/billing-config.ts src/lib/ads/billing-config.ts
 COPY src/lib/ads/public-offer.ts src/lib/ads/bonus-access.ts src/lib/ads/
 COPY src/lib/ads/meta/core/crypto.ts src/lib/ads/meta/core/crypto.ts
 COPY src/lib/kly/social-core.ts src/lib/kly/social-core.ts
+# Gift-page experiment: Kly stamps the stable 50/50 "landing" arm at the first send (docs/exec/experiments/kly-one-tap-claim.md).
+COPY src/lib/kly/landing-experiment.ts src/lib/kly/landing-experiment.ts
 COPY src/lib/growth/systems.ts src/lib/growth/systems.ts
 COPY src/lib/growth/reels-core.ts src/lib/growth/reels-core.ts
 COPY src/lib/growth/reels-learning.ts src/lib/growth/reels-learning.ts

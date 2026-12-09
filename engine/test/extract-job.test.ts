@@ -2,6 +2,7 @@
 // a fake AI. Pins the behaviour the shared reading code (extract/read-site.ts, also used by brand_refresh) must keep.
 import { describe, expect, it } from "vitest";
 import { SiteUnreachableError } from "../src/jobs/extract/crawl";
+import { isResourceExhaustion } from "../src/runner";
 import { PermanentJobError } from "../src/jobs/context";
 import { extractJob } from "../src/jobs/extract/index";
 import { alternateHostUrl, siteBasics } from "../src/jobs/extract/read-site";
@@ -88,6 +89,10 @@ describe("extract job", () => {
     expect((blocked as Error).message).toMatch(/isn't a public website/);
     const other = await extractJob(w.ctx(), crawlWith(() => { throw new Error("fetch failed"); })).catch((e: unknown) => e);
     expect(other).not.toBeInstanceOf(PermanentJobError); // network trouble is retried by the runner, not final
+    // Our browser crashed on every try (30 Nov overload): retried by the runner as overload, never a failed pack.
+    const crashed = await extractJob(w.ctx(), crawlWith(() => { throw new SiteUnreachableError("crawl failed: browser(3): Page crashed", { infra: true }); })).catch((e: unknown) => e);
+    expect(crashed).not.toBeInstanceOf(PermanentJobError);
+    expect(isResourceExhaustion(crashed)).toBe(true);
     expect(w.profile()).toBeNull();
     expect(w.runUpdates).toEqual([]);
   });

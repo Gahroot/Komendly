@@ -29,8 +29,15 @@ export function messageIdOf(raw: string): string | null {
 export async function applyInbound(d: InboundDeps, mailbox: MailboxEnv | null, mailboxId: string, c: InboundClass, inboundMessageId: string | null = null): Promise<string> {
   const { db } = d;
   const now = d.now?.() ?? new Date();
-  if (c.kind === "auto_reply") return c.kind;
   const record = (leadId: string | null, workspaceId: string | null) => recordInboundReply(db, c, { mailbox: mailbox?.address ?? null, leadId, workspaceId, inboundMessageId, now });
+  if (c.kind === "auto_reply") {
+    // Automated (autoresponder, helpdesk ticket, challenge): kept in the web inbox with auto=true when it answers one of
+    // our emails, never touches the lead (no repliedAt, the sequence continues, nothing is counted as a reply).
+    const send = c.refs.length ? await db.outboundSend.findFirst({ where: { messageId: { in: c.refs } }, include: { lead: true } }) : null;
+    const known = send?.lead ?? (c.fromAddress ? await db.outboundLead.findFirst({ where: { email: c.fromAddress } }) : null);
+    if (known) await record(known.id, known.workspaceId ?? null);
+    return c.kind;
+  }
   if (c.kind === "other") {
     // Not threaded and no "Re:": kept in the web inbox only when it comes from a known lead (the rest is mostly spam).
     const known = c.fromAddress ? await db.outboundLead.findFirst({ where: { email: c.fromAddress } }) : null;

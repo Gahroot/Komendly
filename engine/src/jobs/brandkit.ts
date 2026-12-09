@@ -22,6 +22,12 @@ function asArray<T>(v: unknown): T[] {
   return Array.isArray(v) ? (v as T[]) : [];
 }
 
+/** Logo file QC rejected for the run (AdRun.extraction.rejectedLogoKey, set by qc.ts); a different (re-uploaded) logo is used again. */
+export function rejectedLogoKey(extraction: unknown): string | null {
+  const k = (extraction as { rejectedLogoKey?: unknown } | null)?.rejectedLogoKey;
+  return typeof k === "string" && k ? k : null;
+}
+
 export async function buildBrandKit(
   storage: Storage,
   workDir: string,
@@ -41,7 +47,8 @@ export async function buildBrandKit(
     await writeFile(file, await storage.get(key));
     return file;
   };
-  const rawLogo = logoKey ? await fetchTo(logoKey).catch(skipUnlessTransient) : null;
+  // A logo file QC could not find in this run's ads (illegible text, a site screenshot): the brand-name wordmark instead.
+  const rawLogo = logoKey && logoKey !== rejectedLogoKey(src.extraction) ? await fetchTo(logoKey).catch(skipUnlessTransient) : null;
   // A placeholder app icon (solid plate, almost no mark) is worse than no logo: renderers use the brand-name wordmark.
   const logoPath = rawLogo && isBlankLogo(await logoInk(rawLogo)) ? null : rawLogo;
   // Spec'd assets first, then the rest (renderers may pick alternates), capped at 8.

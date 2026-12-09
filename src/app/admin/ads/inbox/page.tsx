@@ -36,6 +36,8 @@ async function Inbox({ showAll }: { showAll: boolean }) {
   const flaggedOpen = flagged.filter((f) => !handled.has(s(p(f.props).emailId))).sort((a, b) => Number(p(b.props).needsYou === true) - Number(p(a.props).needsYou === true));
   const unread = replies.filter((r) => !handled.has(keyOf(r))).length;
   const cold = replies.filter((r) => replySource(p(r.props)) === "cold_email").length;
+  // Autoresponders / helpdesk tickets / "verify you are human" challenges (props.auto): shown, but not counted as replies.
+  const automated = replies.filter((r) => p(r.props).auto === true).length;
   const shown = showAll ? replies : replies.filter((r) => !handled.has(keyOf(r)));
 
   const userIds = [...new Set(shown.map((r) => r.userId).filter((x): x is string => Boolean(x)))];
@@ -55,7 +57,7 @@ async function Inbox({ showAll }: { showAll: boolean }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <Badge variant={unread ? "destructive" : "secondary"}>{unread} unread</Badge>
-        <span className="text-muted-foreground">{replies.length} replies total ({cold} cold email)</span>
+        <span className="text-muted-foreground">{replies.length - automated} replies from people ({cold} cold email incl. automated) · {automated} automated</span>
         <Link className="hover:underline" href={showAll ? "/admin/ads/inbox" : "/admin/ads/inbox?all=1"}>{showAll ? "Show unread only" : "Show handled too"}</Link>
       </div>
       {flaggedOpen.length > 0 && (

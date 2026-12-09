@@ -1,0 +1,349 @@
+// End-to-end of the web glue against an in-memory Prisma stand-in (no real database is touched).
+import { Prisma } from "@prisma/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Row = Record<string, unknown> & { id: string };
+const tables: Record<string, Row[]> = {};
+const sent: Array<{ to: string; subject: string; text: string; headers?: Record<string, string> }> = [];
+let seq = 0;
+const UNIQUE: Record<string, string[][]> = {
+  growthService: [["workspaceId"]], growthOpportunity: [["workspaceId", "source", "sourceObjectId"]], growthActionAttempt: [["idempotencyKey"]],
+  marketingAction: [["dedupeKey"]], growthPolicy: [["workspaceId", "workflow", "scope", "version"]],
+};
+
+function match(row: Row, where: Record<string, unknown> = {}, table = ""): boolean {
+  return Object.entries(where).every(([k, cond]) => {
+    const v = row[k];
+    if (k === "workspaceId_source_sourceObjectId" || k === "workspaceId_domain") return match(row, cond as Record<string, unknown>);
+    if (k === "attempts" && cond && typeof cond === "object" && "none" in cond) return !(tables.growthActionAttempt ?? []).some((a) => a.opportunityId === row.id);
+    if (cond && typeof cond === "object" && !(cond instanceof Date) && !Array.isArray(cond)) {
+      const c = cond as Record<string, unknown>;
+      const t = (x: unknown) => (x as Date).getTime();
+      if ("in" in c && !(c.in as unknown[]).includes(v)) return false;
+      if ("notIn" in c && (c.notIn as unknown[]).includes(v)) return false;
+      if ("not" in c && v === c.not) return false;
+      if ("gte" in c && !(v instanceof Date && v.getTime() >= t(c.gte))) return false;
+      if ("lt" in c && !(v instanceof Date && v.getTime() < t(c.lt))) return false;
+      return true;
+    }
+    void table;
+    return v === cond;
+  });
+}
+const DEFAULTS: Record<string, () => Record<string, unknown>> = {
+  growthService: () => ({ status: "active", inboundKeyVersion: 1, brief: {}, notifyEmail: null, pausedAt: null, siteUrl: null, brandProfileId: null, briefConfirmedAt: null, firstTestActionAt: null, firstLiveActionAt: null, firstVerifiedResultAt: null }),
+  brandProfile: () => ({ name: null, audience: null, mainOffer: null, landingPage: null, facts: [], proof: [], userEdited: {} }),
+  growthOpportunity: () => ({ stage: "new", consent: "inquiry", mode: "live", details: {}, outcome: null, outcomeEvidence: null, outcomeValueMinor: null, receivedAt: new Date(), contactName: null, contactPhone: null, zip: null, service: null, message: null }),
+  growthActionAttempt: () => ({ state: "drafted", mode: "dry_run", decisionReasons: [], sendCount: 0, costMinor: 0, providerRef: null, editedByOwner: false, sentAt: null, policyId: null, policyVersion: null }),
+  growthPolicy: () => ({ status: "active", channel: "email", recipientsRule: {}, messageRules: {}, spendLimitMinor: 0, maxAgeMinutes: 1440, quietHours: null, stopTriggers: {}, exactKey: null, payloadHash: null, expiresAt: null }),
+  marketingAction: () => ({ outcome: "done", dedupeKey: null }),
+};
+function applyData(row: Row, data: Record<string, unknown>) {
+  for (const [k, v] of Object.entries(data)) {
+    if (v && typeof v === "object" && "increment" in (v as object)) row[k] = (row[k] as number) + (v as { increment: number }).increment;
+    else row[k] = v === Prisma.DbNull ? null : v;
+  }
+  row.updatedAt = new Date();
+}
+function model(name: string) {
+  const t = () => (tables[name] ??= []);
+  const create = ({ data }: { data: Record<string, unknown> }) => {
+    const row = { id: `${name}_${++seq}`, createdAt: new Date(), updatedAt: new Date(), ...DEFAULTS[name]?.(), ...data } as Row;
+    for (const k of Object.keys(row)) if (row[k] === Prisma.DbNull) row[k] = null;
+    for (const keys of UNIQUE[name] ?? []) if (keys.every((k) => row[k] != null) && t().some((r) => keys.every((k) => r[k] === row[k]))) throw new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "x" });
+    t().push(row);
+    return row;
+  };
+  const withInclude = (r: Row | undefined, include?: Record<string, unknown>) => {
+    if (!r || !include) return r ?? null;
+    const out: Row = { ...r };
+    if (include.opportunity) out.opportunity = (tables.growthOpportunity ?? []).find((o) => o.id === r.opportunityId) ?? null;
+    if (include.attempts) out.attempts = (tables.growthActionAttempt ?? []).filter((a) => a.opportunityId === r.id);
+    return out;
+  };
+  const sorted = (orderBy?: Record<string, string>) => {
+    const rows = [...t()];
+    if (orderBy) { const [k, dir] = Object.entries(orderBy)[0]; rows.sort((a, b) => (a[k]! > b[k]! ? 1 : -1) * (dir === "desc" ? -1 : 1)); }
+    return rows;
+  };
+  return {
+    create: async (a: { data: Record<string, unknown> }) => create(a),
+    findUnique: async ({ where, include }: { where: Record<string, unknown>; include?: Record<string, unknown> }) => {
+      const r = t().find((x) => match(x, where));
+      if (r && name === "adsWorkspace") return { ...r, growthService: (tables.growthService ?? []).find((s) => s.workspaceId === r.id) ?? null };
+      return withInclude(r, include);
+    },
+    findFirst: async ({ where, orderBy, include }: { where?: Record<string, unknown>; orderBy?: Record<string, string>; include?: Record<string, unknown> } = {}) => withInclude(sorted(orderBy).find((x) => match(x, where)), include),
+    findMany: async ({ where, orderBy, include }: { where?: Record<string, unknown>; orderBy?: Record<string, string>; include?: Record<string, unknown> } = {}) => sorted(orderBy).filter((x) => match(x, where)).map((r) => withInclude(r, include)),
+    count: async ({ where }: { where?: Record<string, unknown> } = {}) => t().filter((x) => match(x, where)).length,
+    update: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => { const r = t().find((x) => match(x, where))!; applyData(r, data); return r; },
+    updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => { const rs = t().filter((x) => match(x, where)); rs.forEach((r) => applyData(r, data)); return { count: rs.length }; },
+    upsert: async ({ where, create: c, update }: { where: Record<string, unknown>; create: Record<string, unknown>; update: Record<string, unknown> }) => { const r = t().find((x) => match(x, where)); if (r) { applyData(r, update); return r; } return create({ data: c }); },
+    aggregate: async ({ where }: { where?: Record<string, unknown> }) => ({ _sum: { costMinor: t().filter((x) => match(x, where)).reduce((s, r) => s + ((r.costMinor as number) ?? 0), 0) } }),
+  };
+}
+const fakeDb: Record<string, unknown> = new Proxy({}, {
+  get(target: Record<string, unknown>, prop: string) {
+    if (prop === "$transaction") return async (fn: (tx: unknown) => unknown) => fn(fakeDb);
+    if (prop === "$executeRaw") return async () => 0;
+    return (target[prop] ??= model(prop));
+  },
+});
+
+vi.mock("@/lib/prisma", () => ({ prisma: fakeDb }));
+vi.mock("@/lib/ads/mailer", () => ({ appBaseUrl: (o: string) => o, sendAdsMail: async (m: { to: string; subject: string; text: string }) => { sent.push(m); return "sent"; } }));
+vi.mock("@/lib/ads/team/server", () => ({ businessNameFor: async () => "Acme Plumbing" }));
+const refreshCalls: string[] = [];
+let refreshState: { state: string; result?: unknown } = { state: "none" };
+vi.mock("@/lib/ads/brand-refresh-server", () => ({
+  ensureBrandRefresh: async (i: { brand: { id: string } }) => { refreshCalls.push(i.brand.id); refreshState = { state: "pending" }; return { ...refreshState, lastReadAt: null }; },
+  brandRefreshView: async () => ({ ...refreshState, lastReadAt: null }),
+}));
+
+const S = await import("../server");
+
+const WS = "ws_1";
+const access = (role = "owner") => ({ user: { id: "u1", email: "owner@acme.test" }, workspace: tables.adsWorkspace[0], role }) as unknown as Parameters<typeof S.approveAttempt>[0];
+const goodDraft = async () => ({ text: "", json: { handoff: false, handoffReason: "", subject: "Thanks for reaching out", text: "Hi Jane, thanks! We call back within one business day.\n\nSam", factsUsed: [] } });
+
+beforeEach(() => {
+  for (const k of Object.keys(tables)) delete tables[k];
+  sent.length = 0;
+  process.env.GROWTH_INBOUND_SECRET = "test-secret";
+  tables.adsWorkspace = [{ id: WS, ownerId: "u1", suspendedAt: null, adsPlan: "starter", subscriptionStatus: "active", name: "Acme" }];
+  tables.user = [{ id: "u1", email: "owner@acme.test", createdAt: new Date(Date.now() - 10 * 60_000) }];
+  refreshCalls.length = 0;
+  refreshState = { state: "none" };
+  tables.adsFeatureFlag = [];
+});
+const token = () => S.inboundToken(WS, 1)!;
+const ingest = (body: Record<string, unknown>) => S.ingestInbound(WS, token(), { email: "jane@example.com", name: "Jane", zip: "10001", message: "Slow drain", ...body });
+const attempts = () => tables.growthActionAttempt ?? [];
+
+describe("owner growth flow", () => {
+  it("rejects a bad token and accepts a good one; replays are duplicates", async () => {
+    await expect(S.ingestInbound(WS, "x".repeat(32), { email: "a@b.co", message: "hi" })).rejects.toMatchObject({ status: 401 });
+    await expect(S.ingestInbound("ws_other", token(), { email: "a@b.co", message: "hi" })).rejects.toMatchObject({ status: 401 });
+    const a = await ingest({ id: "f1" });
+    const b = await ingest({ id: "f1" });
+    expect(a.status).toBe("accepted");
+    expect(b).toMatchObject({ status: "duplicate", opportunityId: a.opportunityId });
+    expect(tables.growthOpportunity).toHaveLength(1);
+  });
+
+  it("no policy: draft waits for approval and the owner is told once; approve in dry run sends nothing", async () => {
+    const r = await ingest({ id: "f2" });
+    const at = await S.processOpportunity(r.opportunityId, { text: goodDraft as never });
+    expect(at).toMatchObject({ state: "needs_approval", decision: "needs_approval", decisionReasons: ["no_policy"] });
+    await S.processOpportunity(r.opportunityId, { text: goodDraft as never }); // replay: no second attempt, no second alert
+    expect(attempts()).toHaveLength(1);
+    expect(sent.map((m) => m.to)).toEqual(["owner@acme.test"]);
+    const done = await S.approveAttempt(access(), at!.id, { text: "Hi Jane, edited by me." });
+    expect(done).toMatchObject({ state: "approved", mode: "dry_run", providerRef: "dry_run", editedByOwner: true });
+    expect(sent).toHaveLength(1); // flag off = dry run, nothing to Jane
+    expect(tables.growthPolicy).toMatchObject([{ scope: "exact", status: "used", exactKey: at!.idempotencyKey }]);
+  });
+
+  it("standing policy + flag on: replies within policy for real, once", async () => {
+    tables.adsFeatureFlag.push({ id: "f", key: "sys_inquiry_reply", enabled: true });
+    await S.setStandingPolicy(access(), { autoSend: true, zips: ["10001"], maxSendsPerDay: 5, agreed: true });
+    const r = await ingest({ id: "f3" });
+    const at = await S.processOpportunity(r.opportunityId, { text: goodDraft as never });
+    expect(at?.decisionReasons).toEqual([]);
+    expect(at).toMatchObject({ state: "sent", mode: "live", providerRef: expect.stringContaining("<growth-") });
+    expect(sent.map((m) => m.to)).toEqual(["jane@example.com"]);
+    expect((tables.growthOpportunity[0] as Row).stage).toBe("responded");
+    await S.dispatchAttempt(at!.id);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("out-of-area inquiries are handed to the owner even with a standing policy", async () => {
+    tables.adsFeatureFlag.push({ id: "f", key: "sys_inquiry_reply", enabled: true });
+    await S.saveBrief(access(), { brief: { serviceZips: ["10001"] } });
+    await S.setStandingPolicy(access(), { autoSend: true, zips: ["10001"], agreed: true });
+    const r = await ingest({ id: "f4", zip: "94110" });
+    const at = await S.processOpportunity(r.opportunityId, { text: goodDraft as never });
+    expect(at?.state).toBe("needs_approval");
+    expect(at?.decisionReasons).toEqual(expect.arrayContaining(["out_of_area", "ai_flagged_handoff"]));
+    expect((tables.growthOpportunity[0] as Row).stage).toBe("handed_off");
+    expect(sent.map((m) => m.to)).toEqual(["owner@acme.test"]);
+  });
+
+  it("AI down: fallback draft always waits for the owner", async () => {
+    tables.adsFeatureFlag.push({ id: "f", key: "sys_inquiry_reply", enabled: true });
+    await S.setStandingPolicy(access(), { autoSend: true, agreed: true });
+    const r = await ingest({ id: "f5" });
+    const at = await S.processOpportunity(r.opportunityId, { text: (async () => { throw new Error("gateway off"); }) as never });
+    expect(at?.state).toBe("needs_approval");
+    expect((at?.evidence as { draftedBy: string }).draftedBy).toMatch(/fallback/);
+  });
+
+  it("AI asking to cc someone is denied outright", async () => {
+    const r = await ingest({ id: "f6" });
+    const bad = async () => ({ text: "", json: { ...(await goodDraft()).json, cc: "friend@evil.test" } });
+    const at = await S.processOpportunity(r.opportunityId, { text: bad as never });
+    expect(at).toMatchObject({ state: "denied", decisionReasons: ["ai_requested_out_of_policy"] });
+  });
+
+  it("pause holds queued work; resume sends it through the gate", async () => {
+    tables.adsFeatureFlag.push({ id: "f", key: "sys_inquiry_reply", enabled: true });
+    await S.setStandingPolicy(access(), { autoSend: true, agreed: true });
+    await S.setPaused(access("member"), true);
+    const r = await ingest({ id: "f7" });
+    const at = await S.processOpportunity(r.opportunityId, { text: goodDraft as never });
+    expect(at).toMatchObject({ state: "drafted", decision: "deny", decisionReasons: ["paused"] });
+    expect(sent).toHaveLength(0);
+    await expect(S.setPaused(access("member"), false)).rejects.toMatchObject({ status: 403 });
+    await S.setPaused(access(), false);
+    expect(attempts()[0]).toMatchObject({ state: "sent" });
+    expect(sent.map((m) => m.to)).toEqual(["jane@example.com"]);
+  });
+
+  it("test inquiries never send for real and don't count as results", async () => {
+    tables.adsFeatureFlag.push({ id: "f", key: "sys_inquiry_reply", enabled: true });
+    await S.setStandingPolicy(access(), { autoSend: true, agreed: true });
+    const r = await ingest({ id: "f8", test: true });
+    const at = await S.processOpportunity(r.opportunityId, { text: goodDraft as never });
+    expect(at).toMatchObject({ state: "approved", mode: "test" });
+    expect(sent).toHaveLength(0);
+    const view = await S.loadGrowthView(access(), "https://app.test");
+    expect(view.results).toMatchObject({ inquiries: 0, testInquiries: 1 });
+    expect(view.inboundUrl).toBe(`https://app.test/api/ads/inbound/${WS}/${token()}`);
+  });
+
+  it("reject + do-not-contact suppresses the next inquiry from that person", async () => {
+    const r1 = await ingest({ id: "f9" });
+    const a1 = await S.processOpportunity(r1.opportunityId, { text: goodDraft as never });
+    await S.rejectAttempt(access(), a1!.id, { suppress: true });
+    const r2 = await ingest({ id: "f10" });
+    const a2 = await S.processOpportunity(r2.opportunityId, { text: goodDraft as never });
+    expect(a2).toMatchObject({ state: "denied", decisionReasons: ["suppressed"] });
+  });
+
+  it("owner-entered results stay separate from verified ones", async () => {
+    const r = await ingest({ id: "f11" });
+    await S.recordOwnerOutcome(access(), r.opportunityId, { outcome: "won", value: "1,250" });
+    const v = await S.loadGrowthView(access(), "https://app.test");
+    expect(v.results.ownerEntered).toEqual({ won: 1, lost: 0, valueMinor: 125000 });
+    expect(v.results.verified).toEqual({ won: 0, valueMinor: 0 });
+  });
+
+  it("members can't approve; unpaid workspaces can't send", async () => {
+    const r = await ingest({ id: "f12" });
+    const at = await S.processOpportunity(r.opportunityId, { text: goodDraft as never });
+    await expect(S.approveAttempt(access("member"), at!.id)).rejects.toMatchObject({ status: 403 });
+    tables.adsWorkspace[0].adsPlan = "trial";
+    await expect(S.approveAttempt(access(), at!.id)).rejects.toMatchObject({ status: 402 });
+  });
+});
+
+const P = await import("../pipeline");
+
+describe("opt-out link", () => {
+  it("every live reply carries an opt-out link + one-click headers; the link marks do-not-contact", async () => {
+    tables.adsFeatureFlag.push({ id: "f", key: "sys_inquiry_reply", enabled: true });
+    await S.setStandingPolicy(access(), { autoSend: true, agreed: true });
+    const r = await ingest({ id: "o1" });
+    const at = await S.processOpportunity(r.opportunityId, { text: goodDraft as never });
+    expect(at?.state).toBe("sent");
+    const mail = sent.find((m) => m.to === "jane@example.com")!;
+    const url = mail.text.match(/https?:\/\/\S+opt-out\?t=\S+/)![0];
+    expect(mail.headers?.["List-Unsubscribe"]).toBe(`<${url}>`);
+    expect(mail.headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+    expect((at!.payload as { text: string }).text).not.toContain("opt-out"); // the approved text stays as approved
+    const t = decodeURIComponent(new URL(url).searchParams.get("t")!);
+    expect(await S.optOutByToken(t.slice(0, -1) + (t.endsWith("a") ? "b" : "a"))).toBe(false);
+    expect(await S.optOutByToken(t)).toBe(true);
+    expect((tables.growthOpportunity[0] as Row).consent).toBe("opted_out");
+    // Same person writes again: suppressed, nothing sent.
+    const again = await ingest({ id: "o2", message: "Me again" });
+    const at2 = await S.processOpportunity(again.opportunityId, { text: goodDraft as never });
+    expect(at2).toMatchObject({ state: "denied", decisionReasons: ["suppressed"] });
+    expect(sent.filter((m) => m.to === "jane@example.com")).toHaveLength(1);
+  });
+
+  it("no signing secret = no opt-out link = nothing sent for real (dry run)", async () => {
+    tables.adsFeatureFlag.push({ id: "f", key: "sys_inquiry_reply", enabled: true });
+    await S.setStandingPolicy(access(), { autoSend: true, agreed: true });
+    const r = await ingest({ id: "o3" });
+    delete process.env.GROWTH_INBOUND_SECRET;
+    const prev = process.env.LIFECYCLE_EMAIL_SECRET; delete process.env.LIFECYCLE_EMAIL_SECRET;
+    try {
+      const at = await S.processOpportunity(r.opportunityId, { text: goodDraft as never });
+      expect(at).toMatchObject({ state: "approved", mode: "dry_run" });
+      expect(sent).toHaveLength(0);
+    } finally { if (prev) process.env.LIFECYCLE_EMAIL_SECRET = prev; }
+  });
+});
+
+describe("onboarding", () => {
+  it("URL -> reuses a fresh website read, or queues one brand_refresh job (no HTTP to the engine)", async () => {
+    await expect(S.startBriefFromUrl(access(), "not a url")).rejects.toMatchObject({ status: 400 });
+    await S.startBriefFromUrl(access(), "acmeplumbing.com");
+    expect(tables.brandProfile).toMatchObject([{ workspaceId: WS, domain: "acmeplumbing.com", url: "https://acmeplumbing.com" }]);
+    expect(refreshCalls).toHaveLength(1);
+    let v = await S.loadGrowthView(access(), "https://app.test");
+    expect(v.onboarding.status).toBe("reading");
+    // The engine job fills the profile.
+    Object.assign(tables.brandProfile[0], { name: "Acme Plumbing", mainOffer: "Drain cleaning", audience: "Homeowners", facts: [{ claim: "Serving 78701 and 78702 since 1998", sourceUrl: "https://acmeplumbing.com/about" }], updatedAt: new Date() });
+    refreshState = { state: "done" };
+    v = await S.loadGrowthView(access(), "https://app.test");
+    expect(v.onboarding.status).toBe("ready");
+    expect(v.onboarding.proposal).toMatchObject({ offers: [{ text: "Drain cleaning", assumed: true }], zips: ["78701", "78702"] });
+    // Pasting again with a fresh read: no new job.
+    await S.startBriefFromUrl(access(), "https://www.acmeplumbing.com/");
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  it("confirming the brief needs an offer, a success definition and a service area; stamps the milestone once", async () => {
+    await expect(S.saveBrief(access(), { brief: { offer: "Drain cleaning" }, confirm: true })).rejects.toMatchObject({ status: 400 });
+    await S.saveBrief(access(), { brief: { offer: "Drain cleaning", successDefinition: "booked_estimate", serviceZips: ["78701"], sources: [{ text: "x", url: "https://a.test" }] }, confirm: true });
+    const first = (tables.growthService[0] as Row).briefConfirmedAt as Date;
+    expect(first).toBeInstanceOf(Date);
+    await S.saveBrief(access(), { brief: { offer: "Drain cleaning", successDefinition: "booked_estimate", serviceZips: ["78701"] }, confirm: true });
+    expect((tables.growthService[0] as Row).briefConfirmedAt).toBe(first);
+    await expect(S.saveBrief(access("member"), { brief: {} })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("'Send a test inquiry' lands a labelled draft in Needs your approval and records time to first action", async () => {
+    await S.saveBrief(access(), { brief: { offer: "Drain cleaning", successDefinition: "booked_estimate", serviceZips: ["78701"] }, confirm: true });
+    const at = await S.sendTestInquiry(access(), "https://app.test", { text: goodDraft as never });
+    expect(at).toMatchObject({ state: "needs_approval" });
+    expect(tables.growthOpportunity[0]).toMatchObject({ mode: "test", zip: "78701", contactEmail: "owner@acme.test" });
+    const v = await S.loadGrowthView(access(), "https://app.test");
+    expect(v.needsApproval.map((i) => i.opportunity?.mode)).toEqual(["test"]);
+    expect(v.onboarding.hasTestAction).toBe(true);
+    expect(v.onboarding.minutes.toFirstTest).toBeGreaterThanOrEqual(10);
+    expect(v.onboarding.minutes.firstActionWithin30).toBe(true);
+    // Approving a test never sends to anyone.
+    const done = await S.approveAttempt(access(), at!.id);
+    expect(done).toMatchObject({ state: "approved", mode: "test" });
+    expect(sent.every((m) => m.subject.startsWith("[TEST]"))).toBe(true);
+  });
+});
+
+describe("sweep (engine): finishes what a crash left behind", () => {
+  const deps = (now: number) => ({ ...S.webDeps("https://app.test", { text: goodDraft as never }), now: () => now });
+  it("drafts orphaned opportunities after the grace period, once; skips paused workspaces; dispatches stuck drafts", async () => {
+    const r = await ingest({ id: "s1" }); // saved, never processed (crash)
+    const now = Date.now();
+    expect(await P.sweepOwnerGrowth(deps(now))).toMatchObject({ drafted: 0 }); // inside grace: the web may still be on it
+    const later = now + 3 * 60_000;
+    expect(await P.sweepOwnerGrowth(deps(later))).toMatchObject({ drafted: 1 });
+    expect(await P.sweepOwnerGrowth(deps(later))).toMatchObject({ drafted: 0 });
+    expect(attempts()).toHaveLength(1);
+    expect(attempts()[0]).toMatchObject({ opportunityId: r.opportunityId, state: "needs_approval" });
+
+    await S.setPaused(access(), true);
+    await ingest({ id: "s2" });
+    expect(await P.sweepOwnerGrowth(deps(later))).toMatchObject({ drafted: 0, skippedPaused: 1 });
+    await S.setPaused(access(), false);
+    expect(await P.sweepOwnerGrowth(deps(later))).toMatchObject({ drafted: 1 });
+
+    // A draft written but never dispatched (crash between create and dispatch).
+    const r3 = await ingest({ id: "s3" });
+    tables.growthActionAttempt.push({ id: "stuck", workspaceId: WS, opportunityId: r3.opportunityId, workflow: "inquiry_first_response", channel: "email", recipient: "jane@example.com", state: "drafted", mode: "dry_run", decisionReasons: [], sendCount: 0, costMinor: 0, payload: { subject: "Hi", text: "Hello" }, payloadHash: "h", idempotencyKey: `inquiry_first_response:${r3.opportunityId}`, evidence: {}, providerRef: null, policyId: null, policyVersion: null, createdAt: new Date(now), updatedAt: new Date(now) });
+    expect(await P.sweepOwnerGrowth(deps(later))).toMatchObject({ dispatched: 1 });
+    expect(tables.growthActionAttempt.find((a) => a.id === "stuck")).toMatchObject({ state: "needs_approval" });
+  });
+});

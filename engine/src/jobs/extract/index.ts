@@ -14,6 +14,7 @@ import { etsyShopName } from "./marketplace";
 import { llmExtract } from "./llm";
 import { assembleExtraction, crawlBrandSite, domainOf, editedFields, planBrandUploads, profileFieldsOf, siteBasics } from "./read-site";
 import type { Db } from "../../db";
+import { log } from "../../log";
 import { isChallengeUrl, looksBlockedText } from "../../../../src/lib/ads/brand-freshness";
 
 export { domainOf, editedFields, logoVividColor } from "./read-site";
@@ -76,6 +77,12 @@ export async function extractJob(ctx: JobContext, crawlFn: typeof crawlSite = cr
   } catch (e) {
     if (e instanceof Error && e.name === "BlockedUrlError") throw new PermanentJobError(`This address can't be used (it isn't a public website): ${e.message}`);
     if (!(e instanceof SiteUnreachableError)) throw e;
+    // Our browser crashed or couldn't start on every try (overload, 30 Nov): not the site's fault. The runner retries this
+    // as overload (backoff, no attempt spent) instead of failing the pack; after its 6 tries the normal path below decides.
+    if (e.infra && Number(job.payload.resourceRetries ?? 0) < 6) {
+      log("warn", "extract: browser crashed on every try, retrying later", { runId: run.id, error: e.message.slice(0, 500) });
+      throw new Error("Chrome could not start for the site crawl (our browser crashed on every try)");
+    }
     // Never fail a run the workspace already gave us a brand for (an earlier reading, or the owner's own edits): start from that.
     // With nothing at all the run fails (credits released by failRun) and the run screen asks for one sentence (RunDescribeForm).
     saved = await savedBrand(db, run.workspaceId, run.url);

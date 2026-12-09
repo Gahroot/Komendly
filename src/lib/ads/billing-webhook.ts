@@ -57,7 +57,7 @@ export async function fulfilCheckoutSession(s: Stripe.Checkout.Session) {
     await trackOncePer("purchased", "checkoutSessionId", {
       workspaceId: ws.id,
       userId: ws.ownerId,
-      props: { checkoutSessionId: s.id, kind: s.metadata?.kind ?? s.mode, key: s.metadata?.offer ?? s.metadata?.plan ?? s.metadata?.topup, mode: s.mode, amountCents: s.amount_total ?? 0, currency: s.currency ?? "usd" },
+      props: { checkoutSessionId: s.id, kind: s.metadata?.kind ?? s.mode, key: s.metadata?.offer ?? s.metadata?.plan ?? s.metadata?.topup, mode: s.mode, amountCents: s.amount_total ?? 0, currency: s.currency ?? "usd", livemode: s.livemode },
     });
     // Offer experiments: a paid checkout is a `purchased` conversion for the visitor who started it (idempotent, flag-gated, never throws).
     await recordOfferConversions("purchased", s.metadata?.kmdVid, { workspaceId: ws.id, sessionId: s.id });
@@ -188,8 +188,8 @@ export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
   });
   if (isTrialStartInvoice(inv)) return; // free-month trial: $0, not a conversion yet
   const already = await prisma.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: ws.id } });
-  if (!already) await trackAdsEvent("paid_converted", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, ...(offer ? { offer: offer.key } : {}), invoiceId: inv.id, amountCents: inv.amount_paid } });
-  else if (inv.billing_reason === "subscription_cycle") await trackOncePer("renewed", "invoiceId", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, invoiceId: inv.id, amountCents: inv.amount_paid } });
+  if (!already) await trackAdsEvent("paid_converted", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, ...(offer ? { offer: offer.key } : {}), invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
+  else if (inv.billing_reason === "subscription_cycle") await trackOncePer("renewed", "invoiceId", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
   // New subscription money (first invoice, or the first paid invoice after a free-month trial): founder "PAID" email.
   // Same key as the checkout alert (sub:<id>), so a paid checkout + its invoice send one email. Renewals don't alert.
   if (inv.amount_paid > 0 && (inv.billing_reason === "subscription_create" || !already)) {

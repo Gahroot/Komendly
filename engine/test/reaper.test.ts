@@ -114,4 +114,39 @@ describe.skipIf(!hasDb)("reapOrphans (dev DB)", async () => {
     await db.adJob.update({ where: { id: live.id }, data: { status: "canceled" } });
     await db.adRun.update({ where: { id: retried.id }, data: { status: "canceled" } });
   });
+
+  it("re-reads the site once when many extracts died together (worker outage), then fails", async () => {
+    const base = { workspaceId: wsId, userId, url: "https://example.org/", status: "extracting" as const };
+    const died = new Date(now.getTime() - 10 * 60_000);
+    const runs = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await db.adRun.create({ data: base });
+      runs.push(r);
+      await db.adJob.create({ data: { type: "extract", runId: r.id, workspaceId: wsId, status: "dead", lastError: "stale lock recovered", finishedAt: died, priority: 7, payload: { url: base.url, restarts: 3 }, createdAt: died } });
+    }
+    const res = await reapOrphans(db, { now, maxRunAgeHours: 24, stuckRunHours: 1, onlyWorkspaceIds: [wsId] });
+    expect(res.finalizedRuns).toBe(0);
+    for (const r of runs) {
+      expect((await db.adRun.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("extracting");
+      const retry = await db.adJob.findFirstOrThrow({ where: { runId: r.id, type: "extract", status: "queued" } });
+      expect(retry.payload).toEqual({ url: base.url, outageRetry: true });
+      expect(retry.priority).toBe(7);
+      // Keep dev workers off it; then the retry dies of restarts too: no third try, the run fails.
+      await db.adJob.update({ where: { id: retry.id }, data: { status: "dead", lastError: "stale lock recovered", finishedAt: died } });
+    }
+    const again = await reapOrphans(db, { now, maxRunAgeHours: 24, stuckRunHours: 1, onlyWorkspaceIds: [wsId] });
+    expect(again.finalizedRuns).toBe(3);
+    for (const r of runs) expect((await db.adRun.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("failed");
+  });
+});
+
+describe("restartKilled", async () => {
+  const { restartKilled } = await import("../src/queue/reaper");
+  it("only restart-recovery deaths that were not already retried", () => {
+    expect(restartKilled({ status: "dead", lastError: "stale lock recovered", payload: {} })).toBe(true);
+    expect(restartKilled({ status: "dead", lastError: "worker gone (restart): retried", payload: null })).toBe(true);
+    expect(restartKilled({ status: "dead", lastError: "stale lock recovered", payload: { outageRetry: true } })).toBe(false);
+    expect(restartKilled({ status: "dead", lastError: "We couldn't open this website.", payload: {} })).toBe(false);
+    expect(restartKilled({ status: "queued", lastError: "stale lock recovered", payload: {} })).toBe(false);
+  });
 });

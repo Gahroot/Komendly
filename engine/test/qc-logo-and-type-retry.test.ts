@@ -40,3 +40,28 @@ describe("wantsTypeRetry", () => {
     expect(wantsTypeRetry({ ...base, failed: [] })).toBe(false);
   });
 });
+
+describe("shouldRejectLogo (run-wide wordmark switch)", async () => {
+  const { shouldRejectLogo } = await import("../src/jobs/qc");
+  const { rejectedLogoKey } = await import("../src/jobs/brandkit");
+  const logoFail = { pass: false, checks: [{ name: "vision_logo_present", pass: false, detail: "No legible brand mark" }] };
+  const logoOk = { pass: false, checks: [{ name: "vision_logo_present", pass: true }, { name: "grounded", pass: false }] };
+  const base = { logoKey: "ws/w/brand/b/logo/a.jpg", rejectedKey: null, failedNow: true };
+  it("switches on the second logo failure in the run, not the first", () => {
+    expect(shouldRejectLogo({ ...base, earlierReports: [] })).toBe(false);
+    expect(shouldRejectLogo({ ...base, earlierReports: [logoOk, null] })).toBe(false);
+    expect(shouldRejectLogo({ ...base, earlierReports: [logoOk, logoFail] })).toBe(true);
+  });
+  it("never without a failure now, a logo file, or when this file is already rejected", () => {
+    expect(shouldRejectLogo({ ...base, failedNow: false, earlierReports: [logoFail, logoFail] })).toBe(false);
+    expect(shouldRejectLogo({ ...base, logoKey: null, earlierReports: [logoFail] })).toBe(false);
+    expect(shouldRejectLogo({ ...base, rejectedKey: base.logoKey, earlierReports: [logoFail] })).toBe(false);
+    // A newly uploaded logo gets its own chance.
+    expect(shouldRejectLogo({ ...base, rejectedKey: "ws/w/brand/b/logo/old.jpg", earlierReports: [logoFail] })).toBe(true);
+  });
+  it("reads the rejected key off the run's extraction", () => {
+    expect(rejectedLogoKey({ rejectedLogoKey: "k" })).toBe("k");
+    expect(rejectedLogoKey({})).toBeNull();
+    expect(rejectedLogoKey(null)).toBeNull();
+  });
+});
