@@ -14,6 +14,6 @@ export async function loadProcessAnalysis(db: Db, now = new Date(), windowDays =
     const p = (e.props ?? {}) as Record<string, unknown>;
     return str(p.key) ? [{ key: str(p.key), type: str(p.type) || "unknown", severity: (["P1", "P2", "P3"].includes(str(p.severity)) ? str(p.severity) : "P3") as IncidentRow["severity"], detectedAt: str(p.detectedAt) || e.createdAt.toISOString(), resolvedAt: str(p.resolvedAt) || null }] : [];
   });
-  const interventions: InterventionRow[] = iv.map((e) => { const p = (e.props ?? {}) as Record<string, unknown>; return { kind: str(p.kind) || "unknown", note: str(p.note), at: e.createdAt.toISOString() }; });
+  const interventions: InterventionRow[] = iv.map((e) => { const p = (e.props ?? {}) as Record<string, unknown>; return { kind: str(p.kind) || "unknown", note: str(p.note), at: e.createdAt.toISOString(), ...(p.class === "routine" || p.class === "exceptional" ? { class: p.class } : {}), ...(typeof p.minutes === "number" ? { minutes: p.minutes } : {}) }; });
   return analyseProcess({ now, windowDays, incidents, interventions });
 }

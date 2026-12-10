@@ -211,12 +211,14 @@ describe("Growth Autopilot split (2026-11-22)", () => {
     expect(cfg.getPlan("ad_department")!.highlights.join(" ")).not.toMatch(/launch|lead ads|run for you/i);
     expect(cfg.planDisplayName(cfg.getPlan("ad_department")!)).toBe("Ozzy Ad Department");
   });
-  it("hasAdDepartment includes autopilot; hasTeam is autopilot or agency, live only", async () => {
+  it("hasAdDepartment includes autopilot; hasTeam is Growth Autopilot ONLY (Agency is capacity, not the done-for-you team), live only", async () => {
     const { hasAdDepartment, hasTeam } = await import("@/lib/ads/billing-config");
     const w = (adsPlan: string, subscriptionStatus = "active") => ({ adsPlan, subscriptionStatus });
     expect(hasAdDepartment(w("autopilot"))).toBe(true);
     expect(hasTeam(w("autopilot"))).toBe(true);
-    expect(hasTeam(w("agency", "past_due"))).toBe(true);
+    expect(hasTeam(w("agency", "past_due"))).toBe(false);
+    expect(hasTeam(w("agency"))).toBe(false);
+    expect(hasAdDepartment(w("agency"))).toBe(true);
     expect(hasTeam(w("ad_department"))).toBe(false);
     expect(hasTeam(w("autopilot", "canceled"))).toBe(false);
     expect(hasTeam({ adsPlan: "autopilot", subscriptionStatus: "active", suspendedAt: new Date() })).toBe(false);

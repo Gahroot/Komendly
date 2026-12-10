@@ -149,7 +149,7 @@ export function planView(u: HubUserInput, w: HubWorkspaceInput, now: Date): HubP
   return {
     kind: "free",
     label: "Free",
-    line: "Your AI ad department: fresh ads every Monday, a coach that tells you what's working, 30-day no-questions refund.",
+    line: "Your AI ad department: fresh ads every Monday, a coach that tells you what's working, and Ozzy's 30-Day Work Guarantee.",
     cta: { label: "See plans", href: "/ads/billing" },
     offerEndsAt: null,
   };

@@ -9,6 +9,7 @@ import { digestAlreadySent, recordDigestSent } from "../../../src/lib/exec/diges
 import { EXEC_AUTHORITY } from "../../../src/lib/exec/authority-defaults";
 import type { DispatchAction, PlannedAction } from "../../../src/lib/exec/coordinator";
 import { markObjective } from "../../../src/lib/exec/objectives";
+import { readingFromMetrics, recordGrowthAction } from "../../../src/lib/exec/growth-action";
 import { E, isoWeek, loadCycleInput } from "../../../src/lib/exec/load";
 import { allowedStrategiesFor, buildOpportunityPrompt, judgeOpportunities, OPPORTUNITY_SCHEMA, OPPORTUNITY_SYSTEM, parseOpportunities } from "../../../src/lib/exec/opportunities";
 import { recordSystemRun, systemEnabled } from "../../../src/lib/growth/systems";
@@ -45,6 +46,17 @@ export async function execTick(d: ExecDeps): Promise<ExecTickResult> {
         const r: Outcome | { status: "dry_run"; detail: string; extra?: Record<string, unknown> } = dry ? { status: "dry_run" as const, detail: "not executed" } : await execute(db, p, now);
         await write(E.dispatch, { objectiveId: p.objectiveId, key: p.key, type: p.action.type, status: r.status, detail: r.detail, summary: describe(p.action), reversible: p.reversible, undo: p.undo, ...r.extra });
         if (!dry && r.status !== "failed") await progress(db, input.objectives.find((o) => o.id === p.objectiveId)?.status, p.objectiveId, `dispatched ${p.action.type}`);
+        // growth_action ledger (Komendly runs on Ozzy): hypothesis + before-metric + revert reference; the outcome is written only after the window (src/lib/exec/growth-action.ts).
+        if (!dry && r.status !== "failed" && p.action.type !== "checkpoint" && p.action.type !== "owner_decision") {
+          const obj = input.objectives.find((o) => o.id === p.objectiveId);
+          await recordGrowthAction(db, {
+            source: "exec_dispatch", sourceId: p.key, kind: p.action.type, summary: describe(p.action), objectiveId: p.objectiveId, executed: r.status === "executed",
+            hypothesis: `${obj?.title ?? "Objective"}: ${describe(p.action)} should move ${obj?.metric ?? "the objective's metric"} toward ${obj?.target ?? "its target"}.`,
+            before: readingFromMetrics(measured.metrics, obj?.metric, now), windowDays: 14,
+            revert: { kind: p.action.type === "set_flag" ? "flag" : p.action.type === "start_experiment" ? "experiment" : "manual", ref: p.action.type === "set_flag" ? p.action.key : p.action.type === "start_experiment" ? p.action.def.key : p.undo, note: p.undo },
+            refKey: p.action.type === "start_experiment" ? p.action.def.key : null,
+          }, now).catch((e) => log("warn", "growth_action ledger write failed", { error: errMsg(e) }));
+        }
       }
       // objectives whose checkpoint is due move to verification (never "done": a human/strategy engine concludes)
       if (!dry) await dueCheckpoints(db, now);

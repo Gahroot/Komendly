@@ -11,6 +11,8 @@ export interface ExecBriefInput {
   ownerWaitingOnSystem?: string[];
   /** One factual line: verified first-10 progress. Shown as context only; it never makes the brief "have content" (no spam). */
   first10Line?: string;
+  /** One line from the latest komendly_scorecard event (src/lib/ops/self/scorecard.ts): Komendly's own growth, labelled measured/estimated. */
+  selfScorecardLine?: string;
 }
 export const BRIEF_MAX_LINES = 15;
 
@@ -25,6 +27,7 @@ export function buildExecBrief(i: ExecBriefInput): { subject: string; text: stri
   if (i.decisions.length) { L.push("Needs you:"); for (const d of i.decisions.slice(0, 3)) L.push(`- ${d.question} I recommend: ${d.recommended}.`); if (i.decisions.length > 3) L.push(`- (+${i.decisions.length - 3} more on the page)`); }
   const hasChange = L.length > 0;
   if (i.first10Line) L.push(i.first10Line);
+  if (i.selfScorecardLine) L.push(i.selfScorecardLine);
   if (i.next.length) L.push(`Next: ${i.next.slice(0, 2).join("; ")}.`);
   if (i.scoreboardGap && !i.scoreboardGap.met) L.push(`Waiting on evidence: ${scoreboardSentence(i.scoreboardGap)}.`);
   const body = L.slice(0, BRIEF_MAX_LINES - 3);

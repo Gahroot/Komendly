@@ -491,17 +491,23 @@ model AdsWorkspace {
   metaConnection      MetaConnection?
   autopilot           AdsAutopilot?
   mandate             MarketingMandate?
+  marketingDelegations MarketingDelegation[]
   teamActions         MarketingAction[]
   adPerformance       AdPerformanceDay[]
   metaLeads           MetaLead[]
   googleAdsConnection GoogleAdsConnection?
   googlePublishes     GooglePublish[]
   growthService       GrowthService?
+  organicConnection   OrganicConnection?
+  organicPolicy       OrganicPolicy?
+  contentPlans        ContentPlan[]
+  contentItems        ContentItem[]
   growthOpportunities GrowthOpportunity[]
   growthPolicies      GrowthPolicy[]
   growthAttempts      GrowthActionAttempt[]
   growthConnections   GrowthConnection[]
   growthPayments      GrowthPayment[]
+  growthReports       GrowthReport[]
 
   @@index([ownerId])
   @@index([adsPlan])
@@ -1828,6 +1834,7 @@ model MarketingMandate {
   spendBeforeMonthMinor Int? // campaign lifetime spend at the start of capMonth (for spend_cap)
   capMonth              String? // YYYY-MM the current spend_cap was set for
   spendCapMinor         Int? // last spend_cap written to Meta
+  lastLifetimeSpendMinor Int? // last MEASURED lifetime spend of the campaign (empty insights after this = unknown, not zero)
   launchedAt            DateTime?
   lastCheckedAt         DateTime?
   lastAnalyzedOn        String? // YYYY-MM-DD of the last daily analyst pass
@@ -1837,6 +1844,39 @@ model MarketingMandate {
   workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([status, state])
+}
+
+/// Owner consent for Ozzy's team to operate ONE existing (externally created) Meta campaign. The engine (team-ops) touches a
+/// campaign other than the mandate's own only while a row here is status "active"; created by a human on /ads/team only.
+model MarketingDelegation {
+  id                      String    @id @default(cuid())
+  workspaceId             String
+  adAccountId             String // act_... account of the campaign; must equal the mandate's adAccountId
+  metaCampaignId          String
+  campaignName            String?
+  status                  String    @default("active") // active | revoking (owner asked: engine pauses first) | revoked
+  state                   String    @default("pending") // engine: pending | running | capped | held | owner_paused | blocked | released | gone
+  stateReason             String?
+  consentText             String // exact text the owner agreed to
+  consentVersion          String
+  consentedByUserId       String
+  consentedAt             DateTime
+  dailyBudgetCeilingMinor Int // owner's ceiling for the campaign's total daily budget (account currency minor units)
+  keepRunningOnCancel     Boolean   @default(false) // false = pause on cancel/stop; true = leave running and release
+  revokeRequestedAt       DateTime?
+  revokedAt               DateTime?
+  revokedByUserId         String?
+  lastCheckedAt           DateTime?
+  lastAnalyzedOn          String?
+  lastSpendMinor          Int? // last MEASURED month-to-date spend since consent (empty insights after this = unknown, not zero)
+  lastSpendMonth          String? // YYYY-MM lastSpendMinor belongs to
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, metaCampaignId])
+  @@index([status])
 }
 
 /// Real work done by Ozzy's team (activity feed + audit log). Written only by the code that did the work.
@@ -1914,6 +1954,8 @@ model GrowthOpportunity {
   outcomeRef        String? // provider invoice/job/order id when verified
   outcomeLink       String? // provider outcomes: reference (explicit id) | association (same email; never counted as Ozzy's)
   outcomeProof      Json? // owner-entered payment proof: { type: owner_entered|bank_record, note, fileRef, bankReference, accountLast4, paidOn } (contracts.ts OwnerProof); never verified
+  mergedIntoId      String? // same person as an earlier opportunity (normalised email/phone): this row is a linked duplicate, never deleted. Null it to undo. (src/lib/owner-growth/person.ts)
+  mergedAt          DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -1924,6 +1966,30 @@ model GrowthOpportunity {
   @@unique([workspaceId, source, sourceObjectId])
   @@index([workspaceId, receivedAt])
   @@index([workspaceId, contactEmail])
+  @@index([mergedIntoId])
+}
+
+/// One unified owner report per workspace + period (weekly, or the period a renewal closed). The unique key makes
+/// sending idempotent: the row is the claim, status moves pending -> sending -> sent | skipped | failed.
+/// (src/lib/owner-growth/report.ts, report-server.ts)
+model GrowthReport {
+  id          String    @id @default(cuid())
+  workspaceId String
+  kind        String // weekly | renewal
+  periodKey   String // weekly: ISO week (2026-W50); renewal: invoice:<stripe invoice id>
+  periodStart DateTime
+  periodEnd   DateTime
+  status      String    @default("pending") // pending | sending | sent | skipped | failed
+  reason      String? // why skipped/failed
+  report      Json? // the structured report as sent (src/lib/owner-growth/report.ts UnifiedReport)
+  sentAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind, periodKey])
+  @@index([status, createdAt])
 }
 
 /// What the owner approved. scope standing = a versioned standing policy for a workflow; scope exact = one approved
@@ -2171,4 +2237,140 @@ model GoogleOAuthState {
   createdAt    DateTime @default(now())
 
   @@index([expiresAt])
+}
+
+// --- customer organic content (Facebook Page + Instagram), docs/growth-ecosystem/customer-organic.md ---
+/// The customer's OWN Facebook Page + linked Instagram professional account for Ozzy's organic posts. Separate from MetaConnection (paid ads).
+/// pageTokenEnc = Page token sealed with ADS_TOKEN_KEY (same AES-256-GCM as MetaConnection.encryptedToken). status "choose_page" = signed in with
+/// several Pages: pageTokenEnc then holds the sealed USER token until the owner picks one (then it is replaced by that Page's token).
+/// Organic permissions are not yet approved by Meta for general use: only app-role users get them until App Review (scopes are read back, never assumed).
+model OrganicConnection {
+  id                String    @id @default(cuid())
+  workspaceId       String    @unique
+  pageId            String
+  pageName          String
+  igUserId          String?
+  igUsername        String?
+  pageTokenEnc      String
+  grantedScopes     String[]  @default([])
+  declinedScopes    String[]  @default([])
+  status            String    @default("connected") // connected | needs_reconnect | choose_page
+  statusReason      String?
+  tokenExpiresAt    DateTime? // null = Page token without expiry
+  scopesCheckedAt   DateTime?
+  connectedByUserId String?
+  reconnectNoticeAt DateTime? // owner emailed about needs_reconnect (compare-and-set before sending)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// Per-workspace content policy. Owner-only (human) changes. Nothing posts unless `channels` is non-empty, `paused` is false and the global flag sys_customer_organic is on.
+model OrganicPolicy {
+  id               String    @id @default(cuid())
+  workspaceId      String    @unique
+  postsPerWeek     Int       @default(2) // cadence ceiling: the planner posts fewer when it has no evidence-backed idea
+  channels         String[]  @default([]) // opt-in: facebook | instagram
+  prohibitedTopics String[]  @default([])
+  brandRules       String[]  @default([]) // free-text rules, given to the writer + reviewer
+  review           String    @default("approve_each") // approve_each | auto_within_policy
+  autoAgreedAt     DateTime? // owner agreed that approved-by-policy items publish without a look (needed for auto_within_policy)
+  paused           Boolean   @default(false) // per-workspace emergency pause
+  pausedAt         DateTime?
+  timezone         String    @default("America/New_York")
+  postHour         Int       @default(10) // local hour of day for scheduled posts
+  updatedByUserId  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// One planning run (one per workspace per ISO week): what was planned and why, including the ideas skipped and the reason.
+model ContentPlan {
+  id          String   @id @default(cuid())
+  workspaceId String
+  week        String // 2026-W50
+  status      String   @default("planned") // planned | nothing_to_post
+  rationale   String
+  evidence    Json     @default("{}") // measured data used + skipped ideas
+  createdAt   DateTime @default(now())
+
+  workspace AdsWorkspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  items     ContentItem[]
+
+  @@unique([workspaceId, week])
+}
+
+/// One piece of content for one or more channels. idempotencyKey is unique (workspace + idea + day), so replanning never duplicates it.
+model ContentItem {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  planId           String?
+  channels         String[] // facebook | instagram
+  format           String // image | reel (carousel, stories, text-only: not supported)
+  captions         Json // {facebook?: string, instagram?: string}
+  assetRefs        Json // {adId, assetId, ratio, storageKey, mime, source: "ad" }
+  scheduledFor     DateTime
+  status           String    @default("draft") // draft | approval_pending | scheduled | published | failed | partial | skipped
+  rationale        String
+  objective        Json      @default("{}") // {goal, successDefinition, paidLink?}
+  ideaKey          String // topic/asset key (planner de-dupe + learning)
+  ideaKind         String // paid_winner | fact | service | proven_repeat
+  idempotencyKey   String    @unique
+  results          Json      @default("{}") // {facebook?: {status, postId?, error?}, instagram?: ...}
+  providerPostId   String? // first provider id (see ContentPost for each channel)
+  error            String?
+  approvedAt       DateTime?
+  approvedByUserId String?
+  editedAt         DateTime?
+  publishedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  workspace AdsWorkspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  plan      ContentPlan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
+  posts     ContentPost[]
+  insights  ContentInsight[]
+
+  @@index([workspaceId, scheduledFor])
+  @@index([status, scheduledFor])
+}
+
+/// Claim-before-send row per (item, channel), like KlySocialPost: created BEFORE the Graph call, so a restart or race can never double-post.
+model ContentPost {
+  id          String   @id @default(cuid())
+  itemId      String
+  workspaceId String
+  channel     String // facebook | instagram
+  status      String   @default("posting") // posting | posted | failed | unconfirmed (maybe published: never auto-retried)
+  postId      String?
+  error       String?
+  attempts    Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  item ContentItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, channel])
+  @@index([workspaceId, status])
+}
+
+/// Latest measured performance of a published post (Graph insights; only what the granted scopes allow). Never estimated.
+model ContentInsight {
+  id          String   @id @default(cuid())
+  itemId      String
+  workspaceId String
+  channel     String
+  postId      String
+  metrics     Json     @default("{}")
+  unavailable Boolean  @default(false)
+  error       String?
+  measuredAt  DateTime @default(now())
+
+  item ContentItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, channel])
+  @@index([workspaceId, measuredAt])
 }

@@ -16,10 +16,11 @@ import { PARTNER_RECONNECT_REASON } from "../../../src/lib/ads/meta/core/partner
 import type { FetchLike, MetaMedia, StoredMetaToken, UploadedMedia } from "../../../src/lib/ads/meta/core/types";
 import { subscribePageToLeadgen } from "../../../src/lib/ads/leads/alert";
 import {
-  budgetGuard, campaignSpendCap, dailyBudgetMinor, dayKey, decideOptimizations, monthKey, specialAdCategory, splitDailyBudget, stopVerdict,
+  budgetGuard, campaignSpendCap, currencyProblem, dailyBudgetMinor, dayKey, decideOptimizations, monthKey, specialAdCategory, splitDailyBudget, stopVerdict,
   TARGET_ACTIVE_ADS, TEAM_EVENTS, TEAM_KILL_FLAG, TEAM_PAUSE_JOB, TEAM_SYSTEM_KEY, formatMoney,
-  type AdStats, type MandateState, type TeamActionKind, type TeamRole,
+  type AdStats, type MandateState, type StopCode, type TeamActionKind, type TeamRole,
 } from "../../../src/lib/ads/team/contracts";
+import { runDelegations, stopDelegations, type DelegationEnv, type DelegationStore } from "./team-delegation";
 import { hasTeam } from "../../../src/lib/ads/billing-config";
 import { classifyIndustry } from "../../../src/lib/ads/industries";
 import { isoWeekKey } from "../../../src/lib/ads/weekly-drop";
@@ -39,6 +40,7 @@ const FEED_RATIOS = ["4:5", "1:1"] as const;
 const VIDEO_URL_TTL_SECONDS = 3600;
 export const OWNER_PAUSED_REASON = "You paused the campaign in Ads Manager, so the team stopped changing it. Resume on your team page when you want the team back.";
 export const NO_ADS_REASON = "Creative Studio is making your first ads. The team launches as soon as they're ready.";
+export const UNVERIFIED_REASON = "The team couldn't verify your ad spend with Meta just now, so it paused your ads to be safe. They turn back on by themselves as soon as Meta answers. Meta's spend cap still protects your budget.";
 const RECONNECT_REASON = "Meta asked us to reconnect. Reconnect Meta on your team page so the team can keep working. Meta's spend cap still protects your budget.";
 
 // ---------- store (Prisma in production, in-memory in tests) ----------
@@ -48,16 +50,18 @@ export interface TeamMandate {
   monthlyLimitMinor: number; currency: string; zips: string[]; leadEmail?: string | null; privacyUrl: string | null; adAccountId: string; pageId: string;
   authorizedAt: Date; leadFormId: string | null; campaignId: string | null; spendBeforeMonthMinor: number | null; capMonth: string | null;
   spendCapMinor: number | null; launchedAt: Date | null; lastCheckedAt: Date | null; lastAnalyzedOn: string | null;
+  /** Last measured lifetime spend of the Komendly campaign; empty insights after a measured spend read as "unknown". */
+  lastLifetimeSpendMinor?: number | null;
   workspace: { ownerId: string; adsPlan: string; subscriptionStatus: string; suspendedAt: Date | null };
 }
-export type MandatePatch = Partial<Pick<TeamMandate, "state" | "stateReason" | "leadFormId" | "campaignId" | "spendBeforeMonthMinor" | "capMonth" | "spendCapMinor" | "launchedAt" | "lastCheckedAt" | "lastAnalyzedOn">>;
+export type MandatePatch = Partial<Pick<TeamMandate, "state" | "stateReason" | "leadFormId" | "campaignId" | "spendBeforeMonthMinor" | "capMonth" | "spendCapMinor" | "launchedAt" | "lastCheckedAt" | "lastAnalyzedOn" | "lastLifetimeSpendMinor">>;
 export interface ReadyAsset { ratio: string; storageKey: string; mime: string }
 export interface ReadyAd { id: string; headline: string; body: string | null; cta: string | null; assets: ReadyAsset[] }
 export interface PublishRow { adId: string; ratio: string | null; metaAdId: string | null; adSetId: string | null; status: string; createdAt: Date; headline: string }
 export interface ActionInput { workspaceId: string; role: TeamRole; kind: TeamActionKind; summary: string; outcome?: "done" | "failed" | "skipped"; evidence?: Record<string, unknown>; metaObjectId?: string | null; dedupeKey: string }
 export interface Brand { name: string | null; website: string | null; niche: string | null; screenText: string }
 
-export interface TeamStore {
+export interface TeamStore extends Partial<DelegationStore> {
   killSwitch(): Promise<boolean>;
   mandates(): Promise<TeamMandate[]>;
   mandate(workspaceId: string): Promise<TeamMandate | null>;
@@ -132,6 +136,9 @@ const shortHash = (s: string) => {
 
 class Ctx {
   actions = 0;
+  /** Set by operate(): the ad account and this month's spend of the Komendly campaign (delegations share the same limit). */
+  account: TeamAccount | null = null;
+  komendly: { mtdMinor: number; known: boolean } | null = null;
   constructor(readonly d: TeamDeps, readonly m: TeamMandate, readonly now: Date) {}
   /** Per-tick key: a retried tick (same lastCheckedAt) dedupes; the next tick gets new keys. */
   get tickKey(): string {
@@ -216,10 +223,18 @@ async function runMandate(c: Ctx, kill: boolean): Promise<void> {
   });
   try {
     if (tokenBad) throw new NeedsReconnect();
-    if (verdict.stop) return await stopMandate(c, verdict.state, verdict.reason, token);
+    if (verdict.stop) return await stopMandate(c, verdict, token);
     const graph = graphFor(d, token!.accessToken);
-    if (!m.launchedAt) await launch(c, graph, token!);
-    else await operate(c, graph);
+    let primary: unknown = null;
+    try {
+      if (!m.launchedAt) await launch(c, graph, token!);
+      else await operate(c, graph);
+    } catch (e) {
+      if (e instanceof NeedsReconnect || isMetaAuthError(e)) throw e;
+      primary = e; // the Komendly campaign failed (already held closed where it matters); delegated campaigns still get their checks
+    }
+    const delegated = await operateDelegations(c, graph).catch((e) => { if (isMetaAuthError(e)) throw e; return e; });
+    if (primary || delegated) throw primary ?? delegated;
   } catch (e) {
     if (e instanceof NeedsReconnect || isMetaAuthError(e)) {
       await c.setState("needs_reconnect", (await reconnectReason(d, m.workspaceId)).reason, { role: "director", kind: "needs_reconnect" });
@@ -231,14 +246,64 @@ async function runMandate(c: Ctx, kill: boolean): Promise<void> {
   }
 }
 
-async function stopMandate(c: Ctx, state: MandateState, reason: string, token: StoredMetaToken | null): Promise<void> {
+async function stopMandate(c: Ctx, v: { state: MandateState; reason: string; code: StopCode }, token: StoredMetaToken | null): Promise<void> {
   const { m } = c;
-  if (m.state === state) return; // already stopped this way (campaign paused when we got here)
-  if (m.campaignId && token && m.launchedAt) {
-    await setStatus(graphFor(c.d, token.accessToken), m.campaignId, "PAUSED", c.d.signal);
+  const { state, reason } = v;
+  const graph = token ? graphFor(c.d, token.accessToken) : null;
+  let failure: unknown = null;
+  if (m.state !== state) { // already stopped this way = the campaign was paused when we got here
+    let paused = true;
+    if (m.campaignId && graph && m.launchedAt) {
+      try {
+        await setStatus(graph, m.campaignId, "PAUSED", c.d.signal);
+      } catch (e) {
+        if (isMetaAuthError(e)) throw e;
+        // Fail closed, loudly: the stop is NOT marked done, so the next tick retries; the owner/ops see the failed attempt.
+        paused = false;
+        failure = e;
+        await c.act({ role: "launch", kind: "service_paused", outcome: "failed", metaObjectId: m.campaignId, evidence: { code: v.code, error: errMsg(e).slice(0, 200) },
+          summary: `Tried to pause your campaign (${reason.replace(/\.$/, "")}) but Meta answered: ${errMsg(e).slice(0, 120)}. I'll try again in 15 minutes. Meta's spend cap still holds.`, dedupeKey: `${c.tickKey}:stop_failed` });
+      }
+    }
+    if (paused) {
+      await c.setState(state, reason, { role: "launch", kind: state === "needs_reconnect" ? "needs_reconnect" : "service_paused", metaObjectId: m.campaignId });
+      if (m.campaignId) await c.d.store.event(TEAM_EVENTS.paused, m.workspaceId, null, { campaignId: m.campaignId, state, by: "engine" });
+    }
   }
-  await c.setState(state, reason, { role: "launch", kind: state === "needs_reconnect" ? "needs_reconnect" : "service_paused", metaObjectId: m.campaignId });
-  if (m.campaignId) await c.d.store.event(TEAM_EVENTS.paused, m.workspaceId, null, { campaignId: m.campaignId, state, by: "engine" });
+  if (graph && state !== "needs_reconnect") await stopDelegationsFor(c, graph, v.code).catch((e) => { if (isMetaAuthError(e)) throw e; failure ??= e; });
+  if (failure) throw failure;
+}
+
+/** Delegated campaigns follow the same stop (pause, or release per the owner's keepRunningOnCancel choice on cancel). */
+async function stopDelegationsFor(c: Ctx, graph: GraphClient, code: string): Promise<void> {
+  const dels = (await c.d.store.delegations?.(c.m.workspaceId)) ?? [];
+  if (dels.length) await stopDelegations(delegationEnv(c, graph), dels, code);
+}
+
+function delegationEnv(c: Ctx, graph: GraphClient): DelegationEnv {
+  return { m: c.m, now: c.now, signal: c.d.signal, graph, store: c.d.store as DelegationStore, act: (a) => c.act(a), tickKey: c.tickKey };
+}
+
+/** Existing campaigns the owner delegated (MarketingDelegation rows): the only external objects the team ever touches. */
+async function operateDelegations(c: Ctx, graph: GraphClient): Promise<unknown> {
+  const { m, d } = c;
+  if (!d.store.delegations || !d.store.updateDelegation) return null;
+  const dels = await d.store.delegations(m.workspaceId);
+  if (!dels.length) return null;
+  let account = c.account;
+  if (!account) {
+    try {
+      account = await readAccount(graph, m.adAccountId, d.signal);
+    } catch (e) {
+      if (isMetaAuthError(e)) throw e;
+      account = null; // runDelegations leaves everything as is when it has no verified account
+      await c.act({ role: "analyst", kind: "metrics_read", outcome: "failed", summary: "Couldn't read your ad account from Meta just now, so delegated campaigns were left exactly as they are.", evidence: { error: errMsg(e).slice(0, 200) }, dedupeKey: `${c.tickKey}:deleg_account_failed` });
+      return e;
+    }
+  }
+  const komendly = !m.launchedAt || !m.campaignId ? { mtdMinor: 0, known: true } : c.komendly ?? { mtdMinor: 0, known: false };
+  const errors = await runDelegations(delegationEnv(c, graph), dels, account, komendly);
+  return errors.length ? new Error(errors[0]) : null;
 }
 
 // ---------- launch (R2) ----------
@@ -255,6 +320,12 @@ function pickAssets(ad: ReadyAd): Array<{ group: PlacementGroup; asset: ReadyAss
 async function launch(c: Ctx, graph: GraphClient, token: StoredMetaToken): Promise<void> {
   const { m, d, now } = c;
   const account = await readAccount(graph, m.adAccountId, d.signal);
+  c.account = account;
+  const cur = currencyProblem(account.currency, m.currency);
+  if (cur) { // 2-decimal currencies only: refuse rather than miscompute a budget (nothing is created)
+    await c.setState("blocked", cur, { role: "launch", kind: "blocked", evidence: { accountCurrency: account.currency, mandateCurrency: m.currency } });
+    return;
+  }
   const ready = accountReadiness({ id: account.id, name: account.name, status: account.status, hasPayment: account.hasPayment }, null);
   if (!ready.ok) {
     const issue = ready.issues[0]!;
@@ -363,11 +434,51 @@ async function publishAds(c: Ctx, graph: GraphClient, ads: ReadyAd[], adSets: Ma
 
 // ---------- live operations (R3, R4, R5) ----------
 
+/** Fail closed: a running campaign whose spend/limit can't be verified is paused (it resumes by itself once verification works). */
+async function holdClosed(c: Ctx, graph: GraphClient, state: MandateState, reason: string, evidence: Record<string, unknown>): Promise<void> {
+  const { m, d } = c;
+  if (m.state !== "live") return; // already stopped, blocked or waiting: nothing is spending because of us
+  try {
+    await setStatus(graph, m.campaignId!, "PAUSED", d.signal);
+  } catch (e) {
+    if (isMetaAuthError(e)) throw e;
+    await c.act({ role: "launch", kind: "service_paused", outcome: "failed", metaObjectId: m.campaignId, evidence: { ...evidence, error: errMsg(e).slice(0, 200) },
+      summary: `Couldn't confirm your spend with Meta, and then couldn't pause your campaign either (${errMsg(e).slice(0, 100)}). I'll try again in 15 minutes. Meta's spend cap still holds.`, dedupeKey: `${c.tickKey}:hold_failed` });
+    throw e;
+  }
+  await c.setState(state, reason, { role: "launch", kind: "service_paused", metaObjectId: m.campaignId, evidence });
+}
+
 async function operate(c: Ctx, graph: GraphClient): Promise<void> {
   const { m, d, now } = c;
   const campaignId = m.campaignId!;
-  const account: TeamAccount = await readAccount(graph, m.adAccountId, d.signal);
-  const camp = await readCampaign(graph, campaignId, d.signal);
+  let account: TeamAccount;
+  let camp: Awaited<ReturnType<typeof readCampaign>>;
+  try {
+    account = await readAccount(graph, m.adAccountId, d.signal);
+    c.account = account;
+    const problem = currencyProblem(account.currency, m.currency);
+    if (problem) { // can't convert Meta's amounts safely: pause and say so, change nothing else
+      await holdClosed(c, graph, "blocked", problem, { accountCurrency: account.currency, mandateCurrency: m.currency });
+      if (m.state !== "blocked") await c.setState("blocked", problem, { role: "launch", kind: "blocked", evidence: { accountCurrency: account.currency } });
+      return;
+    }
+    camp = await readCampaign(graph, campaignId, d.signal, account.currency);
+  } catch (e) {
+    if (isMetaAuthError(e)) throw e;
+    // Meta didn't answer (or sent something we can't use): the cap logic can't be verified.
+    await holdClosed(c, graph, "paused", UNVERIFIED_REASON, { error: errMsg(e).slice(0, 200) }).catch((e2) => { if (isMetaAuthError(e2)) throw e2; });
+    throw e;
+  }
+
+  // Month rollover / limit change: spend_cap = spend before this month + limit (R3.1).
+  const month = monthKey(now, account.timezone);
+  // Spend Meta didn't report is unknown, not zero: an empty/odd insights answer after we measured spend is a contradiction.
+  const lastKnown = m.lastLifetimeSpendMinor ?? 0;
+  const spendKnown = camp.spendKnown && !(camp.insightsEmpty && lastKnown > 0);
+  const before = m.capMonth === month && m.spendBeforeMonthMinor !== null ? m.spendBeforeMonthMinor : camp.lifetimeSpendMinor;
+  const mtd = Math.max(0, camp.lifetimeSpendMinor - before);
+  c.komendly = { mtdMinor: mtd, known: spendKnown };
 
   // Owner paused/deleted it in Ads Manager: don't fight (§7).
   const ownerOff = camp.status === "DELETED" || camp.status === "ARCHIVED" || (camp.status === "PAUSED" && m.state === "live");
@@ -381,9 +492,13 @@ async function operate(c: Ctx, graph: GraphClient): Promise<void> {
     if (camp.status !== "ACTIVE" && !reauthorized) return; // still the owner's call
   }
 
-  // Month rollover / limit change: spend_cap = spend before this month + limit (R3.1).
-  const month = monthKey(now, account.timezone);
-  const before = m.capMonth === month && m.spendBeforeMonthMinor !== null ? m.spendBeforeMonthMinor : camp.lifetimeSpendMinor;
+  if (!spendKnown) {
+    // Never raise a cap or budget, never resume, on a spend number we don't have; a running campaign is paused until Meta answers.
+    await holdClosed(c, graph, "paused", UNVERIFIED_REASON, { insightsEmpty: camp.insightsEmpty, lastKnownLifetimeMinor: lastKnown });
+    return;
+  }
+  if (camp.lifetimeSpendMinor !== m.lastLifetimeSpendMinor) await c.patch({ lastLifetimeSpendMinor: camp.lifetimeSpendMinor });
+
   const cap = campaignSpendCap(before, m.monthlyLimitMinor);
   if (m.capMonth !== month || m.spendCapMinor !== cap) {
     await setSpendCap(graph, campaignId, cap, d.signal);
@@ -396,7 +511,6 @@ async function operate(c: Ctx, graph: GraphClient): Promise<void> {
   }
 
   // Engine guard on month-to-date spend (R3.2).
-  const mtd = Math.max(0, camp.lifetimeSpendMinor - before);
   const guard = budgetGuard({ monthToDateMinor: mtd, monthlyLimitMinor: m.monthlyLimitMinor, currency: m.currency });
   if (guard.action === "cap") {
     if (m.state !== "capped") {
@@ -440,7 +554,7 @@ async function analyze(c: Ctx, graph: GraphClient, account: TeamAccount, day: st
   const rows = (await d.store.publishRows(m.workspaceId, campaignId)).filter((r) => r.status === "published" && r.metaAdId);
   if (!rows.length) return;
   const since = dayKey(new Date(now.getTime() - 13 * 86_400_000), account.timezone);
-  const insights = await fetchDailyAdInsights(graph, m.adAccountId, campaignId, since, day, d.signal);
+  const insights = await fetchDailyAdInsights(graph, m.adAccountId, campaignId, since, day, d.signal, account.currency);
   const statuses = new Map((await fetchAdStatuses(graph, rows.map((r) => r.metaAdId!), d.signal)).map((s) => [s.id, s]));
   const adOf = new Map(rows.map((r) => [r.metaAdId!, r]));
   const ourInsights = insights.filter((r) => adOf.has(r.metaAdId));
@@ -509,23 +623,43 @@ export async function teamPause(d: TeamDeps, workspaceId: string, reason: string
   const why = PAUSE_REASONS[code] ?? code;
   let paused = false;
   let error: string | undefined;
-  if (m.campaignId && m.launchedAt) {
+  let graphFailed = false; // Meta answered with a (non-auth) failure: the pause is NOT done, so the state must not claim it
+  const dels = (await d.store.delegations?.(workspaceId).catch(() => [])) ?? [];
+  if ((m.campaignId && m.launchedAt) || dels.length) {
     try {
       const token = await d.store.token(workspaceId, now);
       if (token) {
-        await setStatus(graphFor(d, token.accessToken), m.campaignId, "PAUSED", d.signal);
-        paused = true;
+        const graph = graphFor(d, token.accessToken);
+        if (m.campaignId && m.launchedAt) {
+          try {
+            await setStatus(graph, m.campaignId, "PAUSED", d.signal);
+            paused = true;
+          } catch (e) {
+            if (!isMetaAuthError(e)) graphFailed = true;
+            error = errMsg(e);
+          }
+        }
+        if (dels.length) {
+          try {
+            await stopDelegations(delegationEnv(c, graph), dels, code);
+          } catch (e) {
+            if (!isMetaAuthError(e)) graphFailed = true;
+            error ??= errMsg(e);
+          }
+        }
       } else error = "Meta not connected";
     } catch (e) {
       error = errMsg(e);
     }
   }
-  if (!error || !isMetaAuthError(error)) {
+  if (graphFailed) {
+    // Fail closed: leave the state alone so the next tick's stop verdict retries the pause (it only skips when the state already matches).
+  } else if (!error || !isMetaAuthError(error)) {
     await c.patch({ state: "paused", stateReason: why });
   } else {
     await c.patch({ state: "needs_reconnect", stateReason: (await reconnectReason(d, workspaceId)).reason });
   }
-  await c.act({ role: "launch", kind: "service_paused", outcome: error ? "failed" : "done", summary: error ? `Tried to pause your campaign but Meta answered: ${error.slice(0, 120)}. Meta's spend cap still holds.` : m.campaignId ? `Paused your campaign. ${why}` : why, metaObjectId: m.campaignId, dedupeKey: `team_pause:${jobId}` });
+  await c.act({ role: "launch", kind: "service_paused", outcome: error ? "failed" : "done", summary: error ? `Tried to pause your campaign but Meta answered: ${error.slice(0, 120)}. I'll keep trying. Meta's spend cap still holds.` : m.campaignId ? `Paused your campaign. ${why}` : why, metaObjectId: m.campaignId, dedupeKey: `team_pause:${jobId}` });
   await d.store.event(TEAM_EVENTS.paused, workspaceId, null, { campaignId: m.campaignId, reason: code, jobId, paused });
   if (code !== "owner_paused") await notifyOwner(d, m, error && isMetaAuthError(error) ? "needs_reconnect" : "paused", error ? `${why} Meta didn't confirm the pause (${error.slice(0, 120)}); the campaign's spend cap still holds.` : why);
   return { paused, ...(error ? { error } : {}) };
@@ -572,6 +706,12 @@ export function prismaTeamStore(db: Db, storage: Storage): TeamStore {
     },
     async mandate(workspaceId) {
       return db.marketingMandate.findUnique({ where: { workspaceId }, include: mandateSelect });
+    },
+    async delegations(workspaceId) {
+      return db.marketingDelegation.findMany({ where: { workspaceId, status: { in: ["active", "revoking"] } }, orderBy: { consentedAt: "asc" }, take: 50 });
+    },
+    async updateDelegation(id, patch) {
+      await db.marketingDelegation.update({ where: { id }, data: patch });
     },
     async viaPartner(workspaceId) {
       return !!(await db.metaConnection.findUnique({ where: { workspaceId }, select: { viaPartner: true } }))?.viaPartner;

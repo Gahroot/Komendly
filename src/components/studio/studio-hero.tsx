@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { Check } from "lucide-react";
-import { AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
+import { AUTOPILOT_SELLING, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { DIY_HEADLINE, DIY_HEADLINE_EM } from "@/lib/ads/dream-copy";
 import { StudioParallax } from "./studio-parallax";
 import { StudioSky } from "./studio-sky";
@@ -17,7 +18,7 @@ const CONTROL = AUTOPILOT_SELLING
     title: (
       <>{DIY_HEADLINE.split(DIY_HEADLINE_EM)[0]}<em className="not-italic text-[var(--studio-gold)]">{DIY_HEADLINE_EM}</em>{DIY_HEADLINE.split(DIY_HEADLINE_EM)[1]}</>
     ),
-    sub: "For Shopify stores and other online shops. Paste your store link and see 10 free ads in your own logo and colors. Then Ozzy makes fresh ones and a short video every week. You post them anywhere you advertise. A coach tells you what's working.",
+    sub: "Your AI ad department, for Shopify stores and other online shops. Paste your store link and see 10 free ads in your own logo and colors, plus a free account audit. Then Ozzy makes fresh ones every week and coaches you on what's working. You approve and post.",
   };
 
 const COPY = {
@@ -44,8 +45,8 @@ export function StudioHero({ signedIn, variant, offer = null }: { signedIn: bool
       </StudioParallax>
       <div className="relative z-10 mx-auto flex max-w-3xl flex-col items-center px-4 pt-24 text-center sm:px-6 sm:pt-32">
         <p className="studio-rise inline-flex items-center gap-2 rounded-full border border-border bg-[oklch(0.2_0.07_295/0.6)] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)] backdrop-blur">
-          <span className="sm:hidden">10 free ads · no card</span>
-          <span className="max-sm:hidden">Free: 10 ads from your website · no card</span>
+          <span className="sm:hidden">{PUBLIC_OFFER.freeAds} free ads · no card</span>
+          <span className="max-sm:hidden">Free: {PUBLIC_OFFER.freeAds} ads from your website · no card</span>
         </p>
         <h1 id="hero-title" className="studio-rise font-display mt-5 text-balance text-[2.6rem] font-medium leading-[1.02] tracking-[-0.025em] sm:text-6xl md:text-7xl" style={{ ["--rise-delay" as string]: "80ms" }}>
           {copy.title}
@@ -57,10 +58,11 @@ export function StudioHero({ signedIn, variant, offer = null }: { signedIn: bool
           <StudioUrlForm signedIn={signedIn} />
         </div>
         <ul className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
-          {["10 free ads, no card", "4:5, 1:1 and 9:16", "PNG + MP4 export"].map((t) => (
+          {[`${PUBLIC_OFFER.freeAds} free ads, no card`, "4:5, 1:1 and 9:16", "PNG + MP4 export"].map((t) => (
             <li key={t} className="inline-flex items-center gap-1.5"><Check className="size-3.5 text-[var(--studio-gold)]" />{t}</li>
           ))}
         </ul>
+        {!AUTOPILOT_SELLING && <p className="mt-4 text-sm text-muted-foreground">Selling online? <Link href="/free-ads/online" className="text-[var(--studio-gold)] underline underline-offset-4">Make ads from your store URL</Link>.</p>}
       </div>
     </section>
   );

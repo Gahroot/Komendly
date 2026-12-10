@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { checkAdmin } from "@/lib/ads/billing-auth";
+import { recordAdminIntervention } from "@/lib/ops/qa/owner-intervention-server";
 
 const Body = z.object({ emailId: z.string().min(1).max(1000) });
 
@@ -14,6 +15,9 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   const { emailId } = parsed.data;
   const exists = await prisma.adsEvent.findFirst({ where: { name: "email_reply_handled", props: { path: ["emailId"], equals: emailId } }, select: { id: true } });
-  if (!exists) await prisma.adsEvent.create({ data: { name: "email_reply_handled", userId: admin.user.id, props: { emailId, actorId: admin.user.id } } });
+  if (!exists) {
+    await prisma.adsEvent.create({ data: { name: "email_reply_handled", userId: admin.user.id, props: { emailId, actorId: admin.user.id } } });
+    await recordAdminIntervention("manual_reply_handled", "founder marked an inbox reply handled (answered by hand)");
+  }
   return NextResponse.json({ ok: true });
 }

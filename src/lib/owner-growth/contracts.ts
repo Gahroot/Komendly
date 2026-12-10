@@ -7,6 +7,14 @@ export const INQUIRY_WORKFLOW = "inquiry_first_response" as const;
 export const INQUIRY_REPLY_FLAG = "sys_inquiry_reply";
 /** AdsFeatureFlag for the owners' opt-in weekly results email. Missing/off = nothing is sent. Listed in EMERGENCY_FLAGS. */
 export const GROWTH_DIGEST_FLAG = "sys_growth_digest";
+/** AdsFeatureFlag for the work heartbeat's remediation emails ("your connection broke / payment method missing"). Missing/off = the daily check does nothing (fail closed). */
+export const HEARTBEAT_FLAG = "sys_work_heartbeat";
+/** AdsFeatureFlag for the renewal-period summary email (triggered by the Stripe renewal webhook). Missing/off = nothing sent. */
+export const RENEWAL_REPORT_FLAG = "sys_renewal_report";
+/** AdsFeatureFlag that lets the step-2 follow-up to an unanswered inquiry really send. Missing/off = dry run (recorded, nothing sent). */
+export const FOLLOW_UP_FLAG = "sys_inquiry_followup";
+/** Workflow + key prefix of the step-2 follow-up attempt (its own idempotency key: one per opportunity, ever). */
+export const FOLLOW_UP_WORKFLOW = "inquiry_follow_up" as const;
 
 export const OPPORTUNITY_SOURCES = ["web_form", "webhook", "email_forward", "meta_lead", "jobber", "shopify", "calcom", "quickbooks"] as const;
 /** booked / cancelled / no_show / held come from a booking tool (Cal.com); quoted from an estimate (QuickBooks). */
@@ -43,6 +51,13 @@ export const GROWTH_ACTION_KINDS = {
   paymentVerified: "payment_verified",
   sourceConnected: "source_connected",
   stageUpdated: "stage_updated",
+  followUp: "inquiry_follow_up",
+  followUpDryRun: "inquiry_follow_up_dry_run",
+  followUpSkipped: "inquiry_follow_up_skipped",
+  merged: "contact_merged",
+  unmerged: "contact_unmerged",
+  heartbeatBlocked: "work_blocked",
+  remediationSent: "remediation_sent",
 } as const;
 
 // ---------- owner-entered payment (no provider saw it: wire to the bank, cash, check) ----------

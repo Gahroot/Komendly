@@ -47,7 +47,8 @@ describe("account menu", () => {
   });
   it("'Your marketing team' only for people who already have a team plan", () => {
     for (const plan of ["free", "starter", "ad_department", "", undefined]) expect(showTeamLink(plan)).toBe(false);
-    for (const plan of ["autopilot", "agency"]) expect(showTeamLink(plan)).toBe(true);
+    expect(showTeamLink("autopilot")).toBe(true);
+    expect(showTeamLink("agency")).toBe(false); // Agency has no done-for-you team (TEAM_PLAN_KEYS)
     expect(accountMenuLinks("autopilot").map((x) => x.href)).toContain("/ads/team");
     expect(accountMenuLinks("starter").map((x) => x.href)).not.toContain("/ads/team");
   });

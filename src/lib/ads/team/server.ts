@@ -4,13 +4,16 @@ import { prisma } from "@/lib/prisma";
 import { getCookieUser } from "@/lib/auth";
 import { currentAgent } from "@/lib/agent-keys/context";
 import { trackAdsEvent } from "@/lib/ads/events";
+import { redactMirroredLeads, type LeadRetentionDb } from "@/lib/ads/leads/retention";
 import { hasTeam } from "@/lib/ads/billing-config";
 import { metaAccess } from "@/lib/ads/meta/access";
 import { publisherForWorkspace } from "@/lib/ads/meta/connection";
 import { accountReadiness } from "@/lib/ads/meta/readiness";
 import { partnerBusinessId } from "@/lib/ads/meta/partner";
 import type { MetaAdAccount, MetaPage } from "@/lib/ads/meta/core/types";
-import { AdsHttpError, getOrCreateWorkspace, requireUser } from "@/lib/ads/workspace";
+import { AdsHttpError, getOrCreateWorkspace, requireBoundWorkspace, requireUser } from "@/lib/ads/workspace";
+import { boundWorkspaceId } from "@/lib/agent-keys/binding";
+import { resolveAuthRequests } from "@/lib/growth-workspace/decisions-server";
 import {
   TEAM_EVENTS, TEAM_ROLES, TEAM_TERMS_VERSION, authorizationText, formatMoney, monthKey, parseMandateInput, type TeamRole,
 } from "./contracts";
@@ -56,6 +59,12 @@ export async function requireTeamAccess(opts: { human?: boolean } = {}): Promise
     if (!user) throw new AdsHttpError(403, "api_key_refused", "Only you can authorize ad spend. Sign in on komendly.com to do this.");
   } else {
     user = await requireUser();
+  }
+  // Keys and connected assistants act only in the workspace they're bound to (membership checked, fails closed).
+  const bound = await boundWorkspaceId();
+  if (bound) {
+    const b = await requireBoundWorkspace(user, bound);
+    return { user, workspace: b.workspace, role: b.role };
   }
   const workspace = await getOrCreateWorkspace(user);
   const member = await prisma.adsWorkspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: workspace.id, userId: user.id } }, select: { role: true } });
@@ -196,6 +205,7 @@ export async function authorizeTeam(a: TeamAccess, body: unknown, d: Partial<Tea
   const m = await db.marketingMandate.upsert({ where: { workspaceId: ws.id }, create: { workspaceId: ws.id, ...fields, state: "pending" }, update: fields });
   await db.marketingAction.create({ data: { workspaceId: ws.id, role: "director", kind: "authorized", summary: `You hired the team with a limit of ${formatMoney(v.monthlyLimitMinor, currency)} a month in ${v.zips.length} ZIP code${v.zips.length === 1 ? "" : "s"}.` } });
   await deps.track(TEAM_EVENTS.authorized, { workspaceId: ws.id, userId: a.user.id, props: { monthlyLimitMinor: v.monthlyLimitMinor, currency, zips: v.zips.length, termsVersion: TEAM_TERMS_VERSION, rehire: !!existing } });
+  await resolveAuthRequests(ws.id, a.user.id, "approved", { kinds: ["spend_limit", "resume"] }, db);
   return mandateView(m);
 }
 
@@ -228,15 +238,19 @@ export async function changeTeam(a: TeamAccess, body: unknown, d: Partial<TeamDe
   const updated = await db.marketingMandate.update({ where: { workspaceId: ws.id }, data });
   for (const x of plan.actions) await db.marketingAction.create({ data: { workspaceId: ws.id, role: "director", kind: x.kind, summary: x.summary } });
   if (plan.update.status === "paused") await deps.track(TEAM_EVENTS.paused, { workspaceId: ws.id, userId: a.user.id, props: { reason: "owner" } });
+  if (plan.update.status === "active" || plan.update.monthlyLimitMinor !== undefined) await resolveAuthRequests(ws.id, a.user.id, "approved", { kinds: ["spend_limit", "resume"] }, db);
   return mandateView(updated);
 }
 
 /** DELETE /api/ads/team/leads/[id]: soft delete, only inside this workspace; personal details are wiped. */
 export async function deleteLead(a: TeamAccess, leadId: string, d: Partial<TeamDeps> = {}): Promise<void> {
   const deps = { ...defaults(), ...d };
+  const lead = await deps.db.metaLead.findFirst({ where: { id: leadId, workspaceId: a.workspace.id, deletedAt: null }, select: { leadgenId: true } });
   const r = await deps.db.metaLead.updateMany({
     where: { id: leadId, workspaceId: a.workspace.id, deletedAt: null },
     data: { deletedAt: deps.now(), name: null, email: null, phone: null, zip: null, answers: [] },
   });
   if (r.count === 0) throw new AdsHttpError(404, "not_found", "Not found.");
+  // Owner growth mirrors the lead's details (opportunity, drafts, activity lines): the deletion covers them too.
+  if (lead) await redactMirroredLeads([lead.leadgenId], deps.db as unknown as LeadRetentionDb).catch((e) => console.warn("[leads] mirror redaction failed", e));
 }

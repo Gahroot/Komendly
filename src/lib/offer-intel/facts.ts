@@ -3,7 +3,7 @@
 // Growth Autopilot paused for new buyers (1 Dec 2026, AUTOPILOT_SELLING false): its price tokens ({first}, {monthly},
 // {regular}, {spots}) and its guarantee line are not offer facts while paused, so no experiment copy can sell it.
 import { AUTOPILOT_FIRST_MONTH_CENTS, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_LAUNCH_WINDOW_DAYS, AUTOPILOT_SELLING, PUBLIC_OFFER } from "../ads/public-offer";
-import { UNLOCK_PACK } from "../ads/billing-config";
+import { ADS_GUARANTEE, ADS_GUARANTEE_NAME, UNLOCK_PACK } from "../ads/billing-config";
 
 const dollars = (cents: number) => `$${cents / 100}`;
 
@@ -24,6 +24,8 @@ export const ALLOWED_PLAIN_NUMBERS: ReadonlySet<number> = new Set([1, 2, 3, PUBL
 /** Guarantee sentences that already exist; any other refund/guarantee wording is a new guarantee. */
 export const APPROVED_GUARANTEE_TEXTS: readonly string[] = [
   ...(AUTOPILOT_SELLING ? [AUTOPILOT_GUARANTEE_LINE] : []),
+  ADS_GUARANTEE,
+  ADS_GUARANTEE_NAME,
   "Cancel anytime online, and the first 30 days come with a full refund.",
   "Not happy with our work in your first 30 days? Full refund.",
   "30-day full refund",

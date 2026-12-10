@@ -47,6 +47,20 @@ export interface AdsPlanTier {
   usageMultiple?: number;
 }
 
+/**
+ * THE guarantee (named + reason-why + conditional, $100M Offers ch. "Guarantees": a named, conditional guarantee with
+ * a reason why beats a generic "money back"). It covers OUR WORK, never lead or sales counts. The condition ("use
+ * Ozzy's ads for 30 days") is asked, not code-gated: the refund itself stays the self-serve one-click Refund my first
+ * payment (src/lib/ads/self-refund.ts, once per customer/email/card), because PRD §2 forbids a human approval step.
+ * Every public surface imports these constants; do not retype the wording. Wording avoids "one click" (banned by the public copy lint).
+ */
+export const ADS_GUARANTEE_NAME = "Ozzy's 30-Day Work Guarantee";
+export const ADS_GUARANTEE = `${ADS_GUARANTEE_NAME}: use Ozzy's ads for 30 days. Not happy with the work? Self-serve 30-day full refund of your first payment.`;
+/** The reason why (Hormozi: say why you can afford the guarantee). Shown on pricing and terms; no result is promised. */
+export const ADS_GUARANTEE_WHY = "We can offer it because the work is automated: we'd rather refund you than keep money for work you didn't value. It covers Ozzy's work, not lead or sales numbers, which depend on your offer and market. One refund per customer.";
+/** Self-serve refund window after the first paid invoice of a workspace's first subscription. */
+export const GUARANTEE_DAYS = 30;
+
 // Ozzy Ad Department: the DIY weekly-ads plan sold after the free pack ($97 first-month launch offer); Growth Autopilot is the done-for-you hero. Owner decision 2026-11-13: no unlimited plans (no
 // obligation to unlimited use); instead "20x Starter" usage, AI-company style, with the credit count kept off pricing copy.
 // Single price constant: changing the price is this one line (+ a new Stripe price, see scripts/ads-stripe-setup.ts).
@@ -164,7 +178,7 @@ export const ADS_PLANS: readonly AdsPlanTier[] = [
       "Edit any ad: change the words, colours, style and photo",
       "You post them yourself: every size, with the text to paste",
       `Bonuses: website check-up, 30-day ad plan, hook & caption library, ${AD_DEPARTMENT_USAGE_MULTIPLE}x Starter usage for your own ads and videos`,
-      "Post Ozzy's ads for 30 days. Not happy? One click, full refund.",
+      ADS_GUARANTEE,
     ],
   },
   {
@@ -188,7 +202,7 @@ export const ADS_PLANS: readonly AdsPlanTier[] = [
       "Ad spend is paid by you directly to Meta and never goes over your monthly limit",
       AUTOPILOT_FOUNDING_LINE,
       `Everything in Ozzy Ad Department: Ad Coach, website check-up, 30-day ad plan, hook & caption library, ${AD_DEPARTMENT_USAGE_MULTIPLE}x Starter usage`,
-      "Not happy in your first 30 days? One click, full refund.",
+      ADS_GUARANTEE,
     ],
   },
   {
@@ -229,9 +243,12 @@ export const ADS_PLANS: readonly AdsPlanTier[] = [
     giftsPerMonth: 4,
     weeklyDrop: true,
     concurrent: 3,
-    highlights: ["Everything in Ozzy Ad Department, for your client brands", "Ozzy Autopilot: fresh ads + a new video every Monday", `${AGENCY_USAGE_MULTIPLE}x Starter usage for ads and Studio videos, 3 at a time`, "3 AI testimonial videos / month (real reviews, on camera)", "4 gift packs a month to pitch new clients"],
+    highlights: ["Everything in Ozzy Ad Department, for your client brands (you approve and post; Agency does not run ads for you)", "Weekly Drop: fresh ads + a new video every Monday", `${AGENCY_USAGE_MULTIPLE}x Starter usage for ads and Studio videos, 3 at a time`, "3 AI testimonial videos / month (real reviews, on camera)", "4 gift packs a month to pitch new clients"],
   },
 ];
+
+/** Agency in one sentence (also the plan's truthful entitlement statement: no done-for-you team, see TEAM_PLAN_KEYS). */
+export const AGENCY_ONE_LINE = "Ozzy Ad Department for many client brands: more room and more brands. You approve and post; Agency does not run ads for you.";
 
 /** Plans shown to new buyers: Starter, Ozzy Ad Department (DIY weekly ads), Growth Autopilot (hero, done for you), Agency (multi-brand). */
 export const PLANS_FOR_SALE: readonly AdsPlanTier[] = ADS_PLANS.filter((p) => !p.hiddenForNewBuyers);
@@ -258,15 +275,23 @@ function activeOn(ws: PlanCheckWorkspace): boolean {
 
 /** Plans with the Ozzy Ad Department features (Weekly Drop, Ad Coach, bonuses). */
 export const AD_DEPARTMENT_PLAN_KEYS: readonly AdsPlanKey[] = ["ad_department", "autopilot", "agency"];
-/** Plans whose subscribers may hire Ozzy's AI Marketing Team (autonomous Meta campaigns). */
-export const TEAM_PLAN_KEYS: readonly AdsPlanKey[] = ["autopilot", "agency"];
+/**
+ * Plans whose subscribers may hire Ozzy's AI Marketing Team (autonomous Meta campaigns): Growth Autopilot ONLY.
+ * Decision 2026-12-10 (docs/product/offer-hormozi-2026-12.md): Agency used to be in this list, which handed Agency
+ * subscribers the done-for-you team although no Agency page ever promised it, and while Autopilot is paused (Meta App
+ * Review for ads_read / leads_retrieval not filed) it would have been a back door to the paused product. Agency is
+ * multi-client CAPACITY (Ad Department features, 50x usage, client brands), not autonomous fulfilment (PRD §6).
+ * No Agency subscriber has ever existed, so nobody loses access. If Agency should ever include the team, add it back
+ * here AND state it on the Agency card (AGENCY_ONE_LINE) in the same change; billing-config.test.ts pins both.
+ */
+export const TEAM_PLAN_KEYS: readonly AdsPlanKey[] = ["autopilot"];
 
 /** Workspace has Ozzy Ad Department features (Ad Department, Growth Autopilot or Agency) with a live subscription (Weekly Drop, Ad Coach, bonuses). */
 export function hasAdDepartment(ws: PlanCheckWorkspace): boolean {
   return (AD_DEPARTMENT_PLAN_KEYS as readonly string[]).includes(ws.adsPlan) && activeOn(ws);
 }
 
-/** Workspace may run Ozzy's AI Marketing Team (Growth Autopilot or Agency) with a live subscription, not suspended. */
+/** Workspace may run Ozzy's AI Marketing Team (Growth Autopilot only, see TEAM_PLAN_KEYS) with a live subscription, not suspended. */
 export function hasTeam(ws: PlanCheckWorkspace): boolean {
   return (TEAM_PLAN_KEYS as readonly string[]).includes(ws.adsPlan) && activeOn(ws);
 }
@@ -416,11 +441,6 @@ export function editorPassForSale(env: Record<string, string | undefined> = proc
   return Boolean(env[EDITOR_PASS.priceEnv]);
 }
 
-/** Hormozi-style risk reversal shown next to plans; self-serve refund on the billing page (src/lib/ads/self-refund.ts). */
-export const ADS_GUARANTEE = "Post Ozzy's ads for 30 days. Not happy? One click, full refund.";
-/** Self-serve refund window after the first paid invoice of a workspace's first subscription. */
-export const GUARANTEE_DAYS = 30;
-
 /** The name to show buyers (displayName, else name). */
 export function planDisplayName(p: Pick<AdsPlanTier, "name" | "displayName">): string {
   return p.displayName ?? p.name;
@@ -541,7 +561,7 @@ export const LAUNCH_QUARTER_LEGACY: AdsLaunchOffer = {
 
 const ALL_OFFERS: readonly AdsLaunchOffer[] = [LAUNCH_QUARTER, AUTOPILOT_LAUNCH, LAUNCH_QUARTER_LEGACY];
 
-export const LAUNCH_QUARTER_GUARANTEE = "Post Ozzy's ads for 30 days. Not happy? One click, full refund.";
+export const LAUNCH_QUARTER_GUARANTEE = ADS_GUARANTEE;
 
 /** Any known offer, legacy included (webhook metadata fallback). New checkouts only sell LAUNCH_QUARTER. */
 export function getOffer(key: string): AdsLaunchOffer | undefined {

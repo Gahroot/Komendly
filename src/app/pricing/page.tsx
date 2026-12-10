@@ -3,6 +3,7 @@
 // first). Public and CDN-cached: no session reads on the server. It is rendered for a signed-out visitor (real $197 price,
 // the $97 first month only as the honest condition); <PublicPricing> asks one read-only endpoint whether a signed-in
 // visitor can really buy the $97 and shows it only then. Growth Autopilot (done for you) is paused and not advertised.
+import Link from "next/link";
 import { Suspense } from "react";
 import { BfcmBanner } from "@/components/ads/bfcm-offer";
 import { BFCM_ENDS_AT, bfcmAnnualViewsForSale, isBfcmActive } from "@/lib/ads/bfcm";
@@ -43,6 +44,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           <div className="mt-4 flex flex-wrap gap-3"><Suspense fallback={null}><LaunchKitActions /></Suspense></div>
         </section>
       )}
+      <p className="mx-auto max-w-2xl px-4 pb-8 text-sm text-muted-foreground sm:px-6">Sell online? <Link href="/free-ads/online" className="underline underline-offset-4">Try the free store ad pack</Link> before choosing a plan.</p>
       <SiteFooter />
       <PriceSurvey placement="pricing" trigger="visitor" />
     </div>

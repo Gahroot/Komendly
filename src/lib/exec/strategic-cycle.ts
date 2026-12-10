@@ -18,7 +18,7 @@ export interface CycleInput {
   observations: Record<string, Pick<PerfInput, "operational" | "commercial" | "cost">>;
   lastActivity: Record<string, string | undefined>;
   running: ActiveExperiment[]; approvedTemplates: string[]; alreadyDispatched: Set<string>; dispatchedThisWeek: Record<string, number>;
-  riskFacts: RiskFacts; org: OrgFacts; klySendsWeekly: number; first10Line?: string; openOwnerItems: Array<{ question: string; recommended: string }>;
+  riskFacts: RiskFacts; org: OrgFacts; klySendsWeekly: number; first10Line?: string; selfScorecardLine?: string; openOwnerItems: Array<{ question: string; recommended: string }>;
 }
 export interface Closure { objectiveId: string; outcome: "achieved" | "not_achieved" | "inconclusive"; evidence: string; metric: string | null; current: number | null; target: number | null }
 export interface CycleOutput {
@@ -81,7 +81,7 @@ export function strategicCycle(i: CycleInput): CycleOutput {
     weekLabel: i.weekLabel, adminUrl: i.adminUrl, stage, modeBanner: pol.banner, constraint: i.constraint, previousConstraint: i.previousConstraint,
     objectiveChanges: [...planned.slice(0, 3).map((p) => `Started: ${describe(p.action)}.`), ...tracked.filter((t) => t.stalled).map((t) => `Stalled: "${t.title}" has had no activity for ${t.daysSinceActivity} days.`)].slice(0, 3),
     learned: learned.slice(0, 2), decisions, next,
-    first10Line: i.first10Line, topRisk: risks[0] ? { title: risks[0].title, isNew: false } : null, scoreboardGap: gap,
+    first10Line: i.first10Line, selfScorecardLine: i.selfScorecardLine, topRisk: risks[0] ? { title: risks[0].title, isNew: false } : null, scoreboardGap: gap,
   });
   return { closures, stage, mode: pol.mode, strategy: pol.defaultStrategy, banner: pol.banner, tracked, conflicts, planned, rejected, performance, learned, allocation, risks: topRisks(risks), org, scoreboard, next, brief, spendCents: 0 };
 }

@@ -118,8 +118,8 @@ function valueNote(i: NurtureInput): Note {
   return { subject: pb ? `what a good ${pb.term} ad needs` : "what a good local ad needs", text: compose({ firstName: i.firstName, paragraphs, link: { label: "Your ads", url: link(i, "n1_value") }, question: "What's the one job or service you'd most like more enquiries for right now?", unsubscribeUrl: i.unsubscribeUrl }) };
 }
 
-/** "Ozzy Ad Department: $197/month. Your price stays the same ... 30-day full refund." The $97 first month is never stated here (its 72h window has closed by day 3). */
-const DIY_MONTHLY_LINE = `${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month. Your price stays the same while you stay subscribed. Cancel anytime online, and you have a 30-day full refund.`;
+/** "Ozzy Ad Department: $197/month. Your price stays the same ... the 30-day work guarantee." The $97 first month is never stated here (its 72h window has closed by day 3). */
+const DIY_MONTHLY_LINE = `${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month. Your price stays the same while you stay subscribed. Cancel anytime online. ${ADS_GUARANTEE}`;
 /** What Ozzy Ad Department includes, for the paused-Autopilot copy. Never says we launch or run ads. */
 const DIY_WHAT = `${PUBLIC_OFFER.diyName} makes fresh ads from your website every week, plus a short video, and Ozzy Ad Coach tells you what's working. Bonuses: a website check-up, a 30-day ad plan and a hook & caption library. You post the ads yourself.`;
 

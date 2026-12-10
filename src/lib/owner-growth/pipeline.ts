@@ -4,9 +4,10 @@
 // Everything a run needs from the outside (AI, mail, flag, URLs, secret) is injected.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { GrowthActionAttempt, GrowthOpportunity, GrowthPolicy, Prisma, PrismaClient } from "@prisma/client";
-import { GROWTH_ACTION_KINDS as K, INQUIRY_WORKFLOW, OPEN_STATES, REACHED_STATES, parseBrief, type NormalizedOpportunity } from "./contracts";
+import { FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_WORKFLOW, OPEN_STATES, REACHED_STATES, parseBrief, type NormalizedOpportunity } from "./contracts";
 import { DRAFT_JSON_SCHEMA, DRAFT_SYSTEM, draftProblems, draftPrompt, holdingReply, parseDraft, ruleHandoff, WORKSPACE_NAME } from "./draft";
 import { enforce, REASON_TEXT, type EnforcementResult, type PolicySnapshot, type Reason } from "./enforce";
+import { findCanonical, MERGE_WINDOW_MS, type PersonRow } from "./person";
 
 export type GrowthDb = Pick<PrismaClient, "growthOpportunity" | "growthActionAttempt" | "growthService" | "growthPolicy" | "marketingAction" | "adsWorkspace" | "user" | "brandProfile">;
 
@@ -25,6 +26,8 @@ export interface PipelineDeps {
   notify: (m: { to: string; subject: string; text: string; html: string }) => Promise<void>;
   /** sys_inquiry_reply: real sends only when on. */
   flagOn: () => Promise<boolean>;
+  /** sys_inquiry_followup: real step-2 follow-ups only when on. Missing = off (dry run). */
+  followUpFlagOn?: () => Promise<boolean>;
   /** https://www.komendly.com (no trailing slash). */
   appUrl: string;
   /** Signs opt-out links. Missing = nothing is sent for real (every reply must carry a working opt-out). */
@@ -59,8 +62,8 @@ export function verifyOptOutToken(token: string, secret: string | null): string 
 export const optOutUrl = (appUrl: string, opportunityId: string, secret: string) => `${appUrl}/api/ads/inbound/opt-out?t=${encodeURIComponent(optOutToken(opportunityId, secret))}`;
 
 /** The footer every reply carries (added at send time, outside the text the owner approved). */
-export function withOptOut(text: string, businessName: string, url: string): string {
-  return `${text}\n\n--\nYou're getting this one reply because you contacted ${businessName}. To get no more emails from us: ${url}`;
+export function withOptOut(text: string, businessName: string, url: string, followUp = false): string {
+  return `${text}\n\n--\nYou're getting this ${followUp ? "follow-up" : "one reply"} because you contacted ${businessName}. To get no more emails from us: ${url}`;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -110,8 +113,47 @@ async function ownerEmail(db: GrowthDb, workspaceId: string): Promise<string | n
   return (await db.user.findUnique({ where: { id: ws.ownerId }, select: { email: true } }))?.email ?? null;
 }
 
-async function activeStanding(db: GrowthDb, workspaceId: string) {
-  return db.growthPolicy.findFirst({ where: { workspaceId, workflow: INQUIRY_WORKFLOW, scope: "standing", status: "active" }, orderBy: { version: "desc" } });
+export async function activeStanding(db: GrowthDb, workspaceId: string, workflow: string = INQUIRY_WORKFLOW) {
+  return db.growthPolicy.findFirst({ where: { workspaceId, workflow, scope: "standing", status: "active" }, orderBy: { version: "desc" } });
+}
+
+// ---------- one person, one reply (person.ts) ----------
+const toPerson = (o: Pick<GrowthOpportunity, "id" | "workspaceId" | "mode" | "source" | "contactEmail" | "contactPhone" | "receivedAt" | "mergedIntoId">): PersonRow =>
+  ({ id: o.id, workspaceId: o.workspaceId, mode: o.mode, source: o.source, contactEmail: o.contactEmail, contactPhone: o.contactPhone, receivedAt: o.receivedAt.getTime(), mergedIntoId: o.mergedIntoId });
+
+/**
+ * If an earlier inquiry from the same person (normalised email or phone, same mode, within 14 days, different source) exists, link this one to it
+ * (reversible: `mergedIntoId`, nothing deleted) and return that canonical id. Already linked = its canonical id. Else null.
+ */
+export async function linkIfDuplicate(db: GrowthDb, opp: GrowthOpportunity, now = new Date()): Promise<string | null> {
+  if (opp.mergedIntoId) return opp.mergedIntoId;
+  const from = new Date(opp.receivedAt.getTime() - MERGE_WINDOW_MS);
+  const rows = await db.growthOpportunity.findMany({
+    where: { workspaceId: opp.workspaceId, mode: opp.mode, receivedAt: { gte: from, lt: new Date(opp.receivedAt.getTime() + 1) } },
+    select: { id: true, workspaceId: true, mode: true, source: true, contactEmail: true, contactPhone: true, receivedAt: true, mergedIntoId: true }, take: 500,
+  });
+  const canonicalId = findCanonical(toPerson(opp), rows.map(toPerson));
+  if (!canonicalId) return null;
+  const done = await db.growthOpportunity.updateMany({ where: { id: opp.id, mergedIntoId: null }, data: { mergedIntoId: canonicalId, mergedAt: now } });
+  if (done.count === 1) await feed(db, opp.workspaceId, K.merged, `${who(opp)} wrote in again through ${opp.source.replace("_", " ")}. Same person as an earlier inquiry, so they get one reply, not two.`, { outcome: "skipped", dedupeKey: `merge:${opp.id}`, evidence: { opportunityId: opp.id, canonicalId } });
+  return canonicalId;
+}
+
+/** Undo a merge (owner/admin action). The row becomes a normal opportunity again and the sweep will answer it. */
+export async function unmergeOpportunity(db: GrowthDb, workspaceId: string, opportunityId: string): Promise<boolean> {
+  const r = await db.growthOpportunity.updateMany({ where: { id: opportunityId, workspaceId, mergedIntoId: { not: null } }, data: { mergedIntoId: null, mergedAt: null } });
+  if (r.count === 1) await feed(db, workspaceId, K.unmerged, "You split two inquiries that Ozzy had treated as the same person.", { outcome: "done", dedupeKey: `unmerge:${opportunityId}:${Date.now()}` });
+  return r.count === 1;
+}
+
+/** Every opportunity of the person this one belongs to (canonical + its linked duplicates), and whether any of them opted out. */
+export async function personGroup(db: GrowthDb, opportunityId: string): Promise<{ ids: string[]; optedOut: boolean; stages: string[]; rows: Array<{ id: string; stage: string; consent: string; contactEmail: string | null; receivedAt: Date; mode: string }> }> {
+  const self = await db.growthOpportunity.findUnique({ where: { id: opportunityId }, select: { id: true, mergedIntoId: true } });
+  const root = self?.mergedIntoId ?? opportunityId;
+  const rows = await db.growthOpportunity.findMany({ where: { OR: [{ id: root }, { mergedIntoId: root }] }, select: { id: true, stage: true, consent: true, contactEmail: true, receivedAt: true, mode: true }, take: 100 });
+  const ids = rows.map((r) => r.id);
+  if (!ids.includes(opportunityId)) ids.push(opportunityId);
+  return { ids, optedOut: rows.some((r) => r.consent === "opted_out"), stages: rows.map((r) => r.stage), rows };
 }
 
 export function oppAsNormalized(o: GrowthOpportunity): NormalizedOpportunity {
@@ -136,6 +178,10 @@ export async function processOpportunity(d: PipelineDeps, opportunityId: string)
   const key = attemptKey(opp.id);
   const existing = await db.growthActionAttempt.findUnique({ where: { idempotencyKey: key } });
   if (existing) return existing.state === "drafted" ? dispatchAttempt(d, existing.id) : existing;
+
+  // Same person as an earlier inquiry (Meta lead + web form...)? One reply: this row is linked, not answered again.
+  const canonicalId = await linkIfDuplicate(db, opp, new Date((d.now ?? Date.now)()));
+  if (canonicalId) return db.growthActionAttempt.findFirst({ where: { opportunityId: canonicalId, workflow: INQUIRY_WORKFLOW }, orderBy: { createdAt: "desc" } });
 
   const service = await ensureService(db, opp.workspaceId);
   const brief = parseBrief(service.brief);
@@ -186,22 +232,25 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
   const a = await db.growthActionAttempt.findUnique({ where: { id: attemptId } });
   if (!a || !(OPEN_STATES as readonly string[]).includes(a.state)) return a;
   const readAt = nowFn();
+  const followUp = a.workflow === FOLLOW_UP_WORKFLOW;
+  // The person's whole merged group: one reply (or one follow-up) per person, and an opt-out anywhere in it counts everywhere.
+  const group = a.opportunityId ? await personGroup(db, a.opportunityId) : { ids: [] as string[], optedOut: false };
   const [opp, service, exact, standing, live, sentToday, recentFailures, suppressedRow, reachedRow, spent] = await Promise.all([
     a.opportunityId ? db.growthOpportunity.findUnique({ where: { id: a.opportunityId } }) : null,
     ensureService(db, a.workspaceId),
     db.growthPolicy.findFirst({ where: { workspaceId: a.workspaceId, scope: "exact", exactKey: a.idempotencyKey, status: "active" }, orderBy: { version: "desc" } }),
-    activeStanding(db, a.workspaceId),
-    d.flagOn().catch(() => false),
+    activeStanding(db, a.workspaceId, a.workflow),
+    (followUp ? (d.followUpFlagOn ? d.followUpFlagOn() : Promise.resolve(false)) : d.flagOn()).catch(() => false),
     db.growthActionAttempt.count({ where: { workspaceId: a.workspaceId, state: { in: [...REACHED_STATES] }, sentAt: { gte: new Date(readAt - DAY) } } }),
     db.growthActionAttempt.count({ where: { workspaceId: a.workspaceId, state: { in: ["failed", "unconfirmed"] }, updatedAt: { gte: new Date(readAt - DAY) } } }),
     a.recipient ? db.growthOpportunity.findFirst({ where: { workspaceId: a.workspaceId, contactEmail: a.recipient.toLowerCase(), consent: "opted_out" }, select: { id: true } }) : null,
-    a.opportunityId ? db.growthActionAttempt.findFirst({ where: { opportunityId: a.opportunityId, id: { not: a.id }, state: { in: [...REACHED_STATES] } }, select: { id: true } }) : null,
+    a.opportunityId ? db.growthActionAttempt.findFirst({ where: { opportunityId: { in: group.ids }, workflow: a.workflow, id: { not: a.id }, state: { in: [...REACHED_STATES] } }, select: { id: true } }) : null,
     db.growthActionAttempt.aggregate({ where: { workspaceId: a.workspaceId, state: { in: [...REACHED_STATES] }, sentAt: { gte: monthStart(readAt) } }, _sum: { costMinor: true } }),
   ]);
   const brief = parseBrief(service.brief);
   const policy = exact ?? standing;
   const payload = a.payload as { subject: string; text: string };
-  const ev = (a.evidence ?? {}) as { aiRequests?: string[]; handoffReason?: string | null; aiFallback?: boolean };
+  const ev = (a.evidence ?? {}) as { aiRequests?: string[]; handoffReason?: string | null; aiFallback?: boolean; firstReplySentAt?: number };
   // A real send needs: the kill switch on, a real (not test) inquiry, and a working opt-out link.
   const sendLive = live && opp?.mode === "live" && Boolean(d.secret);
   const result: EnforcementResult = enforce({
@@ -210,9 +259,10 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
       workspaceId: a.workspaceId, workflow: a.workflow, channel: a.channel, recipient: a.recipient, idempotencyKey: a.idempotencyKey, payloadHash: a.payloadHash,
       message: payload, costMinor: a.costMinor, draftedUnderVersion: a.policyVersion, live: sendLive, aiRequests: ev.aiRequests ?? [],
       aiHandoff: Boolean(ev.handoffReason) || Boolean(ev.aiFallback),
+      followUp, anchorAt: followUp && typeof ev.firstReplySentAt === "number" ? ev.firstReplySentAt : undefined,
     },
     opportunity: opp ? { workspaceId: opp.workspaceId, mode: opp.mode as "live" | "test", stage: opp.stage, consent: opp.consent as NormalizedOpportunity["consent"], contactEmail: opp.contactEmail, zip: opp.zip, occurredAt: opp.occurredAt.getTime() } : null,
-    state: { now: nowFn(), readAt, paused: service.status === "paused", suppressed: Boolean(suppressedRow), duplicate: Boolean(reachedRow), spentThisMonthMinor: spent._sum.costMinor ?? 0, sentToday, recentFailures, bookingUrl: brief.bookingUrl ?? null },
+    state: { now: nowFn(), readAt, paused: service.status === "paused", suppressed: Boolean(suppressedRow) || group.optedOut, duplicate: Boolean(reachedRow), spentThisMonthMinor: spent._sum.costMinor ?? 0, sentToday, recentFailures, bookingUrl: brief.bookingUrl ?? null },
   });
   const reasons = result.reasons as string[];
   const reasonText = result.reasons.map((r) => REASON_TEXT[r as Reason]).join(", ");
@@ -232,10 +282,11 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
     const r = await db.growthActionAttempt.update({ where: { id: a.id }, data: { state: "needs_approval", decision: "needs_approval", decisionReasons: reasons, policyId: a.policyId ?? policy?.id ?? null } });
     if (opp && opp.stage === "new" && ev.handoffReason) await db.growthOpportunity.update({ where: { id: opp.id }, data: { stage: "handed_off", stageAt: new Date(nowFn()) } });
     const first = await feed(db, a.workspaceId, ev.handoffReason ? K.handoff : K.needsApproval,
-      ev.handoffReason ? `Handed to you: ${opp ? who(opp) : "an inquiry"} (${ev.handoffReason}). A draft reply is ready.` : `Reply to ${opp ? who(opp) : "an inquiry"} is waiting for you: ${reasonText}.`,
+      ev.handoffReason ? `Handed to you: ${opp ? who(opp) : "an inquiry"} (${ev.handoffReason}). A draft reply is ready.`
+        : followUp ? `A follow-up to ${opp ? who(opp) : "an inquiry"} who hasn't answered is waiting for you: ${reasonText}.` : `Reply to ${opp ? who(opp) : "an inquiry"} is waiting for you: ${reasonText}.`,
       { dedupeKey: `inq_wait:${a.id}`, evidence: { attemptId: a.id, reasons } });
-    // Meta leads already got their own instant lead alert (src/lib/ads/leads): don't email the owner twice.
-    if (first && opp && opp.source !== "meta_lead") await notifyOwner(d, a.workspaceId, opp, ev.handoffReason ?? reasonText).catch((e) => console.error("[owner-growth] notify failed", e));
+    // Meta leads already got their own instant lead alert (src/lib/ads/leads): don't email the owner twice. A follow-up waits in the queue and the report; no extra email.
+    if (first && opp && opp.source !== "meta_lead" && !followUp) await notifyOwner(d, a.workspaceId, opp, ev.handoffReason ?? reasonText).catch((e) => console.error("[owner-growth] notify failed", e));
     await stampTest();
     return r;
   }
@@ -249,14 +300,14 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
     const mode = opp?.mode === "test" ? "test" : "dry_run";
     const why = mode === "test" ? "Test" : !live ? "Dry run" : "Dry run (opt-out links not configured)";
     const r = await db.growthActionAttempt.update({ where: { id: a.id }, data: { state: "approved", mode, providerRef: mode } });
-    await feed(db, a.workspaceId, K.dryRun, `${why}: Ozzy would have replied to ${a.recipient}. Nothing was sent.`, { dedupeKey: `inq_dry:${a.id}`, evidence: { attemptId: a.id, mode } });
+    await feed(db, a.workspaceId, followUp ? K.followUpDryRun : K.dryRun, `${why}: Ozzy would have ${followUp ? "followed up with" : "replied to"} ${a.recipient}. Nothing was sent.`, { dedupeKey: `inq_dry:${a.id}`, evidence: { attemptId: a.id, mode } });
     await stampTest();
     return r;
   }
   const messageId = `<growth-${a.id}@komendly.com>`;
   const name = await businessName(db, a.workspaceId, brief);
   const unsub = optOutUrl(d.appUrl, opp!.id, d.secret!);
-  const text = withOptOut(payload.text, name, unsub);
+  const text = withOptOut(payload.text, name, unsub, followUp);
   let out: SendOutcome;
   try {
     out = await d.send({ to: a.recipient!, subject: payload.subject, text, html: textToHtml(text), replyTo: service.notifyEmail ?? (await ownerEmail(db, a.workspaceId)) ?? undefined,
@@ -267,7 +318,7 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
   if (out.status === "logged") return db.growthActionAttempt.update({ where: { id: a.id }, data: { state: "approved", mode: "test", providerRef: "logged" } });
   if (out.status === "not_sent") {
     const r = await db.growthActionAttempt.update({ where: { id: a.id }, data: { state: "failed", mode: "live", error: out.error.slice(0, 300) } });
-    await feed(db, a.workspaceId, K.replied, `Couldn't send the reply to ${a.recipient} (mail server refused). Nothing went out.`, { outcome: "failed", dedupeKey: `inq_fail:${a.id}`, evidence: { attemptId: a.id } });
+    await feed(db, a.workspaceId, followUp ? K.followUp : K.replied, `Couldn't send the ${followUp ? "follow-up" : "reply"} to ${a.recipient} (mail server refused). Nothing went out.`, { outcome: "failed", dedupeKey: `inq_fail:${a.id}`, evidence: { attemptId: a.id } });
     return r;
   }
   if (out.status === "uncertain") {
@@ -278,6 +329,10 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
   }
   const sentAt = new Date(nowFn());
   const r = await db.growthActionAttempt.update({ where: { id: a.id }, data: { state: "sent", mode: "live", providerRef: out.providerRef ?? messageId, sentAt } });
+  if (followUp) {
+    await feed(db, a.workspaceId, K.followUp, `Followed up with ${opp ? who(opp) : a.recipient}, who hadn't answered Ozzy's first reply.`, { dedupeKey: `inq_sent:${a.id}`, evidence: { attemptId: a.id, providerRef: out.providerRef ?? messageId, policyVersion: policy!.version, scope: policy!.scope } });
+    return r;
+  }
   if (opp) await db.growthOpportunity.update({ where: { id: opp.id }, data: { stage: "responded", stageAt: sentAt } });
   await markMilestone(db, a.workspaceId, "firstLiveActionAt", sentAt);
   await feed(db, a.workspaceId, K.replied, `Replied to ${opp ? who(opp) : a.recipient} ${Math.max(1, Math.round((sentAt.getTime() - (opp?.receivedAt.getTime() ?? sentAt.getTime())) / 60_000))} min after the inquiry arrived.`, { dedupeKey: `inq_sent:${a.id}`, evidence: { attemptId: a.id, providerRef: out.providerRef ?? messageId, policyVersion: policy!.version, scope: policy!.scope } });
@@ -304,7 +359,9 @@ export async function optOut(db: GrowthDb, opportunityId: string, now = new Date
   const opp = await db.growthOpportunity.findUnique({ where: { id: opportunityId } });
   if (!opp) return null;
   const email = opp.contactEmail?.toLowerCase() ?? null;
-  const where = email ? { workspaceId: opp.workspaceId, contactEmail: email } : { id: opp.id };
+  // Everyone linked to this person (same phone, other email) is opted out too.
+  const group = await personGroup(db, opp.id);
+  const where = email ? { workspaceId: opp.workspaceId, OR: [{ contactEmail: email }, { id: { in: group.ids } }] } : { id: { in: group.ids } };
   const already = opp.consent === "opted_out";
   await db.growthOpportunity.updateMany({ where, data: { consent: "opted_out", consentEvidence: `opt-out link ${now.toISOString()}` } });
   const open = await db.growthOpportunity.findMany({ where, select: { id: true } });
@@ -328,7 +385,7 @@ export async function sweepOwnerGrowth(d: PipelineDeps, o: { limit?: number } = 
   const window = { gte: new Date(now - SWEEP_MAX_AGE_MS), lt: new Date(now - SWEEP_GRACE_MS) };
   const paused = new Set((await db.growthService.findMany({ where: { status: "paused" }, select: { workspaceId: true } })).map((s) => s.workspaceId));
   const out: SweepResult = { drafted: 0, dispatched: 0, skippedPaused: 0 };
-  const orphans = await db.growthOpportunity.findMany({ where: { receivedAt: window, attempts: { none: {} } }, orderBy: { receivedAt: "asc" }, take: limit * 2, select: { id: true, workspaceId: true } });
+  const orphans = await db.growthOpportunity.findMany({ where: { receivedAt: window, attempts: { none: {} }, mergedIntoId: null }, orderBy: { receivedAt: "asc" }, take: limit * 2, select: { id: true, workspaceId: true } });
   for (const opp of orphans) {
     if (out.drafted >= limit) break;
     if (paused.has(opp.workspaceId)) { out.skippedPaused++; continue; }

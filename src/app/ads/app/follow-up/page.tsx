@@ -5,7 +5,7 @@ import { isPilotShop } from "@/lib/shopify/fixture-payment";
 import { liveAvailable, loadLive } from "@/lib/follow-up/live-server";
 import { LivePanel } from "./live-panel";
 
-export const metadata = { title: "Ozzy follow-up preview", robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: "Ozzy follow-up preview" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 export default async function FollowUpPreviewPage() {

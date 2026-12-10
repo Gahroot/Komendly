@@ -6,8 +6,8 @@ import { INTEGRATION_STATUS, MCP_URL, statusLine } from "@/lib/integrations";
 import { faqJsonLd, graph, jsonLdString } from "@/lib/seo/jsonld";
 import { SITE_URL } from "@/lib/site";
 
-const TITLE = "Komendly connector for Claude: MCP for ads and video";
-const DESCRIPTION = "Add Komendly's remote MCP server to claude.ai, Claude Desktop or Claude Code. Let Claude make ad packs, video ads, remixes and launch videos for your brand.";
+const TITLE = "Komendly connector for Claude: your AI ad department, in chat";
+const DESCRIPTION = "Add Komendly's remote MCP server to claude.ai, Claude Desktop or Claude Code. Claude makes your ad packs, video ads, remixes and launch videos in chat; you approve and post them.";
 const STATUS = INTEGRATION_STATUS.claude;
 
 export const metadata: Metadata = {

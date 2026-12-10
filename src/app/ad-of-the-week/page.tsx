@@ -6,19 +6,19 @@ import { fraunces } from "@/components/studio/fonts";
 import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
-import { loadFeaturedAds } from "@/lib/ads/feature-actions";
+import { hasPublicFeaturedAd, loadFeaturedAds } from "@/lib/ads/feature-actions";
 import "@/components/studio/studio.css";
 
 // Social proof: real customer ads we featured (with their consent). Public, indexable; images stream via /api/ad-of-the-week/<adId>.
 export async function generateMetadata(): Promise<Metadata> {
   // Nothing has ever been featured yet: keep the empty page out of search until it has a real winner.
-  const featured = await loadFeaturedAds(1).catch(() => []);
+  const indexable = await hasPublicFeaturedAd();
   return {
     title: "Ad of the week: real ads made by Komendly customers",
     description: "Every week we feature one ad a small business made from its own website with Komendly. See the winners, then make yours free.",
     alternates: { canonical: "/ad-of-the-week" },
     openGraph: { title: "Ad of the week", description: "Real ads made from real websites by Komendly customers.", url: "/ad-of-the-week" },
-    ...(featured.length === 0 ? { robots: { index: false } } : {}),
+    ...(!indexable ? { robots: { index: false } } : {}),
   };
 }
 export const dynamic = "force-dynamic";

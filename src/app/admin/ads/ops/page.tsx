@@ -10,6 +10,8 @@ import { prisma } from "@/lib/prisma";
 import registryJson from "../../../../../docs/growth-ecosystem/registry.json";
 import { AdminAdsShell } from "../_components/admin-ads-shell";
 import { PostActionButton } from "../_components/post-action-button";
+import { KomendlyScorecardCard } from "./_cards/komendly-scorecard-card";
+import { ProcessCard } from "./_cards/process-card";
 
 export const dynamic = "force-dynamic";
 const registry = registryJson as unknown as (Opportunity & { flag?: string | null })[];
@@ -63,6 +65,8 @@ async function Ops() {
           {stopped && <PostActionButton url="/api/admin/ops/emergency-stop" body={{ action: "resume" }} label="Resume" variant="outline" />}
         </CardContent>
       </Card>
+      <KomendlyScorecardCard />
+      <ProcessCard />
       <div className="grid gap-4 md:grid-cols-2">
         <Q n={1} title="Is the business functioning?">
           <p>{l.counts.operational} operational · {l.counts.idle_by_design} idle by design · {l.counts.off} off · <b>{l.counts.failing} failing</b> · <b>{l.counts.silent} silent</b> · {l.counts.unproven} unproven · {l.counts.dry} dry (not live)</p>

@@ -25,6 +25,7 @@ import { FirstMoves } from "./growth-moves";
 import { ConnectGrid, DigestToggle } from "./growth-connections";
 import { MonthSummary, Results } from "./growth-proof";
 import { ApprovalCard, FOCUS, GrowthOzzy, KICKER, Tag } from "./growth-items";
+import { OrganicPanel } from "./growth-organic";
 
 const lines = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
 
@@ -193,6 +194,8 @@ function Desk({ view, patch, busy, refresh, onSetup }: { view: GrowthView; patch
         <ConnectGrid view={view} patch={patch} busy={busy} compact />
         <DigestToggle view={view} patch={patch} busy={busy} />
       </section>
+
+      <OrganicPanel queryParam={typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("organic")} />
 
       {(ob.minutes.toBrief !== null || ob.minutes.toFirstTest !== null) && (
         <details className="group">

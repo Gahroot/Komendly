@@ -4,6 +4,7 @@ import { checkAdmin } from "@/lib/ads/billing-auth";
 import { trackAdsEvent } from "@/lib/ads/events";
 import { CreateGiftSchema, createGift } from "@/lib/ads/gifts";
 import { adsErrorResponse, getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { recordAdminIntervention } from "@/lib/ops/qa/owner-intervention-server";
 
 export async function POST(request: NextRequest) {
   const admin = await checkAdmin();
@@ -14,6 +15,7 @@ export async function POST(request: NextRequest) {
     const workspace = await getOrCreateWorkspace(admin.user);
     const gift = await createGift(parsed.data, { user: admin.user, workspace });
     await trackAdsEvent("admin_outreach_gift", { workspaceId: workspace.id, userId: admin.user.id, props: { giftId: gift.id, actorId: admin.user.id } });
+    await recordAdminIntervention("manual_send_gift", "admin created an outreach gift pack by hand");
     return NextResponse.json(gift);
   } catch (error) {
     return adsErrorResponse(error);

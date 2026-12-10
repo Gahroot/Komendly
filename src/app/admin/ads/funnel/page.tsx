@@ -1,8 +1,8 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatCents } from "@/lib/ads/billing-format";
-import type { FunnelRow } from "@/lib/ads/funnel";
-import { loadPricingDropoff, loadSourceFunnel, loadStudioFunnel, parseFunnelQuery } from "@/lib/ads/funnel-queries";
+import type { AcquisitionChannel, FunnelRow } from "@/lib/ads/funnel";
+import { loadAcquisitionFunnel, loadPricingDropoff, loadSourceFunnel, loadStudioFunnel, parseFunnelQuery } from "@/lib/ads/funnel-queries";
 import { AdminAdsShell } from "../_components/admin-ads-shell";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +15,39 @@ export default async function AdminAdsFunnelPage({ searchParams }: { searchParam
   return (
     <AdminAdsShell title="Funnel by source" description="Landed → signed up → trial finished → paid → still paying, by first-touch source. Sign-ups and landings in range; later steps counted up to today.">
       <Funnel from={q.from} to={q.to} by={q.by} campaign={sp.campaign} />
+      <div className="mt-6"><AcquisitionCard from={q.from} to={q.to} /></div>
       <div className="mt-6"><PricingDropoffCard from={q.from} to={q.to} /></div>
       <div className="mt-6"><StudioFunnelCard /></div>
     </AdminAdsShell>
+  );
+}
+
+const ACQUISITION_LABELS: Record<AcquisitionChannel, string> = {
+  google_search: "Google search", bing_search: "Bing search", ai_referral: "Known AI referrals",
+  other_attributed: "Other attributed", unknown_direct: "Unknown / direct",
+};
+
+async function AcquisitionCard({ from, to }: { from: Date; to: Date }) {
+  const rows = await loadAcquisitionFunnel(from, to);
+  return (
+    <Card>
+      <CardHeader><CardTitle>Search and AI acquisition</CardTitle></CardHeader>
+      <CardContent>
+        <p className="mb-2 text-sm text-muted-foreground">Events in the selected UTC dates, not a sign-up cohort. Sign-ups, trials and purchases count each workspace once per column. Search and AI require a known referrer and exclude recorded paid tags. First paid subscriptions exclude renewals, free payments and one-off purchases.</p>
+        <Table>
+          <TableHeader><TableRow><TableHead>First touch</TableHead><TableHead>Visitor-days</TableHead><TableHead>Sign-ups</TableHead><TableHead>Trials started</TableHead><TableHead>First paid subscriptions</TableHead><TableHead>One-off buyers</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={row.channel}>
+                <TableCell className="font-medium">{ACQUISITION_LABELS[row.channel]}</TableCell>
+                <TableCell>{row.visits}</TableCell><TableCell>{row.signedUp}</TableCell><TableCell>{row.trialsStarted}</TableCell>
+                <TableCell>{row.firstPaidSubscriptions}</TableCell><TableCell>{row.oneOffBuyers}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
   );
 }
 

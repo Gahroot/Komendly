@@ -5,6 +5,7 @@
 import { leadFormQuestions } from "../../leads/questions";
 import { GraphClient } from "./graph-publisher";
 import { actId, ctaType, placementTargeting, type PlacementGroup } from "./mapping";
+import { supportsTwoDecimals } from "../../team/contracts";
 import { MetaApiError, type UploadedMedia } from "./types";
 
 export { GraphClient };
@@ -20,8 +21,12 @@ export const TEAM_ADSET_NAMES: Record<PlacementGroup, string> = { feed: "Ozzy te
 
 const OFF = new Set(["PAUSED", "DELETED", "ARCHIVED", "DISAPPROVED", "ADSET_PAUSED", "CAMPAIGN_PAUSED"]);
 
-/** Decimal currency string from Graph ("12.34") -> minor units. Assumes a 2-decimal currency (v1: USD). */
-export function toMinor(v: unknown): number {
+/**
+ * Decimal currency string from Graph ("12.34") -> minor units. Only 2-decimal currencies exist in v1: pass the account's
+ * `currency` and a zero/three-decimal or unknown one throws instead of returning a number that is off by 10x or 100x.
+ */
+export function toMinor(v: unknown, currency?: string): number {
+  if (currency !== undefined && !supportsTwoDecimals(currency)) throw new MetaApiError(`Unsupported ad account currency ${currency}: amounts can't be converted safely.`);
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0;
 }
@@ -171,25 +176,37 @@ export async function readAccount(graph: GraphClient, adAccountId: string, signa
   };
 }
 
-export interface TeamCampaign { id: string; status: string; effectiveStatus: string; spendCapMinor: number | null; lifetimeSpendMinor: number }
+export interface TeamCampaign {
+  id: string; status: string; effectiveStatus: string; spendCapMinor: number | null; lifetimeSpendMinor: number;
+  /** False when Graph's insights answer was missing or malformed: the spend number above is NOT a measurement. */
+  spendKnown: boolean;
+  /** True when Graph answered with no spend rows at all (never spent, or data not ready): not proof of zero spend. */
+  insightsEmpty: boolean;
+}
 
-/** Campaign status + lifetime spend (insights date_preset=maximum). A deleted campaign reads as status DELETED. */
-export async function readCampaign(graph: GraphClient, campaignId: string, signal?: AbortSignal): Promise<TeamCampaign> {
+/**
+ * Campaign status + lifetime spend (insights date_preset=maximum). A deleted campaign reads as status DELETED.
+ * Spend that Graph didn't report is flagged (`spendKnown` / `insightsEmpty`), never silently turned into a measured 0.
+ */
+export async function readCampaign(graph: GraphClient, campaignId: string, signal?: AbortSignal, currency?: string): Promise<TeamCampaign> {
   checkId(campaignId);
   let c: { status?: string; effective_status?: string; spend_cap?: string };
   try {
     c = await graph.request("GET", campaignId, { fields: "status,effective_status,spend_cap" }, signal);
   } catch (e) {
     // Graph answers 100 "does not exist" (or 803) for a deleted object.
-    if (e instanceof MetaApiError && (e.code === 100 || e.code === 803) && !isMetaAuthError(e)) return { id: campaignId, status: "DELETED", effectiveStatus: "DELETED", spendCapMinor: null, lifetimeSpendMinor: 0 };
+    if (e instanceof MetaApiError && (e.code === 100 || e.code === 803) && !isMetaAuthError(e)) return { id: campaignId, status: "DELETED", effectiveStatus: "DELETED", spendCapMinor: null, lifetimeSpendMinor: 0, spendKnown: true, insightsEmpty: false };
     throw e;
   }
   const ins = await graph.request<{ data?: Array<{ spend?: string }> }>("GET", `${campaignId}/insights`, { fields: "spend", date_preset: "maximum" }, signal);
   const cap = Number(c.spend_cap);
+  const rows = Array.isArray(ins?.data) ? ins.data : null;
+  const spendKnown = rows !== null && rows.every((r) => r && r.spend !== undefined && Number.isFinite(Number(r.spend)));
   return {
     id: campaignId, status: c.status ?? "UNKNOWN", effectiveStatus: c.effective_status ?? c.status ?? "UNKNOWN",
     spendCapMinor: Number.isFinite(cap) && cap > 0 ? cap : null,
-    lifetimeSpendMinor: (ins.data ?? []).reduce((s, r) => s + toMinor(r.spend), 0),
+    lifetimeSpendMinor: spendKnown ? rows!.reduce((s, r) => s + toMinor(r.spend, currency), 0) : 0,
+    spendKnown, insightsEmpty: rows !== null && rows.length === 0,
   };
 }
 
@@ -200,6 +217,122 @@ export async function listCampaignAdSets(graph: GraphClient, campaignId: string,
   const r = await graph.request<{ data?: Array<{ id: string; name?: string; daily_budget?: string; status?: string }> }>(
     "GET", `${campaignId}/adsets`, { fields: "id,name,daily_budget,status", limit: "50" }, signal);
   return (r.data ?? []).map((a) => ({ id: a.id, name: a.name ?? "", dailyBudgetMinor: Number(a.daily_budget) || 0, status: a.status ?? "UNKNOWN" }));
+}
+
+// ---------- existing campaigns (delegation): list / read / account-wide insights ----------
+
+export interface MetaCampaignSummary {
+  id: string; name: string; status: string; effectiveStatus: string; objective: string | null; accountId: string | null;
+  dailyBudgetMinor: number | null; lifetimeBudgetMinor: number | null; spendCapMinor: number | null; createdTime: string | null;
+}
+type RawCampaign = { id: string; name?: string; status?: string; effective_status?: string; objective?: string; account_id?: string; daily_budget?: string; lifetime_budget?: string; spend_cap?: string; created_time?: string };
+const CAMPAIGN_FIELDS = "id,name,status,effective_status,objective,account_id,daily_budget,lifetime_budget,spend_cap,created_time";
+const posInt = (v: unknown): number | null => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.round(n) : null; };
+const toCampaign = (c: RawCampaign): MetaCampaignSummary => ({
+  id: c.id, name: c.name ?? "", status: c.status ?? "UNKNOWN", effectiveStatus: c.effective_status ?? c.status ?? "UNKNOWN", objective: c.objective ?? null, accountId: c.account_id ?? null,
+  dailyBudgetMinor: posInt(c.daily_budget), lifetimeBudgetMinor: posInt(c.lifetime_budget), spendCapMinor: posInt(c.spend_cap), createdTime: c.created_time ?? null,
+});
+
+interface Page<T> { data?: T[]; paging?: { cursors?: { after?: string }; next?: string } }
+/** Follow Graph cursor paging (bounded). */
+async function pageAll<T>(graph: GraphClient, path: string, params: Record<string, unknown>, signal?: AbortSignal, maxPages = 10): Promise<T[]> {
+  const out: T[] = [];
+  let after: string | undefined;
+  for (let i = 0; i < maxPages; i++) {
+    const r = await graph.request<Page<T>>("GET", path, { ...params, ...(after ? { after } : {}) }, signal);
+    out.push(...(r.data ?? []));
+    after = r.paging?.next ? r.paging.cursors?.after : undefined;
+    if (!after) break;
+  }
+  return out;
+}
+
+/** Campaigns of an ad account (all objectives, not deleted/archived). Read-only. */
+export async function listCampaigns(graph: GraphClient, adAccountId: string, signal?: AbortSignal): Promise<MetaCampaignSummary[]> {
+  const rows = await pageAll<RawCampaign>(graph, `${actId(adAccountId)}/campaigns`, {
+    fields: CAMPAIGN_FIELDS, limit: "100", effective_status: ["ACTIVE", "PAUSED", "IN_PROCESS", "WITH_ISSUES"],
+  }, signal);
+  return rows.map(toCampaign);
+}
+
+/** One campaign's details incl. the ad account it belongs to (delegation checks this against the mandate). Throws on missing. */
+export async function readCampaignInfo(graph: GraphClient, campaignId: string, signal?: AbortSignal): Promise<MetaCampaignSummary> {
+  checkId(campaignId);
+  return toCampaign(await graph.request<RawCampaign>("GET", campaignId, { fields: CAMPAIGN_FIELDS }, signal));
+}
+
+export interface MetaAdSetSummary { id: string; name: string; campaignId: string | null; status: string; effectiveStatus: string; dailyBudgetMinor: number; lifetimeBudgetMinor: number }
+type RawAdSet = { id: string; name?: string; campaign_id?: string; status?: string; effective_status?: string; daily_budget?: string; lifetime_budget?: string };
+const toAdSet = (a: RawAdSet): MetaAdSetSummary => ({
+  id: a.id, name: a.name ?? "", campaignId: a.campaign_id ?? null, status: a.status ?? "UNKNOWN", effectiveStatus: a.effective_status ?? a.status ?? "UNKNOWN",
+  dailyBudgetMinor: posInt(a.daily_budget) ?? 0, lifetimeBudgetMinor: posInt(a.lifetime_budget) ?? 0,
+});
+
+/** Ad sets of one campaign, or (no campaignId) account-wide. Read-only. */
+export async function listAdSets(graph: GraphClient, o: { adAccountId?: string; campaignId?: string }, signal?: AbortSignal): Promise<MetaAdSetSummary[]> {
+  const fields = "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget";
+  if (o.campaignId) {
+    checkId(o.campaignId);
+    return (await pageAll<RawAdSet>(graph, `${o.campaignId}/adsets`, { fields, limit: "100" }, signal)).map(toAdSet);
+  }
+  if (!o.adAccountId) throw new MetaApiError("listAdSets needs a campaignId or an adAccountId");
+  return (await pageAll<RawAdSet>(graph, `${actId(o.adAccountId)}/adsets`, { fields, limit: "100" }, signal)).map(toAdSet);
+}
+
+export interface MetaAdSummary { id: string; name: string; adSetId: string | null; campaignId: string | null; status: string; effectiveStatus: string; createdTime: string | null }
+type RawAd = { id: string; name?: string; adset_id?: string; campaign_id?: string; status?: string; effective_status?: string; created_time?: string };
+const toAd = (a: RawAd): MetaAdSummary => ({
+  id: a.id, name: a.name ?? "", adSetId: a.adset_id ?? null, campaignId: a.campaign_id ?? null, status: a.status ?? "UNKNOWN",
+  effectiveStatus: a.effective_status ?? a.status ?? "UNKNOWN", createdTime: a.created_time ?? null,
+});
+
+/** Ads of one campaign / ad set, or (neither) account-wide. Read-only. */
+export async function listAds(graph: GraphClient, o: { adAccountId?: string; campaignId?: string; adSetId?: string }, signal?: AbortSignal): Promise<MetaAdSummary[]> {
+  const fields = "id,name,adset_id,campaign_id,status,effective_status,created_time";
+  const parent = o.adSetId ?? o.campaignId;
+  if (parent) {
+    checkId(parent);
+    return (await pageAll<RawAd>(graph, `${parent}/ads`, { fields, limit: "100" }, signal)).map(toAd);
+  }
+  if (!o.adAccountId) throw new MetaApiError("listAds needs a campaignId, adSetId or adAccountId");
+  return (await pageAll<RawAd>(graph, `${actId(o.adAccountId)}/ads`, { fields, limit: "100" }, signal)).map(toAd);
+}
+
+export interface InsightRow { id: string; name: string | null; day: string | null; spendMinor: number; impressions: number; clicks: number; leads: number }
+export interface AccountInsights { rows: InsightRow[]; /** Graph answered (even with no rows). A thrown request never reaches here. */ answered: true }
+
+/**
+ * Account-wide insights at campaign / adset / ad level for a date range (account time zone), optionally one row per day and
+ * limited to some campaign ids. Currency must be a supported 2-decimal one (see toMinor).
+ */
+export async function fetchAccountInsights(graph: GraphClient, adAccountId: string, o: {
+  since: string; until: string; level?: "campaign" | "adset" | "ad"; daily?: boolean; campaignIds?: string[]; currency: string;
+}, signal?: AbortSignal): Promise<AccountInsights> {
+  const level = o.level ?? "campaign";
+  o.campaignIds?.forEach(checkId);
+  const rows = await pageAll<Record<string, unknown>>(graph, `${actId(adAccountId)}/insights`, {
+    level,
+    ...(o.daily ? { time_increment: "1" } : {}),
+    time_range: { since: o.since, until: o.until },
+    ...(o.campaignIds?.length ? { filtering: [{ field: "campaign.id", operator: "IN", value: o.campaignIds }] } : {}),
+    fields: `${level}_id,${level}_name,spend,impressions,inline_link_clicks,actions,date_start`,
+    limit: "500",
+  }, signal, 20);
+  const out: InsightRow[] = [];
+  for (const r of rows) {
+    const id = r[`${level}_id`];
+    if (typeof id !== "string") continue;
+    out.push({
+      id, name: typeof r[`${level}_name`] === "string" ? (r[`${level}_name`] as string) : null, day: o.daily && typeof r.date_start === "string" ? r.date_start : null,
+      spendMinor: toMinor(r.spend, o.currency), impressions: Math.round(Number(r.impressions) || 0), clicks: Math.round(Number(r.inline_link_clicks) || 0), leads: teamLeads(r.actions),
+    });
+  }
+  return { rows: out, answered: true };
+}
+
+export async function setCampaignDailyBudget(graph: GraphClient, campaignId: string, minor: number, signal?: AbortSignal): Promise<void> {
+  checkId(campaignId);
+  await graph.request("POST", campaignId, { daily_budget: Math.max(100, Math.round(minor)) }, signal);
 }
 
 export interface DailyAdRow { metaAdId: string; day: string; spendMinor: number; impressions: number; clicks: number; leads: number }
@@ -214,7 +347,7 @@ export function teamLeads(actions: unknown): number {
 }
 
 /** Ad-level daily insights of one campaign (level=ad, time_increment=1). Days are in the ad account's time zone. */
-export async function fetchDailyAdInsights(graph: GraphClient, adAccountId: string, campaignId: string, since: string, until: string, signal?: AbortSignal): Promise<DailyAdRow[]> {
+export async function fetchDailyAdInsights(graph: GraphClient, adAccountId: string, campaignId: string, since: string, until: string, signal?: AbortSignal, currency?: string): Promise<DailyAdRow[]> {
   const out: DailyAdRow[] = [];
   let after: string | undefined;
   for (let page = 0; page < 20; page++) {
@@ -229,7 +362,7 @@ export async function fetchDailyAdInsights(graph: GraphClient, adAccountId: stri
     }, signal);
     for (const row of r.data ?? []) {
       if (typeof row.ad_id !== "string" || typeof row.date_start !== "string") continue;
-      out.push({ metaAdId: row.ad_id, day: row.date_start, spendMinor: toMinor(row.spend), impressions: Math.round(Number(row.impressions) || 0), clicks: Math.round(Number(row.inline_link_clicks) || 0), leads: teamLeads(row.actions) });
+      out.push({ metaAdId: row.ad_id, day: row.date_start, spendMinor: toMinor(row.spend, currency), impressions: Math.round(Number(row.impressions) || 0), clicks: Math.round(Number(row.inline_link_clicks) || 0), leads: teamLeads(row.actions) });
     }
     after = r.paging?.next ? r.paging.cursors?.after : undefined;
     if (!after) break;

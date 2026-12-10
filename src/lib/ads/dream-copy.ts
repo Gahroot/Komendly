@@ -1,4 +1,4 @@
-import { AD_DEPARTMENT_USAGE_MULTIPLE } from "./billing-config";
+import { AD_DEPARTMENT_USAGE_MULTIPLE, ADS_GUARANTEE } from "./billing-config";
 import { AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_SELLING, HERO_OUTCOME, HERO_PRICE_LINE, PUBLIC_OFFER } from "./public-offer";
 // Page copy for the public offer, written as the buyer's dream (Hormozi value equation): outcome, likelihood, time, effort.
 // Facts (prices, free-ad count, founding spots) stay in public-offer.ts / billing-config.ts. Pure: client-safe.
@@ -21,15 +21,16 @@ export const DFY_OBJECTION_STACK: readonly { worry: string; answer: string }[] =
   { worry: "Worried about leads getting lost?", answer: "We email you every inquiry within minutes. Call back while it's still on their mind." },
   { worry: "Worried it'll go stale?", answer: "We add fresh ads every week. You have nothing to remember." },
   { worry: "Worried about the time?", answer: "Your ads are ready in minutes. Going live takes one short setup together. Then you read one email a week." },
-  { worry: "Worried about being stuck?", answer: "Cancel anytime online. Your first 30 days come with a full refund." },
+  { worry: "Worried about being stuck?", answer: "Cancel anytime online. Your first 30 days are covered by Ozzy's 30-Day Work Guarantee: not happy with the work, full refund of your first payment." },
 ];
 
 // ---- Do it yourself (Ozzy Ad Department). The owner posts the ads; we never launch or run them. ----
+// Positioning 2026-12-10 (docs/product/offer-hormozi-2026-12.md): outcome-first, "AI ad department" not "ad generator".
 // Market (founder, 3 Dec 2026): online stores, ideally ones already running Facebook/Instagram ads. Not local trades.
 // Founder: headline says "fresh ads", not "Facebook and Instagram" (they post them anywhere); the "For online stores" callout sits in the label above.
-export const DIY_HEADLINE = "Fresh ads from your own store, every week";
-export const DIY_HEADLINE_EM = "Fresh ads";
-export const DIY_SUB = "For Shopify stores and other online shops. Ozzy makes new ads and a short video from your store every week. You post them anywhere you advertise. A coach tells you what's working.";
+export const DIY_HEADLINE = "Your ads handled every week: Ozzy makes them, you approve";
+export const DIY_HEADLINE_EM = "Ozzy makes them, you approve";
+export const DIY_SUB = "For Shopify stores and other online shops. Ozzy reads your store, makes new ads and a short video every week, and a coach tells you what's working. You approve and post. See your free ads and a free account audit first, no card.";
 export const DIY_PROCESS = "How it works: Ozzy reads your store. He makes ads with your own logo, colors and products. Every Monday you get fresh ones and a short video. You post them on Facebook and Instagram.";
 export const DIY_OBJECTION_STACK: readonly { worry: string; answer: string }[] = [
   { worry: "Worried the ads will look generic?", answer: `Ozzy makes every ad from your own website, logo and colors. You see ${PUBLIC_OFFER.freeAds} of them free before you pay.` },
@@ -39,7 +40,7 @@ export const DIY_OBJECTION_STACK: readonly { worry: string; answer: string }[] =
   { worry: "Worried your website lets you down?", answer: "A website check-up looks at the page your ads send people to." },
   { worry: "Worried about the words?", answer: "A hook and caption library gives you openers and captions written for your brand." },
   { worry: "Worried about the price going up?", answer: "Your price stays the same for as long as you stay subscribed." },
-  { worry: "Worried about being stuck?", answer: "Cancel anytime online. Your first 30 days come with a full refund." },
+  { worry: "Worried about being stuck?", answer: "Cancel anytime online. Your first 30 days are covered by Ozzy's 30-Day Work Guarantee: not happy with the work, full refund of your first payment." },
 ];
 /** What the DIY plan includes, as short lines (only real features; bonuses match AD_DEPARTMENT_STACK). */
 export const DIY_GETS: readonly string[] = [
@@ -75,4 +76,4 @@ export const LEAD_OUTCOME = AUTOPILOT_SELLING ? HERO_OUTCOME : DIY_OUTCOME;
 /** The lead plan's price line (no trailing period). */
 export const LEAD_PRICE_LINE = AUTOPILOT_SELLING ? HERO_PRICE_LINE : DIY_OFFER_LINE;
 /** The risk-reversal line next to the lead plan. */
-export const LEAD_GUARANTEE_LINE = AUTOPILOT_SELLING ? AUTOPILOT_GUARANTEE_LINE : "Not happy in your first 30 days? Full refund. We can't promise leads or sales.";
+export const LEAD_GUARANTEE_LINE = AUTOPILOT_SELLING ? AUTOPILOT_GUARANTEE_LINE : `${ADS_GUARANTEE} We can't promise leads or sales.`;

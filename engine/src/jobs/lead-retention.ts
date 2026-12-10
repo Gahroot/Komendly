@@ -6,6 +6,6 @@
 import { purgeOldLeads } from "../../../src/lib/ads/leads/retention";
 import type { JobContext } from "./context";
 
-export async function purgeLeadsJob(ctx: Pick<JobContext, "db" | "now">): Promise<{ deleted: number; scrubbed: number }> {
+export async function purgeLeadsJob(ctx: Pick<JobContext, "db" | "now">): Promise<{ deleted: number; scrubbed: number; growthRedacted: number }> {
   return purgeOldLeads(ctx.now(), ctx.db);
 }

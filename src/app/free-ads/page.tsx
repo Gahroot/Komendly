@@ -12,7 +12,7 @@ import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
-import { UNLOCK_PACK } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { AUTOPILOT_SELLING } from "@/lib/ads/public-offer";
 
@@ -60,7 +60,7 @@ const FAQ = [
   { q: "Do I need to be good with computers?", a: "No. If you can type your website address, you can do this. We do the design and the writing." },
   { q: "Why only one per business?", a: "Each pack makes real images and video. So you get one free pack per business, device and email." },
   { q: "Where can I run the ads?", a: "Anywhere you advertise. They come in the 4:5 feed size. They're yours to use." },
-  { q: "What if I upgrade and don't like it?", a: "Paid plans come with a 30-day money-back guarantee on your first payment. Ask and we refund it." },
+  { q: "What if I upgrade and don't like it?", a: `Paid plans are covered by ${ADS_GUARANTEE} We can't promise leads or sales.` },
 ];
 
 // Hero: done for you (Growth Autopilot) only while it is on sale; otherwise the do-it-yourself plan (you post the ads).

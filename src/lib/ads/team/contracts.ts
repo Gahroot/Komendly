@@ -22,6 +22,10 @@ export const TEAM_ACTION_KINDS = [
   "growth_paused", "growth_resumed", "growth_policy_set", "outcome_recorded",
   // "Needs your OK" (src/lib/ads/running/approvals.ts): Ozzy asked, the owner said not now, the owner took an OK back.
   "approval_requested", "approval_declined", "approval_undone",
+  // delegated external campaigns (./delegation.ts)
+  "delegated", "delegation_ended",
+  // an assistant asks the owner to approve something, and the owner's answer (src/lib/growth-workspace/workspace.ts)
+  "authorization_requested", "authorization_resolved",
 ] as const;
 export type TeamActionKind = (typeof TEAM_ACTION_KINDS)[number];
 
@@ -136,6 +140,29 @@ export function dayKey(d: Date, timeZone = "America/New_York"): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
+// ---------- currency safety ----------
+/**
+ * Currencies whose Graph money amounts (spend_cap, daily_budget) use 2 minor-unit decimals (offset 100). Everything else
+ * (zero-decimal JPY/KRW/VND/CLP..., three-decimal BHD/KWD..., or unknown) is refused: the team flags it instead of
+ * miscomputing a budget by 100x.
+ */
+export const TWO_DECIMAL_CURRENCIES: ReadonlySet<string> = new Set([
+  "USD", "CAD", "EUR", "GBP", "AUD", "NZD", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "MXN", "BRL", "INR", "SGD", "HKD", "ZAR", "AED", "SAR", "ILS", "THB", "MYR", "PHP", "TRY", "RON", "BGN",
+]);
+export function supportsTwoDecimals(currency: string | null | undefined): boolean {
+  return !!currency && TWO_DECIMAL_CURRENCIES.has(currency.trim().toUpperCase());
+}
+/** Null when the ad account's currency can be used with this mandate; otherwise the owner-facing reason. */
+export function currencyProblem(accountCurrency: string | null | undefined, mandateCurrency: string): string | null {
+  if (!supportsTwoDecimals(accountCurrency)) {
+    return `Your ad account is billed in ${accountCurrency?.trim() || "an unknown currency"}, which the team can't budget safely yet, so it isn't running any ads there. Nothing is changed in your account.`;
+  }
+  if (accountCurrency!.trim().toUpperCase() !== mandateCurrency.trim().toUpperCase()) {
+    return `Your ad account's currency (${accountCurrency!.trim().toUpperCase()}) no longer matches the one you authorized (${mandateCurrency.trim().toUpperCase()}), so the team paused to avoid mixing up amounts. Re-hire the team to continue.`;
+  }
+  return null;
+}
+
 /** Meta campaign spend_cap (lifetime): what was spent before this month + this month's limit. Hard ceiling enforced by Meta. */
 export function campaignSpendCap(spendBeforeMonthMinor: number, monthlyLimitMinor: number): number {
   return Math.max(0, Math.round(spendBeforeMonthMinor)) + monthlyLimitMinor;
@@ -159,15 +186,17 @@ export interface StopInputs {
   suspended: boolean;
   metaConnected: boolean;
 }
-export type StopVerdict = { stop: false } | { stop: true; state: MandateState; reason: string };
+/** Why the team stopped (drives what happens to delegated campaigns, ./delegation.ts delegationStopPlan). */
+export type StopCode = "kill" | "owner_stopped" | "owner_paused" | "suspended" | "subscription_ended" | "disconnected";
+export type StopVerdict = { stop: false } | { stop: true; state: MandateState; reason: string; code: StopCode };
 
 export function stopVerdict(i: StopInputs): StopVerdict {
-  if (i.killSwitch) return { stop: true, state: "paused", reason: "Komendly paused all team campaigns for a safety check. Nothing is spending." };
-  if (i.mandateStatus === "stopped") return { stop: true, state: "stopped", reason: "You stopped the team. Your ads are paused." };
-  if (i.mandateStatus === "paused") return { stop: true, state: "paused", reason: "You paused your ads." };
-  if (i.suspended) return { stop: true, state: "paused", reason: "Your account is on hold. Your ads are paused." };
-  if (!i.subscriptionLive) return { stop: true, state: "stopped", reason: "Your team subscription has ended, so your ads are paused." };
-  if (!i.metaConnected) return { stop: true, state: "needs_reconnect", reason: "Meta is disconnected. Reconnect it so the team can keep working." };
+  if (i.killSwitch) return { stop: true, state: "paused", code: "kill", reason: "Komendly paused all team campaigns for a safety check. Nothing is spending." };
+  if (i.mandateStatus === "stopped") return { stop: true, state: "stopped", code: "owner_stopped", reason: "You stopped the team. Your ads are paused." };
+  if (i.mandateStatus === "paused") return { stop: true, state: "paused", code: "owner_paused", reason: "You paused your ads." };
+  if (i.suspended) return { stop: true, state: "paused", code: "suspended", reason: "Your account is on hold. Your ads are paused." };
+  if (!i.subscriptionLive) return { stop: true, state: "stopped", code: "subscription_ended", reason: "Your team subscription has ended, so your ads are paused." };
+  if (!i.metaConnected) return { stop: true, state: "needs_reconnect", code: "disconnected", reason: "Meta is disconnected. Reconnect it so the team can keep working." };
   return { stop: false };
 }
 

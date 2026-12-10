@@ -6,7 +6,7 @@ import { Check, ShieldCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
-import { ADS_GUARANTEE, getPlan, LAUNCH_QUARTER_GUARANTEE } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, ADS_GUARANTEE_NAME, getPlan, LAUNCH_QUARTER_GUARANTEE } from "@/lib/ads/billing-config";
 import type { BonusSummary } from "@/lib/ads/bonus-access";
 import { postOfferEvent } from "@/lib/ads/offer-client";
 import { dismissedInSession, dismissInSession, firstInSession, noopSubscribe, useShownWhenVisible } from "@/lib/ads/offer-session";
@@ -55,7 +55,7 @@ export function TrialUpsell({ runId, bonus, offerOpen, remainingMs, onDecline, v
       {valueLine && <p className="text-sm text-muted-foreground">{valueLine}</p>}
       <div className="space-y-1">
         <h2 id="upsell-title" className="text-2xl font-semibold tracking-tight">Your ads are ready. Want me on your team?</h2>
-        <p className="text-sm text-muted-foreground">Your AI ad department: fresh ads every Monday, a coach that tells you what&apos;s working, 30-day no-questions refund.</p>
+        <p className="text-sm text-muted-foreground">Your AI ad department: fresh ads every Monday, a coach that tells you what&apos;s working, and {ADS_GUARANTEE_NAME}.</p>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
         <Card className="order-2 md:order-none">

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/legal/legal-page";
 import { EDIT_PASS_DAYS } from "@/lib/ads/edit-contract";
-import { EDITOR_PASS, ADS_PLANS, ADS_TOPUPS, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerFirstPaymentCents } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE_NAME, ADS_GUARANTEE_WHY, EDITOR_PASS, ADS_PLANS, ADS_TOPUPS, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerFirstPaymentCents } from "@/lib/ads/billing-config";
 import { FIRST_VIDEO_OFFER, formatUsd } from "@/lib/first-video-offer";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 
@@ -54,7 +54,7 @@ const SECTIONS: readonly LegalSection[] = [
     title: "Subscriptions, renewal and cancellation",
     body: (
       <ul>
-        <li>Komendly Ads plans: {plans}. Launch offer: within {LAUNCH_QUARTER.windowHours} hours of your free ads, the first month of the Ozzy Ad Department plan is {formatUsd(offerFirstPaymentCents(LAUNCH_QUARTER))}; it then renews at {formatUsd(LAUNCH_QUARTER.priceCents)}/month. {PLAN_TERMS} {PLAN_PRICE_LOCK} Growth Autopilot founding members keep their founding price for as long as they stay subscribed; founding spots are limited. Existing Launch Quarter subscribers keep their terms.</li>
+        <li>Komendly Ads plans: {plans}. Launch offer: within {LAUNCH_QUARTER.windowHours} hours of your free ads, the first month of the Ozzy Ad Department plan is {formatUsd(offerFirstPaymentCents(LAUNCH_QUARTER))}; it then renews at {formatUsd(LAUNCH_QUARTER.priceCents)}/month. {PLAN_TERMS} {PLAN_PRICE_LOCK} Growth Autopilot is not on sale right now; anyone who already subscribed keeps their price for as long as they stay subscribed. Existing Launch Quarter subscribers keep their terms.</li>
         <li>{EDITOR_PASS.name}: {formatUsd(EDITOR_PASS.priceCents)} one-time for {EDIT_PASS_DAYS} days of changing the words, colours, layout and photo of your ads, across your workspace. Every paid plan includes editing, so you do not need the pass on a plan. It does not renew, and it adds no credits. We may stop selling it at any time; a pass you have already bought runs to its end. A refunded pass ends when the refund is issued.</li>
         <li>Subscriptions renew automatically at the end of each period and Stripe charges the card on file until you cancel. Prices are in US dollars, plus any tax shown at checkout.</li>
         <li>You can cancel any time from your billing page. Cancelling stops future renewals; you keep access until the end of the period you have paid for. Apart from the guarantees below, we do not refund part-used periods.</li>
@@ -67,7 +67,7 @@ const SECTIONS: readonly LegalSection[] = [
     title: "Refund policy and money-back guarantees",
     body: (
       <>
-        <p><strong>Komendly Ads plans and launch offers:</strong> 30-day money-back guarantee on your first payment. Within 30 days of it, use &quot;Refund my first payment&quot; on your billing page: we refund it in full, end the plan and remove the credits it gave you.</p>
+        <p><strong>Komendly Ads plans and launch offers: {ADS_GUARANTEE_NAME}.</strong> Use Ozzy&apos;s ads for 30 days. If you are not happy with the work, use &quot;Refund my first payment&quot; on your billing page within 30 days of your first payment: we refund it in full, end the plan and remove the credits it gave you. One refund per customer. {ADS_GUARANTEE_WHY}</p>
         <p><strong>Testimonials {FIRST_VIDEO_OFFER.name}:</strong> looks real or it&apos;s free: a full refund on your {FIRST_VIDEO_OFFER.name} within 30 days.</p>
         <p>The guarantees cover the first payment only, once per customer. Renewals, top-up credit packs, testimonial video packs and later subscription payments are not refundable, except where the law gives you a right to a refund or we made a billing mistake. To ask for a refund, email us from your account address. Refunds go back to the original payment method through Stripe.</p>
       </>
@@ -133,7 +133,7 @@ const SECTIONS: readonly LegalSection[] = [
     title: "Managed advertising service (Ozzy's AI Marketing Team)",
     body: (
       <>
-        <p>If you subscribe to Ozzy&apos;s AI Marketing Team (the Growth Autopilot plan) or Agency and switch the service on, Komendly runs Facebook and Instagram ads for your business on your behalf. In that case these terms apply in addition to the rest of this page, and where they differ from &quot;You are responsible for your ads&quot;, this section applies.</p>
+        <p>If you subscribe to Ozzy&apos;s AI Marketing Team (the Growth Autopilot plan, which is not on sale right now) and switch the service on, Komendly runs Facebook and Instagram ads for your business on your behalf. In that case these terms apply in addition to the rest of this page, and where they differ from &quot;You are responsible for your ads&quot;, this section applies.</p>
         <ul>
           <li><strong>Your authorization.</strong> When you switch the service on you connect your Meta ad account and Facebook Page, set a monthly ad budget limit and tick a box authorizing us to create, run, change and pause ads in that ad account, spending at most that limit each calendar month. We keep a record of the exact wording you agreed to, when and by whom. This authority is limited to Komendly-created campaigns, ad sets, ads and lead forms in the ad account and Page you chose; it does not let us touch anything else in your account, move money, or act for you anywhere else. We act as your service provider, not as your employee, partner or general agent. The authority lasts while your plan is active and ends when your plan ends, you disconnect Meta or you withdraw it on your team page; after that we only pause what we created.</li>
           <li><strong>Your budget limit.</strong> We will not spend above the monthly limit you set; we also set a spending cap on the campaign in Meta. Only you can raise the limit. You can lower it or pause your ads at any time. Meta may deliver more than the daily amount on a single day, but the monthly limit and the campaign cap still apply. If, despite this, the campaigns we created spend more than your limit in a calendar month because of a failure on our side, we will reimburse the amount above the limit once you tell us within 60 days of the end of that month. Charges Meta makes outside the campaigns we created are not covered.</li>

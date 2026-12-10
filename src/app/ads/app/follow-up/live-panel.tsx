@@ -19,7 +19,7 @@ const REASONS: Record<string, string> = {
   paid: "Buyer completed the purchase, so Ozzy stopped.", opted_out: "Buyer hasn't agreed to marketing email or unsubscribed, so Ozzy stopped.",
   existing_flow_acted: "Shopify's own abandoned-checkout email already handled this buyer, so Ozzy stood down.", paused: "You paused Ozzy.",
   disconnected: "Shopify access was lost.", rule_changed: "You changed the rule, so the old follow-up was dropped.", subscription_ended: "Your plan ended.",
-  ineligible: "Buyer already ordered again.", delivery_uncertain: "A send may have happened but wasn't confirmed. Check before resending.",
+  ineligible: "Buyer already ordered again.", contact_cap: "This buyer already got a follow-up from Ozzy this week, so Ozzy didn't send another.", delivery_uncertain: "A send may have happened but wasn't confirmed. Check before resending.",
   prior_attempt_unresolved: "A send may have happened but wasn't confirmed. Check before resending.", state_unknown: "Ozzy couldn't confirm the buyer's current state, so it held.",
 };
 const reasonText = (r: string | null) => (r && (REASONS[r] ?? r)) || "";

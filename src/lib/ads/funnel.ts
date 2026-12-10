@@ -132,6 +132,68 @@ export function revenuePayments<T extends PaymentEvent>(pays: readonly T[]): T[]
 export function sumRevenueCents(pays: readonly PaymentEvent[]): number {
   return pays.reduce((t, p) => t + amountOf(p.props), 0);
 }
+export const ACQUISITION_CHANNELS = ["google_search", "bing_search", "ai_referral", "other_attributed", "unknown_direct"] as const;
+export type AcquisitionChannel = typeof ACQUISITION_CHANNELS[number];
+const AI_REFERRERS = new Set(["chatgpt.com", "chat.openai.com", "claude.ai", "perplexity.ai", "gemini.google.com", "copilot.microsoft.com"]);
+const PAID_MEDIUM = /^(cpc|ppc|cpm|cpa|paid|paid[-_ ].*|display|retargeting)$/i;
+
+export function classifyAcquisition(touch: FirstTouch | null | undefined): AcquisitionChannel {
+  if (!touch) return "unknown_direct";
+  const host = touch.referrer?.toLowerCase().replace(/^www\./, "");
+  const source = touch.utm_source?.toLowerCase();
+  if (touch.fbclid || META_SOURCES.has(source ?? "") || PAID_MEDIUM.test(touch.utm_medium ?? "")) return "other_attributed";
+  if (host && AI_REFERRERS.has(host)) return "ai_referral";
+  if (host && /^google\.(com|[a-z]{2}|(?:com|co)\.[a-z]{2})$/.test(host)) return "google_search";
+  if (host === "bing.com") return "bing_search";
+  if (host || source || touch.utm_campaign) return "other_attributed";
+  return "unknown_direct";
+}
+
+export type AcquisitionEvent = PaymentEvent & { workspaceId: string };
+export type AcquisitionRow = {
+  channel: AcquisitionChannel;
+  visits: number;
+  signedUp: number;
+  trialsStarted: number;
+  firstPaidSubscriptions: number;
+  oneOffBuyers: number;
+};
+
+export function firstPaidSubscriptions(events: readonly AcquisitionEvent[]): Map<string, Date> {
+  const first = new Map<string, Date>();
+  for (const event of events) {
+    const mode = (event.props as { mode?: unknown } | null)?.mode;
+    if (!(amountOf(event.props) > 0) || (event.name !== "paid_converted" && !(event.name === "purchased" && mode === "subscription"))) continue;
+    const previous = first.get(event.workspaceId);
+    if (!previous || event.createdAt < previous) first.set(event.workspaceId, event.createdAt);
+  }
+  return first;
+}
+
+export function acquisitionByChannel(
+  visits: readonly VisitRow[],
+  events: readonly AcquisitionEvent[],
+  touches: ReadonlyMap<string, FirstTouch | null>,
+  from: Date,
+  to: Date,
+): AcquisitionRow[] {
+  const rows: AcquisitionRow[] = ACQUISITION_CHANNELS.map((channel) => ({ channel, visits: 0, signedUp: 0, trialsStarted: 0, firstPaidSubscriptions: 0, oneOffBuyers: 0 }));
+  const byChannel = new Map(rows.map((row) => [row.channel, row]));
+  const bucket = (id: string) => byChannel.get(classifyAcquisition(touches.get(id)))!;
+  const inRange = (at: Date) => at >= from && at < to;
+  for (const visit of visits) byChannel.get(classifyAcquisition(visit.touch))!.visits++;
+  const ids = { signedUp: new Set<string>(), trialsStarted: new Set<string>(), oneOffBuyers: new Set<string>() };
+  for (const event of events) {
+    if (!inRange(event.createdAt)) continue;
+    if (event.name === "signed_up") ids.signedUp.add(event.workspaceId);
+    if (event.name === "trial_started") ids.trialsStarted.add(event.workspaceId);
+    if (event.name === "purchased" && (event.props as { mode?: unknown } | null)?.mode === "payment" && amountOf(event.props) > 0) ids.oneOffBuyers.add(event.workspaceId);
+  }
+  for (const key of ["signedUp", "trialsStarted", "oneOffBuyers"] as const) for (const id of ids[key]) bucket(id)[key]++;
+  for (const [id, at] of firstPaidSubscriptions(events)) if (inRange(at)) bucket(id).firstPaidSubscriptions++;
+  return rows;
+}
+
 export type SignupRow = {
   workspaceId: string;
   touch: FirstTouch | null;

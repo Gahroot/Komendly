@@ -44,7 +44,7 @@ export function planAction(rule: ApprovedRule, opportunity: Opportunity, now: nu
   };
 }
 
-export type StopReason = "paused" | "rule_changed" | "disconnected" | "subscription_ended" | "opted_out" | "paid" | "refunded" | "replied" | "existing_flow_acted" | "ineligible";
+export type StopReason = "paused" | "rule_changed" | "disconnected" | "subscription_ended" | "opted_out" | "paid" | "refunded" | "replied" | "existing_flow_acted" | "ineligible" | "contact_cap";
 
 /** Fresh provider/workspace snapshot for this specific opportunity. Unknown is not permission. */
 export interface DispatchSnapshot {
@@ -57,6 +57,10 @@ export interface DispatchSnapshot {
   consent: "permitted" | "opted_out" | "unknown";
   record: "eligible" | "ineligible" | "paid" | "refunded" | "replied" | "unknown";
   existingFlow: "not_sent" | "sent" | "unknown";
+  /** Quiet hours (buyer-friendly send window, live.ts quietUntil): the instant sending may resume, or null/absent when not quiet. */
+  quietUntil?: number | null;
+  /** Per-contact frequency cap (live.ts contactCapped): this buyer already got a follow-up recently. Never spam. */
+  contactCapped?: boolean;
 }
 
 export type DispatchDecision =
@@ -77,11 +81,14 @@ export function decideDispatch(action: FollowUpAction, state: DispatchSnapshot, 
     return { status: "stop", reason: state.record };
   }
   if (state.existingFlow === "sent") return { status: "stop", reason: "existing_flow_acted" };
+  if (state.contactCapped) return { status: "stop", reason: "contact_cap" };
   if (!Number.isSafeInteger(now) || now < 0) return { status: "review", reason: "clock_invalid" };
   if (now < action.dueAt) return { status: "wait", dueAt: action.dueAt };
   if (state.workflow !== "active" || state.connection !== "connected" || state.subscription !== "active" || state.consent !== "permitted" || state.record !== "eligible" || state.existingFlow !== "not_sent") {
     return { status: "review", reason: "state_unknown" };
   }
+  // Everything else says send, but not in the buyer's night: try again when the quiet window ends.
+  if (typeof state.quietUntil === "number" && state.quietUntil > now) return { status: "wait", dueAt: state.quietUntil };
   return { status: "send", idempotencyKey: action.key };
 }
 

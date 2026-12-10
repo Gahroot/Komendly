@@ -9,6 +9,7 @@ import { checkAdmin } from "@/lib/ads/billing-auth";
 import { EXEC_EVENTS } from "@/lib/exec/governance";
 import { markObjective } from "@/lib/exec/objectives";
 import { prisma } from "@/lib/prisma";
+import { recordAdminIntervention } from "@/lib/ops/qa/owner-intervention-server";
 
 const Body = z.object({
   decision: z.enum(["approve", "reject", "redirect"]),
@@ -27,6 +28,7 @@ export async function POST(request: NextRequest) {
   if (decision === "redirect") {
     if (!note?.trim()) return NextResponse.json({ error: "Say what to focus on instead" }, { status: 400 });
     await prisma.adsEvent.create({ data: { name: EXEC_EVENTS.override, props: { kind: "redirect", priority: note.trim().slice(0, 300), itemId: itemId ?? null, by, at: new Date().toISOString(), via: "admin/ads/executive" } } });
+    await recordAdminIntervention("exec_redirect", "owner redirected the executive focus");
   } else {
     if (objectiveId) {
       if (decision === "approve") await markObjective(prisma, objectiveId, "approved", { by, via: "admin/ads/executive", note }, "owner_approved");
@@ -36,6 +38,7 @@ export async function POST(request: NextRequest) {
       }
     }
     await prisma.adsEvent.create({ data: { name: "exec_approval", props: { itemId: itemId ?? null, objectiveId: objectiveId ?? null, decision, note: note ?? null, by, at: new Date().toISOString() } } });
+    await recordAdminIntervention(decision === "approve" ? "exec_approve" : "exec_reject", `owner ${decision} on an executive item/objective`);
   }
   return NextResponse.json({ ok: true });
 }

@@ -10,7 +10,7 @@
 // Plans/prices are the EXISTING Stripe ads plans (no new subscription prices). Existing testimonial
 // subscribers (User.plan starter/pro/enterprise) are grandfathered: shown as "Legacy testimonials plan" in the hub,
 // with a one-click switch offer to an Ozzy plan.
-import { ADS_PLANS, type AdsPlanKey, planUsageLine } from "../ads/billing-config";
+import { ADS_GUARANTEE, ADS_PLANS, type AdsPlanKey, planUsageLine } from "../ads/billing-config";
 
 /** Testimonial videos (1 video = up to 60s = 1 testimonial minute) included per month by plan. */
 export const TESTIMONIALS_PER_MONTH: Record<AdsPlanKey, number> = { starter: 0, ad_department: 0, autopilot: 0, growth: 0, scale: 1, agency: 3 };
@@ -40,7 +40,7 @@ export const STUDIO_LAUNCH_OFFER = {
     "6 fresh ads every Monday, made for you",
     "Ozzy Ad Coach: he tells you what's working",
     "First month $97 instead of $197 (only for the next 72 hours)",
-    "Post Ozzy's ads for 30 days. Not happy? One click, full refund.",
+    ADS_GUARANTEE,
   ],
 } as const;
 

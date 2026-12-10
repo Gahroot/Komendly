@@ -47,7 +47,9 @@ export async function pauseTeamBeforeDisconnect(workspaceId: string, o: { db?: D
   await db.marketingMandate.update({ where: { workspaceId }, data: { state: "needs_reconnect", stateReason: reason } });
   const jobId = await enqueueTeamPause(db, workspaceId, "meta_disconnect");
   if (m.state !== "needs_reconnect") await db.marketingAction.create({ data: { workspaceId, role: "director", kind: "needs_reconnect", summary: "Meta was disconnected, so I asked the team to pause your ads before the connection closed." } });
-  if (!m.campaignId) return; // nothing running on Meta to pause
+  let delegated = 0;
+  try { delegated = await db.marketingDelegation.count({ where: { workspaceId, status: { in: ["active", "revoking"] } } }); } catch { /* none to wait for */ }
+  if (!m.campaignId && !delegated) return; // nothing running on Meta to pause
   const deadline = Date.now() + (o.waitMs ?? 20_000);
   while (Date.now() < deadline) {
     const job = await db.adJob.findUnique({ where: { id: jobId }, select: { status: true } });

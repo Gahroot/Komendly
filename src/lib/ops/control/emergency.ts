@@ -9,8 +9,17 @@ export const EMERGENCY_FLAGS = [
   "sys_follow_up", // Ozzy live follow-up to merchants' buyers (engine/src/jobs/follow-up-live.ts)
   "sys_inquiry_reply", // Owner growth: Ozzy's first reply to a business's website inquiries (src/lib/owner-growth/); off = dry run
   "sys_growth_digest", // Owner growth: weekly results email to opted-in owners (src/app/api/cron/owner-growth); off = none sent
+  "sys_work_heartbeat", // Owner growth: one self-service remediation email when Ozzy's work is blocked (src/lib/owner-growth/heartbeat*.ts); off = the daily check does nothing
+  "sys_renewal_report", // Owner growth: renewal-period summary email, queued by the Stripe renewal webhook (src/lib/owner-growth/report*.ts); off = none sent
+  "sys_inquiry_followup", // Owner growth: step-2 follow-up to an unanswered inquiry (src/lib/owner-growth/followup*.ts); off = dry run
+  "sys_customer_organic", // Customer organic posting to the customer's OWN Facebook Page/Instagram (engine/src/growth/customer-organic.ts); off = dry run
+  "sys_free_audit", // Free account audit (/free-audit): the one emailed report link to a visitor who asked for it (src/lib/growth/free-audit-server.ts); off = form shows a pause note, nothing sent
   "subscriber_success", // Subscriber Success program: always-full re-renders, success emails, usage boosts (engine/src/subsuccess/)
+  "sys_team_ops", // Ozzy's ad team loop (engine/src/jobs/team-ops.ts): launches/changes Meta campaigns. The stop route also raises team_ops_kill so running campaigns pause
+  "sys_lead_alerts", // Instant Meta lead emails to owners (/api/meta-webhooks/leadgen + engine/src/jobs/lead-backfill.ts); off = no lead emails (the backfill still stores missed leads silently)
 ] as const;
+/** Flags the emergency stop RAISES (turns on) because the system's own off switch doesn't pause what it already started. */
+export const EMERGENCY_RAISE_FLAGS = ["team_ops_kill"] as const;
 export const EMERGENCY_EVENT = "ops_emergency_stop";
 
 export interface StopPlan { turnOff: string[]; alreadyOff: string[] }
@@ -18,6 +27,17 @@ export interface StopPlan { turnOff: string[]; alreadyOff: string[] }
 export function planStop(flags: Record<string, boolean>): StopPlan {
   const turnOff = EMERGENCY_FLAGS.filter((k) => flags[k]);
   return { turnOff: [...turnOff], alreadyOff: EMERGENCY_FLAGS.filter((k) => !flags[k]) };
+}
+
+/** Raise flags a stop should turn on: only those currently off (so resume lowers only what the stop raised). */
+export function planRaise(flags: Record<string, boolean>): string[] {
+  return EMERGENCY_RAISE_FLAGS.filter((k) => !flags[k]);
+}
+
+/** Flags to lower again on resume (what the matching stop raised, stored in the stop event). */
+export function planResumeRaised(stopProps: unknown): string[] {
+  const on = (stopProps as { raised?: unknown } | null)?.raised;
+  return Array.isArray(on) ? on.filter((k): k is string => typeof k === "string" && (EMERGENCY_RAISE_FLAGS as readonly string[]).includes(k)) : [];
 }
 
 /** Resume restores only what the matching stop turned off (stored in the stop event). */

@@ -138,6 +138,7 @@ export async function loadCycleInput(db: any, now: Date, adminUrl: string): Prom
     },
     org: { systems, decisionLatencyDays: latency, ownerInterventionsByWeek: [...byWeek.values()], ownerDecisionsOpen: openItems.length },
     klySendsWeekly: Math.round(sends30d / 4.3), openOwnerItems: openItems, first10Line: first10Line(await loadFirst10Progress(db)),
+    selfScorecardLine: await soft(async () => { const r = await db.adsEvent.findFirst({ where: { name: "komendly_scorecard" }, orderBy: { createdAt: "desc" }, select: { props: true } }); const l = asObj(r?.props).briefLine; return typeof l === "string" && l ? l : undefined; }, undefined as string | undefined),
   };
   void st;
   return { input, measured, ledgerRows: systems.length, blocked };

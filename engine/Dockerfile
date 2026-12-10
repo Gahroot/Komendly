@@ -54,6 +54,12 @@ COPY src/lib/owner-growth/contracts.ts src/lib/owner-growth/contracts.ts
 COPY src/lib/owner-growth/draft.ts src/lib/owner-growth/draft.ts
 COPY src/lib/owner-growth/enforce.ts src/lib/owner-growth/enforce.ts
 COPY src/lib/owner-growth/pipeline.ts src/lib/owner-growth/pipeline.ts
+COPY src/lib/owner-growth/person.ts src/lib/owner-growth/person.ts
+COPY src/lib/owner-growth/followup.ts src/lib/owner-growth/followup.ts
+COPY src/lib/owner-growth/followup-server.ts src/lib/owner-growth/followup-server.ts
+COPY src/lib/owner-growth/heartbeat.ts src/lib/owner-growth/heartbeat.ts
+COPY src/lib/owner-growth/heartbeat-server.ts src/lib/owner-growth/heartbeat-server.ts
+COPY src/lib/owner-growth/onboarding.ts src/lib/owner-growth/onboarding.ts
 COPY src/lib/shopify/follow-up-source.ts src/lib/shopify/follow-up-source.ts
 COPY src/lib/shopify/fixture-payment.ts src/lib/shopify/fixture-payment.ts
 COPY src/lib/ads/described-site.ts src/lib/ads/described-site.ts
@@ -125,6 +131,11 @@ COPY src/lib/ops/control/ src/lib/ops/control/
 COPY src/lib/exec/ src/lib/exec/
 COPY src/lib/product-intel/ src/lib/product-intel/
 COPY src/lib/growth/organic/compare.ts src/lib/growth/organic/compare.ts
+# Customer organic publisher (pure planner/guard/contracts; engine/src/growth/customer-organic.ts).
+COPY src/lib/growth/organic/customer-contracts.ts src/lib/growth/organic/customer-contracts.ts
+COPY src/lib/growth/organic/customer-guard.ts src/lib/growth/organic/customer-guard.ts
+COPY src/lib/growth/organic/customer-planner.ts src/lib/growth/organic/customer-planner.ts
+COPY src/lib/growth/organic/customer-publish-core.ts src/lib/growth/organic/customer-publish-core.ts
 COPY src/lib/growth/adlib-scan.ts src/lib/growth/adlib-scan.ts
 COPY src/lib/growth/adlib-report.ts src/lib/growth/adlib-report.ts
 COPY src/lib/ads/billing-gates.ts src/lib/ads/billing-gates.ts

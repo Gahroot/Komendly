@@ -111,6 +111,8 @@ const publicPrefixes = [
   "/api/ad-teardown",      // Competitor ad teardown (no sign-up): queue + poll by unguessable token (3/IP/day, daily cap, kill switch sys_ad_check)
   "/api/meta-ads-audit",   // Meta ads audit (no sign-up): queue + poll by unguessable token (3/IP/day, kill switch sys_ad_check)
   "/api/ad-score",         // Ad score + one AI rewrite (no sign-up; 3/IP/day, kill switch sys_free_tools)
+  "/api/free-audit",      // Free account audit (no sign-up): request + token-polled report (rate-limited, kill switch sys_free_audit)
+  "/free-audit",           // Free account audit form + token report page (private link, noindex)
   "/api/free-tools",       // Free /tools (no sign-up): AI job queue + poll + usage beacon (rate-limited, daily cap, kill switch sys_free_tools)
   "/api/free-tools/brand-preview", // /tools generator pages: website -> brand colors, logo, 3 ad drafts (no sign-up; per-IP + AI rate limits, sys_free_tools)
   "/shopify",              // Embedded Shopify admin app (App Bridge session token, no cookies; sys_shopify)

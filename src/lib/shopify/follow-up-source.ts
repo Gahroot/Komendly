@@ -92,6 +92,10 @@ export async function readOrders(c: ShopifyClient, since: number): Promise<Order
 export async function readStoreName(c: ShopifyClient): Promise<string> {
   return (await c.query<{ shop: { name: string } }>("store", "{ shop { name } }")).shop.name;
 }
+/** The store's IANA timezone (for quiet hours), or null when Shopify doesn't say. Never throws: a missing timezone just means the documented fallback. */
+export async function readStoreTimezone(c: ShopifyClient): Promise<string | null> {
+  try { return (await c.query<{ shop: { ianaTimezone?: string | null } }>("store", "{ shop { ianaTimezone } }")).shop.ianaTimezone ?? null; } catch { return null; }
+}
 
 type Email = { emailAddress?: string | null; marketingState?: FreshRecord["marketing"] } | null;
 /** Conversion: current checkout state, Shopify's own abandonment email state, buyer email + marketing consent. */

@@ -61,6 +61,14 @@ export const TOOL_HINTS: Record<string, Hints> = {
   ads_get_run: READ,
   ads_list_runs: READ,
   get_download_url: READ,
+  // Growth workspace (src/lib/growth-workspace): reads are redacted; status/results/activity/pending ask Meta live for health.
+  growth_status: { ...READ, openWorldHint: true },
+  growth_results: { ...READ, openWorldHint: true },
+  growth_activity: { ...READ, openWorldHint: true },
+  growth_pending: { ...READ, openWorldHint: true },
+  growth_preview_action: { ...READ, openWorldHint: true }, // drafts and validates; changes nothing
+  growth_pause: write(false), // stops spend/sending; the owner resumes on the web
+  growth_request_authorization: write(false), // creates a request only the owner can approve
   autopilot_set: write(false),
   studio_create_video: write(false),
   studio_send_message: write(false),

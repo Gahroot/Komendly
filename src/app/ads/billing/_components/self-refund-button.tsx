@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ADS_GUARANTEE_NAME } from "@/lib/ads/billing-config";
 import { SELF_REFUND_REASONS, type SelfRefundReason } from "@/lib/ads/self-refund-rules";
 
 /** 30-day guarantee: one click, a confirm in Ozzy's voice, an optional one-line reason, then a full refund. */
@@ -28,7 +29,7 @@ export function SelfRefundButton({ amountLabel, endsLabel }: { amountLabel: stri
   return (
     <>
       <Button variant="outline" className="w-full" onClick={() => setOpen(true)}>Refund my first payment</Button>
-      <p className="mt-2 text-xs text-muted-foreground">30-day guarantee · available until {endsLabel}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{ADS_GUARANTEE_NAME} · available until {endsLabel}</p>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>

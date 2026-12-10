@@ -6,6 +6,7 @@
 // Growth Autopilot paused for new buyers (1 Dec 2026, AUTOPILOT_SELLING false): every email pitches Ozzy Ad Department
 // (do it yourself, the owner posts the ads) and never mentions done for you. Flip the switch and the old copy returns.
 import { AUTOPILOT_FIRST_MONTH_LINE, AUTOPILOT_GUARANTEE_LINE, AUTOPILOT_SELLING, DIY_PRICE_LINE, DIY_STEP_DOWN, HERO_INCLUDES, PUBLIC_OFFER } from "../public-offer";
+import { ADS_GUARANTEE } from "../billing-config";
 import { deadlineWords } from "./offers";
 
 export const UNLOCK_KINDS = ["unlock_thanks", "unlock_day3", "unlock_day7"] as const;
@@ -66,7 +67,7 @@ function adDepartmentPitch(i: UnlockEmailInput): string[] {
     i.diyFirstMonthOpen
       ? `${DIY_PRICE_LINE}. The first-month price is open${until(i.diyExpiresAt)}. Your price stays the same while you stay subscribed.`
       : `${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month. Your price stays the same while you stay subscribed.`,
-    "Cancel anytime online, and you have a 30-day full refund.",
+    `Cancel anytime online. ${ADS_GUARANTEE}`,
     "",
     `See it here: ${i.pricingUrl}`,
   ];

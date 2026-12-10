@@ -4,7 +4,7 @@
 
 export type Sev = "P1" | "P2" | "P3";
 export interface IncidentRow { key: string; type: string; severity: Sev; detectedAt: string; resolvedAt: string | null; /** when the fault actually began, if known (for time-to-detect) */ startedAt?: string | null }
-export interface InterventionRow { kind: string; note: string; at: string }
+export interface InterventionRow { kind: string; note: string; at: string; /** exceptional = the system should have done it; routine = planned/business-as-usual human work (see owner-intervention.ts) */ class?: "exceptional" | "routine"; minutes?: number }
 export interface CountRow { key: string; count: number }
 export interface AnalysisInput {
   now: Date;
@@ -28,7 +28,7 @@ export interface ProcessFinding {
   evidence: string;
   proposedFix: string;
 }
-export interface Window { incidents: number; distinctKeys: number; repeatKeys: number; recurrenceRate: number; interventions: number; interventionsPerWeek: number; meanTimeToResolveMin: number | null; meanTimeToDetectMin: number | null }
+export interface Window { incidents: number; distinctKeys: number; repeatKeys: number; recurrenceRate: number; interventions: number; /** of `interventions`: how many were exceptional (unknown class counts as exceptional) */ exceptionalInterventions: number; interventionsPerWeek: number; meanTimeToResolveMin: number | null; meanTimeToDetectMin: number | null }
 export interface Analysis { current: Window; previous: Window; findings: ProcessFinding[]; verdict: "improving" | "flat" | "worse" | "insufficient_data" }
 
 export const SEVERITY_IMPACT: Record<Sev, number> = { P1: 10, P2: 4, P3: 1 };
@@ -53,7 +53,8 @@ function windowStats(inc: IncidentRow[], iv: InterventionRow[], from: number, to
   const keys = new Map<string, number>();
   for (const r of i) keys.set(r.key, (keys.get(r.key) ?? 0) + 1);
   const repeat = [...keys.values()].filter((n) => n > 1).length;
-  const n = iv.filter((r) => ts(r.at) >= from && ts(r.at) < to).length;
+  const inWin = iv.filter((r) => ts(r.at) >= from && ts(r.at) < to);
+  const n = inWin.length;
   const weeks = (to - from) / (7 * DAY);
   return {
     incidents: i.length,
@@ -61,6 +62,7 @@ function windowStats(inc: IncidentRow[], iv: InterventionRow[], from: number, to
     repeatKeys: repeat,
     recurrenceRate: keys.size ? Math.round((repeat / keys.size) * 100) / 100 : 0,
     interventions: n,
+    exceptionalInterventions: inWin.filter((r) => r.class !== "routine").length,
     interventionsPerWeek: Math.round((n / weeks) * 10) / 10,
     meanTimeToResolveMin: mean(i.filter((r) => r.resolvedAt).map((r) => (ts(r.resolvedAt!) - ts(r.detectedAt)) / 60_000)),
     meanTimeToDetectMin: mean(i.filter((r) => r.startedAt).map((r) => Math.max(0, (ts(r.detectedAt) - ts(r.startedAt!)) / 60_000))),
@@ -86,7 +88,7 @@ export function analyseProcess(inp: AnalysisInput): Analysis {
   for (const r of inp.interventions.filter((r) => ts(r.at) >= mid)) iv.set(r.kind, [...(iv.get(r.kind) ?? []), r]);
   for (const [kind, rows] of iv) {
     if (rows.length < 2) continue;
-    findings.push({ key: `intervention:${kind}`, area: "intervention", title: `Owner keeps doing this by hand: ${kind}`, recurrence: rows.length, impact: 5, score: rows.length * 5, evidence: `${rows.length} manual interventions in ${days}d; latest note: ${rows[rows.length - 1]?.note.slice(0, 120) ?? ""}`, proposedFix: fixFor(kind) });
+    findings.push({ key: `intervention:${kind}`, area: "intervention", title: `Owner keeps doing this by hand${rows[rows.length - 1]?.class === "routine" ? " (routine)" : ""}: ${kind}`, recurrence: rows.length, impact: 5, score: rows.length * 5, evidence: `${rows.length} manual interventions in ${days}d; latest note: ${rows[rows.length - 1]?.note.slice(0, 120) ?? ""}`, proposedFix: fixFor(kind) });
   }
   const counted = (rows: CountRow[] | undefined, area: ProcessFinding["area"], impact: number, label: string) => {
     for (const r of rows ?? []) if (r.count >= 2) findings.push({ key: `${area}:${r.key}`, area, title: `${label}: ${r.key}`, recurrence: r.count, impact, score: r.count * impact, evidence: `${r.count} in ${days}d`, proposedFix: fixFor(`${area} ${r.key}`) });

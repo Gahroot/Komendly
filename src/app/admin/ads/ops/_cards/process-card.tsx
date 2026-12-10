@@ -17,6 +17,8 @@ export async function ProcessCard() {
         <table><thead><tr className="text-left text-xs text-muted-foreground"><th className="pr-4">Outcome</th><th className="pr-4">Last 28 days</th><th>Before</th></tr></thead><tbody>
           {row("Recurrence rate (repeat incident keys)", `${Math.round(a.current.recurrenceRate * 100)}%`, `${Math.round(a.previous.recurrenceRate * 100)}%`)}
           {row("Owner interventions per week", a.current.interventionsPerWeek, a.previous.interventionsPerWeek)}
+          {row("  of which exceptional (system should have done it)", a.current.exceptionalInterventions, a.previous.exceptionalInterventions)}
+          {row("  of which routine (planned approvals/replies/sends)", a.current.interventions - a.current.exceptionalInterventions, a.previous.interventions - a.previous.exceptionalInterventions)}
           {row("Mean time to resolve", mins(a.current.meanTimeToResolveMin), mins(a.previous.meanTimeToResolveMin))}
           {row("Mean time to detect", mins(a.current.meanTimeToDetectMin), mins(a.previous.meanTimeToDetectMin))}
         </tbody></table>

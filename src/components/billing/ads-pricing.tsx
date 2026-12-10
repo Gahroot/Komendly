@@ -2,13 +2,15 @@
 // and the real guarantee, a plain "What you get", "All plans" as a compact secondary list (Starter, Agency, one-time packs,
 // monthly/yearly toggle), then ONE FAQ with cancel/refund first. Server component. The $97 first month is shown only when
 // THIS viewer can really buy it (FirstMonthView, from firstMonthForViewer); otherwise just the real $197/month price.
-// Growth Autopilot (done for you) is paused for new buyers (AUTOPILOT_ON_SALE) and is not advertised here.
+// Growth Autopilot (done for you) is paused for new buyers (AUTOPILOT_ON_SALE): it appears ONLY in <OfferLadder> as a
+// waitlist tier with its $497 reference price, never as a buy button (docs/product/offer-hormozi-2026-12.md).
 import Link from "next/link";
 import { Check, Lock, ShieldCheck } from "lucide-react";
-import { ADS_GUARANTEE, ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, getPlan, LAUNCH_QUARTER, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, ADS_GUARANTEE_WHY, ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, getPlan, LAUNCH_QUARTER, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
 import { formatCents } from "@/lib/ads/billing-format";
 import { BFCM_DEADLINE_LINE } from "@/lib/ads/bfcm";
 import { ProofCard } from "@/components/proof/proof-card";
+import { OfferLadder } from "@/components/billing/offer-ladder";
 import { DEPT_GETS, planOneLine, SECURE_PAYMENT_LINE } from "@/lib/ads/pricing-copy";
 import { launchOfferTerms, type FirstMonthView } from "@/lib/ads/plan-checkout";
 import { checkoutTerms, DIY_PLAN, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
@@ -42,8 +44,8 @@ export function firstMonthEndsLabel(expiresAt: Date): string {
 export function adsPricingFaq(firstMonth: FirstMonthView): { q: string; a: string }[] {
   const starter = getPlan("starter")!;
   const list: { q: string; a: string }[] = [
-    { q: "Can I cancel? What about a refund?", a: `Yes, any time, online: open Billing and choose Manage subscription. Your plan runs to the end of the period you paid for. You also have 30 days from your first payment to ask for a full refund, in one click in Billing. ${NO_GUARANTEE_LINE}` },
-    { q: "Who posts the ads?", a: "You do. Download them in every size, with the text to paste, and post them anywhere you advertise. If you pay to boost them, you pay Meta directly." },
+    { q: "Can I cancel? What about a refund?", a: `Yes, any time, online: open Billing and choose Manage subscription. Your plan runs to the end of the period you paid for. ${ADS_GUARANTEE} ${ADS_GUARANTEE_WHY}` },
+    { q: "Who posts the ads?", a: "You do, after you approve them. Download them in every size, with the text to paste, and post them anywhere you advertise. If you pay to boost them, you pay Meta directly." },
     { q: "What do I get each week?", a: "Every Monday Ozzy makes fresh ads and a short video from your website. Ozzy Ad Coach tells you which ads to keep and which to drop." },
   ];
   if (firstMonth.state === "open") list.push({ q: `How does the ${PUBLIC_OFFER.diyFirstMonth} first month work?`, a: `You can have it right now. Start before it ends and your first month is ${PUBLIC_OFFER.diyFirstMonth}. After that it's ${PUBLIC_OFFER.diyPrice}/month. ${PLAN_PRICE_LOCK}` });
@@ -82,14 +84,14 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
   return (
     <main className="mx-auto max-w-2xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16">
       <header className="text-center">
-        <h1 className="font-display text-balance text-4xl font-medium tracking-[-0.02em] sm:text-5xl">Fresh ads for your business, every week</h1>
-        <p className="mx-auto mt-3 max-w-md text-pretty text-base text-muted-foreground">Ozzy reads your store and makes ads. You post them yourself.</p>
+        <h1 className="font-display text-balance text-4xl font-medium tracking-[-0.02em] sm:text-5xl">Your ads handled every week: Ozzy makes them, you approve</h1>
+        <p className="mx-auto mt-3 max-w-md text-pretty text-base text-muted-foreground">Your AI ad department. Ozzy reads your store, makes the ads and coaches you on what&apos;s working. You approve and post.</p>
       </header>
 
       <div className="mt-8"><ProofCard who="max" placement="pricing_above_plans" /></div>
 
       <section aria-labelledby="price-card-h" className="glass relative mt-8 rounded-2xl p-6 ring-2 ring-[var(--studio-gold)] sm:p-8" data-first-month={open ? "open" : firstMonth.state}>
-        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">For online stores · you post the ads</p>
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">For online stores · Ozzy makes it, you approve and post</p>
         <h2 id="price-card-h" className="font-display mt-2 text-2xl font-medium">{PUBLIC_OFFER.diyName}</h2>
         {open ? (
           <>
@@ -111,6 +113,7 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
         {!onPlan && firstMonth.state !== "open" ? <p className="mt-3 text-center text-sm"><Link href={freeHref} data-pricing-plan="free" className="inline-flex min-h-11 items-center text-[var(--studio-gold)] underline underline-offset-4">Not sure yet? See your {PUBLIC_OFFER.freeAds} free ads first</Link></p> : null}
 
         <p className="mt-4 flex gap-2 border-t border-border pt-4 text-sm"><ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" />{ADS_GUARANTEE}</p>
+        <p className="mt-2 text-xs text-muted-foreground">{ADS_GUARANTEE_WHY}</p>
       </section>
 
       <section aria-labelledby="gets-h" className="mt-10">
@@ -119,6 +122,8 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
           {DEPT_GETS.map((g) => <li key={g} className="flex gap-2"><Check aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" />{g}</li>)}
         </ul>
       </section>
+
+      <OfferLadder />
 
       <section id="all-plans" aria-labelledby="all-plans-h" className="mt-14">
         <div className="flex flex-wrap items-center justify-between gap-3">

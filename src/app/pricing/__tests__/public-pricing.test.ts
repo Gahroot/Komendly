@@ -13,7 +13,7 @@ const html = (p: Partial<PublicPricingProps> = {}) => renderToStaticMarkup(creat
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const open = { state: "open", expiresAt: new Date("2026-12-03T00:12:00Z") } as const;
 const viewer = (v: Partial<PublicViewer>): PublicViewer => ({ signedIn: true, firstMonth: { state: "none" }, onPlan: false, ...v });
-const BANNED = [/unlimited/i, /20x/i, /stacked value/i, /1,119/, /awareness/i, /autopilot/i, /\$297/, /website2ads/i, /one[- ]click publish/i, /guarantee[ds]? (leads|sales|roi)/i, /\| Komendly/];
+const BANNED = [/unlimited/i, /20x/i, /stacked value/i, /1,119/, /awareness/i, /\$297/, /website2ads/i, /one[- ]click publish/i, /guarantee[ds]? (leads|sales|roi)/i, /\| Komendly/];
 
 describe("public /pricing: signed-out visitor (what the cached page renders)", () => {
   const h = html();
@@ -49,6 +49,17 @@ describe("public /pricing: signed-out visitor (what the cached page renders)", (
     for (const re of BANNED) expect(t).not.toMatch(re);
     expect(t.slice(0, t.indexOf("Questions"))).not.toMatch(/credit/i);
     expect(t).toContain("No watermark on your ads");
+  });
+  it("Growth Autopilot (paused) appears only in the ladder as a waitlist with its $497 reference price, never a buy link", () => {
+    const h2 = html();
+    const start = h2.indexOf('id="ladder"');
+    const end = h2.indexOf("</section>", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(text(h2.slice(0, start) + h2.slice(end))).not.toMatch(/autopilot/i);
+    const ladder = h2.slice(start, end);
+    expect(ladder).toContain('data-ladder-status="waitlist"');
+    expect(text(ladder)).toMatch(/Growth Autopilot \$497\/month Waitlist/);
+    expect(ladder).not.toMatch(/plan=autopilot/);
   });
 });
 
@@ -100,7 +111,8 @@ describe("public /pricing: Cyber Week yearly and the viewer answer parser", () =
 describe("public /pricing: page and SEO source", () => {
   const src = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
   it("the title never gets the ' | Komendly' suffix (absolute), the page does not read the session on the server", () => {
-    expect(src("src/app/pricing/layout.tsx")).toMatch(/title: \{ absolute: "Pricing: fresh ads for online stores" \}/);
+    expect(src("src/app/pricing/layout.tsx")).toMatch(/title: \{ absolute: TITLE \}/);
+    expect(src("src/app/pricing/layout.tsx")).toContain("Pricing: your AI ad department for online stores");
     expect(src("src/app/pricing/page.tsx")).not.toMatch(/getCurrentUser|cookies\(|headers\(\)/);
     expect(src("src/app/pricing/page.tsx")).toContain("pricingViewer(null)");
   });

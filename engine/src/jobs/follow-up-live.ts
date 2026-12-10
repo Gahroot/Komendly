@@ -13,11 +13,11 @@ import { decideOutcome, isInternalShop, type SentFollowUp } from "../../../src/l
 import { withFollowUpTag } from "../../../src/lib/ads/attribution";
 import type { DeliveryObservation, FollowUpAction } from "../../../src/lib/follow-up/policy";
 import {
-  actionId, actionPayload, actionProps, attemptId, customerRef, emptySync, firstHandledId, LIVE, LOOKBACK_MS, optOutId, outcomeId,
+  actionId, actionPayload, contactCapped, FU_CONTACT_COOLDOWN_MS, quietUntil, actionProps, attemptId, customerRef, emptySync, firstHandledId, LIVE, LOOKBACK_MS, optOutId, outcomeId,
   nextCreative, storeConstraints, planFromRecords, recipientAllowed, summarize, weekStart, renderFollowUp, signOptOut, snapshotFor, sourceEvents, subscriptionState, syncJobId, workflowId, workflowState,
   type ActionPayload, type ActionProps, type FreshRecord, type OrderRecord, type WorkflowState,
 } from "../../../src/lib/follow-up/live";
-import { clientCredentialsToken, freshCheckout, freshCustomer, readCheckouts, readOrders, readStoreName, shopifyClient, ShopifySourceError, type ShopifyClient } from "../../../src/lib/shopify/follow-up-source";
+import { clientCredentialsToken, freshCheckout, freshCustomer, readCheckouts, readOrders, readStoreName, readStoreTimezone, shopifyClient, ShopifySourceError, type ShopifyClient } from "../../../src/lib/shopify/follow-up-source";
 import type { Db } from "../db";
 import type { ClaimedJob } from "../queue/queue";
 
@@ -160,7 +160,7 @@ export async function runFollowUpAction(db: Db, job: Pick<ClaimedJob, "id" | "wo
   const ref = customerRef(ws, payload.customerGid);
   let fresh: (FreshRecord & { recoverUrl?: string | null }) | null = null;
   let detail: string | null = null;
-  let shop: { client: ShopifyClient; name: string } | null = null;
+  let shop: { client: ShopifyClient; name: string; timezone: string | null } | null = null;
 
   const result: DispatchResult = await dispatchFollowUp(payload.key, {
     now: clock,
@@ -191,7 +191,7 @@ export async function runFollowUpAction(db: Db, job: Pick<ClaimedJob, "id" | "wo
       if (state && state.status === "active" && on) {
         try {
           const client = await (deps.client ?? defaultClient(env))(state.shopDomain);
-          shop = { client, name: await readStoreName(client) };
+          shop = { client, name: await readStoreName(client), timezone: await readStoreTimezone(client) };
           fresh = payload.kind === "conversion" ? await freshCheckout(client, payload.recordId) : await freshCustomer(client, payload.customerGid, payload.occurredAt);
           connected = true;
         } catch (e) {
@@ -203,7 +203,11 @@ export async function runFollowUpAction(db: Db, job: Pick<ClaimedJob, "id" | "wo
       if (sub !== "active") detail = sub === "ended" ? "Your Komendly plan has ended, so Ozzy stopped sending." : "Ozzy sends follow-ups once your Komendly plan is active. Nothing was sent.";
       if (fresh?.email && !recipientAllowed(fresh.email, env)) { detail = "Test mode: this buyer isn't on the allowlist, so nothing was sent."; fresh = { ...fresh, email: null }; }
       if (fresh && fresh.marketing === "SUBSCRIBED" && !fresh.email && !detail) detail = "Shopify didn't return the buyer's email.";
-      return snapshotFor(ws, action, { state, subscription: wsRow ? subscriptionState(wsRow) : "unknown", connected, optedOut: Boolean(opt), flagOn: on, fresh });
+      // Per-contact cap: any follow-up already SENT to this buyer inside the cooldown (either rule) = no second one.
+      const sentRows = await db.adsEvent.findMany({ where: { workspaceId: ws, name: LIVE.ACTION, id: { not: id }, AND: [{ props: { path: ["customerRef"], equals: ref } }, { props: { path: ["status"], equals: "sent" } }] }, select: { props: true }, take: 20 });
+      const sentAts = sentRows.flatMap((r) => { const p = actionProps.safeParse(r.props); return p.success ? [p.data.at] : []; });
+      return snapshotFor(ws, action, { state, subscription: wsRow ? subscriptionState(wsRow) : "unknown", connected, optedOut: Boolean(opt), flagOn: on, fresh,
+        quietUntil: shop ? quietUntil(clock(), shop.timezone) : null, contactCapped: contactCapped(sentAts, clock(), FU_CONTACT_COOLDOWN_MS) });
     },
     async send(_a, idempotencyKey) {
       const st = await loadState(db, ws);

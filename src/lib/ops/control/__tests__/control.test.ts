@@ -5,7 +5,7 @@ import { buildOwnerBrief, combinedPlan } from "../brief";
 import { capacityModel, firstBinding } from "../capacity";
 import { aiBudgetThrottle, conflictingExperiments, detectContention, priorityWeights } from "../coordination";
 import { canContact } from "../contact";
-import { EMERGENCY_FLAGS, planResume, planStop } from "../emergency";
+import { EMERGENCY_FLAGS, planRaise, planResume, planResumeRaised, planStop } from "../emergency";
 import { CAPABILITIES } from "../inventory";
 import { buildLedger, registryDiscrepancies } from "../ledger";
 import { decisionsToDocs, searchMemory, tokenize } from "../memory";
@@ -105,7 +105,14 @@ describe("capacity, emergency, brief", () => {
     expect(planResume({ turnedOff: ["outbound", "sys_optimizer", "stripe"] })).toEqual(["outbound"]);
     expect(EMERGENCY_FLAGS).not.toContain("sys_optimizer");
     expect(EMERGENCY_FLAGS).toContain("ops_coder");
+    expect(EMERGENCY_FLAGS).toContain("sys_team_ops");
+    expect(EMERGENCY_FLAGS).toContain("sys_lead_alerts");
     expect(planResume(null)).toEqual([]);
+    // turning the team loop off alone doesn't pause running campaigns: the stop raises team_ops_kill, resume lowers only what it raised
+    expect(planRaise({})).toEqual(["team_ops_kill"]);
+    expect(planRaise({ team_ops_kill: true })).toEqual([]);
+    expect(planResumeRaised({ raised: ["team_ops_kill", "outbound"] })).toEqual(["team_ops_kill"]);
+    expect(planResumeRaised(null)).toEqual([]);
   });
   it("brief is <=12 lines, dedupes against other digests", () => {
     const input = { weekLabel: "2026-W48", adminUrl: "u", business: { stage: "Monetize", payingCustomers: 0, mrrCents: 0, topConstraint: "Traffic" }, previous: { payingCustomers: 0, topConstraint: "Traffic" }, findings: [], resolved: [], needsOwner: ["a", "a", "b"], optimizerLines: ["x"] };

@@ -21,6 +21,7 @@ import { startFreeToolsLoop } from "./growth/free-tools";
 import { startIndustryExamplesLoop } from "./growth/industry-examples";
 import { startViralBrandingLoop } from "./growth/viral-branding";
 import { startReelsLoop } from "./growth/reels";
+import { startCustomerOrganicLoop } from "./growth/customer-organic";
 import { startOptimizerLoop } from "./optimizer/run";
 import { startExecStrategyLoop } from "./exec/strategy";
 import { startProductIntelLoop } from "./productintel/loop";
@@ -36,6 +37,7 @@ import { startMetaResultsLoop } from "./growth/meta-results";
 import { startRevenueSnapshotLoop } from "./revenue/snapshot";
 import { startProductEngineLoop } from "./productintel/run";
 import { startTeamOpsLoop } from "./jobs/team-ops";
+import { startLeadBackfillLoop } from "./jobs/lead-backfill";
 import { startOpsLoop } from "./ops/loop";
 import { startExecLoop } from "./exec/coordinate";
 import { startOpsControlLoop } from "./ops/control";
@@ -81,6 +83,8 @@ async function main(): Promise<void> {
   const stopIndustryExamples = safeStart("startIndustryExamplesLoop", () => startIndustryExamplesLoop({ db }));
   // reels (sys_reels): Ozzy short videos rendered + reviewed for kly to publish (off until flagged on).
   const stopReels = safeStart("startReelsLoop", () => startReelsLoop({ db, storage }));
+  // customer organic (sys_customer_organic, default OFF = dry run): plan + publish + insights for customers' OWN Facebook Page / Instagram (docs/growth-ecosystem/customer-organic.md).
+  const stopCustomerOrganic = safeStart("startCustomerOrganicLoop", () => startCustomerOrganicLoop({ db, storage, provider, notify: async (m) => { await send({ ...m, html: m.text.split("\n\n").map((x) => `<p>${x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>`).join(""), headers: { "X-Komendly-Notice": "organic" } }); } }));
   // optimizer (sys_optimizer; digest sys_optimizer_digest): weekly diagnose/decide/act business loop, allow-listed actions only (docs/revenue/optimizer.md).
   const stopOptimizer = safeStart("startOptimizerLoop", () => startOptimizerLoop({ db, send }));
   // exec strategy (sys_exec_strategy): business context, stage, constraint, objectives above the optimiser; hold_and_measure by default (docs/exec/prd/).
@@ -116,6 +120,8 @@ async function main(): Promise<void> {
   const stopMetaResults = safeStart("startMetaResultsLoop", () => startMetaResultsLoop({ db, provider }));
   // Ozzy's team campaign operations (sys_team_ops; team_ops_kill pauses everything): launch, budget guard, daily analyst.
   const stopTeamOps = safeStart("startTeamOpsLoop", () => startTeamOpsLoop({ db, storage }));
+  // Lead reconciliation (sys_lead_alerts for emails): stores leads the Meta webhook missed from the team lead forms; old ones silently.
+  const stopLeadBackfill = safeStart("startLeadBackfillLoop", () => startLeadBackfillLoop({ db, send }));
   // Revenue intelligence (sys_revenue_intel): one revenue_snapshot AdsEvent per UTC day (economics, #1 constraint, stage).
   const stopRevenue = safeStart("startRevenueSnapshotLoop", () => startRevenueSnapshotLoop(db));
   const stopOps = safeStart("startOpsLoop", () => startOpsLoop({ db, send })); // support tickets, infra watch, incidents (flags sys_support_ops / sys_infra_watch / sys_incidents, OFF)
@@ -165,6 +171,7 @@ async function main(): Promise<void> {
       stopFreeTools();
       stopIndustryExamples();
       stopReels();
+      stopCustomerOrganic();
       stopOptimizer();
       stopExecStrategy();
       stopProductIntel();
@@ -176,6 +183,7 @@ async function main(): Promise<void> {
       stopMonitor();
       stopMetaResults();
       stopTeamOps();
+      stopLeadBackfill();
       await runner.stop();
       await db.$disconnect();
       process.exit(0);

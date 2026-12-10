@@ -252,6 +252,9 @@ export function startMetaResultsLoop(d: MetaResultsDeps, everyMs = 60 * 60_000):
 /** Approved results paragraphs for a workspace's week (for the Monday weekly email); [] = show nothing. */
 export async function weeklyResultsParagraphs(db: Db, workspaceId: string, week: string | null): Promise<string[]> {
   if (!week || !(await systemEnabled(db, SYSTEM))) return [];
+  // One report, not two: owners who opted in to the unified weekly report (owner-growth, flag sys_growth_digest on) get the Meta numbers there.
+  const [svc, flag] = await Promise.all([db.growthService.findUnique({ where: { workspaceId }, select: { digestOptIn: true } }), db.adsFeatureFlag.findUnique({ where: { key: "sys_growth_digest" }, select: { enabled: true } })]);
+  if (svc?.digestOptIn && flag?.enabled) return [];
   const ev = await db.adsEvent.findFirst({ where: { name: RESULTS_EVENT, workspaceId, props: { path: ["week"], equals: week } }, orderBy: { createdAt: "desc" }, select: { props: true } });
   const p = (ev?.props as { paragraphs?: unknown } | null)?.paragraphs;
   return Array.isArray(p) ? p.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];

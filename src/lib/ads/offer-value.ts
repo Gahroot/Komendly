@@ -1,5 +1,5 @@
 // Launch offer value stack: every line is computed from billing-config, nothing invented. Pure.
-import { AD_DEPARTMENT_STACK, type AdsLaunchOffer, AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, offerSavingsCents, stackTotalUsd, UNLOCK_PACK } from "./billing-config";
+import { AD_DEPARTMENT_STACK, ADS_GUARANTEE, type AdsLaunchOffer, AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, offerSavingsCents, stackTotalUsd, UNLOCK_PACK } from "./billing-config";
 import { BFCM_PROMO, topupCreditsFor } from "./bfcm";
 import { bonusLabel, isReplacedAd, parseBonus, trialLockedAdIds, type BonusSummary, type LockCandidate } from "./bonus-access";
 
@@ -23,7 +23,7 @@ export function launchQuarterValueStack(bonus: BonusSummary | null, offer: AdsLa
     if (bonus?.locked) lines.push(`Unlocks your ${bonusLabel(bonus)} right away`);
     lines.push(`Total value $${stackTotalUsd().toLocaleString("en-US")}/month. Your first month: ${usd(offerFirstPaymentCents(offer))} (save ${usd(offerSavingsCents(offer))}), then ${usd(plan.priceCents)}/month, renews monthly. Cancel anytime online`);
     lines.push("You post the ads yourself; any ad spend is paid by you directly to Meta");
-    lines.push("Not happy in your first 30 days? One click on your billing page, full refund. Results vary: we don't promise a number of leads or sales.");
+    lines.push(`${ADS_GUARANTEE} Results vary: we don't promise a number of leads or sales.`);
     return lines;
   }
   const per = offerPerAdCents(offer);
@@ -34,7 +34,7 @@ export function launchQuarterValueStack(bonus: BonusSummary | null, offer: AdsLa
     "Stories/Reels 9:16 versions, all 5 awareness levels, animated ads",
   ];
   if (bonus?.locked) lines.push(`Unlocks your ${bonusLabel(bonus)} right away`);
-  lines.push("30-day money-back guarantee on your first payment");
+  lines.push(ADS_GUARANTEE);
   return lines;
 }
 

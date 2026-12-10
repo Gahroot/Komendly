@@ -53,7 +53,7 @@ describe("recordOwnerIntervention", () => {
   it("writes a sanitised owner_intervention event and never throws", async () => {
     const rows: unknown[] = [];
     await recordOwnerIntervention({ adsEvent: { create: async (a) => rows.push(a) } }, "Rerun Ad Job!", "fixed pack for bob@example.com");
-    expect(rows[0]).toEqual({ data: { name: "owner_intervention", props: { kind: "rerun_ad_job_", note: "fixed pack for [email]" } } });
+    expect(rows[0]).toEqual({ data: { name: "owner_intervention", props: { kind: "rerun_ad_job_", class: "exceptional", note: "fixed pack for [email]" } } });
     await expect(recordOwnerIntervention({ adsEvent: { create: async () => { throw new Error("db"); } } }, "x", "y")).resolves.toBeUndefined();
   });
 });

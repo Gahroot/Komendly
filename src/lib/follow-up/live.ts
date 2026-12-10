@@ -5,6 +5,8 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { confidenceOf, rankByEvidence, severityOf, type RankConfidence } from "../revenue/rank";
 import { claimsOf, outcomeProps, tallyOutcomes } from "./outcomes";
+import { inQuietHours } from "../owner-growth/enforce";
+import type { QuietHours } from "../owner-growth/contracts";
 import { planAction, type ApprovedRule, type DispatchSnapshot, type FollowUpAction, type Opportunity, type WorkflowKind } from "./policy";
 
 export const LIVE = {
@@ -22,6 +24,31 @@ export const LIVE = {
   SOURCE_NAME: "shopify",
 } as const;
 export const SYNC_EVERY_MS = 5 * 60_000;
+
+// Never spam (Hormozi: speed and persistence, but one good nudge, at a decent hour). Buyer emails don't go out at night in the
+// store's timezone, and one buyer gets at most one Ozzy follow-up per cooldown, whichever rule (conversion/repeat) fired.
+export const FU_QUIET_START = "21:00";
+export const FU_QUIET_END = "08:00";
+/** Timezone used when Shopify doesn't tell us the store's (documented fallback; the owner's market is mostly US). */
+export const FU_DEFAULT_TIMEZONE = "America/New_York";
+export const FU_CONTACT_COOLDOWN_MS = 7 * 24 * 3_600_000;
+const QUIET_STEP_MS = 15 * 60_000;
+
+export const quietWindow = (timezone: string | null | undefined): QuietHours => ({ start: FU_QUIET_START, end: FU_QUIET_END, timezone: timezone?.trim() || FU_DEFAULT_TIMEZONE });
+
+/** null = fine to send now; else the first quarter-hour after the quiet window ends (at most ~13h away). An unreadable timezone counts as quiet (fail closed) until the cap. */
+export function quietUntil(now: number, timezone: string | null | undefined): number | null {
+  const q = quietWindow(timezone);
+  if (!inQuietHours(now, q)) return null;
+  const start = Math.ceil(now / QUIET_STEP_MS) * QUIET_STEP_MS;
+  for (let t = start; t <= now + 16 * 3_600_000; t += QUIET_STEP_MS) if (!inQuietHours(t, q)) return t;
+  return now + 16 * 3_600_000;
+}
+
+/** True when a follow-up to this same buyer was SENT inside the cooldown (the action asking is excluded by the caller). */
+export function contactCapped(sentAts: number[], now: number, cooldownMs = FU_CONTACT_COOLDOWN_MS): boolean {
+  return sentAts.some((t) => Number.isFinite(t) && t <= now && now - t < cooldownMs);
+}
 export const LOOKBACK_MS = 30 * 24 * 3_600_000;
 
 const h = (...parts: string[]) => crypto.createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 32);
@@ -148,7 +175,7 @@ export interface FreshRecord {
   existingEmail: "NOT_SENT" | "SENT" | "SCHEDULED" | "UNSUPPORTED" | null; // Shopify's own abandoned-checkout email
   email: string | null;
 }
-export function snapshotFor(ws: string, action: FollowUpAction, s: { state: WorkflowState | null; subscription: "active" | "ended" | "unknown"; connected: boolean | null; optedOut: boolean; flagOn: boolean; fresh: FreshRecord | null }): DispatchSnapshot {
+export function snapshotFor(ws: string, action: FollowUpAction, s: { state: WorkflowState | null; subscription: "active" | "ended" | "unknown"; connected: boolean | null; optedOut: boolean; flagOn: boolean; fresh: FreshRecord | null; quietUntil?: number | null; contactCapped?: boolean }): DispatchSnapshot {
   const rule = s.state?.rules[action.opportunity.kind];
   const record: DispatchSnapshot["record"] = !s.fresh ? "unknown"
     : action.opportunity.kind === "conversion" ? (s.fresh.checkoutCompleted === true || s.fresh.orderedSince === true ? "paid" : s.fresh.checkoutCompleted === false && s.fresh.orderedSince === false ? "eligible" : "unknown")
@@ -163,6 +190,7 @@ export function snapshotFor(ws: string, action: FollowUpAction, s: { state: Work
     record,
     existingFlow: !s.fresh ? "unknown" : s.fresh.existingEmail === "SENT" || s.fresh.existingEmail === "SCHEDULED" ? "sent"
       : s.fresh.existingEmail === "NOT_SENT" || (action.opportunity.kind === "repeat_sale" && s.fresh.existingEmail === "UNSUPPORTED") ? "not_sent" : "unknown",
+    quietUntil: s.quietUntil ?? null, contactCapped: s.contactCapped ?? false,
   };
 }
 

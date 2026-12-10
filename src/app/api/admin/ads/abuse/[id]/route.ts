@@ -3,6 +3,7 @@ import { z } from "zod";
 import { checkAdmin } from "@/lib/ads/billing-auth";
 import { prisma } from "@/lib/prisma";
 import { stopTeamFor } from "@/lib/ads/team/stop";
+import { recordAdminIntervention } from "@/lib/ops/qa/owner-intervention-server";
 
 const Body = z.object({ action: z.enum(["dismiss", "action", "suspend", "unsuspend"]) });
 
@@ -28,5 +29,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }),
   ]);
   if (action === "suspend" && flag.workspaceId) await stopTeamFor(flag.workspaceId, { status: "paused", reason: "suspended", summary: "Your account is on hold, so the team paused your ads." });
+  await recordAdminIntervention(`abuse_${action}`, `admin abuse-flag action: ${action}`);
   return NextResponse.json({ ok: true });
 }

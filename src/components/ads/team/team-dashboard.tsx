@@ -10,6 +10,7 @@ import { adAccountNameFromText, type TeamStatus } from "@/lib/ads/team/rules";
 import { cn } from "@/lib/utils";
 import { BudgetFields, budgetBody, type BudgetForm } from "./budget-fields";
 import { CertaintyTag, OzzyImg, ROLE_OZZY, when } from "./team-bits";
+import { DelegationCard } from "./delegation-card";
 import { openMetaConnect, teamFetch } from "./team-app";
 
 const NEEDS_YOU = new Set(["blocked", "needs_reconnect", "capped"]);
@@ -108,6 +109,8 @@ export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus
       </div>
 
       <Leads status={status} refresh={refresh} />
+
+      <DelegationCard status={status} />
 
       <Card className="gap-2">
         <CardHeader>

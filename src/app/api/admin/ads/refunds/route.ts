@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { checkAdmin } from "@/lib/ads/billing-auth";
 import { issueAdsRefund } from "@/lib/ads/billing-admin";
+import { recordAdminIntervention } from "@/lib/ops/qa/owner-intervention-server";
 
 const Body = z.object({
   workspaceId: z.string().min(1),
@@ -20,6 +21,7 @@ export async function POST(request: NextRequest) {
   if (parsed.data.amountCents === 0 && parsed.data.credits === 0) return NextResponse.json({ error: "Nothing to refund" }, { status: 400 });
   try {
     const result = await issueAdsRefund({ ...parsed.data, actorId: admin.user.id });
+    if (result.ok) await recordAdminIntervention("manual_refund", `admin refund ${parsed.data.amountCents}c + ${parsed.data.credits} credits (${parsed.data.viaStripe ? "via Stripe" : "credits/ledger only"})`);
     return result.ok ? NextResponse.json(result) : NextResponse.json({ error: result.error }, { status: 400 });
   } catch (err) {
     console.error("[admin/ads/refunds]", err);

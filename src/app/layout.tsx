@@ -21,8 +21,8 @@ const geistMono = Geist_Mono({
 
 const siteConfig = {
   name: "Komendly",
-  tagline: "Your website in. Ready-to-run ads out.",
-  description: "Paste your store or website and Ozzy, Komendly's AI ad wizard, builds on-brand, export-ready ads for every stage of awareness. 10 free ads, no card required.",
+  tagline: "Your AI ad department. Fresh ads every week.",
+  description: "Paste your store or website and Ozzy, your AI ad department, makes on-brand Facebook and Instagram ads, plans what to post and coaches you on what's working. You approve. 10 free ads and a free account audit, no card required.",
   url: "https://www.komendly.com",
   twitterHandle: "@komendly",
 };
@@ -35,6 +35,9 @@ export const metadata: Metadata = {
   },
   description: siteConfig.description,
   keywords: [
+    "AI ad department",
+    "AI marketing department",
+    "free Facebook ads audit",
     "AI ad generator",
     "website to ads",
     "AI ad creative",
@@ -95,8 +98,6 @@ export default function RootLayout({
         {/* Resource hints for performance */}
         <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
         <link rel="dns-prefetch" href="https://www.google-analytics.com" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://player.vimeo.com" />
         <link rel="dns-prefetch" href="https://www.youtube.com" />
 

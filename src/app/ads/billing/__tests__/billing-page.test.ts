@@ -33,6 +33,7 @@ vi.mock("../_components/self-refund-button", () => ({ SelfRefundButton: () => nu
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect:${to}`); }, useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
+import { ADS_GUARANTEE } from "@/lib/ads/billing-config";
 import AdsBillingPage from "../page";
 
 const NOW = new Date("2026-12-02T12:00:00Z");
@@ -95,7 +96,7 @@ describe("/ads/billing hierarchy for a free workspace", () => {
   });
   it("keeps the real guarantee and the no-promise line", async () => {
     const t = text(await render());
-    expect(t).toContain("Post Ozzy's ads for 30 days. Not happy? One click, full refund.");
+    expect(t).toContain(ADS_GUARANTEE);
     expect(t).not.toContain("within 7 days of you connecting Meta");
     expect(t).toContain("We can't promise a number of leads or sales.");
   });

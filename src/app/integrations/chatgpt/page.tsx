@@ -7,8 +7,8 @@ import { faqJsonLd, graph, jsonLdString } from "@/lib/seo/jsonld";
 import { SITE_URL } from "@/lib/site";
 
 // No pricing numbers on this page (OpenAI app review).
-const TITLE = "Make Facebook & Instagram ads and videos in ChatGPT";
-const DESCRIPTION = "A ChatGPT ad generator that makes real ad creatives. Give ChatGPT your website and Komendly returns Facebook and Instagram ads, ad copy and video ads in the chat.";
+const TITLE = "Your AI ad department in ChatGPT: Facebook & Instagram ads and videos";
+const DESCRIPTION = "Ask ChatGPT for your next Facebook and Instagram ads. Komendly reads your website and returns finished ads, ad copy and video ads in the chat, ready for you to approve and post.";
 const STATUS = INTEGRATION_STATUS.chatgpt;
 
 export const metadata: Metadata = {

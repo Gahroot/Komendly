@@ -30,3 +30,11 @@
 | G2 (and Capterra / GetApp / Software Advice) | blocked-captcha | DataDome slide check; one G2 vendor account would unlock all four |
 | SaaSHub | pending, competitors still wrong (Figma/Inkscape) | login link emailed but never arrived; edit at https://www.saashub.com/product-changes/komendly/new once logged in |
 | Product Hunt, Indie Hackers, StackShare, Crunchbase, Startup Stash, Peerlist, LaunchingNext | not attempted | |
+
+## Search/AI rollout check · 5 Dec 2026
+
+| Item | Status | Evidence / next action |
+|---|---|---|
+| SaaSHub | publicly listed; factual correction blocked on listing access | The [live listing](https://www.saashub.com/komendly) returns 200. The [alternatives page](https://www.saashub.com/komendly-alternatives) still includes Figma and Inkscape alongside Madgicx and AdCreative.ai. Figma and Inkscape are general design tools, not close product alternatives. Remove the two misclassified matches through the existing listing owner or moderator when access is available; no listing change was made. |
+| Other directory submissions | no new submission or spend | Prior manual-review, paid and access-blocked statuses above remain last known; not treated as verified new placements. |
+| Editorial pitch | ready, not sent | Use the [Dec 5 draft](../data-report-pitch.md#december-5-one-to-one-editorial-pitch-unsent) for an editor covering small-business Meta ads. The public report and its downloadable CSV both returned HTTP 200. No paid placement or new directory submission. |

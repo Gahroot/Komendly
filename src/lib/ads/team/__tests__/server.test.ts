@@ -30,8 +30,9 @@ function fakeDb(o: { mandate?: Record<string, unknown> | null; conn?: { adAccoun
     marketingAction: { create: vi.fn(async (a: { data: unknown }) => { calls.action.push(a.data); return a.data; }) },
     adPerformanceDay: { aggregate: vi.fn(async () => ({ _sum: { spendMinor: o.mtd ?? 0 } })) },
     adJob: { findFirst: vi.fn(async () => null), create: vi.fn(async (a: { data: unknown }) => { calls.job.push(a.data); return { id: "job1" }; }) },
-    metaLead: { updateMany: vi.fn(async (a: unknown) => { calls.leadUpdate.push(a); return { count: (a as { where: { workspaceId: string } }).where.workspaceId === "ws1" ? 1 : 0 }; }) },
+    metaLead: { findFirst: vi.fn(async (a: { where: { workspaceId: string } }) => (a.where.workspaceId === "ws1" ? { leadgenId: "g1" } : null)), updateMany: vi.fn(async (a: unknown) => { calls.leadUpdate.push(a); return { count: (a as { where: { workspaceId: string } }).where.workspaceId === "ws1" ? 1 : 0 }; }) },
     adsEvent: { findFirst: vi.fn(async () => null) },
+    growthOpportunity: { findMany: vi.fn(async () => []), updateMany: vi.fn(async () => ({ count: 0 })) },
   };
   return { db: db as unknown as PrismaClient, calls, raw: db };
 }
@@ -76,8 +77,8 @@ describe("authorize gating", () => {
     const down = deps(fakeDb().db, { loadMetaAccounts: async () => { throw new Error("boom"); } });
     await expect(authorizeTeam(access(), body, down)).rejects.toMatchObject({ code: "meta_unreachable" });
   });
-  it("Agency counts as hired; Starter checkouts don't land on the team page", () => {
-    expect(hiresTeam("plan", "agency")).toBe(true);
+  it("Only Growth Autopilot counts as hired (Agency is capacity, 2026-12-10); Starter checkouts don't land on the team page", () => {
+    expect(hiresTeam("plan", "agency")).toBe(false);
     expect(hiresTeam("plan", "autopilot")).toBe(true);
     // Split 2026-11-22: Ad Department is DIY again; its checkouts (plan or $97 launch offer) go back to billing.
     expect(hiresTeam("offer", "ad_department")).toBe(false);

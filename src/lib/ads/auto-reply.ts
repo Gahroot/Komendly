@@ -1,7 +1,7 @@
 // Inbound auto-responder, pure part (unit-tested): loop prevention, classification rules, guardrails, reply builder.
 // Server side (DB, AI, send): ./auto-reply-server.ts. Never imports Next/Prisma.
 import { AD_SPEND_LINE, AUTOPILOT_SELLING, DIY_INCLUDES, DIY_PRICE_LINE, FREE_PACK_LINE, HERO_PRICE_LINE, LAUNCH_PRICE_NOTE, NO_GUARANTEE_LINE, UNLOCK_LINE } from "./public-offer";
-import { GUARANTEE_DAYS } from "./billing-config";
+import { ADS_GUARANTEE, ADS_GUARANTEE_WHY, GUARANTEE_DAYS } from "./billing-config";
 
 export const REPLY_CATEGORIES = ["support_problem", "refund_request", "how_to", "interested", "objection", "not_interested", "unsubscribe", "spam", "out_of_office", "billing", "angry_legal", "other"] as const;
 export type ReplyCategory = (typeof REPLY_CATEGORIES)[number];
@@ -117,7 +117,7 @@ export const ANSWER_FACTS = [
     : [LAUNCH_PRICE_NOTE, `Ozzy Ad Department includes ${DIY_INCLUDES}. Price stays the same while subscribed; cancel anytime.`, UNLOCK_LINE, "We do not run or launch ads for new customers right now: never offer that."]),
   AD_SPEND_LINE,
   NO_GUARANTEE_LINE,
-  `30-day refund guarantee on the first payment (${GUARANTEE_DAYS} days).`,
+  `${ADS_GUARANTEE} The refund covers the first payment, once per customer (${GUARANTEE_DAYS} days). ${ADS_GUARANTEE_WHY}`,
 ].join("\n");
 
 const FOOTER = "(Reply \"unsubscribe\" any time and I'll stop emailing you.)";

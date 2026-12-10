@@ -16,8 +16,8 @@ import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
 import { graph, jsonLdString, softwareApplicationJsonLd } from "@/lib/seo/jsonld";
-import { AUTOPILOT_SELLING, DIY_PLAN, HERO_PLAN, PUBLIC_OFFER } from "@/lib/ads/public-offer";
-import { DIY_OUTCOME, DREAM_HEADLINE } from "@/lib/ads/dream-copy";
+import { AUTOPILOT_SELLING, DIY_PLAN, HERO_PLAN, POSITIONING_DESCRIPTION, POSITIONING_TITLE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { DREAM_HEADLINE } from "@/lib/ads/dream-copy";
 import { planCheckoutPath } from "@/lib/ads/plan-checkout";
 import { pricingViewer, type PricingViewer } from "@/lib/ads/first-month-viewer";
 import { TeamOffer } from "@/components/billing/team-offer";
@@ -31,8 +31,11 @@ import { BFCM_ENDS_AT, BFCM_UNLOCK_BONUS_CREDITS, isBfcmActive } from "@/lib/ads
 import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 
 export const metadata: Metadata = {
-  title: { absolute: `Komendly — ${DREAM_HEADLINE}` },
-  description: `${DREAM_HEADLINE}. ${AUTOPILOT_SELLING ? "We run your Facebook and Instagram ads and email you the leads within minutes." : DIY_OUTCOME} Start with ${PUBLIC_OFFER.freeAds} free ads from your website, no card.`,
+  // Outcome-first (offer-hormozi-2026-12.md): what you get, not "an AI ad generator" (that stays a keyword in layout.tsx).
+  title: { absolute: AUTOPILOT_SELLING ? `Komendly — ${DREAM_HEADLINE}` : POSITIONING_TITLE },
+  description: AUTOPILOT_SELLING
+    ? `${DREAM_HEADLINE}. Start with ${PUBLIC_OFFER.freeAds} free ads, no card.`
+    : POSITIONING_DESCRIPTION,
   alternates: { canonical: "/" },
 };
 
@@ -87,7 +90,7 @@ function StudioTeaser() {
           <p className="max-w-xl text-muted-foreground">Chat with Ozzy to make video ads, motion graphics and logo animations. Or send him your footage, and he cuts it into an ad with captions. Your first video is free.</p>
           <Link href="/ozzy-studio" className="spellbar__cta inline-flex h-12 items-center justify-center rounded-2xl px-6 font-semibold">Meet Ozzy Studio</Link>
         </div>
-        <video className="mx-auto aspect-[9/16] w-40 rounded-2xl border border-border bg-[#0c0820] object-cover sm:w-48" src="/studio-examples/ad43.mp4" poster="/studio-examples/ad43.jpg" muted autoPlay loop playsInline preload="metadata" aria-label="Example hype ad made with Ozzy's motion engine" />
+        <video className="mx-auto aspect-[9/16] w-40 rounded-2xl border border-border bg-[#0c0820] object-cover sm:w-48" src="/studio-examples/ad43.mp4" poster="/studio-examples/ad43.jpg" controls playsInline preload="none" aria-label="Example hype ad made with Ozzy's motion engine" />
       </div>
     </section>
   );

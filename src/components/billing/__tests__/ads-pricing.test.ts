@@ -82,8 +82,20 @@ describe("AdsPricing: one decision, price first", () => {
     expect(DEPT_STACK_LABELS).toEqual(expect.arrayContaining(["Fresh ads every week", "Ozzy Ad Coach", "Edit any ad", "Website check-up", "30-day ad plan", "Hook & caption library"]));
   });
   it("none of the old jargon or forbidden claims", () => {
-    for (const re of [/unlimited/i, /20x/i, /stacked value/i, /1,119/, /720/, /awareness/i, /autopilot/i, /\$297/, /\$19\b/, /\$9\b/, /website2ads/i, /one[- ]click publish/i, /guarantee[ds]? (leads|sales|roi)/i, /\| Komendly/]) expect(t).not.toMatch(re);
+    for (const re of [/unlimited/i, /20x/i, /stacked value/i, /1,119/, /720/, /awareness/i, /\$297/, /\$19\b/, /\$9\b/, /website2ads/i, /one[- ]click publish/i, /guarantee[ds]? (leads|sales|roi)/i, /\| Komendly/]) expect(t).not.toMatch(re);
     expect(t).toContain("No watermark on your ads");
+  });
+  it("Growth Autopilot (paused for sale) shows only in the ladder, as a waitlist with its $497 reference price, never as a buy link", () => {
+    const h = html();
+    const ladderStart = h.indexOf('id="ladder"');
+    expect(ladderStart).toBeGreaterThan(-1);
+    const ladderEnd = h.indexOf("</section>", ladderStart);
+    expect(text(h.slice(0, ladderStart) + h.slice(ladderEnd))).not.toMatch(/autopilot/i);
+    const ladder = h.slice(ladderStart, ladderEnd);
+    expect(ladder).toContain('data-ladder-status="waitlist"');
+    expect(text(ladder)).toMatch(/Growth Autopilot \$497\/month Waitlist/);
+    expect(ladder).not.toMatch(/plan=autopilot|plan=team/);
+    expect(ladder).toContain("Join the waitlist");
   });
   it("credit jargon appears only in the FAQ answer that explains it", () => {
     const beforeFaq = t.slice(0, t.indexOf("Questions"));

@@ -114,6 +114,10 @@ export async function adminFeatureAction(actor: User, input: { featureId: string
   return { ok: true };
 }
 
+export async function hasPublicFeaturedAd() {
+  return (await loadFeaturedAds().catch(() => [])).length > 0;
+}
+
 export async function loadFeaturedAds(limit = 40) {
   const rows = await prisma.adsFeature.findMany({ where: { status: "featured" }, orderBy: [{ featuredAt: "desc" }, { id: "asc" }], take: limit });
   const ads = await prisma.ad.findMany({ where: { id: { in: rows.map((r) => r.adId) } }, select: { id: true, headline: true, assets: { select: { ratio: true, mime: true, width: true, height: true } } } });

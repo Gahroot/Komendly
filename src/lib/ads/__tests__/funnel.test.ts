@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeAt30d, campaignEconomics, classifyTouch, cohortsByWeek, funnelBySource, funnelTotal, weekStart, type SignupRow } from "@/lib/ads/funnel";
+import { acquisitionByChannel, activeAt30d, classifyAcquisition, firstPaidSubscriptions, campaignEconomics, classifyTouch, cohortsByWeek, funnelBySource, funnelTotal, weekStart, type AcquisitionEvent, type SignupRow } from "@/lib/ads/funnel";
 
 const now = new Date("2026-11-07T00:00:00Z");
 const day = (n: number) => new Date(now.getTime() - n * 86400000);
@@ -169,5 +169,45 @@ describe("free-ads trade landings", () => {
     expect(classifyTouch({ utm_source: "facebook", utm_campaign: "c1", landing: "/free-ads/roofers" })).toMatchObject({ channel: "meta_paid", campaign: "c1" });
     expect(classifyTouch({ referrer: "google.com", landing: "/free-ads" })).toMatchObject({ channel: "referral", campaign: "(none)" });
     expect(classifyTouch({ referrer: "google.com", landing: "/free-ads/from/abc" })).toMatchObject({ channel: "referral", campaign: "(none)" });
+  });
+});
+
+describe("search and AI acquisition", () => {
+  it("recognizes first-touch search or AI without guessing from landing pages or paid clicks", () => {
+    expect(classifyAcquisition({ referrer: "www.google.co.uk", landing: "/pricing" })).toBe("google_search");
+    expect(classifyAcquisition({ referrer: "google.com", utm_source: "blog", utm_medium: "article" })).toBe("google_search");
+    expect(classifyAcquisition({ referrer: "bing.com" })).toBe("bing_search");
+    expect(classifyAcquisition({ referrer: "gemini.google.com" })).toBe("ai_referral");
+    expect(classifyAcquisition({ referrer: "chatgpt.com", utm_source: "chatgpt.com" })).toBe("ai_referral");
+    expect(classifyAcquisition({ referrer: "google.com", utm_medium: "cpc" })).toBe("other_attributed");
+    expect(classifyAcquisition({ referrer: "bing.com", fbclid: "ad" })).toBe("other_attributed");
+    expect(classifyAcquisition({ referrer: "chatgpt.com.example.com" })).toBe("other_attributed");
+    expect(classifyAcquisition({ utm_source: "newsletter" })).toBe("other_attributed");
+    expect(classifyAcquisition({ landing: "/blog/how-to-make-ads" })).toBe("unknown_direct");
+    expect(classifyAcquisition(null)).toBe("unknown_direct");
+  });
+
+  it("replays a landing, signup, trial and subscription checkout/invoice once without counting one-offs or renewals as subscribers", () => {
+    const ev = (workspaceId: string, name: string, days: number, props: unknown = {}): AcquisitionEvent => ({ workspaceId, name, createdAt: day(days), props });
+    const subscription = { mode: "subscription", amountCents: 9700 };
+    const checkout = ev("search", "purchased", 3, subscription);
+    const invoice = ev("search", "paid_converted", 2, { amountCents: 9700 });
+    const oneOff = ev("direct", "purchased", 2, { mode: "payment", amountCents: 900 });
+    const google = { referrer: "google.com", landing: "/pricing" };
+    const events = [
+      ev("search", "signed_up", 5), ev("search", "signed_up", 4), ev("search", "trial_started", 4), ev("search", "trial_started", 3),
+      invoice, checkout, invoice, checkout, oneOff, oneOff,
+      ev("ai", "purchased", 6, { mode: "subscription", amountCents: 0 }), ev("ai", "paid_converted", 1, { amountCents: 9700 }),
+      ev("former", "purchased", 40, subscription), ev("former", "purchased", 1, subscription), ev("direct", "renewed", 1, { amountCents: 19700 }),
+      ev("zero", "paid_converted", 2, { amountCents: 0 }), ev("zero", "purchased", 2, { amountCents: 0, mode: "payment" }),
+      ev("outside", "paid_converted", 0, { amountCents: 9700 }),
+    ];
+    const touches = new Map([["search", google], ["ai", { referrer: "perplexity.ai", landing: "/integrations/shopify" }]]);
+    const rows = acquisitionByChannel([{ touch: google }, { touch: null }], events, touches, day(7), now);
+    expect(firstPaidSubscriptions(events).get("search")).toEqual(day(3));
+    expect(rows[0]).toEqual({ channel: "google_search", visits: 1, signedUp: 1, trialsStarted: 1, firstPaidSubscriptions: 1, oneOffBuyers: 0 });
+    expect(rows.find((row) => row.channel === "ai_referral")?.firstPaidSubscriptions).toBe(1);
+    expect(rows.find((row) => row.channel === "unknown_direct")).toMatchObject({ visits: 1, firstPaidSubscriptions: 0, oneOffBuyers: 1 });
+    expect(rows.reduce((count, row) => count + row.firstPaidSubscriptions, 0)).toBe(2);
   });
 });

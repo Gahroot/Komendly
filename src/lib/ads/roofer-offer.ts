@@ -3,7 +3,7 @@
 // Department ($97 first month, the Launch Quarter offer); 3. last, the $9 "Unlock this pack". Pure: client-safe.
 // While Growth Autopilot is paused (AUTOPILOT_ON_SALE false) it is never available (autopilotForSale), so step 1 is
 // skipped and the flow leads with the Ad Department launch offer, then the $9 unlock (rooferDiyOfferCopy).
-import { AD_DEPARTMENT_USAGE_MULTIPLE, AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_PRICE_CENTS, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, isPlanForSale, UNLOCK_PACK } from "./billing-config";
+import { AD_DEPARTMENT_USAGE_MULTIPLE, ADS_GUARANTEE, AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_PRICE_CENTS, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, isPlanForSale, UNLOCK_PACK } from "./billing-config";
 import { PUBLIC_OFFER } from "./public-offer";
 import { ROOFERS } from "./trade";
 
@@ -58,7 +58,7 @@ export function autopilotOfferCopy(spotsLeft: number | null = null) {
     price: `${usd(foundingCents)}/month`,
     priceNote: `Founding price, locked while you stay. Regular price ${usd(regularCents)}/month.`,
     scarcity: `First ${AUTOPILOT_FOUNDING_SPOTS} roofing companies only${spotsLeft !== null && spotsLeft < AUTOPILOT_FOUNDING_SPOTS ? ` (${spotsLeft} ${spotsLeft === 1 ? "spot" : "spots"} left)` : ""}.`,
-    guarantee: "Not happy with our work in your first 30 days? Full refund.",
+    guarantee: "Not happy with our work in your first 30 days? Self-serve 30-day full refund of your first payment.",
     cta: `Join for ${usd(foundingCents)}/month`,
   };
 }
@@ -79,7 +79,7 @@ export function rooferDiyOfferCopy() {
     ],
     price: `${PUBLIC_OFFER.diyFirstMonth} first month`,
     priceNote: `Start within ${PUBLIC_OFFER.launchWindowHours} hours of getting your free ads. Then ${PUBLIC_OFFER.diyPrice}/month. Your price stays the same while you stay subscribed. Cancel anytime.`,
-    guarantee: "Not happy in your first 30 days? Full refund.",
+    guarantee: ADS_GUARANTEE,
     unlock: `Not ready for a plan? Unlock the rest of your free pack once for $${UNLOCK_PACK.priceCents / 100}. No subscription.`,
   };
 }

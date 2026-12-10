@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { checkAdmin } from "@/lib/ads/billing-auth";
 import { prisma } from "@/lib/prisma";
+import { recordAdminIntervention } from "@/lib/ops/qa/owner-intervention-server";
 import { GROWTH_SYSTEMS, systemFlagKey, type SystemKey } from "@/lib/growth/systems";
 
 const KEYS = GROWTH_SYSTEMS.map((s) => s.key) as [SystemKey, ...SystemKey[]];
@@ -16,5 +17,6 @@ export async function POST(request: NextRequest) {
   const key = systemFlagKey(parsed.data.key);
   const { enabled } = parsed.data;
   await prisma.adsFeatureFlag.upsert({ where: { key }, create: { key, enabled }, update: { enabled } });
+  await recordAdminIntervention(enabled ? "flag_enable" : "flag_disable", `flag ${key} -> ${enabled ? "on" : "off"}`);
   return NextResponse.json({ ok: true });
 }

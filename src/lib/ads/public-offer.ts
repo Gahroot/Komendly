@@ -4,7 +4,7 @@
 // Flagship offer (prd.md §1-§4, split 2026-11-22): hire Ozzy's AI Marketing Team = Growth Autopilot (done for you,
 // founding price, 10 founding spots). Ozzy Ad Department is the do-it-yourself plan (fresh ads every week + a coach;
 // the owner posts them). Every claim here is work the product really does; never promise lead numbers, sales or ROI.
-import { annualPriceCents, AUTOPILOT_ON_SALE, AUTOPILOT_FIRST_MONTH_CENTS, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_LAUNCH, AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, planDisplayName, PLANS_FOR_SALE, UNLOCK_PACK, type AdsPlanTier } from "./billing-config";
+import { AGENCY_ONE_LINE, annualPriceCents, AUTOPILOT_ON_SALE, AUTOPILOT_FIRST_MONTH_CENTS, AUTOPILOT_FOUNDING_LINE, AUTOPILOT_LAUNCH, AUTOPILOT_FOUNDING_SPOTS, AUTOPILOT_REGULAR_PRICE_CENTS, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, planDisplayName, PLANS_FOR_SALE, UNLOCK_PACK, type AdsPlanTier } from "./billing-config";
 export { AUTOPILOT_FIRST_MONTH_CENTS };
 import { FREE_TRIAL_ADS, REFERRED_FREE_TRIAL_ADS } from "./bonus-access";
 
@@ -105,7 +105,7 @@ export const AUTOPILOT_LAUNCH_NOTE = `${usd(AUTOPILOT_FIRST_MONTH_CENTS)} first 
  * Risk reversal on OUR work, never on their results. True to the system: Meta must be connected WITH the owner, so
  * the 7 days start when they connect it. The 30-day full refund is the existing self-refund (api/ads-billing/self-refund).
  */
-export const AUTOPILOT_GUARANTEE_LINE = "Your ads are live in your Facebook account within 7 days of you connecting Meta, or your first month is refunded. And you still have our 30-day full refund. We can't promise leads or sales.";
+export const AUTOPILOT_GUARANTEE_LINE = "Your ads are live in your Facebook account within 7 days of you connecting Meta, or your first month is refunded. You also get a 30-day full refund if you're not happy. We can't promise leads or sales.";
 /**
  * The downsell: shown ONLY after "not now" on the done-for-you offer. Different terms and features (you post the ads
  * yourself), not a cheaper Autopilot. Same price as the Ad Department launch offer today.
@@ -121,3 +121,37 @@ export const DIY_STEP_DOWN = {
   /** What changes versus the done-for-you plan. */
   terms: `${DIY_INCLUDES}. We don't launch or run your ads.`,
 } as const;
+
+// ---- The ladder, by DELEGATED RESPONSIBILITY (Hormozi $100M Offers: one sentence each; $100M Money Models: anchor) ----
+// Each tier answers "who does the work?" in one sentence a buyer can repeat. Growth Autopilot is built but NOT for sale
+// while AUTOPILOT_ON_SALE is false (Meta App Review for ads_read / leads_retrieval is not filed), so it shows as a
+// waitlist tier with its $497 REFERENCE price (anchor) and never as a buy button. Only real, paused-state facts here.
+export type LadderStatus = "for_sale" | "waitlist";
+export interface LadderTier {
+  key: "starter" | "ad_department" | "autopilot" | "agency";
+  name: string;
+  /** Who does the work, two or three words. */
+  doer: string;
+  /** "$49/month". Autopilot's is its regular reference price while it is not for sale. */
+  priceLabel: string;
+  /** One sentence. */
+  oneLine: string;
+  status: LadderStatus;
+}
+export const AUTOPILOT_WAITLIST_NOTE = "Not open yet: it needs Meta's approval for the permissions it uses before we can sell it. Join the waitlist and you hear first.";
+export const LADDER_HEADING = "Pick how much you hand to Ozzy";
+export const OFFER_LADDER: readonly LadderTier[] = [
+  { key: "starter", name: "Starter", doer: "You make it", priceLabel: `${usd(getPlan("starter")!.priceCents)}/month`, oneLine: "Tools: you make the ads and videos, Ozzy's tools do the heavy lifting.", status: "for_sale" },
+  { key: "ad_department", name: DIY_PLAN.displayName ?? DIY_PLAN.name, doer: "Ozzy makes it, you approve", priceLabel: `${usd(DIY_PLAN.priceCents)}/month`, oneLine: "Ozzy makes fresh ads and a plan every week and coaches you; you approve and post them.", status: "for_sale" },
+  { key: "autopilot", name: HERO_PLAN.name, doer: "Ozzy does it, inside your limits", priceLabel: `${usd(AUTOPILOT_REGULAR_PRICE_CENTS)}/month`, oneLine: "Ozzy launches and runs your ads inside the budget and rules you set, and reports back.", status: AUTOPILOT_ON_SALE ? "for_sale" : "waitlist" },
+  { key: "agency", name: "Agency", doer: "You, for many clients", priceLabel: `${usd(getPlan("agency")!.priceCents)}/month`, oneLine: AGENCY_ONE_LINE, status: "for_sale" },
+];
+
+// ---- Outcome-first positioning (Hormozi value equation: dream outcome x likelihood / (time delay x effort)) ----
+// Dream outcome: ads that keep working because they never go stale, without becoming a marketer (never promise leads,
+// sales or ROI). Likelihood: you see your own free ads and a free account audit BEFORE you pay, and the guarantee covers
+// the work. Time delay: free ads in minutes, fresh ones every Monday. Effort: Ozzy makes them, you approve.
+// "AI ad generator" stays a search keyword only (layout keywords, metadata tail); it is no longer what we say we are.
+export const POSITIONING_TITLE = "Komendly: Your AI Ad Department for Facebook and Instagram";
+export const POSITIONING_ONE_LINE = "Your AI ad department: Ozzy makes your ads every week and tells you what's working. You approve and post.";
+export const POSITIONING_DESCRIPTION = `Komendly is your AI ad department for Facebook and Instagram. Paste your website: see ${PUBLIC_OFFER.freeAds} free ads and a free account audit, no card. Ozzy then makes fresh ads every week and coaches you on what to keep. You approve and post.`;

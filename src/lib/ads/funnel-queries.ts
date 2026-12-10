@@ -2,7 +2,7 @@
 import { loadInternalIds } from "@/lib/internal-accounts";
 import { prisma } from "@/lib/prisma";
 import { parseFirstTouch, serializeFirstTouch, type FirstTouch } from "@/lib/analytics/first-touch";
-import { campaignEconomics, cohortsByWeek, funnelBySource, funnelTotal, isBotVisit, isFunnelTestEmail, realVisits, revenuePayments, studioFunnel, sumRevenueCents, type GroupBy, type SignupRow, type StudioWorkspaceFacts, adEconomics } from "./funnel";
+import { acquisitionByChannel, campaignEconomics, cohortsByWeek, funnelBySource, funnelTotal, isBotVisit, isFunnelTestEmail, realVisits, revenuePayments, studioFunnel, sumRevenueCents, type GroupBy, type SignupRow, type StudioWorkspaceFacts, adEconomics } from "./funnel";
 import { isTestEmail } from "./signups";
 import { PRICING_FUNNEL_EVENTS, pricingDropoff } from "./pricing-funnel";
 import { loadMetaAdSpend, loadMetaCampaignSpend } from "./meta-insights";
@@ -89,6 +89,37 @@ export async function loadSourceFunnel(from: Date, to: Date, by: GroupBy, now: D
     spendStatus: spend.status,
     spendError: spend.error,
   };
+}
+
+export async function loadAcquisitionFunnel(from: Date, to: Date) {
+  const internal = await loadInternalIds();
+  const names = ["signed_up", "trial_started", "purchased", "paid_converted"];
+  const select = { name: true, props: true, workspaceId: true, createdAt: true } as const;
+  const customer = { workspaceId: { not: null, notIn: internal.workspaceIds }, OR: [{ userId: null }, { userId: { notIn: internal.userIds } }] };
+  const [visits, events] = await Promise.all([
+    prisma.adsEvent.findMany({ where: { name: "visit_landed", createdAt: { gte: from, lt: to } }, orderBy: { createdAt: "asc" }, select: { props: true, createdAt: true } }),
+    prisma.adsEvent.findMany({ where: { ...customer, name: { in: names }, createdAt: { gte: from, lt: to } }, select }),
+  ]);
+  const workspaces = [...new Set(events.flatMap((event) => event.workspaceId ? [event.workspaceId] : []))];
+  const history = workspaces.length ? await prisma.adsEvent.findMany({
+    where: { workspaceId: { in: workspaces }, createdAt: { lt: to }, AND: [
+      { OR: customer.OR },
+      { OR: [
+        { name: "signed_up" },
+        { name: { in: ["purchased", "paid_converted"] }, createdAt: { lt: from } },
+      ] },
+    ] },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select,
+  }) : [];
+  const touches = new Map<string, FirstTouch | null>();
+  for (const event of history) if (event.name === "signed_up" && event.workspaceId && !touches.has(event.workspaceId)) touches.set(event.workspaceId, touchOf(event.props));
+  const paidHistory = history.filter((event) => event.name !== "signed_up");
+  return acquisitionByChannel(
+    realVisits(visits, new Set(internal.anonIds)).visits.map((visit) => ({ touch: touchOf(visit.props) })),
+    [...paidHistory, ...events].flatMap((event) => event.workspaceId ? [{ ...event, workspaceId: event.workspaceId }] : []),
+    touches, from, to,
+  );
 }
 
 /** Parse ?from=YYYY-MM-DD&to=YYYY-MM-DD&by=... (to inclusive); defaults to the last 30 days by campaign. */

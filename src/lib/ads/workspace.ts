@@ -1,6 +1,7 @@
 import type { AdsWorkspace, User } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { currentAgent } from "@/lib/agent-keys/context";
 import { prisma } from "@/lib/prisma";
 
 /** Expected, user-facing API failure. Routes turn it into JSON via `adsErrorResponse`. */
@@ -36,6 +37,10 @@ function workspaceNameFor(user: User): string {
 
 /** The user's primary workspace; created (with owner membership) on first use. */
 export async function getOrCreateWorkspace(user: User): Promise<AdsWorkspace> {
+  // A connected assistant / API key is bound to ONE workspace (AgentApiKey / OAuthGrant .workspaceId): use that one,
+  // never "the user's oldest", and fail closed if the user isn't a member of it. Web sessions are unchanged.
+  const bound = currentAgent();
+  if (bound?.workspaceId && bound.user.id === user.id) return (await requireBoundWorkspace(user, bound.workspaceId)).workspace;
   const membership = await prisma.adsWorkspaceMember.findFirst({
     where: { userId: user.id },
     orderBy: { createdAt: "asc" },
@@ -53,6 +58,13 @@ export async function getOrCreateWorkspace(user: User): Promise<AdsWorkspace> {
       },
     });
   });
+}
+
+/** The workspace a key/grant is bound to, with the user's role: 403 `workspace_forbidden` unless they're still a member (fails closed). */
+export async function requireBoundWorkspace(user: Pick<User, "id">, workspaceId: string): Promise<{ workspace: AdsWorkspace; role: string }> {
+  const member = await prisma.adsWorkspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId: user.id } }, include: { workspace: true } });
+  if (!member) throw new AdsHttpError(403, "workspace_forbidden", "This API key or connection isn't allowed to use that workspace anymore. Create a new key or reconnect in Komendly.");
+  return { workspace: member.workspace, role: member.role };
 }
 
 export interface WorkspaceAccess {

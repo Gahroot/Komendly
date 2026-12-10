@@ -133,6 +133,13 @@ separate use case, once the product does it. Reviewers approve what the video sh
 - Not requested yet: Marketing API Access Tier upgrade (currently Limited). Request it after this approval.
 - After approval: turn `meta_publish` on globally (or for each workspace) and remove the reviewer flag/credits when done.
 
+## 8b. Status update 2026-12-10 (pointer; history above is unchanged)
+
+- Founder states Meta approved the five core paid permissions on 2026-12-09. **Stated by founder, verify in App Dashboard**: this repo has no proof, and §8 above is the newest evidence (Review in progress, 2026-11-19).
+- Submission #2 (§9) is still not filed; the Marketing API Access Tier is still not requested (Meta now calls the tiers Limited/Full, 500 calls in 15 days, <15% errors). No organic permission has been filed.
+- Current filing package, per-permission text, screencasts, "do not request yet" list and tier request: `docs/meta-organic-and-access-review.md`. Every external dependency with owner and next action: `docs/ops/external-blockers.md`.
+- Corrections to this file: the "Not wired yet" note in `docs/meta-permissions-results-leads.md` is stale (`subscribePageToLeadgen` is called at launch, `engine/src/jobs/team-ops.ts:293`); the "never contacts the lead" wording in §9 must be re-checked first (see filing doc §3.5).
+
 ## 9. Second submission (team service): NOT SUBMITTED
 
 > **Status: NOT SUBMITTED** (draft, 2026-11-22). Submit only after §8 is approved. Until then these permissions work only

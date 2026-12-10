@@ -13,6 +13,8 @@
     { "path": "/api/cron/subsuccess-boosts", "schedule": "7-59/10 * * * *" },
     { "path": "/api/cron/owner-growth", "schedule": "17 * * * *" },
     { "path": "/api/cron/meta-limits", "schedule": "*/5 * * * *" },
-    { "path": "/api/cron/meta-proposals", "schedule": "23 */6 * * *" }
+    { "path": "/api/cron/meta-proposals", "schedule": "23 */6 * * *" },
+    { "path": "/api/cron/komendly-scorecard", "schedule": "10 13 * * *" },
+    { "path": "/api/cron/komendly-self-review", "schedule": "40 13 * * 1" }
   ]
 }

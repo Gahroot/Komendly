@@ -43,6 +43,8 @@ import { trackAdsEvent } from "@/lib/ads/events";
 import { getSelfRefundEligibility } from "@/lib/ads/self-refund";
 import { LaunchGuideCard } from "@/components/ads/launch-guide-card";
 import { SelfRefundButton } from "./_components/self-refund-button";
+import { CancelSaveButton } from "./_components/cancel-save-button";
+import { cancelSaveOffer } from "@/lib/ads/cancel-save";
 import { CheckoutPendingRefresh } from "@/components/ads/checkout-pending-refresh";
 import { planCardView, shortDate } from "@/lib/ads/billing-view";
 import { loadLiveSubscription, loadPayments, loadPurchaseState } from "@/lib/ads/billing-view-server";
@@ -130,6 +132,8 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const autoRequest = autoReady ? autoCheckoutRequest({ planKey: autoReady.key, yearly, offers: launchOffers }) : null;
 
   const canManage = Boolean(ws.stripeCustomerId) && configured && (paid || Boolean(ws.stripeSubscriptionId));
+  // Cancel-save: monthly Ad Department / Agency subscribers are offered Starter before the portal (the route re-checks the interval).
+  const saveOffer = cancelSaveOffer(ws, "month");
   const deptPlan = getPlan(LAUNCH_QUARTER.plan)!;
   const deptOffer = yearly || paid ? undefined : launchOffers.find((o) => o.offer.plan === deptPlan.key);
   const otherOffers = paid ? [] : launchOffers.filter((o) => o.offer.plan !== deptPlan.key);
@@ -202,6 +206,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
                 <p className="text-center text-xs text-muted-foreground">{card.endingSoon ? "Changed your mind? Tap Manage subscription to keep your plan. You can also change your card or see invoices." : "Change your card, see invoices or cancel."}</p>
               </div>
             )}
+            {canManage && saveOffer && <CancelSaveButton toName={saveOffer.toName} toPriceLabel={formatCents(saveOffer.toPriceCents)} />}
             {refund?.ok && <SelfRefundButton amountLabel={formatCents(refund.amountCents)} endsLabel={formatDate(refund.endsAt).slice(0, 10)} />}
           </CardContent>
         </Card>

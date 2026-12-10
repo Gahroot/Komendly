@@ -38,8 +38,8 @@ export const INTEGRATIONS: IntegrationCard[] = [
   {
     slug: "chatgpt",
     name: "ChatGPT",
-    title: "Make Facebook & Instagram ads and videos in ChatGPT",
-    description: "Ask ChatGPT for Facebook and Instagram ads or a video ad. Komendly reads your website, makes the ad pack and hands back the images, copy and download links in the chat.",
+    title: "Your AI ad department in ChatGPT: Facebook & Instagram ads and videos",
+    description: "Ask ChatGPT for your next Facebook and Instagram ads. Komendly reads your website, makes the ad pack and hands back the images, copy and download links in the chat. You approve and post.",
   },
   {
     slug: "claude",

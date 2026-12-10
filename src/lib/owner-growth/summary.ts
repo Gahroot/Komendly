@@ -65,7 +65,7 @@ export interface StageAging { stage: string; count: number; oldestDays: number; 
 export interface ResultsSummary {
   days: number; from: string; to: string; nothingHappened: boolean; currency: string;
   newInquiries: number;
-  verified: { outcomes: number; cashMinor: number; refundedMinor: number; byReference: number; ozzyLinked: number; associationOnly: number; otherPayments: number; otherCashMinor: number };
+  verified: { outcomes: number; cashMinor: number; byReferenceCashMinor: number; refundedMinor: number; byReference: number; ozzyLinked: number; associationOnly: number; otherPayments: number; otherCashMinor: number };
   ownerEntered: { won: number; lost: number; valueMinor: number };
   /** The part of ownerEntered.won the owner backed with a bank record (wire reference / last 4). Still owner-entered. */
   ownerBankRecord: { won: number; valueMinor: number };
@@ -116,7 +116,7 @@ export function buildSummary(i: SummaryInput): ResultsSummary {
   if (!payConnected) blocked.push("No payment source connected: paid jobs can't be verified (connect Stripe, QuickBooks or Jobber).");
   const newInquiries = live.filter((o) => inWin(o.receivedAt)).length;
   const verified = {
-    outcomes: linkedOpps.size, cashMinor: linked.reduce((s, p) => s + net(p), 0), refundedMinor: pays.reduce((s, p) => s + (p.currency === currency ? p.refundedMinor : 0), 0),
+    outcomes: linkedOpps.size, cashMinor: linked.reduce((s, p) => s + net(p), 0), byReferenceCashMinor: linked.filter((p) => p.link === "reference").reduce((s, p) => s + net(p), 0), refundedMinor: pays.reduce((s, p) => s + (p.currency === currency ? p.refundedMinor : 0), 0),
     byReference: refOpps.size, ozzyLinked: [...refOpps].filter((id) => byId.get(id)?.ozzyReplied).length, associationOnly: [...linkedOpps].filter((id) => !refOpps.has(id)).length,
     otherPayments: other.length, otherCashMinor: other.reduce((s, p) => s + net(p), 0),
   };

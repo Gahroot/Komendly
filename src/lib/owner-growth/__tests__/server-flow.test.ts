@@ -10,12 +10,13 @@ const UNIQUE: Record<string, string[][]> = {
   growthService: [["workspaceId"]], growthOpportunity: [["workspaceId", "source", "sourceObjectId"]], growthActionAttempt: [["idempotencyKey"]],
   marketingAction: [["dedupeKey"]], growthPolicy: [["workspaceId", "workflow", "scope", "version"]],
   growthPayment: [["workspaceId", "provider", "providerPaymentId"]], growthConnection: [["workspaceId", "provider"]],
+  growthReport: [["workspaceId", "kind", "periodKey"]],
 };
 
 function match(row: Row, where: Record<string, unknown> = {}, table = ""): boolean {
   return Object.entries(where).every(([k, cond]) => {
     const v = row[k];
-    if (k === "workspaceId_source_sourceObjectId" || k === "workspaceId_domain" || k === "workspaceId_provider_providerPaymentId" || k === "workspaceId_provider") return match(row, cond as Record<string, unknown>);
+    if (k === "workspaceId_source_sourceObjectId" || k === "workspaceId_domain" || k === "workspaceId_provider_providerPaymentId" || k === "workspaceId_provider" || k === "workspaceId_kind_periodKey") return match(row, cond as Record<string, unknown>);
     if (k === "OR") return (cond as Record<string, unknown>[]).some((c) => match(row, c));
     if (k === "attempts" && cond && typeof cond === "object" && "none" in cond) return !(tables.growthActionAttempt ?? []).some((a) => a.opportunityId === row.id);
     if (cond && typeof cond === "object" && !(cond instanceof Date) && !Array.isArray(cond)) {
@@ -35,7 +36,7 @@ function match(row: Row, where: Record<string, unknown> = {}, table = ""): boole
 const DEFAULTS: Record<string, () => Record<string, unknown>> = {
   growthService: () => ({ status: "active", inboundKeyVersion: 1, brief: {}, notifyEmail: null, pausedAt: null, siteUrl: null, brandProfileId: null, briefConfirmedAt: null, firstTestActionAt: null, firstLiveActionAt: null, firstVerifiedResultAt: null }),
   brandProfile: () => ({ name: null, audience: null, mainOffer: null, landingPage: null, facts: [], proof: [], userEdited: {} }),
-  growthOpportunity: () => ({ stage: "new", consent: "inquiry", mode: "live", details: {}, outcome: null, outcomeEvidence: null, outcomeValueMinor: null, receivedAt: new Date(), contactName: null, contactPhone: null, zip: null, service: null, message: null }),
+  growthOpportunity: () => ({ mergedIntoId: null, mergedAt: null, stage: "new", consent: "inquiry", mode: "live", details: {}, outcome: null, outcomeEvidence: null, outcomeValueMinor: null, receivedAt: new Date(), contactName: null, contactPhone: null, zip: null, service: null, message: null }),
   growthActionAttempt: () => ({ state: "drafted", mode: "dry_run", decisionReasons: [], sendCount: 0, costMinor: 0, providerRef: null, editedByOwner: false, sentAt: null, policyId: null, policyVersion: null }),
   growthPolicy: () => ({ status: "active", channel: "email", recipientsRule: {}, messageRules: {}, spendLimitMinor: 0, maxAgeMinutes: 1440, quietHours: null, stopTriggers: {}, exactKey: null, payloadHash: null, expiresAt: null }),
   marketingAction: () => ({ outcome: "done", dedupeKey: null }),
@@ -82,6 +83,7 @@ function model(name: string) {
     update: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => { const r = t().find((x) => match(x, where))!; applyData(r, data); return r; },
     updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => { const rs = t().filter((x) => match(x, where)); rs.forEach((r) => applyData(r, data)); return { count: rs.length }; },
     upsert: async ({ where, create: c, update }: { where: Record<string, unknown>; create: Record<string, unknown>; update: Record<string, unknown> }) => { const r = t().find((x) => match(x, where)); if (r) { applyData(r, update); return r; } return create({ data: c }); },
+    delete: async ({ where }: { where: Record<string, unknown> }) => { const i = t().findIndex((x) => match(x, where)); if (i < 0) throw new Error("not found"); return t().splice(i, 1)[0]; },
     aggregate: async ({ where }: { where?: Record<string, unknown> }) => ({ _sum: { costMinor: t().filter((x) => match(x, where)).reduce((s, r) => s + ((r.costMinor as number) ?? 0), 0) } }),
   };
 }
@@ -114,7 +116,7 @@ beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
   sent.length = 0;
   process.env.GROWTH_INBOUND_SECRET = "test-secret";
-  tables.adsWorkspace = [{ id: WS, ownerId: "u1", suspendedAt: null, adsPlan: "starter", subscriptionStatus: "active", name: "Acme" }];
+  tables.adsWorkspace = [{ id: WS, ownerId: "u1", suspendedAt: null, adsPlan: "starter", subscriptionStatus: "active", name: "Acme", createdAt: new Date(Date.now() - 90 * 86_400_000) }];
   tables.user = [{ id: "u1", email: "owner@acme.test", createdAt: new Date(Date.now() - 10 * 60_000) }];
   refreshCalls.length = 0;
   refreshState = { state: "none" };
@@ -401,7 +403,7 @@ describe("verified results (batch 2)", () => {
     tables.adsFeatureFlag.push({ id: "f2", key: "sys_growth_digest", enabled: true });
     expect((await R.sendDueDigests("https://x", new Date(), { send })).sent).toBe(1);
     expect((await R.sendDueDigests("https://x", new Date(), { send })).sent).toBe(0);
-    expect(mails).toEqual([expect.objectContaining({ to: "owner@acme.test", subject: "Acme: no activity this week" })]);
+    expect(mails).toEqual([expect.objectContaining({ to: "owner@acme.test", subject: "Acme: your week with Ozzy", text: expect.stringContaining("not enough data") })]);
   });
 });
 

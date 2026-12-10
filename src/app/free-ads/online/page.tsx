@@ -10,17 +10,20 @@ import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
-import { UNLOCK_PACK } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 
 // Cold-traffic landing page for online stores (market pick 3 Dec 2026: stores, ideally ones already running ads): the always-on Meta
 // campaign from Dec 2026 points here. Same free pack, form and no-card terms as /free-ads; only the words change.
 // Static on purpose (publicly cacheable); first touch is stored by the middleware. Phone first, one field, plain words.
+const TITLE = "Free Ad Creatives for Online Stores";
+const DESCRIPTION = `Paste a store or product URL for ${FREE_TRIAL_ADS} free ad creatives with copy and designs based on your store. No card. Download and post them yourself.`;
+
 export const metadata: Metadata = {
-  title: `Free ads for your online store`,
-  description: `Paste your store link. Get ${FREE_TRIAL_ADS} ready-to-run ads free. No card.`,
+  title: TITLE,
+  description: DESCRIPTION,
   alternates: { canonical: "/free-ads/online" },
-  openGraph: { title: "Free ads for your online store", description: `${FREE_TRIAL_ADS} ready-to-run ads from your store. Free, no card.`, url: "/free-ads/online" },
+  openGraph: { title: TITLE, description: DESCRIPTION, url: "/free-ads/online" },
 };
 
 const ONLINE_HERO = {
@@ -46,11 +49,11 @@ const FAQ = [
   { q: "Is it free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You pay only if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
   { q: "Does it work for a Shopify store?", a: "Yes. Paste the page where people buy from you. If we can't read it, you can describe what you sell in a few words instead." },
   { q: "Do I need to be good with computers?", a: "No. If you can paste a link, you can do this. We do the design and the writing." },
-  { q: "Where can I run the ads?", a: "Facebook, Instagram, or anywhere you post. They're yours to use." },
-  { q: "What if I upgrade and don't like it?", a: "Paid plans come with a 30-day money-back guarantee on your first payment. Ask and we refund it." },
+  { q: "Where can I run the ads?", a: "Download the creatives and post them yourself on Facebook, Instagram or anywhere else you advertise. The free pack does not launch campaigns." },
+  { q: "What if I upgrade and don't like it?", a: `Paid plans are covered by ${ADS_GUARANTEE} We can't promise leads or sales.` },
 ];
 
-const TRUST = ["No card needed", "One free pack per business"];
+const TRUST = ["No card needed", "One free pack per website and device; network limits apply"];
 
 function Cta({ id }: { id: string }) {
   return (

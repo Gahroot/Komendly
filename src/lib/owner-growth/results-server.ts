@@ -303,8 +303,8 @@ export async function loadResultsBlock(ws: AdsWorkspace, o: { now?: number; days
     db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "stripe" } } }),
     db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "calcom" } } }),
     db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "quickbooks" } } }),
-    db.growthOpportunity.findMany({ where: { workspaceId: ws.id, mode: "live", receivedAt: { gte: from } }, include: { attempts: { select: { state: true } } }, take: 2000 }),
-    db.growthOpportunity.findMany({ where: { workspaceId: ws.id, mode: "live", outcome: null, stage: { in: OPEN_STAGES } }, include: { attempts: { select: { state: true } } }, take: 2000 }),
+    db.growthOpportunity.findMany({ where: { workspaceId: ws.id, mode: "live", mergedIntoId: null, receivedAt: { gte: from } }, include: { attempts: { select: { state: true } } }, take: 2000 }),
+    db.growthOpportunity.findMany({ where: { workspaceId: ws.id, mode: "live", mergedIntoId: null, outcome: null, stage: { in: OPEN_STAGES } }, include: { attempts: { select: { state: true } } }, take: 2000 }),
     db.growthPayment.findMany({ where: { workspaceId: ws.id, mode: "live", occurredAt: { gte: from } }, take: 5000 }),
     db.growthActionAttempt.findMany({ where: { workspaceId: ws.id, workflow: INQUIRY_WORKFLOW, updatedAt: { gte: from } }, include: { opportunity: { select: { mode: true } } }, take: 5000 }),
     db.growthActionAttempt.findMany({ where: { workspaceId: ws.id, state: { in: ["needs_approval", "unconfirmed"] } }, select: { createdAt: true }, take: 500 }),
@@ -376,10 +376,18 @@ export async function sendDueDigests(origin: string, now = new Date(), deps: { s
       const owner = ws ? await db.user.findUnique({ where: { id: ws.ownerId }, select: { email: true } }) : null;
       if (!ws || ws.suspendedAt || !owner?.email) continue;
       const policy = await db.growthPolicy.findFirst({ where: { workspaceId: ws.id, workflow: INQUIRY_WORKFLOW, scope: "standing", status: "active" }, select: { id: true } });
-      const block = await loadResultsBlock(ws, { now: now.getTime(), days: 7, paused: svc.status === "paused", hasStandingPolicy: Boolean(policy), hasInboundLink: true });
-      const name = await businessName(db, ws.id, (svc.brief ?? {}) as { businessName?: string });
-      const m = renderDigest(block.summary, { businessName: name, url });
-      await send({ to: owner.email, subject: m.subject, text: m.text, html: m.html, headers: { "X-Komendly-Notice": "owner-growth-digest" } });
+      // One unified report (results + Meta + heartbeat, with prior-period comparison); see report-server.ts for the delivery rules.
+      const { prepareWeeklyReport } = await import("./report-server");
+      const prepared = await prepareWeeklyReport(ws, { brief: svc.brief, status: svc.status }, { now: now.getTime(), origin, hasStandingPolicy: Boolean(policy) });
+      if ("skip" in prepared) continue;
+      const m = prepared.mail;
+      try {
+        await send({ to: owner.email, subject: m.subject, text: m.text, html: m.html, headers: { "X-Komendly-Notice": "owner-growth-digest" } });
+      } catch (e) {
+        await prepared.release();
+        throw e;
+      }
+      await prepared.done();
       sent++;
     } catch (e) {
       console.error("[owner-growth] digest failed", svc.workspaceId, e);

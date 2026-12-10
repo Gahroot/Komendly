@@ -118,3 +118,15 @@ describe('Ozzy Studio SEO', () => {
     for (const p of [...PRIVATE_PATHS, ...NOINDEX_PATHS]) expect('/ozzy-studio'.startsWith(p)).toBe(false)
   })
 })
+
+describe('canonical buyer links', () => {
+  it('only links to the canonical pricing page and hides the empty featured page', () => {
+    const guides = buildLlmsTxt([])
+    expect(guides).toContain('https://www.komendly.com/pricing')
+    expect(guides).toContain('https://www.komendly.com/free-ads/online')
+    expect(guides).not.toMatch(/\/ads\/pricing|\/ad-of-the-week/)
+    expect(buildLlmsTxt([], [], null, [], null, true)).toContain('/ad-of-the-week')
+    const offers = softwareApplicationJsonLd().offers as { price: string; url: string }[]
+    expect(offers.filter((offer) => Number(offer.price) > 0).every((offer) => offer.url === 'https://www.komendly.com/pricing')).toBe(true)
+  })
+})

@@ -57,6 +57,10 @@ export interface ActionRequest {
   aiRequests?: string[];
   /** The model itself said a human should handle this. */
   aiHandoff?: boolean;
+  /** Step-2 follow-up (followup.ts): only valid while the inquiry still sits at "responded" (a booking, win, loss or handoff cancels it). */
+  followUp?: boolean;
+  /** What the freshness window is measured from (follow-up: when the first reply went out). Default: when the inquiry happened. */
+  anchorAt?: number;
 }
 
 export interface OpportunityFacts {
@@ -169,7 +173,8 @@ export function enforce(input: EnforcementInput): EnforcementResult {
   if (state.suppressed) deny.push("suppressed");
   if (state.duplicate) deny.push("duplicate");
   // "handed_off" stays open: the owner approving the drafted reply IS the handoff being handled.
-  if (opp && opp.stage !== "new" && opp.stage !== "handed_off") deny.push("already_handled");
+  // A follow-up is the opposite: it is only for an inquiry that was answered and then went quiet ("responded").
+  if (opp && (req.followUp ? opp.stage !== "responded" : opp.stage !== "new" && opp.stage !== "handed_off")) deny.push("already_handled");
   if (req.live && opp?.mode === "test") deny.push("test_data_live_send");
   if (!Number.isInteger(req.costMinor) || req.costMinor < 0) deny.push("over_budget");
   else if (req.costMinor > 0 && (!policy || state.spentThisMonthMinor + req.costMinor > policy.spendLimitMinor)) deny.push("over_budget");
@@ -197,7 +202,7 @@ export function enforce(input: EnforcementInput): EnforcementResult {
     if (opp && !rcpt.consent.includes(opp.consent)) approve.push("consent_unclear");
     if (!opp) approve.push("consent_unclear");
     const maxAgeMs = Math.max(0, policy.maxAgeMinutes) * 60_000;
-    if (!opp || state.now - opp.occurredAt > maxAgeMs) approve.push("stale_opportunity");
+    if (!opp || state.now - (req.anchorAt ?? opp.occurredAt) > maxAgeMs) approve.push("stale_opportunity");
     if (policy.quietHours) {
       const q = quietHoursSchema.safeParse(policy.quietHours);
       if (!q.success || inQuietHours(state.now, q.data)) approve.push("quiet_hours");

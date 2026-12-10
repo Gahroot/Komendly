@@ -12,10 +12,11 @@ import type { TeamAccess } from "@/lib/ads/team/server";
 import { loadResultsBlock, type ResultsBlock } from "./results-server";
 import { providerConnectionsView, type ProviderConnectionsView } from "./providers-server";
 import {
-  GROWTH_ACTION_KINDS as K, INQUIRY_REPLY_FLAG, INQUIRY_WORKFLOW, OPEN_STATES, parseBrief, briefSchema,
-  standingApprovalText, standingPolicyInputSchema, type Brief, ownerPaidSchema, type OwnerProof,
+  FOLLOW_UP_FLAG, FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_REPLY_FLAG, INQUIRY_WORKFLOW, OPEN_STATES, parseBrief, briefSchema,
+  standingApprovalText, standingPolicyInputSchema, quietHoursSchema, stopTriggersSchema, type Brief, ownerPaidSchema, type OwnerProof,
 } from "./contracts";
 import { REASON_TEXT, type Reason } from "./enforce";
+import { followUpApprovalText, FOLLOW_UP_MAX_AGE_MINUTES } from "./followup";
 import { normalizeInbound } from "./inbound";
 import { briefGaps, milestoneMinutes, proposeBrief, sampleInquiry, type BriefProposal, type MilestoneMinutes } from "./onboarding";
 import { z } from "zod";
@@ -27,7 +28,7 @@ import type { BrandProfile } from "@prisma/client";
 import { inferBusinessType, pickQuotes, safeFontFamily, type Quote, type TypeGuess } from "./dna";
 import {
   businessName as pipelineBusinessName, dispatchAttempt as pipelineDispatch, ensureService as pipelineEnsure, feed as pipelineFeed, isUniqueViolation, markMilestone, payloadHash,
-  optOut as pipelineOptOut, processOpportunity as pipelineProcess, sha256, verifyOptOutToken, who, type OutMail, type PipelineDeps, type SendOutcome, type TextFn,
+  optOut as pipelineOptOut, processOpportunity as pipelineProcess, unmergeOpportunity as pipelineUnmerge, sha256, verifyOptOutToken, who, type OutMail, type PipelineDeps, type SendOutcome, type TextFn,
 } from "./pipeline";
 
 const db = prisma;
@@ -129,6 +130,7 @@ export function webDeps(origin?: string, o: { text?: TextFn; now?: () => number 
     db, text: o.text ?? gatewayDraft, textLabel: "AI gateway", send: webSend,
     notify: async (m) => { await sendAdsMail(m); },
     flagOn: () => flagOn(INQUIRY_REPLY_FLAG),
+    followUpFlagOn: () => flagOn(FOLLOW_UP_FLAG),
     appUrl: appBaseUrl(origin ?? "https://www.komendly.com"), secret: inboundSecret(), now: o.now,
   };
 }
@@ -236,6 +238,53 @@ export async function setStandingPolicy(a: TeamAccess, body: unknown) {
       expiresAt, approvalText: text, approvedAt: now, approvedByUserId: a.user.id,
     } });
   });
+}
+
+/**
+ * Standing rule for the step-2 follow-up (one nudge to an unanswered inquiry). Owner only, paid, human only. It rides on the
+ * first-reply rule it needs (same ZIPs, quiet hours and daily limit), so it can't be wider than what the owner already allowed.
+ * enabled false revokes it (follow-ups then wait for approval one by one).
+ */
+export async function setFollowUpPolicy(a: TeamAccess, body: unknown) {
+  if (a.role !== "owner") throw new AdsHttpError(403, "owner_only", "Only the account owner can change what Ozzy may send on its own.");
+  const b = (body ?? {}) as { enabled?: unknown; agreed?: unknown; approvalText?: unknown };
+  const ws = a.workspace;
+  if (b.enabled === false) {
+    await db.growthPolicy.updateMany({ where: { workspaceId: ws.id, workflow: FOLLOW_UP_WORKFLOW, scope: "standing", status: "active" }, data: { status: "revoked" } });
+    await feed(ws.id, K.policySet, "You set Ozzy to ask you before every follow-up.");
+    return null;
+  }
+  if (b.enabled !== true || b.agreed !== true) throw new AdsHttpError(400, "invalid", "Please tick the box to approve the rule.");
+  requirePaid(ws);
+  const base = await activeStanding(ws.id);
+  if (!base) throw new AdsHttpError(409, "needs_reply_rule", "Turn on automatic first replies first. Follow-ups use the same rules and daily limit.");
+  const service = await ensureService(ws.id);
+  const businessName = await pipelineBusinessName(db, ws.id, parseBrief(service.brief));
+  const now = new Date();
+  const expiresAt = new Date(Math.min(now.getTime() + 90 * DAY, base.expiresAt?.getTime() ?? Infinity));
+  const quiet = quietHoursSchema.safeParse(base.quietHours);
+  const stops = stopTriggersSchema.safeParse(base.stopTriggers);
+  const text = followUpApprovalText({ businessName, maxSendsPerDay: stops.success ? stops.data.maxSendsPerDay : 25, expiresOn: expiresAt.toISOString().slice(0, 10), quietHours: quiet.success ? quiet.data : null });
+  if (typeof b.approvalText === "string" && b.approvalText !== text) throw new AdsHttpError(409, "text_changed", "The rule text changed. Please read it again and confirm.", { approvalText: text });
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`growth_policy:${ws.id}`}))`;
+    await tx.growthPolicy.updateMany({ where: { workspaceId: ws.id, workflow: FOLLOW_UP_WORKFLOW, scope: "standing", status: "active" }, data: { status: "superseded" } });
+    await tx.marketingAction.create({ data: { workspaceId: ws.id, role: "leads", kind: K.policySet, summary: "You let Ozzy send one follow-up to inquiries that didn't answer." } });
+    const last = await tx.growthPolicy.findFirst({ where: { workspaceId: ws.id, workflow: FOLLOW_UP_WORKFLOW, scope: "standing" }, orderBy: { version: "desc" }, select: { version: true } });
+    return tx.growthPolicy.create({ data: {
+      workspaceId: ws.id, workflow: FOLLOW_UP_WORKFLOW, scope: "standing", version: (last?.version ?? 0) + 1, channel: "email",
+      recipientsRule: base.recipientsRule ?? {}, messageRules: { maxChars: 1200, allowPrices: false, allowLinks: false, forbidPhrases: (base.messageRules as { forbidPhrases?: string[] } | null)?.forbidPhrases ?? [] },
+      spendLimitMinor: 0, maxAgeMinutes: FOLLOW_UP_MAX_AGE_MINUTES, quietHours: base.quietHours ?? Prisma.DbNull, stopTriggers: base.stopTriggers ?? {},
+      expiresAt, approvalText: text, approvedAt: now, approvedByUserId: a.user.id,
+    } });
+  });
+}
+
+/** Owner/admin: split two inquiries Ozzy treated as the same person. The row is answered like any new inquiry. */
+export async function unmergeInquiry(a: TeamAccess, opportunityId: string) {
+  requireDecider(a);
+  const ok = await pipelineUnmerge(db, a.workspace.id, opportunityId);
+  if (!ok) throw new AdsHttpError(404, "not_found", "That inquiry isn't linked to another one.");
 }
 
 /**
@@ -348,12 +397,12 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
     activeStanding(ws.id),
     flagOn(INQUIRY_REPLY_FLAG),
     db.growthActionAttempt.findMany({ where: { workspaceId: ws.id, state: { in: ["needs_approval", "unconfirmed", "drafted"] } }, include: { opportunity: true }, orderBy: { createdAt: "desc" }, take: 50 }),
-    db.growthActionAttempt.findMany({ where: { workspaceId: ws.id, state: { in: ["approved", "sent", "confirmed", "failed", "rejected", "denied"] } }, include: { opportunity: true }, orderBy: { updatedAt: "desc" }, take: 30 }),
-    db.growthOpportunity.findMany({ where: { workspaceId: ws.id, receivedAt: { gte: since } }, include: { attempts: { select: { state: true, sentAt: true } } }, orderBy: { receivedAt: "desc" }, take: 1000 }),
+    db.growthActionAttempt.findMany({ where: { workspaceId: ws.id, state: { in: ["approved", "sent", "confirmed", "failed", "rejected", "denied"] }, NOT: { payloadHash: "cancelled" } }, include: { opportunity: true }, orderBy: { updatedAt: "desc" }, take: 30 }),
+    db.growthOpportunity.findMany({ where: { workspaceId: ws.id, mergedIntoId: null, receivedAt: { gte: since } }, include: { attempts: { select: { state: true, sentAt: true, workflow: true } } }, orderBy: { receivedAt: "desc" }, take: 1000 }),
     pipelineBusinessName(db, ws.id, brief),
   ]);
   const liveOpps = opps.filter((o) => o.mode === "live");
-  const responseMins = liveOpps.flatMap((o) => o.attempts.filter((t) => t.sentAt).map((t) => (t.sentAt!.getTime() - o.receivedAt.getTime()) / 60_000)).sort((x, y) => x - y);
+  const responseMins = liveOpps.flatMap((o) => o.attempts.filter((t) => t.sentAt && t.workflow === INQUIRY_WORKFLOW).map((t) => (t.sentAt!.getTime() - o.receivedAt.getTime()) / 60_000)).sort((x, y) => x - y);
   const pipeline: Record<string, number> = {};
   for (const o of liveOpps) if (!o.outcome) pipeline[o.stage] = (pipeline[o.stage] ?? 0) + 1;
   const sum = (xs: typeof liveOpps) => xs.reduce((s, o) => s + (o.outcomeValueMinor ?? 0), 0);

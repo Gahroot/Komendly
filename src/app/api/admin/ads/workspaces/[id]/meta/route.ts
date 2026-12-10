@@ -7,6 +7,7 @@ import { loadMetaToken, saveMetaSelection } from "@/lib/ads/meta/connection";
 import { listPartnerAssets } from "@/lib/ads/meta/partner";
 import { accountReadiness } from "@/lib/ads/meta/readiness";
 import { AdsHttpError } from "@/lib/ads/workspace";
+import { recordAdminIntervention } from "@/lib/ops/qa/owner-intervention-server";
 
 /** Partner setup: every ad account + Page the connected (founder's) token can use, incl. partner-shared client assets. */
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -43,5 +44,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (e instanceof AdsHttpError) return NextResponse.json({ error: e.message }, { status: e.status });
     throw e;
   }
+  await recordAdminIntervention("meta_account_selected", "admin picked a customer ad account and Page");
   return NextResponse.json({ ok: true });
 }

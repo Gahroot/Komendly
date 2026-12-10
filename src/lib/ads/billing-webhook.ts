@@ -187,6 +187,10 @@ export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
     },
   });
   if (isTrialStartInvoice(inv)) return; // free-month trial: $0, not a conversion yet
+  // Renewal-period report: queue one row per paid renewal invoice (unique key = replay-safe); the owner-growth cron sends it behind sys_renewal_report. Never blocks billing.
+  if (inv.billing_reason === "subscription_cycle" && inv.amount_paid > 0 && inv.livemode) {
+    await import("@/lib/owner-growth/report-server").then((m) => m.queueRenewalReport(ws.id, inv.id!)).catch((e) => console.error("[ads-billing] renewal report not queued", inv.id, e instanceof Error ? e.message : e));
+  }
   const already = await prisma.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: ws.id } });
   if (!already) await trackAdsEvent("paid_converted", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, ...(offer ? { offer: offer.key } : {}), invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
   else if (inv.billing_reason === "subscription_cycle") await trackOncePer("renewed", "invoiceId", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
