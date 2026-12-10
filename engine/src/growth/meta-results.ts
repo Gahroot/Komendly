@@ -38,7 +38,7 @@ type Gate = (item: ReviewItem) => Promise<{ approved: boolean; content: string |
 export function resultsFacts(r: ResultsReport): string {
   const t = resultsText(r);
   return [
-    "Numbers below come from the customer's Meta Marketing API insights (last 7 days, ad level). Derived figures (CTR = clicks / impressions, cost per lead = spend / leads) are computed from them.",
+    "Numbers below come from the customer's Meta Marketing API insights (last 7 days, ad level). Derived figures (CTR = clicks / impressions, cost per lead = spend / leads, ad spend per sale = spend / sales) are computed from them. results = leads; sales and salesValue = purchases Meta attributed to the ads and their value.",
     `REPORT JSON: ${JSON.stringify(r)}`,
     `COMPUTED SENTENCES (exact): ${[t.headline, ...t.ads, ...t.changes].join(" | ")}`,
     "Kept = Komendly ads still active; swapped = ads turned off this week (losers are replaced weekly); new = ads published this week.",

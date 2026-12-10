@@ -8,20 +8,24 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export const RESULTS_EVENT = "meta_results_report";
 /** Lead actions in Meta's preference order (they overlap, so only the first one present is counted). */
 export const LEAD_ACTION_TYPES = ["lead", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead", "leadgen_grouped"] as const;
+/** Purchase actions in Meta's preference order (omni_purchase already merges web, app and shop purchases): first present only. */
+export const PURCHASE_ACTION_TYPES = ["omni_purchase", "offsite_conversion.fb_pixel_purchase", "purchase", "onsite_web_purchase"] as const;
 /** Ad-level effective statuses that mean "this ad was turned off" (campaign/ad set pauses are not a swap). */
 const AD_OFF = new Set(["PAUSED", "ARCHIVED", "DELETED"]);
 
-export interface AdInsightRow { metaAdId: string; spend: number; impressions: number; clicks: number; results: number; dateStart: string | null; dateStop: string | null }
+/** results = leads. sales/salesValue = purchases Meta attributed to the ad (online stores), and their value in the account currency. */
+export interface AdInsightRow { metaAdId: string; spend: number; impressions: number; clicks: number; results: number; sales: number; salesValue: number; dateStart: string | null; dateStop: string | null }
 export interface MetaAdStatus { id: string; effectiveStatus: string; updatedTime: string | null }
 /** One of our published Meta ads (MetaPublish.metaAdId), grouped by the Komendly ad it came from. */
 export interface OurMetaAd { metaAdId: string; key: string; label: string; publishedAt: string }
 
-export interface ReportAd { key: string; label: string; spend: number; impressions: number; clicks: number; results: number }
+/** sales/salesValue are optional: reports stored before 10 Dec 2026 have no purchase numbers (read as 0). */
+export interface ReportAd { key: string; label: string; spend: number; impressions: number; clicks: number; results: number; sales?: number; salesValue?: number }
 export interface ResultsReport {
   since: string;
   until: string;
   currency: string;
-  totals: { spend: number; impressions: number; clicks: number; results: number };
+  totals: { spend: number; impressions: number; clicks: number; results: number; sales?: number; salesValue?: number };
   ads: ReportAd[];
   kept: string[];
   swapped: string[];
@@ -44,7 +48,26 @@ export function leadResults(actions: unknown): number {
   return 0;
 }
 
-/** Parse ad-level insights rows (fields ad_id, spend, impressions, inline_link_clicks, actions, date_start, date_stop). */
+/** Purchases in one insights row: the first purchase action type Meta reported (never summed across overlapping types). */
+export function purchaseResults(actions: unknown): number {
+  return Math.round(firstAction(actions, PURCHASE_ACTION_TYPES));
+}
+
+/** Value of those purchases (action_values, same preference order), in the ad account currency. */
+export function purchaseValue(actionValues: unknown): number {
+  return Math.round(firstAction(actionValues, PURCHASE_ACTION_TYPES) * 100) / 100;
+}
+
+function firstAction(rows: unknown, types: readonly string[]): number {
+  if (!Array.isArray(rows)) return 0;
+  for (const t of types) {
+    const a = (rows as ActionRow[]).find((x) => x && x.action_type === t);
+    if (a) return num(a.value);
+  }
+  return 0;
+}
+
+/** Parse ad-level insights rows (fields ad_id, spend, impressions, inline_link_clicks, actions, action_values, date_start, date_stop). */
 export function parseInsightRows(json: unknown): AdInsightRow[] {
   const data = (json as { data?: unknown })?.data;
   if (!Array.isArray(data)) return [];
@@ -56,6 +79,8 @@ export function parseInsightRows(json: unknown): AdInsightRow[] {
       impressions: Math.round(num(r.impressions)),
       clicks: Math.round(num(r.inline_link_clicks)),
       results: leadResults(r.actions),
+      sales: purchaseResults(r.actions),
+      salesValue: purchaseValue(r.action_values),
       dateStart: typeof r.date_start === "string" ? r.date_start : null,
       dateStop: typeof r.date_stop === "string" ? r.date_stop : null,
     }];
@@ -73,13 +98,17 @@ export function buildResultsReport(i: { currency: string; rows: AdInsightRow[]; 
   const ads = new Map<string, ReportAd>();
   for (const r of rows) {
     const o = byMeta.get(r.metaAdId)!;
-    const a = ads.get(o.key) ?? { key: o.key, label: o.label, spend: 0, impressions: 0, clicks: 0, results: 0 };
+    const a = ads.get(o.key) ?? { key: o.key, label: o.label, spend: 0, impressions: 0, clicks: 0, results: 0, sales: 0, salesValue: 0 };
     a.spend += r.spend; a.impressions += r.impressions; a.clicks += r.clicks; a.results += r.results;
+    a.sales = (a.sales ?? 0) + (r.sales ?? 0); a.salesValue = Math.round(((a.salesValue ?? 0) + (r.salesValue ?? 0)) * 100) / 100;
     ads.set(o.key, a);
   }
   const list = [...ads.values()].filter((a) => a.impressions > 0).sort((a, b) => b.spend - a.spend || b.impressions - a.impressions);
   if (!list.length) return null;
-  const totals = list.reduce((t, a) => ({ spend: t.spend + a.spend, impressions: t.impressions + a.impressions, clicks: t.clicks + a.clicks, results: t.results + a.results }), { spend: 0, impressions: 0, clicks: 0, results: 0 });
+  const totals = list.reduce((t, a) => ({
+    spend: t.spend + a.spend, impressions: t.impressions + a.impressions, clicks: t.clicks + a.clicks, results: t.results + a.results,
+    sales: t.sales + (a.sales ?? 0), salesValue: Math.round((t.salesValue + (a.salesValue ?? 0)) * 100) / 100,
+  }), { spend: 0, impressions: 0, clicks: 0, results: 0, sales: 0, salesValue: 0 });
   const statusOf = new Map(i.statuses.map((s) => [s.id, s]));
   const start = i.windowStart.getTime();
   const keys = [...new Set(i.ours.map((o) => o.key))];
@@ -119,20 +148,35 @@ export function resultsText(r: ResultsReport): ResultsText {
   const t = r.totals;
   const span = r.since && r.until ? `${day(r.since)} to ${day(r.until)}` : "the last 7 days";
   const clicks = `${plural(t.clicks, "link click", "link clicks")} (${pct(t.clicks, t.impressions)} of views)`;
-  const tail = t.results > 0
-    ? ` and ${plural(t.results, "lead", "leads")}, about ${money(t.spend / t.results, r.currency)} per lead`
-    : ". Meta reported no leads from them in that time";
+  const tail = outcomeTail(t, r.currency);
   const headline = `${span}: your Komendly ads spent ${money(t.spend, r.currency)}, were shown ${plural(t.impressions, "time", "times")} and got ${clicks}${tail}.`;
-  const ads = r.ads.map((a) => {
-    const leads = a.results > 0 ? `, ${plural(a.results, "lead", "leads")} at ${money(a.spend / a.results, r.currency)} each` : ", no leads";
-    return `${quote(a.label)}: ${money(a.spend, r.currency)} spent, ${plural(a.impressions, "view", "views")}, ${plural(a.clicks, "click", "clicks")} (${pct(a.clicks, a.impressions)})${leads}.`;
-  });
+  const ads = r.ads.map((a) => `${quote(a.label)}: ${money(a.spend, r.currency)} spent, ${plural(a.impressions, "view", "views")}, ${plural(a.clicks, "click", "clicks")} (${pct(a.clicks, a.impressions)})${adOutcome(a, r.currency)}.`);
   const changes = [
     ...(r.kept.length ? [`Kept running: ${r.kept.map(quote).join(", ")}.`] : []),
     ...(r.swapped.length ? [`Swapped out this week: ${r.swapped.map(quote).join(", ")}.`] : []),
     ...(r.added.length ? [`New this week: ${r.added.map(quote).join(", ")}.`] : []),
   ];
   return { headline: headline.charAt(0).toUpperCase() + headline.slice(1), ads, changes, note: "These numbers come straight from your Meta ad account; Meta can still adjust the last day or two." };
+}
+
+type Outcome = { spend: number; results: number; sales?: number; salesValue?: number };
+
+/** Sales first (online stores), then leads; both when both happened; a plain "none" otherwise. Only Meta's own numbers. */
+function outcomeTail(t: Outcome, cur: string): string {
+  const parts: string[] = [];
+  const sales = t.sales ?? 0;
+  if (sales > 0) parts.push(`${plural(sales, "sale", "sales")}${(t.salesValue ?? 0) > 0 ? ` worth ${money(t.salesValue ?? 0, cur)}` : ""}, about ${money(t.spend / sales, cur)} in ad spend per sale`);
+  if (t.results > 0) parts.push(`${plural(t.results, "lead", "leads")}, about ${money(t.spend / t.results, cur)} per lead`);
+  return parts.length ? ` and ${parts.join(", plus ")}` : ". Meta reported no sales or leads from them in that time";
+}
+
+function adOutcome(a: Outcome, cur: string): string {
+  const sales = a.sales ?? 0;
+  const bits = [
+    ...(sales > 0 ? [`${plural(sales, "sale", "sales")}${(a.salesValue ?? 0) > 0 ? ` worth ${money(a.salesValue ?? 0, cur)}` : ""}`] : []),
+    ...(a.results > 0 ? [`${plural(a.results, "lead", "leads")} at ${money(a.spend / a.results, cur)} each`] : []),
+  ];
+  return bits.length ? `, ${bits.join(", ")}` : ", no sales or leads";
 }
 
 /** Email block (headline, top 3 ads, kept/swapped), or [] when there is no report. */
@@ -155,7 +199,7 @@ export function parseStoredReport(v: unknown): ResultsReport | null {
   return r;
 }
 
-// ---- Marketing API reads (ads_read). Read-only; throw on HTTP errors so the caller records the failure. ----
+// ---- Marketing API reads (ads_read, or ads_management, which also reads: checked live 10 Dec 2026). Read-only; throw on HTTP errors so the caller records the failure. ----
 
 const act = (a: string) => (a.startsWith("act_") ? a : `act_${a}`);
 
@@ -174,7 +218,7 @@ export async function fetchAdInsights(f: FetchLike, o: { token: string; adAccoun
     const params = new URLSearchParams({
       level: "ad",
       date_preset: "last_7d",
-      fields: "ad_id,spend,impressions,inline_link_clicks,actions,date_start,date_stop",
+      fields: "ad_id,spend,impressions,inline_link_clicks,actions,action_values,date_start,date_stop",
       filtering: JSON.stringify([{ field: "ad.id", operator: "IN", value: o.adIds.slice(i, i + 50) }]),
       limit: "500",
       access_token: o.token,
