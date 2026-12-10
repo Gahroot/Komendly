@@ -20,6 +20,8 @@ export const TEAM_ACTION_KINDS = [
   // owner growth service (src/lib/owner-growth/contracts.ts GROWTH_ACTION_KINDS)
   "inquiry_received", "inquiry_replied", "inquiry_reply_dry_run", "reply_needs_approval", "inquiry_handoff", "reply_rejected", "reply_denied",
   "growth_paused", "growth_resumed", "growth_policy_set", "outcome_recorded",
+  // "Needs your OK" (src/lib/ads/running/approvals.ts): Ozzy asked, the owner said not now, the owner took an OK back.
+  "approval_requested", "approval_declined", "approval_undone",
 ] as const;
 export type TeamActionKind = (typeof TEAM_ACTION_KINDS)[number];
 

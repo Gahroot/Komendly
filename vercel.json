@@ -12,6 +12,7 @@
     { "path": "/api/cron/ops-executor", "schedule": "5-59/10 * * * *" },
     { "path": "/api/cron/subsuccess-boosts", "schedule": "7-59/10 * * * *" },
     { "path": "/api/cron/owner-growth", "schedule": "17 * * * *" },
-    { "path": "/api/cron/meta-limits", "schedule": "*/5 * * * *" }
+    { "path": "/api/cron/meta-limits", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/meta-proposals", "schedule": "23 */6 * * *" }
   ]
 }

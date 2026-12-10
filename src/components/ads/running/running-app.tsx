@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Loader2, Megaphone, Pause, Play, ShieldAlert } from "lucide-react";
+import { ExternalLink, Loader2, Megaphone, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineError } from "@/components/ui/inline-error";
@@ -14,6 +14,8 @@ import type { RunningCampaign, RunningView } from "@/lib/ads/running/contracts";
 import { limitLine, paceLine } from "@/lib/ads/running/limit";
 import { STATE_LABEL } from "@/lib/ads/running/state";
 import { budgetLine, campaignLine, cardAction, numberTiles } from "@/lib/ads/running/view-model";
+import { api } from "./api";
+import { useReconnected, useRunningShell } from "./running-shell";
 
 type OkView = Extract<RunningView, { access: "ok" }> & { headline?: string };
 type Note = { kind: "ok" | "error"; text: string } | null;
@@ -22,17 +24,6 @@ const DOT: Record<RunningCampaign["state"], string> = {
   running: "bg-emerald-400", starting: "bg-amber-400", in_review: "bg-amber-400", paused: "bg-muted-foreground", paused_by_limit: "bg-destructive",
   problem: "bg-destructive", ended: "bg-muted-foreground", unknown: "bg-muted-foreground",
 };
-
-async function api<T>(url: string, init?: RequestInit): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  try {
-    const res = await fetch(url, { ...init, cache: "no-store", headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
-    const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-    if (!res.ok) return { ok: false, error: body.error ?? "Something went wrong. Please try again." };
-    return { ok: true, data: body };
-  } catch {
-    return { ok: false, error: "We couldn't reach Komendly. Check your connection and try again." };
-  }
-}
 
 /** The owner's ads on Facebook and Instagram: what is running, what it brought, the monthly limit, and a pause button. Phone first. */
 export function RunningApp({ initial }: { initial: RunningView & { headline?: string } }) {
@@ -46,14 +37,10 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
     else setNote({ kind: "error", text: r.error });
   }, []);
 
-  // Coming back from the Facebook connect window: read everything again.
-  useEffect(() => {
-    const onMsg = (e: MessageEvent) => {
-      if (e.origin === window.location.origin && (e.data as { type?: string })?.type === "komendly:meta") void reload();
-    };
-    window.addEventListener("message", onMsg);
-    return () => window.removeEventListener("message", onMsg);
-  }, [reload]);
+  const { toast, setReconnect } = useRunningShell();
+  // The shell's banner reconnects Facebook; when it's done, read everything again.
+  useReconnected(() => void reload());
+  useEffect(() => { if (view.access === "ok") setReconnect(view.reconnect); }, [view, setReconnect]);
 
   const run = async (key: string, fn: () => Promise<{ ok: boolean; error?: string; text?: string }>) => {
     setBusy(key); setNote(null);
@@ -78,14 +65,42 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
   const limitReached = v.limit?.level === "reached";
   const anyPausable = v.campaigns.some((c) => cardAction(c, { canResume: v.canResume, limitReached })?.kind === "pause" && c.state !== "unknown");
 
+  const call = (url: string, body: unknown) => api<{ ok: boolean; failed?: string[]; paused?: string[] }>(url, { method: "POST", body: JSON.stringify(body) });
+  const nameOf = (id: string) => v.campaigns.find((c) => c.campaignId === id)?.name ?? "your campaign";
+
+  /** Undo for a pause = turn the same campaign(s) back on. Only offered when turning on is allowed (owner, limit set, room left). */
+  const turnOn = async (ids: string[]) => {
+    for (const id of ids) {
+      const r = await call("/api/ads/running/resume", { campaignId: id });
+      if (!r.ok) { await reload(); return { ok: false as const, error: r.error }; }
+    }
+    await reload();
+    return { ok: true as const, text: ids.length > 1 ? "Your ads are back on. Facebook may check them again first." : "It's back on. Facebook may check it again first." };
+  };
+  const turnOff = async (id: string) => {
+    const r = await call("/api/ads/running/pause", { campaignId: id });
+    await reload();
+    return r.ok && r.data.ok ? { ok: true as const, text: "Paused again." } : { ok: false as const, error: r.ok ? "We couldn't pause it. Try again." : r.error };
+  };
+
   const pause = (campaignId: string | "all") => run(`pause:${campaignId}`, async () => {
-    const r = await api<{ ok: boolean; failed?: string[] }>("/api/ads/running/pause", { method: "POST", body: JSON.stringify(campaignId === "all" ? { all: true } : { campaignId }) });
+    const ids = campaignId === "all" ? v.campaigns.filter((c) => cardAction(c, { canResume: v.canResume, limitReached })?.kind === "pause").map((c) => c.campaignId) : [campaignId];
+    const r = await call("/api/ads/running/pause", campaignId === "all" ? { all: true } : { campaignId });
     if (!r.ok) return { ok: false, error: r.error };
-    return r.data.ok ? { ok: true, text: campaignId === "all" ? "Your ads are paused. Facebook can take a few minutes to stop them, and nothing is deleted. Turn them back on any time." : "Paused. Facebook can take a few minutes to stop it. Turn it back on any time." } : { ok: false, error: "We couldn't pause everything. Try again, or pause it in Ads Manager." };
+    if (!r.data.ok) return { ok: false, error: "We couldn't pause everything. Try again, or pause it in Ads Manager." };
+    const failed = new Set(r.data.failed ?? []);
+    const done = ids.filter((id) => !failed.has(id));
+    toast({
+      message: campaignId === "all" ? "Your ads are paused. Facebook can take a few minutes to stop them." : `Paused “${nameOf(campaignId)}”. Facebook can take a few minutes to stop it.`,
+      undo: v.canResume && done.length ? () => turnOn(done) : undefined,
+    });
+    return { ok: true };
   });
   const resume = (campaignId: string) => run(`resume:${campaignId}`, async () => {
-    const r = await api<{ ok: boolean }>("/api/ads/running/resume", { method: "POST", body: JSON.stringify({ campaignId }) });
-    return r.ok ? { ok: true, text: "Turning your ads back on. Facebook may check them again first." } : { ok: false, error: r.error };
+    const r = await call("/api/ads/running/resume", { campaignId });
+    if (!r.ok) return { ok: false, error: r.error };
+    toast({ message: `Turning “${nameOf(campaignId)}” back on. Facebook may check it again first.`, undo: () => turnOff(campaignId) });
+    return { ok: true };
   });
 
   return (
@@ -95,13 +110,6 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
         {v.headline && <p className="text-pretty text-lg text-muted-foreground">{v.headline}</p>}
       </header>
 
-      {v.reconnect && (
-        <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-amber-400/50 bg-amber-400/10 p-4 sm:flex-row sm:items-center">
-          <p className="flex min-w-0 flex-1 items-start gap-2.5 text-[15px]"><ShieldAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-amber-500" />
-            <span>Your Facebook connection needs to be renewed. Until then we can&apos;t read your results, or pause and turn on your ads.</span></p>
-          <Button onClick={() => window.open("/api/ads/meta/connect", "komendly-meta", "width=600,height=760")}>Reconnect Facebook</Button>
-        </div>
-      )}
       {!v.reconnect && v.readError && <InlineError message={`${v.readError} Your ads are not affected.`} onRetry={() => void reload()} />}
 
       <div aria-live="polite">

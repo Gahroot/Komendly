@@ -28,6 +28,8 @@ export interface EnforceDeps {
   limit(workspaceId: string): Promise<MonthlyLimit | null>;
   campaigns(workspaceId: string): Promise<OurCampaign[]>;
   last(workspaceId: string, campaignIds: string[]): Promise<Map<string, CronCampaign["last"]>>;
+  /** Ads the owner paused on purpose (OK on a "Needs your OK" ask). A restart leaves them paused. Optional: none when absent. */
+  pausedAds?(workspaceId: string): Promise<Set<string>>;
   /** A Graph client for the owner's connection; throws when not connected or expired. */
   graph(workspaceId: string): Promise<GraphClient>;
   record(workspaceId: string, a: ActionRecord): Promise<void>;
@@ -89,7 +91,10 @@ export async function enforceWorkspaceLimit(workspaceId: string, deps: EnforceDe
       } else {
         const t = activationTargets(camp.rows, a.campaignId);
         if (!t) throw new Error("Nothing Komendly published in this campaign.");
-        await activateViaGraph(graph, [...t.adIds, ...t.adSetIds, t.campaignId]);
+        const keepPaused = (await deps.pausedAds?.(workspaceId)) ?? new Set<string>();
+        const adIds = t.adIds.filter((id) => !keepPaused.has(id));
+        if (!adIds.length) throw new Error("Every ad here is one you paused yourself.");
+        await activateViaGraph(graph, [...adIds, ...t.adSetIds, t.campaignId]);
         res.resumed.push(a.campaignId);
         await deps.record(workspaceId, { kind: "uncapped", campaignId: a.campaignId, evidence, outcome: "done", summary: `Turned “${name}” back on: there is room under your ${moneyMinor(limit.monthlyLimitMinor, limit.currency)} monthly limit.` });
       }

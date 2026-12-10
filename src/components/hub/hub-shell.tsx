@@ -15,6 +15,8 @@ interface ShellProps {
   adsOnly?: boolean;
   /** Show "Running ads" (paid plans). */
   runningAds?: boolean;
+  /** Things waiting for the owner under Running ads (asks to OK + new leads), shown as a count. */
+  runningBadge?: number;
   /** Where the logo goes. Ads customers: /ads/app. */
   homeHref?: string;
   /**
@@ -26,10 +28,10 @@ interface ShellProps {
 }
 
 /** Hub chrome, the ONE menu of every signed-in screen: app-switcher sidebar on desktop, a menu button + sheet on mobile. */
-export function HubShell({ wallet, billingHref, adsOnly, runningAds, homeHref = "/dashboard", scroll = "panel", children }: ShellProps) {
+export function HubShell({ wallet, billingHref, adsOnly, runningAds, runningBadge, homeHref = "/dashboard", scroll = "panel", children }: ShellProps) {
   const [open, setOpen] = useState(false);
   const page = scroll === "page";
-  const sidebar = (onNavigate?: () => void) => <Sidebar wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} runningAds={runningAds} homeHref={homeHref} onNavigate={onNavigate} />;
+  const sidebar = (onNavigate?: () => void) => <Sidebar wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} runningAds={runningAds} runningBadge={runningBadge} homeHref={homeHref} onNavigate={onNavigate} />;
   return (
     <InShellContext.Provider value>
       <div className={page ? "min-h-dvh lg:flex" : "flex h-dvh"}>

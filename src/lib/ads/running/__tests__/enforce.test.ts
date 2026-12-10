@@ -77,6 +77,27 @@ describe("enforceWorkspaceLimit", () => {
     expect(recorded[0]).toMatchObject({ kind: "uncapped", outcome: "done" });
   });
 
+  it("a restart leaves ads the owner said OK to pause switched off", async () => {
+    const meta = fakeMeta({ status: { "1": "PAUSED" }, spend: { "1": "1.00" } });
+    const two: OurCampaign = { ...ours("1"), rows: [
+      { campaignId: "1", adSetId: "11", metaAdId: "111", status: "published" },
+      { campaignId: "1", adSetId: "11", metaAdId: "112", status: "published" },
+    ] };
+    const { d, recorded } = deps({ meta, campaigns: [two], last: async () => new Map([["1", { kind: "capped", month: "2026-11" }]]), pausedAds: async () => new Set(["112"]) });
+    const r = await enforceWorkspaceLimit("ws", d, NOW);
+    expect(r.resumed).toEqual(["1"]);
+    expect(meta.posts.map((p) => p.path)).toEqual(["111", "11", "1"]); // not 112
+    expect(recorded[0]).toMatchObject({ kind: "uncapped", outcome: "done" });
+  });
+  it("a campaign whose every ad the owner paused is not restarted (and says so)", async () => {
+    const meta = fakeMeta({ status: { "1": "PAUSED" }, spend: { "1": "1.00" } });
+    const { d, recorded } = deps({ meta, last: async () => new Map([["1", { kind: "capped", month: "2026-11" }]]), pausedAds: async () => new Set(["111"]) });
+    const r = await enforceWorkspaceLimit("ws", d, NOW);
+    expect(r.resumed).toEqual([]);
+    expect(r.failed).toEqual(["1"]);
+    expect(meta.posts).toEqual([]);
+    expect(recorded[0]).toMatchObject({ kind: "uncapped", outcome: "failed" });
+  });
   it("leaves a campaign the owner paused alone, even in a new month", async () => {
     const meta = fakeMeta({ status: { "1": "PAUSED" }, spend: {} });
     const { d } = deps({ meta, last: async () => new Map([["1", { kind: "owner" as const }]]) });

@@ -6,6 +6,7 @@ import { loadMetaToken } from "@/lib/ads/meta/connection";
 import { GraphClient } from "@/lib/ads/meta/core/graph-publisher";
 import { DEFAULT_DAILY_BUDGET_MINOR } from "@/lib/ads/meta/core/publish";
 import type { ActionRecord, EnforceDeps, OurCampaign } from "./enforce";
+import { PROPOSAL_DECIDED_EVENT, PROPOSAL_EVENT, latestDecisions, parseProposalProps } from "./approvals";
 import { LIMIT_EVENT, parseLimitProps, type MonthlyLimit } from "./limit";
 import type { CronCampaign } from "./state";
 
@@ -88,11 +89,30 @@ export async function graphFor(workspaceId: string): Promise<GraphClient> {
   return new GraphClient({ accessToken: token.accessToken, version: graphVersion() });
 }
 
+/**
+ * Meta ad ids the owner said OK to pause ("Needs your OK") and has not turned back on. Turning a whole campaign back on (by hand, or by
+ * the limit cron when a new month starts) must leave these paused: the owner decided that, and only the owner undoes it.
+ */
+export async function approvedPausedAdIds(workspaceId: string): Promise<Set<string>> {
+  const [asks, answers] = await Promise.all([
+    prisma.adsEvent.findMany({ where: { name: PROPOSAL_EVENT, workspaceId }, select: { createdAt: true, props: true }, take: 2000 }),
+    prisma.adsEvent.findMany({ where: { name: PROPOSAL_DECIDED_EVENT, workspaceId }, select: { createdAt: true, props: true }, take: 4000 }),
+  ]);
+  const decided = latestDecisions(answers);
+  const out = new Set<string>();
+  for (const a of asks) {
+    const p = parseProposalProps(a.props);
+    if (p && decided.get(p.proposalId) === "approved") out.add(p.metaAdId);
+  }
+  return out;
+}
+
 export const defaultEnforceDeps: EnforceDeps = {
   killed: async () => (await prisma.adsFeatureFlag.count({ where: { key: LIMITS_KILL_FLAG, enabled: true } })) > 0,
   limit: loadLimit,
   campaigns: (workspaceId) => loadOurCampaigns(workspaceId),
   last: loadLastActions,
+  pausedAds: approvedPausedAdIds,
   graph: graphFor,
   record: async (workspaceId, a: ActionRecord) => {
     if (a.kind === "needs_reconnect") return recordAction(workspaceId, { kind: "needs_reconnect", summary: a.summary, dedupeKey: a.dedupeKey });

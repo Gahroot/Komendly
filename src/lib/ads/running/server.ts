@@ -12,7 +12,7 @@ import { isMetaAuthError, setStatus } from "@/lib/ads/meta/core/team-graph";
 import { fromMinorUnits } from "@/lib/ads/meta/publish-options";
 import { AdsHttpError } from "@/lib/ads/workspace";
 import type { CampaignState, RunningCampaign, RunningView } from "./contracts";
-import { defaultEnforceDeps, graphFor, loadLastActions, loadLimit, loadOurCampaigns, recordAction } from "./db";
+import { approvedPausedAdIds, defaultEnforceDeps, graphFor, loadLastActions, loadLimit, loadOurCampaigns, recordAction } from "./db";
 import { enforceWorkspaceLimit } from "./enforce";
 import { LIMIT_EVENT, daysLeftInMonth, defaultLimitMinor, limitStatus, moneyMinor, monthKey, suggestedMonthlyLimitMajor, validateLimitMajor } from "./limit";
 import { readAccountCurrency, readRunningSnapshot, type RunningSnapshot } from "./meta-read";
@@ -21,7 +21,7 @@ import { campaignState, headlineFor } from "./state";
 export interface RunningAccess { userId: string; workspace: AdsWorkspace; role: string }
 
 const monthLabel = (now: Date) => now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
-const needsReconnect = (e: unknown) => (e instanceof AdsHttpError && (e.code === "meta_expired" || e.code === "meta_not_connected")) || isMetaAuthError(e);
+export const needsReconnect = (e: unknown) => (e instanceof AdsHttpError && (e.code === "meta_expired" || e.code === "meta_not_connected")) || isMetaAuthError(e);
 
 export async function loadRunningView(ws: AdsWorkspace, now: Date = new Date()): Promise<RunningView & { headline?: string }> {
   const access = await metaAccess(ws);
@@ -95,32 +95,47 @@ export async function pauseCampaigns(a: RunningAccess, which: string[] | "all"):
   return out;
 }
 
-/** Turn a paused campaign back on: needs a monthly limit, room under it, and the meta_activate flag (this spends money again). */
-export async function resumeCampaign(a: RunningAccess, campaignId: string, now: Date = new Date()): Promise<void> {
+/**
+ * Everything that must be true before Komendly may spend money again for this owner: owner role, the meta_activate flag, a monthly
+ * limit with room left, and a readable Meta account. Returns what the caller needs to turn things on. Throws plain-words errors.
+ */
+export async function prepareToSpend(a: RunningAccess, now: Date = new Date()) {
   if (a.role !== "owner") throw new AdsHttpError(403, "owner_only", "Only the account owner can turn ads back on.");
   await requireMetaAccess(a.workspace);
   if (!(await metaActivateEnabled(a.workspace))) throw new AdsHttpError(404, "not_found", "Not found.");
   const ours = await loadOurCampaigns(a.workspace.id);
-  const camp = ours.find((c) => c.campaignId === campaignId);
+  const limit = await loadLimit(a.workspace.id);
+  return { ours, limit, check: async () => {
+    if (!limit) throw new AdsHttpError(409, "no_limit", "Set your monthly limit first, then turn your ads back on.");
+    let snap: RunningSnapshot;
+    let graph;
+    try {
+      graph = await graphFor(a.workspace.id);
+      snap = await readRunningSnapshot(graph, ours);
+    } catch (e) {
+      if (needsReconnect(e)) throw new AdsHttpError(409, "meta_expired", "Your Facebook connection needs to be renewed. Reconnect, then try again.");
+      throw new AdsHttpError(502, "meta_unreachable", "We couldn't check your spend with Facebook. Try again in a minute.");
+    }
+    if (snap.currency !== limit.currency) throw new AdsHttpError(409, "currency_mismatch", "Your ad account's currency changed. Set your monthly limit again.");
+    if (snap.spentMinor >= limit.monthlyLimitMinor) {
+      throw new AdsHttpError(409, "limit_reached", `You've reached your ${moneyMinor(limit.monthlyLimitMinor, limit.currency)} limit for ${monthLabel(now)}. Raise the limit to turn your ads back on.`);
+    }
+    return { graph, snap };
+  } };
+}
+
+/** Turn a paused campaign back on: needs a monthly limit, room under it, and the meta_activate flag (this spends money again). */
+export async function resumeCampaign(a: RunningAccess, campaignId: string, now: Date = new Date()): Promise<void> {
+  const prep = await prepareToSpend(a, now);
+  const camp = prep.ours.find((c) => c.campaignId === campaignId);
   const targets = camp ? activationTargets(camp.rows, campaignId) : null;
   if (!camp || !targets) throw new AdsHttpError(404, "not_found", "We didn't create that campaign.");
-  const limit = await loadLimit(a.workspace.id);
-  if (!limit) throw new AdsHttpError(409, "no_limit", "Set your monthly limit first, then turn your ads back on.");
-  let snap: RunningSnapshot;
-  let graph;
+  const keepPaused = await approvedPausedAdIds(a.workspace.id);
+  const adIds = targets.adIds.filter((id) => !keepPaused.has(id));
+  if (!adIds.length) throw new AdsHttpError(409, "all_paused_by_you", "Every ad in this campaign is one you paused yourself. Turn one back on from Needs your OK first.");
+  const { graph, snap } = await prep.check();
   try {
-    graph = await graphFor(a.workspace.id);
-    snap = await readRunningSnapshot(graph, ours);
-  } catch (e) {
-    if (needsReconnect(e)) throw new AdsHttpError(409, "meta_expired", "Your Facebook connection needs to be renewed. Reconnect, then try again.");
-    throw new AdsHttpError(502, "meta_unreachable", "We couldn't check your spend with Facebook. Try again in a minute.");
-  }
-  if (snap.currency !== limit.currency) throw new AdsHttpError(409, "currency_mismatch", "Your ad account's currency changed. Set your monthly limit again.");
-  if (snap.spentMinor >= limit.monthlyLimitMinor) {
-    throw new AdsHttpError(409, "limit_reached", `You've reached your ${moneyMinor(limit.monthlyLimitMinor, limit.currency)} limit for ${monthLabel(now)}. Raise the limit to turn your ads back on.`);
-  }
-  try {
-    await activateViaGraph(graph, [...targets.adIds, ...targets.adSetIds, targets.campaignId]);
+    await activateViaGraph(graph, [...adIds, ...targets.adSetIds, targets.campaignId]);
   } catch (e) {
     if (needsReconnect(e)) throw new AdsHttpError(409, "meta_expired", "Your Facebook connection needs to be renewed. Reconnect, then try again.");
     throw new AdsHttpError(502, "meta_unreachable", "Facebook didn't turn the ads on. Try again in a minute.");
