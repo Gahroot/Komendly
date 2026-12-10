@@ -448,16 +448,20 @@ const confirmSchema = z.object({
   confirm: z.boolean().default(false),
 });
 
-/** Save the brief; `confirm: true` = the owner confirmed it (needs one offer, success definition and service area). */
+/** Save the brief; `confirm: true` = the owner confirmed it (needs one offer and a success definition; area, hours, capacity optional). */
 export async function saveBrief(a: TeamAccess, body: unknown) {
   requireDecider(a);
   const parsed = confirmSchema.safeParse(body ?? {});
-  if (!parsed.success) throw new AdsHttpError(400, "invalid", parsed.error.issues[0]?.message ?? "Check the brief.");
+  if (!parsed.success) {
+    const field = String(parsed.error.issues[0]?.path?.slice(-1)[0] ?? "");
+    const label: Record<string, string> = { bookingUrl: "booking link (it needs to be a full web address)", serviceZips: "ZIP codes (5 digits each)", notifyEmail: "email address" };
+    throw new AdsHttpError(400, "invalid", `Ozzy couldn't save your ${label[field] ?? "details"}. Please check ${label[field] ? "it" : "them"} and try again.`);
+  }
   const { brief, confirm } = parsed.data;
   const n = parsed.data.notifyEmail?.trim().toLowerCase();
   const notifyEmail = n && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(n) ? n : null;
   if (confirm) {
-    const gaps = briefGaps(brief).filter((g) => g !== "hours" && g !== "weekly capacity");
+    const gaps = briefGaps(brief);
     if (gaps.length) throw new AdsHttpError(400, "incomplete", `Please confirm ${gaps.join(", ")} first.`);
   }
   await ensureService(a.workspace.id);

@@ -170,9 +170,9 @@ export function DnaBoard({ view, draft, set }: { view: GrowthView; draft: BriefD
         </div>
       )}
 
-      <FactTile id="dna-area" label="Where you work" value={draft.area} display={draft.area || (zipList.length ? `${zipList.length} ZIP code${zipList.length === 1 ? "" : "s"}` : "")}
+      <FactTile id="dna-area" label="Where you serve (optional)" value={draft.area} display={draft.area || (zipList.length ? `${zipList.length} ZIP code${zipList.length === 1 ? "" : "s"}` : "")}
         onChange={(v) => set({ area: v })} item={p?.serviceArea} placeholder="Austin and Round Rock" className="studio-rise sm:col-span-2 lg:col-span-3" style={rise(6)}
-        hint="Inquiries from other ZIPs come to you first."
+        hint="Only for local businesses. Leave it empty if you sell online or work anywhere."
         editor={<div className="space-y-1"><Label htmlFor="dna-zips" className={KICKER}>Service ZIP codes</Label><Input id="dna-zips" inputMode="numeric" value={draft.zips} onChange={(e) => set({ zips: e.target.value })} placeholder="78701, 78702" /></div>}>
         {zipList.length > 0 && (
           <ul className="flex flex-wrap gap-1.5" aria-label="Service ZIP codes">

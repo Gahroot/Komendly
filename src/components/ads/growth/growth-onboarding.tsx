@@ -76,7 +76,7 @@ export function GrowthOnboarding({ view, patch, busy, refresh, onDesk, start }: 
 
   const zipList = zipsOf(draft.zips);
   const sourced = [...(p?.facts ?? []), ...(p?.proof ?? [])];
-  const missing = [!draft.offer.trim() && "one offer", !draft.success && "what counts as a win", !draft.area.trim() && !zipList.length && "where you work"].filter(Boolean) as string[];
+  const missing = [!draft.offer.trim() && "one offer", !draft.success && "what counts as a win"].filter(Boolean) as string[];
   const confirm = async () => {
     const chosen = sourced.filter((f) => draft.keep[f.text] !== false);
     const facts = [...new Set([...b.facts, ...chosen.map((f) => f.text)])].slice(0, 30);

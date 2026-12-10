@@ -35,13 +35,15 @@ describe("proposeBrief (website read -> sourced proposal)", () => {
   it("an empty read lists what's missing instead of inventing it", () => {
     const p = proposeBrief({ url: "https://x.test", name: null, audience: null, mainOffer: null, landingPage: null, facts: "garbage", proof: null });
     expect(p).toMatchObject({ businessName: null, offers: [], buyer: null, serviceArea: null, hours: null, zips: [] });
-    expect(p.missing).toEqual(expect.arrayContaining(["what you sell (your main offer or service)", "who your best customers are", "where you work (service area or ZIP codes)", "your hours"]));
+    expect(p.missing).toEqual(expect.arrayContaining(["what you sell (your main offer or service)", "who your best customers are"]));
   });
 });
 
 describe("briefGaps", () => {
   it("lists what the owner still has to confirm", () => {
-    expect(briefGaps(briefSchema.parse({}))).toEqual(["one offer or service", "what counts as success", "service area", "hours", "weekly capacity"]);
+    expect(briefGaps(briefSchema.parse({}))).toEqual(["one offer or service", "what counts as success"]);
+    // Online / national / global businesses have no service area, hours or capacity: never required.
+    expect(briefGaps(briefSchema.parse({ offer: "AI consulting", successDefinition: "booked_consult", reach: "online" }))).toEqual([]);
     expect(briefGaps(briefSchema.parse({ offer: "x", successDefinition: "paid_job", serviceArea: "Austin", hours: "9-5", capacityPerWeek: 0 }))).toEqual([]);
   });
 });
@@ -96,5 +98,15 @@ describe("opt-out tokens", () => {
   });
   it("footer names the business and the link", () => {
     expect(withOptOut("Hi", "Acme", "https://x/opt")).toBe("Hi\n\n--\nYou're getting this one reply because you contacted Acme. To get no more emails from us: https://x/opt");
+  });
+});
+
+describe("brief tolerates long website copy (prod bug 10 Dec: 190-char main offer copied into services)", () => {
+  it("clips instead of rejecting", () => {
+    const long = "Tech consulting, private AI systems, business automation, websites, business development, and fund administration that remove operational bottlenecks and help businesses grow and scale.";
+    const b = briefSchema.parse({ offer: long, services: [long], businessName: "x".repeat(200) });
+    expect(b.services[0]).toBe(long);
+    expect(b.businessName!.length).toBeLessThanOrEqual(120);
+    expect(briefSchema.parse({ services: ["y".repeat(500)] }).services[0].length).toBeLessThanOrEqual(300);
   });
 });

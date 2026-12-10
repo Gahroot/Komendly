@@ -72,11 +72,14 @@ export const SUCCESS_LABELS: Record<(typeof SUCCESS_DEFINITIONS)[number], string
 };
 
 // ---------- business brief (owner-confirmed; grounds every draft) ----------
+// Text the owner confirms is clipped to its limit instead of rejected: long website copy must never block saving.
+const clipped = (n: number) => z.preprocess((v) => (typeof v === "string" ? (v.trim().length > n ? `${v.trim().slice(0, n - 1).trimEnd()}…` : v.trim()) : v), z.string().max(n));
+export const BUSINESS_REACH = ["local", "regional", "national", "online"] as const;
 export const briefSchema = z.object({
-  businessName: z.string().trim().max(120).optional(),
-  services: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
+  businessName: clipped(120).optional(),
+  services: z.array(clipped(300).pipe(z.string().min(1))).max(30).default([]),
   serviceZips: z.array(z.string().regex(/^\d{5}$/)).max(200).default([]),
-  hours: z.string().trim().max(300).optional(),
+  hours: clipped(300).optional(),
   responsePromise: z.string().trim().max(300).optional(), // e.g. "We call back within one business day"
   bookingUrl: z.string().url().max(500).optional(),
   handoffTopics: z.array(z.string().trim().min(1).max(80)).max(30).default([]), // e.g. "emergency", "pricing exception"
@@ -84,10 +87,12 @@ export const briefSchema = z.object({
   signature: z.string().trim().max(200).optional(),
   phone: z.string().trim().max(40).optional(), // the business phone replies may offer ("or call us at ...")
   // Onboarding confirmations (URL -> brief). Facts in `facts` are owner-confirmed; `sources` keeps where each came from.
-  offer: z.string().trim().max(200).optional(), // the ONE offer/service Ozzy leads with
-  buyer: z.string().trim().max(300).optional(),
+  offer: clipped(300).optional(), // the ONE offer/service Ozzy leads with
+  buyer: clipped(400).optional(),
+  // Where customers come from. Only "local" uses a service area / ZIP rules; online, national and global businesses skip it.
+  reach: z.enum(BUSINESS_REACH).optional(),
   successDefinition: z.enum(SUCCESS_DEFINITIONS).optional(),
-  serviceArea: z.string().trim().max(300).optional(), // plain words ("Austin metro"); ZIPs above are what the rules check
+  serviceArea: clipped(300).optional(), // plain words ("Austin metro"); ZIPs above are what the rules check
   capacityPerWeek: z.number().int().min(0).max(10_000).optional(), // new jobs/consults the owner can take a week
   sources: z.array(z.object({ text: z.string().max(300), url: z.string().max(500) })).max(60).default([]),
 });

@@ -48,8 +48,6 @@ export function proposeBrief(p: ProfileLike): BriefProposal {
   const missing: string[] = [];
   if (!offers.length) missing.push("what you sell (your main offer or service)");
   if (!str(p.audience)) missing.push("who your best customers are");
-  if (!areaHit && !zips.length) missing.push("where you work (service area or ZIP codes)");
-  if (!hoursHit) missing.push("your hours");
   missing.push("how many new jobs you can take a week", "what counts as a win for you");
   return {
     businessName: str(p.name) ? item("businessName", clip(str(p.name), 120), p.url, false) : null,
@@ -70,9 +68,6 @@ export function briefGaps(b: Brief): string[] {
   const out: string[] = [];
   if (!b.offer && !b.services.length) out.push("one offer or service");
   if (!b.successDefinition) out.push("what counts as success");
-  if (!b.serviceZips.length && !b.serviceArea) out.push("service area");
-  if (!b.hours) out.push("hours");
-  if (b.capacityPerWeek === undefined) out.push("weekly capacity");
   return out;
 }
 

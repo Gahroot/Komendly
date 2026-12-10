@@ -299,7 +299,10 @@ describe("onboarding", () => {
     expect(refreshCalls).toHaveLength(1);
   });
 
-  it("confirming the brief needs an offer, a success definition and a service area; stamps the milestone once", async () => {
+  it("confirming the brief needs an offer and a success definition (no service area for online/global); stamps the milestone once", async () => {
+    // Prod bug 10 Dec: a long website offer + no service area must confirm fine for a global professional service.
+    const longOffer = "Tech consulting, private AI systems, business automation, websites, business development, and fund administration that remove operational bottlenecks and help businesses grow and scale.";
+    await expect(S.saveBrief(access(), { brief: { offer: longOffer, services: [longOffer], successDefinition: "booked_consult", reach: "online" }, confirm: false })).resolves.toBeTruthy();
     await expect(S.saveBrief(access(), { brief: { offer: "Drain cleaning" }, confirm: true })).rejects.toMatchObject({ status: 400 });
     await S.saveBrief(access(), { brief: { offer: "Drain cleaning", successDefinition: "booked_estimate", serviceZips: ["78701"], sources: [{ text: "x", url: "https://a.test" }] }, confirm: true });
     const first = (tables.growthService[0] as Row).briefConfirmedAt as Date;
