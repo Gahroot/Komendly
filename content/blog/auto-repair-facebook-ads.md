@@ -16,8 +16,9 @@ image:
   alt: "Illustration of auto repair Facebook ads linking a brake service photo to an open booking slot."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "auto repair facebook ads"
 secondary_keywords:
   - "facebook ads for auto repair shops"
