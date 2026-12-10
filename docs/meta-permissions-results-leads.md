@@ -7,9 +7,9 @@ Both are off until their AdsFeatureFlag is enabled. Komendly only reads data for
 Env needed: `META_APP_SECRET` (signature check), `META_WEBHOOK_VERIFY_TOKEN` (GET handshake), `ADS_TOKEN_KEY`, `LIFECYCLE_EMAIL_SECRET`.
 Webhook URL for the app's Page subscription (field `leadgen`): `https://www.komendly.com/api/meta-webhooks/leadgen`.
 
-## ads_read
+## Reporting with existing `ads_management` (do not request `ads_read`)
 
-**Use case text:** Komendly creates ads in the business owner's own ad account. Each week we read the last 7 days of ad-level insights for those ads only: spend, impressions, link clicks, CTR, leads and cost per lead, plus each ad's status. We show these numbers in plain English on the owner's Komendly dashboard and in their weekly email, along with which ads stayed on and which were swapped out. We do not change anything with this permission, and we do not share the data.
+Komendly's existing `ads_management` grant covers the Insights reads used for reporting. The weekly report reads the last 7 days for Komendly-published ads: spend, impressions, clicks, actions and action values. These are Meta-reported results, not independently reconciled sales. Verify any future account-wide report against Ads Manager before representing it to reviewers.
 
 **Screencast:**
 1. Log in to Komendly as a test Ad Department customer and open the dashboard.
@@ -40,8 +40,8 @@ Webhook URL for the app's Page subscription (field `leadgen`): `https://www.kome
 
 ## Requesting the scopes before approval
 
-`GRAPH_SCOPES` (`src/lib/ads/meta/core/oauth.ts`) is exactly the first, pending submission. The three permissions above
-are added per environment with `META_EXTRA_SCOPES=ads_read,leads_retrieval,pages_manage_metadata` (comma list, read on
+`GRAPH_SCOPES` (`src/lib/ads/meta/core/oauth.ts`) retains the original ads and Page scopes. Test the two lead permissions
+in an authorized review environment with `META_EXTRA_SCOPES=leads_retrieval,pages_manage_metadata` (comma list, read on
 each connect, appended to the `scope` of the OAuth dialog). This only applies when `META_LOGIN_CONFIG_ID` is unset: with a
 Facebook Login for Business configuration the permissions come from that configuration, so add them there instead.
 Until App Review #2 is approved only app-role users (admins, developers, testers) can grant them. Owners who connected
@@ -56,5 +56,5 @@ workspace, the `team_first_lead` AdsEvent. Retention: `purgeOldLeads(now, db)` i
 (engine: `engine/src/jobs/lead-retention.ts`).
 
 ## Notes for the coordinator
-- The Page subscription call is `subscribePageToLeadgen` (`src/lib/ads/leads/alert.ts`); it needs `pages_manage_metadata` and must be called at team launch (prd.md R6). Not wired yet (as of 2026-11-22): that belongs to the launch code.
+- Do not run Team launch in review: it can activate the campaign. `/ads/growth/meta-review` connects a pinned Page without advertising scopes, calls `subscribePageToLeadgen` with the Page token, and reads the exact app subscription back. See §9 of `meta-app-review.md` for the isolated review setup.
 - Lead-form questions for the publish code: `leadFormQuestions(niche)` in `src/lib/ads/leads/questions.ts`.

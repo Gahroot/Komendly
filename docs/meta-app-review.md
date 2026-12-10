@@ -142,59 +142,60 @@ separate use case, once the product does it. Reviewers approve what the video sh
 
 ## 9. Second submission (team service): NOT SUBMITTED
 
-> **Status: NOT SUBMITTED** (draft, 2026-11-22). Submit only after §8 is approved. Until then these permissions work only
-> for app-role users, via `META_EXTRA_SCOPES` (see below).
+**Request exactly two permissions:** `leads_retrieval` and `pages_manage_metadata`. Preserve all existing approvals.
+Do not request `ads_read`: reporting already uses `ads_management`, tested live. The Marketing API Access Tier upgrade
+is a separate review request, not a third permission.
 
-**Permissions to request (exactly these three):** `ads_read`, `leads_retrieval`, `pages_manage_metadata`.
-The §8 permissions stay as they are. Don't add anything else (unused permissions get rejected).
+### Use-case text
 
-**OAuth setup before recording:** set `META_EXTRA_SCOPES=ads_read,leads_retrieval,pages_manage_metadata` on the
-environment used for the screencast (appended to the dialog `scope`; read on each connect). If `META_LOGIN_CONFIG_ID` is
-set, the env var is ignored: add the three permissions to that Facebook Login for Business configuration instead. Check
-live that the consent screen lists all 8 permissions. Disconnect the reviewer's Meta first so the grant starts fresh.
+Komendly runs Facebook and Instagram lead ads for service businesses. `leads_retrieval` reads each form lead so the
+owner gets it by email within a minute and on their dashboard. `pages_manage_metadata` subscribes the owner's chosen
+Page to `leadgen` so those leads reach us.
 
-### Use-case text (paste into the review form)
+### Reviewer-only setup (no ad account or Team plan)
 
-**ads_read:** Komendly runs Facebook and Instagram lead ads for local service businesses as a managed service ("Ozzy's
-AI marketing team"). The business owner connects their own ad account and authorizes a monthly ad budget limit; within
-that limit Komendly creates, runs and pauses the ads. Every day we read ad-level insights (spend, impressions, clicks,
-leads, cost per lead, ad status) for the ads Komendly created, and only those. We use them to keep the month's spend
-under the owner's limit, pause ads that spend without bringing leads, and show the owner honest numbers on their
-dashboard and in a weekly email. We never share this data.
+Open `/ads/growth/meta-review` using the configured owner's usual sign-in. Click **Create review workspace** to
+create a separate workspace under that sign-in without editing the primary workspace. For submission, give Meta a
+reviewer login with its own isolated setup, not anyone's personal credentials. Do not repurpose an ads workspace. The setup uses the existing Meta app and callback,
+requests Page-only OAuth scopes (`pages_show_list`, `pages_read_engagement`, `leads_retrieval`, `pages_manage_metadata`),
+and does not use an ad account. The two existing Page grants are not new permission requests. This flow does not
+need global `META_EXTRA_SCOPES` and does not change the standard OAuth dialog for other workspaces.
 
-**leads_retrieval:** When someone submits the instant form on an ad Komendly runs for a business, Meta sends a `leadgen`
-webhook. We read that lead (name, email, phone if asked, ZIP and the answers to the business's questions) with the Page
-token, store it once so the owner can see it on their dashboard and it is never sent twice, and email it within a
-minute to the lead email the owner chose. Email to the owner only: Komendly never contacts the lead. Leads are deleted
-180 days after receipt, or when the owner deletes them or their workspace.
+Pin `META_LEAD_REVIEW_OWNER_ID` to the test operator, and choose an unused `META_LEAD_REVIEW_WORKSPACE_ID` (not a
+customer or team workspace ID). Set `META_LEAD_REVIEW_PAGE_ID=1382429758290116` (Komendly) and
+`META_LEAD_REVIEW_FORM_ID=1724342115917777` (Komendly App Review - Test Only). The form is Restricted and not
+attached to an ad. Other forms on the Page retain normal routing. Never use a public form or a real lead. Don't comp a Team plan, connect a funded ad account,
+publish or turn ads on. The reviewer setup also shows recent webhook deliveries and their lead IDs.
 
-**pages_manage_metadata:** When the managed service launches the owner's first campaign, Komendly subscribes our app to
-the `leadgen` field of the Page the owner chose (POST /{page-id}/subscribed_apps). Without it no lead events reach us and
-the owner's leads would not be delivered. We subscribe only the Page the owner selected, and only to `leadgen`.
+### Webhook and access checklist (stop if any check fails)
 
-### Screencast (one video covering all three)
-1. Log in as the reviewer test account (Ad Department plan). Open `/ads/team`.
-2. Connect Meta: show the consent screen listing ads_read, leads_retrieval and pages_manage_metadata; pick the ad account
-   and Page.
-3. Set ZIP codes, a monthly limit (e.g. $300) and the lead email; tick the authorization box (show the exact text).
-4. Show the team page after launch: the campaign, the activity feed ("Launch & Budget Desk" lines), spend vs limit.
-5. Graph API Explorer: GET /{page-id}/subscribed_apps shows Komendly with `subscribed_fields: leadgen`
-   (pages_manage_metadata).
-6. Lead Ads Testing Tool (developers.facebook.com/tools/lead-ads-testing): submit a test lead on the Page/form. Show the
-   lead email inbox receiving "New lead from your Meta ad: <name>" within a minute, and the "New lead: <name> from <ZIP>"
-   line on the dashboard (leads_retrieval).
-7. Resubmit or let Meta retry: no second email, no second dashboard row.
-8. Show Ads Manager's numbers for the Komendly ads next to the dashboard's spend/impressions/clicks/leads (ads_read).
-9. Pause from the team page and show the campaign paused in Ads Manager.
+- [x] Meta App Dashboard → Webhooks → Page callback is `https://www.komendly.com/api/meta-webhooks/leadgen`.
+- [x] The Page object subscribes to `leadgen`. Meta dashboard Test produced POST 200 in Vercel production logs (2026-12-10).
+- [x] `META_WEBHOOK_VERIFY_TOKEN`, `META_APP_SECRET` and `LIFECYCLE_EMAIL_SECRET` are present in Vercel Production
+      (presence confirmed by CLI on 2026-12-10; no secret values retrieved).
+- [ ] Confirm `sys_lead_alerts` is enabled. Otherwise a signed delivery can return 200 without storing a lead.
+- [ ] Sign in to the isolated reviewer workspace and confirm the Meta consent prompt shows both lead permissions.
+- [ ] Click **Subscribe test Page** and verify the actual app's `leadgen` subscription. Confirm the workspace owner can
+      receive the alert email and view the synthetic lead in **Recent test leads**. If mirrored to Ozzy's desk, the inquiry
+      is marked as a test and Ozzy does not send a live reply to the lead.
 
-### Webhook setup checklist (do before recording)
-- [ ] App dashboard → Webhooks → object **Page** → callback URL `https://www.komendly.com/api/meta-webhooks/leadgen`,
-      verify token = `META_WEBHOOK_VERIFY_TOKEN` (set in Vercel production env first; the GET handshake returns 403
-      without it).
-- [ ] Subscribe the Page object to field **`leadgen`**.
-- [ ] `META_APP_SECRET` set in Vercel (POSTs without a valid `X-Hub-Signature-256` get 401).
-- [ ] `LIFECYCLE_EMAIL_SECRET` set (alerts are skipped without an unsubscribe link) and AdsFeatureFlag
-      `sys_lead_alerts` enabled (off = webhook accepted, nothing stored or sent).
-- [ ] The Page is subscribed to the app (`subscribePageToLeadgen`, needs pages_manage_metadata); verify with
-      GET /{page-id}/subscribed_apps.
-- [ ] Meta's Webhooks "Test" button for `leadgen` returns 200.
+### Screencast (one video covering both permissions)
+
+1. Sign in as the reviewer at `/ads/growth/meta-review` and click **Connect Meta for leads**. Show both permissions on the actual consent screen.
+2. Click **Subscribe test Page** and show the confirmation from the Page's `subscribed_apps` read-back. If showing
+   Graph API Explorer, keep credentials and tokens out of frame.
+3. Send a sample using [Meta's Lead Ads Testing Tool](https://developers.facebook.com/tools/lead-ads-testing/).
+   Show the test email in the reviewer inbox and the matching lead ID under **Recent test leads**.
+4. Show a Meta retry of the **same lead ID**, not a new sample lead, with no second email or inquiry.
+
+No launch shot is needed to prove these two permissions. `/ads/running` can show campaign controls using an already
+paused campaign in a separate authorized workspace if needed. Do not include a campaign activation or paid delivery.
+
+### 2026-12-10 checkpoint
+
+The isolated setup is implemented locally, not deployed. Meta's app-level callback test passed and the restricted
+Komendly form is ready. The review OAuth grant, per-Page subscription, the lead alerts flag and actual delivery/replay
+remain unverified.
+Neither lead permission has been submitted. Separately, Meta shows the app Live and the Marketing API Access Tier call
+requirement complete. The upgrade is in an unsubmitted App Review draft with Allowed usage, Data handling and Reviewer
+instructions outstanding.

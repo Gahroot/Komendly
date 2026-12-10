@@ -2,6 +2,7 @@ import type { AdsWorkspace } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canPublishToMeta, type PaidCheckWorkspace } from "@/lib/ads/billing-gates";
 import { AdsHttpError } from "@/lib/ads/workspace";
+import { isMetaLeadReviewWorkspace } from "./review-policy";
 
 export type MetaAccess = "ok" | "upgrade" | "disabled";
 
@@ -17,6 +18,7 @@ export function metaPublishFlagKeys(workspaceId: string): string[] {
 }
 
 export async function metaAccess(ws: AdsWorkspace): Promise<MetaAccess> {
+  if (isMetaLeadReviewWorkspace(ws.id)) return "disabled";
   const flags = await prisma.adsFeatureFlag.findMany({ where: { key: { in: metaPublishFlagKeys(ws.id) }, enabled: true } });
   return metaAccessFor(ws, flags.length > 0);
 }
@@ -27,6 +29,7 @@ export function metaActivateFlagKeys(workspaceId: string): string[] {
 }
 
 export async function metaActivateEnabled(ws: Pick<AdsWorkspace, "id">): Promise<boolean> {
+  if (isMetaLeadReviewWorkspace(ws.id)) return false;
   return (await prisma.adsFeatureFlag.count({ where: { key: { in: metaActivateFlagKeys(ws.id) }, enabled: true } })) > 0;
 }
 

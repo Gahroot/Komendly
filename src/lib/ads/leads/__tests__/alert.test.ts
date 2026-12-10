@@ -21,7 +21,7 @@ const lead: MetaLead = {
 };
 const change: LeadgenChange = { leadgenId: "L1", pageId: "p1", formId: "F1", adId: "A1", createdTime: null };
 
-type Row = NewLeadRow & { id: string; notifiedAt: Date | null };
+type Row = NewLeadRow & { id: string; notifiedAt: Date | null; deletedAt: Date | null };
 
 function harness(over: Partial<LeadAlertDeps> = {}, owner: Partial<LeadOwner> = {}) {
   const rows = new Map<string, Row>();
@@ -31,18 +31,18 @@ function harness(over: Partial<LeadAlertDeps> = {}, owner: Partial<LeadOwner> = 
   let n = 0;
   const deps: LeadAlertDeps = {
     appUrl: "https://www.komendly.com",
-    ownerForPage: async (p) => (p === "p1" ? { workspaceId: "w1", userId: "u1", email: "owner@roofco.com", businessName: "Roof Co", userToken: "t", mandate: false, ...owner } : null),
+    ownerForChange: async ({ pageId }) => (pageId === "p1" ? { workspaceId: "w1", userId: "u1", email: "owner@roofco.com", businessName: "Roof Co", userToken: "t", mandate: false, ...owner } : null),
     findLead: async (id) => rows.get(id) ?? null,
     storeLead: async (r) => {
       await Promise.resolve();
       if (rows.has(r.leadgenId)) return null; // unique leadgenId
-      const row = { ...r, id: `m${++n}`, notifiedAt: null };
+      const row = { ...r, id: `m${++n}`, notifiedAt: null, deletedAt: null };
       rows.set(r.leadgenId, row);
       return row;
     },
-    claimNotify: async (id) => {
+    claimNotify: async (id, workspaceId) => {
       const row = [...rows.values()].find((r) => r.id === id);
-      if (!row || row.notifiedAt) return false;
+      if (!row || row.workspaceId !== workspaceId || row.notifiedAt || row.deletedAt) return false;
       row.notifiedAt = new Date();
       return true;
     },
@@ -95,6 +95,21 @@ describe("lead alert", () => {
     expect(h.sent).toHaveLength(1);
     expect(await processLeadgen(change, h.deps)).toEqual({ outcome: "duplicate" });
     expect(h.sent).toHaveLength(1);
+  });
+
+  it("does not refetch a lead on retry if it was deleted or the Page now belongs to another workspace", async () => {
+    const h = harness({ optedOut: async () => true });
+    await processLeadgen(change, h.deps);
+    const row = h.rows.get("L1")!;
+    expect(row.notifiedAt).toBeNull();
+    h.deps.getLead = async () => { throw new Error("must not fetch"); };
+    const original = h.deps.ownerForChange;
+    h.deps.ownerForChange = async (c) => ({ ...(await original(c))!, workspaceId: "w2" });
+    expect(await processLeadgen(change, h.deps)).toEqual({ outcome: "not_ours" });
+    h.deps.ownerForChange = original;
+    row.deletedAt = new Date();
+    expect(await processLeadgen(change, h.deps)).toEqual({ outcome: "duplicate" });
+    expect(h.sent).toHaveLength(0);
   });
 
   it("stores the lead once with its contact fields, before emailing", async () => {

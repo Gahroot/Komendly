@@ -48,10 +48,24 @@ export async function fetchLead(f: FetchLike, o: { pageToken: string; leadgenId:
 }
 
 /** Subscribe the app to the page's leadgen webhook (pages_manage_metadata). Idempotent on Meta's side. */
-export async function subscribePageToLeadgen(f: FetchLike, o: { pageToken: string; pageId: string; graphVersion: string }): Promise<void> {
-  const body = new URLSearchParams({ subscribed_fields: "leadgen", access_token: o.pageToken });
+export async function subscribePageToLeadgen(f: FetchLike, o: { pageToken: string; pageId: string; graphVersion: string }, existingFields: string[] = []): Promise<void> {
+  const body = new URLSearchParams({ subscribed_fields: [...new Set([...existingFields, "leadgen"])].join(","), access_token: o.pageToken });
   const j = (await graphJson(f, `https://graph.facebook.com/${o.graphVersion}/${encodeURIComponent(o.pageId)}/subscribed_apps`, { method: "POST", body })) as { success?: boolean };
   if (j.success !== true) throw new Error("meta_subscribe_failed");
+}
+
+/** Read back the current app's fields, never another app's. A partial result fails closed before a write. */
+export async function fetchPageLeadgenSubscription(f: FetchLike, o: { appId: string; pageToken: string; pageId: string; graphVersion: string }) {
+  const q = new URLSearchParams({ fields: "id,subscribed_fields", limit: "100" });
+  const j = await graphJson(f, `https://graph.facebook.com/${o.graphVersion}/${encodeURIComponent(o.pageId)}/subscribed_apps?${q}`, {
+    headers: { Authorization: `Bearer ${o.pageToken}` },
+  }) as { data?: Array<{ id?: unknown; subscribed_fields?: unknown }>; paging?: { next?: string } };
+  if (!Array.isArray(j.data)) throw new Error("meta_subscription_unreadable");
+  const app = j.data.find((item) => item?.id === o.appId);
+  if (app && !Array.isArray(app.subscribed_fields)) throw new Error("meta_subscription_fields_unreadable");
+  if (!app && j.paging?.next) throw new Error("meta_subscription_partial");
+  const fields = ((app?.subscribed_fields ?? []) as unknown[]).filter((item): item is string => typeof item === "string");
+  return { present: fields.includes("leadgen"), fields };
 }
 
 const MASK = "[answer]";
@@ -120,16 +134,16 @@ export interface LeadOwner {
   /** True when the page belongs to a MarketingMandate (team service): the lead is also recorded as team activity. */
   mandate: boolean;
 }
-export interface StoredLead { id: string; notifiedAt: Date | null }
+export interface StoredLead { id: string; workspaceId: string | null; notifiedAt: Date | null; deletedAt: Date | null }
 export interface NewLeadRow extends LeadContact { workspaceId: string; leadgenId: string; metaAdId: string | null; formId: string | null; pageId: string; receivedAt: Date }
 export interface LeadAlertDeps {
-  /** The mandate (else Meta connection) whose page this is (null = not ours). */
-  ownerForPage(pageId: string): Promise<LeadOwner | null>;
+  /** Resolve both Page and form against current connections; null if not authorized or ambiguous. */
+  ownerForChange(change: LeadgenChange): Promise<LeadOwner | null>;
   findLead(leadgenId: string): Promise<StoredLead | null>;
   /** Plain create (never an upsert). Returns null when the leadgenId already exists (unique violation). */
   storeLead(row: NewLeadRow): Promise<StoredLead | null>;
   /** Atomically set notifiedAt where it is still null; false = someone else is sending / sent it. */
-  claimNotify(id: string): Promise<boolean>;
+  claimNotify(id: string, workspaceId: string): Promise<boolean>;
   /** Reset notifiedAt to null after a failed send so a retry can deliver it. */
   releaseNotify(id: string): Promise<void>;
   /** Team activity: MarketingAction (dedupeKey lead:<id>) + AdsEvent team_first_lead once per workspace. Idempotent. */
@@ -149,10 +163,11 @@ export type LeadAlertOutcome = "sent" | "duplicate" | "not_ours" | "opted_out" |
  * email failed keeps notifiedAt null and is sent by the retry. Opted-out / blocked leads stay stored (dashboard) unsent.
  */
 export async function processLeadgen(change: LeadgenChange, d: LeadAlertDeps): Promise<{ outcome: LeadAlertOutcome; reasons?: string[] }> {
-  const owner = await d.ownerForPage(change.pageId);
+  const owner = await d.ownerForChange(change);
   if (!owner) return { outcome: "not_ours" };
   const existing = await d.findLead(change.leadgenId);
-  if (existing?.notifiedAt) return { outcome: "duplicate" };
+  if (existing?.deletedAt || existing?.notifiedAt) return { outcome: "duplicate" };
+  if (existing && existing.workspaceId !== owner.workspaceId) return { outcome: "not_ours" };
   const lead = await d.getLead(owner, change);
   const contact = extractLeadContact(lead);
   let row = existing;
@@ -171,7 +186,7 @@ export async function processLeadgen(change: LeadgenChange, d: LeadAlertDeps): P
   const base = { businessName: owner.businessName, appUrl: d.appUrl, unsubscribeUrl: unsub };
   const reasons = precheck({ system: "lead_alerts", kind: "email", itemKey: `lead:${change.leadgenId}`, content: renderLifecycleText(leadAlertEmail(lead, { ...base, mask: true })) });
   if (reasons.length) return { outcome: "blocked", reasons }; // stored, not sent: our template is wrong, retrying would not help
-  if (!(await d.claimNotify(row.id))) return { outcome: "duplicate" };
+  if (!(await d.claimNotify(row.id, owner.workspaceId))) return { outcome: "duplicate" };
   const input = leadAlertEmail(lead, base);
   try {
     await d.send({ to: owner.email, subject: input.subject, text: renderLifecycleText(input), html: renderLifecycleHtml(input), headers: unsubscribeHeaders(unsub) });

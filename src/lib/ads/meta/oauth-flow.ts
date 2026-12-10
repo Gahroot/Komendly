@@ -9,6 +9,7 @@ import type { MetaAppConfig } from "./core/oauth";
 import type { MetaPublishMode, StoredMetaToken } from "./core/types";
 import { OAUTH_STATE_TTL_MS, saveMetaToken } from "./connection";
 import { metaPublishFlagKeys } from "./access";
+import { isMetaLeadReviewWorkspace } from "./review-policy";
 
 /** State prefix for an admin "connect via partner access" sign-in: the token lands on the target workspace with viaPartner. */
 export const PARTNER_STATE_PREFIX = "partner.";
@@ -19,6 +20,7 @@ export const PARTNER_STATE_PREFIX = "partner.";
  */
 export async function partnerConnectTarget(user: { id: string; isAdmin?: boolean | null }, forWorkspace: string): Promise<string> {
   if (!user.isAdmin) throw new AdsHttpError(403, "forbidden", "Only Komendly admins can connect a workspace via partner access.");
+  if (isMetaLeadReviewWorkspace(forWorkspace)) throw new AdsHttpError(404, "not_found", "Workspace not found.");
   const ws = await prisma.adsWorkspace.findUnique({ where: { id: forWorkspace }, select: { id: true } });
   if (!ws) throw new AdsHttpError(404, "not_found", "Workspace not found.");
   return ws.id;
@@ -77,6 +79,7 @@ export async function finishMetaConnect(o: { config: MetaAppConfig; state: strin
   if (!row || row.userId !== o.userId || row.expiresAt < new Date()) {
     throw new AdsHttpError(400, "meta_bad_state", "This Meta sign-in link expired. Please try again.");
   }
+  if (isMetaLeadReviewWorkspace(row.workspaceId)) throw new AdsHttpError(404, "not_found", "Workspace not found.");
   const viaPartner = row.state.startsWith(PARTNER_STATE_PREFIX);
   if (viaPartner) {
     const user = await prisma.user.findUnique({ where: { id: o.userId }, select: { isAdmin: true } });

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { metaAppConfig } from "@/lib/ads/meta/config";
 import { finishMetaConnect } from "@/lib/ads/meta/oauth-flow";
+import { META_LEAD_REVIEW_PATH, META_LEAD_REVIEW_STATE } from "@/lib/ads/meta/review-policy";
+import { finishReviewConsent } from "@/lib/ads/meta/review-server";
+import { getCookieUser } from "@/lib/auth";
 import { AdsHttpError, requireUser } from "@/lib/ads/workspace";
 
 // Opened in a popup by the publish dialog: notify the opener and close; plain link otherwise.
@@ -24,6 +27,17 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
+  if (state?.startsWith(META_LEAD_REVIEW_STATE)) {
+    const result = new URL(META_LEAD_REVIEW_PATH, url.origin);
+    try {
+      const user = await getCookieUser();
+      if (!user || !code) throw new Error("Review consent not completed");
+      await finishReviewConsent({ state, code, userId: user.id });
+    } catch {
+      result.searchParams.set("issue", "consent");
+    }
+    return NextResponse.redirect(result, { headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
+  }
   if (!code || !state) return page(false, "Meta sign-in was cancelled.");
   try {
     const user = await requireUser();

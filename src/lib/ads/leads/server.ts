@@ -1,11 +1,12 @@
 // Web glue for instant lead alerts / the team's Lead Desk: Prisma + the stored Meta token + SMTP.
-// Used by /api/meta-webhooks/leadgen. Page -> MarketingMandate first (lead goes to mandate.leadEmail), else the
-// workspace whose MetaConnection uses the page (lead goes to the owner).
+// Used by /api/meta-webhooks/leadgen. Route by the connected Page and a matching Team form,
+// or to the sole workspace connected to the Page; never choose an arbitrary workspace.
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { appBaseUrl, sendAdsMail } from "@/lib/ads/mailer";
 import { loadMetaToken } from "@/lib/ads/meta/connection";
 import { graphVersion } from "@/lib/ads/meta/config";
+import { isMetaLeadReviewWorkspace, reviewTarget } from "@/lib/ads/meta/review-policy";
 import { signEmailToken } from "@/lib/ads/lifecycle/tokens";
 import { TEAM_EVENTS } from "@/lib/ads/team/contracts";
 import { fetchLead, LEAD_ALERTED_EVENT, leadActionKey, pageAccessToken, type LeadAlertDeps, type LeadOwner } from "./alert";
@@ -29,39 +30,54 @@ export function leadAlertDeps(origin: string): LeadAlertDeps {
   const appUrl = appBaseUrl(origin);
   return {
     appUrl,
-    async ownerForPage(pageId) {
-      const mandates = await prisma.marketingMandate.findMany({ where: { pageId }, orderBy: { updatedAt: "desc" }, take: 5, select: { workspaceId: true, leadEmail: true } });
-      for (const m of mandates) {
-        const o = await ownerFor(m.workspaceId, m.leadEmail.trim() || "");
-        if (o) return o;
+    async ownerForChange({ pageId, formId }) {
+      const review = reviewTarget();
+      if (review?.pageId === pageId && review.formId === formId) {
+        const [conn, ws, mandate] = await Promise.all([
+          prisma.metaConnection.findUnique({ where: { workspaceId: review.workspaceId }, select: { pageId: true, adAccountId: true, viaPartner: true } }),
+          prisma.adsWorkspace.findUnique({ where: { id: review.workspaceId }, select: { ownerId: true } }),
+          prisma.marketingMandate.findMany({ where: { pageId, leadFormId: formId }, select: { workspaceId: true }, take: 1 }),
+        ]);
+        if (!mandate.length) return conn?.pageId === pageId && conn.adAccountId === null && !conn.viaPartner && ws?.ownerId === review.ownerId
+          ? ownerFor(review.workspaceId, null) : null;
+        // If a real team starts using the form, its normal route takes precedence over the reviewer.
       }
-      const conns = await prisma.metaConnection.findMany({ where: { pageId }, orderBy: { updatedAt: "desc" }, take: 5, select: { workspaceId: true } });
-      for (const c of conns) {
-        const o = await ownerFor(c.workspaceId, null);
-        if (o) return o;
+      if (formId) {
+        const matches = await prisma.marketingMandate.findMany({ where: { pageId, leadFormId: formId }, take: 2, select: { workspaceId: true, leadEmail: true } });
+        if (matches.length > 1) return null;
+        if (matches.length === 1) {
+          const match = matches[0]!;
+          const conn = await prisma.metaConnection.findUnique({ where: { workspaceId: match.workspaceId }, select: { pageId: true } });
+          // Do not redirect a known form to another tenant when the original owner disconnects.
+          return conn?.pageId === pageId ? ownerFor(match.workspaceId, match.leadEmail.trim()) : null;
+        }
       }
-      return null;
+      const reviewWorkspaceId = process.env.META_LEAD_REVIEW_WORKSPACE_ID?.trim();
+      // A Page-only review connection must never become the default route, including after review config is removed.
+      const where = { pageId, adAccountId: { not: null }, ...(reviewWorkspaceId ? { workspaceId: { not: reviewWorkspaceId } } : {}) };
+      const conns = await prisma.metaConnection.findMany({ where, take: 2, select: { workspaceId: true } });
+      return conns.length === 1 && !isMetaLeadReviewWorkspace(conns[0]!.workspaceId) ? ownerFor(conns[0]!.workspaceId, null) : null;
     },
     async findLead(leadgenId) {
-      const row = await prisma.metaLead.findUnique({ where: { leadgenId }, select: { id: true, notifiedAt: true } });
+      const row = await prisma.metaLead.findUnique({ where: { leadgenId }, select: { id: true, workspaceId: true, notifiedAt: true, deletedAt: true } });
       if (row) return row;
       // Alerted before MetaLead existed (AdsEvent claim): treat as already sent.
-      const legacy = await prisma.adsEvent.findFirst({ where: { name: LEAD_ALERTED_EVENT, props: { path: ["leadgenId"], equals: leadgenId } }, select: { id: true, createdAt: true } });
-      return legacy ? { id: legacy.id, notifiedAt: legacy.createdAt } : null;
+      const legacy = await prisma.adsEvent.findFirst({ where: { name: LEAD_ALERTED_EVENT, props: { path: ["leadgenId"], equals: leadgenId } }, select: { id: true, workspaceId: true, createdAt: true } });
+      return legacy ? { id: legacy.id, workspaceId: legacy.workspaceId, notifiedAt: legacy.createdAt, deletedAt: null } : null;
     },
     async storeLead(r) {
       try {
         return await prisma.metaLead.create({
           data: { workspaceId: r.workspaceId, leadgenId: r.leadgenId, metaAdId: r.metaAdId, formId: r.formId, pageId: r.pageId, name: r.name, email: r.email, phone: r.phone, zip: r.zip, answers: r.answers, receivedAt: r.receivedAt },
-          select: { id: true, notifiedAt: true },
+          select: { id: true, workspaceId: true, notifiedAt: true, deletedAt: true },
         });
       } catch (e) {
         if (isUnique(e)) return null;
         throw e;
       }
     },
-    async claimNotify(id) {
-      const r = await prisma.metaLead.updateMany({ where: { id, notifiedAt: null }, data: { notifiedAt: new Date() } });
+    async claimNotify(id, workspaceId) {
+      const r = await prisma.metaLead.updateMany({ where: { id, workspaceId, notifiedAt: null, deletedAt: null }, data: { notifiedAt: new Date() } });
       return r.count === 1;
     },
     async releaseNotify(id) {

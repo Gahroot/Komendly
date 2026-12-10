@@ -7,6 +7,7 @@ import { trackAdsEvent } from "@/lib/ads/events";
 import { redactMirroredLeads, type LeadRetentionDb } from "@/lib/ads/leads/retention";
 import { hasTeam } from "@/lib/ads/billing-config";
 import { metaAccess } from "@/lib/ads/meta/access";
+import { isMetaLeadReviewWorkspace } from "@/lib/ads/meta/review-policy";
 import { publisherForWorkspace } from "@/lib/ads/meta/connection";
 import { accountReadiness } from "@/lib/ads/meta/readiness";
 import { partnerBusinessId } from "@/lib/ads/meta/partner";
@@ -168,6 +169,7 @@ export async function authorizeTeam(a: TeamAccess, body: unknown, d: Partial<Tea
   const deps = { ...defaults(), ...d };
   const { db } = deps;
   const ws = a.workspace;
+  if (isMetaLeadReviewWorkspace(ws.id)) throw new AdsHttpError(403, "review_no_ads", "This workspace only tests lead delivery and cannot run ads.");
   if (a.role !== "owner") throw new AdsHttpError(403, "owner_only", "Only the account owner can hire the team.");
   if (!hasTeam(ws)) throw new AdsHttpError(402, "needs_plan", "Hiring the team needs an active Growth Autopilot or Agency plan.");
   const existing = await db.marketingMandate.findUnique({ where: { workspaceId: ws.id }, select: { status: true } });
@@ -217,6 +219,7 @@ export async function changeTeam(a: TeamAccess, body: unknown, d: Partial<TeamDe
   const m = await db.marketingMandate.findUnique({ where: { workspaceId: ws.id } });
   if (!m) throw new AdsHttpError(404, "not_hired", "You haven't hired the team yet.");
   const isPause = (body as { action?: unknown } | null)?.action === "pause";
+  if (!isPause && isMetaLeadReviewWorkspace(ws.id)) throw new AdsHttpError(403, "review_no_ads", "This workspace only tests lead delivery and cannot run ads.");
   if (!isPause && a.role !== "owner") throw new AdsHttpError(403, "owner_only", "Only the account owner can change the budget or turn ads back on.");
   const first = monthStartDay(deps.now());
   const mtd = await db.adPerformanceDay.aggregate({ where: { workspaceId: ws.id, day: { gte: first } }, _sum: { spendMinor: true } });

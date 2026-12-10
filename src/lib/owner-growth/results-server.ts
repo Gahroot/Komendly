@@ -20,6 +20,7 @@ import { accessToken, CONNECTION_EVENT, findConnection, WEBHOOK_EVENT } from "@/
 import { GROWTH_ACTION_KINDS as K, GROWTH_DIGEST_FLAG, INQUIRY_WORKFLOW, type NormalizedOpportunity } from "./contracts";
 import { businessName, feed, isUniqueViolation, markMilestone, who } from "./pipeline";
 import { applyRefunds, matchPayment, metaLeadToOpportunity, opportunityOutcome, type MetaLeadRow, type PaymentInput } from "./results";
+import { isMetaLeadReviewWorkspace } from "@/lib/ads/meta/review-policy";
 import type { ConnectionStatus, NormalizedEvent } from "./providers/contract";
 import { getProvider } from "./providers/registry";
 import { checkKeyShape, fetchStripeBatch, probeKey, StripeKeyError } from "./stripe-read";
@@ -83,7 +84,8 @@ export async function mirrorMetaLead(lead: MetaLeadRow & { workspaceId: string }
   if (!svc) return null;
   const n = metaLeadToOpportunity(lead);
   if (!n) return null;
-  const opp = await storeOpportunity(lead.workspaceId, n, "submitted the business's Meta lead form", o.now ?? new Date());
+  const review = isMetaLeadReviewWorkspace(lead.workspaceId);
+  const opp = await storeOpportunity(lead.workspaceId, review ? { ...n, mode: "test" } : n, review ? "Meta review test form" : "submitted the business's Meta lead form", o.now ?? new Date());
   if (opp && o.process !== false) processLater(opp.id);
   return opp;
 }

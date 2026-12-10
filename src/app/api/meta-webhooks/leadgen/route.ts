@@ -44,8 +44,12 @@ export async function POST(request: Request) {
       if (r.outcome === "sent") sent++;
       if (r.outcome === "blocked") console.warn("[lead_alerts] blocked by precheck", c.leadgenId, r.reasons);
       // Owner growth service: the same lead joins the one inbox (GrowthOpportunity, source meta_lead). Never fails the webhook.
-      const lead = await prisma.metaLead.findUnique({ where: { leadgenId: c.leadgenId } }).catch(() => null);
-      if (lead) await mirrorMetaLead(lead).catch((e) => console.warn("[lead_alerts] growth mirror failed", c.leadgenId, e));
+      if (r.outcome !== "not_ours") {
+        const lead = await prisma.metaLead.findUnique({ where: { leadgenId: c.leadgenId } }).catch(() => null);
+        if (lead && !lead.deletedAt && lead.pageId === c.pageId && lead.formId === c.formId) {
+          await mirrorMetaLead(lead).catch((e) => console.warn("[lead_alerts] growth mirror failed", c.leadgenId, e));
+        }
+      }
     } catch (e) {
       errors.push(`${c.leadgenId}: ${e instanceof Error ? e.message : String(e)}`);
     }
