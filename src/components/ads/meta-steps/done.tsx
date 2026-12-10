@@ -36,7 +36,7 @@ export function DoneStep({
       {canActivate && !pending && campaigns.map((c) => (
         <TurnOn key={c.campaignId} campaign={c} currency={currencyOf(c.adAccountId)} onActivate={onActivate} />
       ))}
-      <MetaPublishStatus ads={ads} />
+      <MetaPublishStatus ads={ads} campaigns={campaigns} />
     </div>
   );
 }
