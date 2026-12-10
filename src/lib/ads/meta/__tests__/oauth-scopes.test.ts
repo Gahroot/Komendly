@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GRAPH_SCOPES, graphAuthorizeUrl, graphScopes, metaExtraScopes, type MetaAppConfig } from "../core/oauth";
+import { GRAPH_SCOPES, REVIEW_SCOPES, graphAuthorizeUrl, graphScopes, metaExtraScopes, type MetaAppConfig } from "../core/oauth";
 
 const cfg: MetaAppConfig = { appId: "123", appSecret: "s", redirectUri: "https://www.komendly.com/api/ads/meta/callback", graphVersion: "v23.0" };
 const scopeOf = (url: string) => new URL(url).searchParams.get("scope");
@@ -23,6 +23,14 @@ describe("Graph OAuth scopes", () => {
     const u = new URL(graphAuthorizeUrl({ ...cfg, loginConfigId: "cfg1" }, "st", "verifier"));
     expect(u.searchParams.get("config_id")).toBe("cfg1");
     expect(u.searchParams.get("scope")).toBeNull();
+  });
+
+  it("a workspace with the review flag also asks for leads_retrieval and pages_manage_metadata, and never ads_read", () => {
+    vi.stubEnv("META_EXTRA_SCOPES", "");
+    const s = scopeOf(graphAuthorizeUrl(cfg, "st", "verifier", REVIEW_SCOPES))!.split(",");
+    expect(s).toEqual([...GRAPH_SCOPES, "leads_retrieval", "pages_manage_metadata"]);
+    expect(s).not.toContain("ads_read");
+    expect(scopeOf(graphAuthorizeUrl(cfg, "st", "verifier"))).toBe(GRAPH_SCOPES.join(",")); // everyone else is unchanged
   });
 
   it("pure helpers take an env", () => {

@@ -127,7 +127,7 @@ function AlertsCard({ initial }: { initial: FeedView["alerts"] }) {
         <Button disabled={busy} onClick={() => void save("email")} className="min-h-11">Email me</Button>
         <Button variant="ghost" disabled={busy} onClick={() => void save("off")} className="min-h-11 text-muted-foreground">Not now</Button>
       </div>
-      {!initial.sending && <p className="text-xs text-muted-foreground">Alert emails aren&apos;t switched on yet. If you choose Email me, we save your choice and start when they are. <Link href="/ads/running/approvals" className="underline underline-offset-4">See what&apos;s waiting now</Link>.</p>}
+      {!initial.sending && <p className="text-xs text-muted-foreground">These emails aren&apos;t switched on yet. If you choose Email me, we save your choice and start when they are. New-lead emails from a lead form already go out. <Link href="/ads/running/approvals" className="underline underline-offset-4">See what&apos;s waiting now</Link>.</p>}
     </section>
   );
 }

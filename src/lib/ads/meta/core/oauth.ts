@@ -17,8 +17,15 @@ export function metaExtraScopes(env: Record<string, string | undefined> = proces
   return (env.META_EXTRA_SCOPES ?? "").split(",").map((s) => s.trim().toLowerCase()).filter((s) => /^[a-z_]+$/.test(s));
 }
 
-export function graphScopes(env: Record<string, string | undefined> = process.env): string[] {
-  return [...new Set([...GRAPH_SCOPES, ...metaExtraScopes(env)])];
+/**
+ * The two permissions in the next App Review submission (docs/meta-app-review.md section 9, without ads_read: ads_management reads
+ * insights). They are asked for ONLY by a workspace that has the AdsFeatureFlag `meta_review_scopes:<workspaceId>` switched on (the
+ * reviewer's), so no customer's Facebook sign-in changes while the review is open.
+ */
+export const REVIEW_SCOPES = ["leads_retrieval", "pages_manage_metadata"] as const;
+
+export function graphScopes(env: Record<string, string | undefined> = process.env, extra: readonly string[] = []): string[] {
+  return [...new Set([...GRAPH_SCOPES, ...metaExtraScopes(env), ...extra])];
 }
 
 export function randomToken(bytes = 32): string {
@@ -31,7 +38,7 @@ export function pkceChallenge(verifier: string): string {
 
 export interface MetaAppConfig { appId: string; appSecret: string; redirectUri: string; graphVersion: string; loginConfigId?: string }
 
-export function graphAuthorizeUrl(c: MetaAppConfig, state: string, verifier: string): string {
+export function graphAuthorizeUrl(c: MetaAppConfig, state: string, verifier: string, extraScopes: readonly string[] = []): string {
   const u = new URL(`https://www.facebook.com/${c.graphVersion || DEFAULT_GRAPH_VERSION}/dialog/oauth`);
   u.searchParams.set("client_id", c.appId);
   u.searchParams.set("redirect_uri", c.redirectUri);
@@ -40,7 +47,7 @@ export function graphAuthorizeUrl(c: MetaAppConfig, state: string, verifier: str
   u.searchParams.set("code_challenge", pkceChallenge(verifier));
   u.searchParams.set("code_challenge_method", "S256");
   if (c.loginConfigId) u.searchParams.set("config_id", c.loginConfigId); // Facebook Login for Business configuration
-  else u.searchParams.set("scope", graphScopes().join(","));
+  else u.searchParams.set("scope", graphScopes(process.env, extraScopes).join(","));
   return u.toString();
 }
 

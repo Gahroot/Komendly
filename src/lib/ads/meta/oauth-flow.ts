@@ -4,7 +4,7 @@ import type { OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk
 import { prisma } from "@/lib/prisma";
 import { AdsHttpError } from "@/lib/ads/workspace";
 import { META_MCP_URL } from "./core/mcp-publisher";
-import { MCP_SCOPES, exchangeGraphCode, graphAuthorizeUrl, randomToken } from "./core/oauth";
+import { MCP_SCOPES, REVIEW_SCOPES, exchangeGraphCode, graphAuthorizeUrl, randomToken } from "./core/oauth";
 import type { MetaAppConfig } from "./core/oauth";
 import type { MetaPublishMode, StoredMetaToken } from "./core/types";
 import { OAUTH_STATE_TTL_MS, saveMetaToken } from "./connection";
@@ -45,6 +45,9 @@ class MetaMcpOAuthProvider implements OAuthClientProvider {
   codeVerifier() { return this.verifier; }
 }
 
+/** AdsFeatureFlag that makes one workspace's Facebook sign-in also ask for the App Review permissions (the reviewer's workspace). */
+export const reviewScopesFlagKey = (workspaceId: string) => `meta_review_scopes:${workspaceId}`;
+
 export async function startMetaConnect(o: { config: MetaAppConfig; mode: MetaPublishMode; workspaceId: string; userId: string; viaPartner?: boolean }): Promise<string> {
   const state = (o.viaPartner ? PARTNER_STATE_PREFIX : "") + randomToken();
   await prisma.metaOAuthState.deleteMany({ where: { expiresAt: { lt: new Date() } } });
@@ -58,7 +61,8 @@ export async function startMetaConnect(o: { config: MetaAppConfig; mode: MetaPub
     verifier = provider.codeVerifier();
   } else {
     verifier = randomToken(48);
-    url = graphAuthorizeUrl(o.config, state, verifier);
+    const review = (await prisma.adsFeatureFlag.count({ where: { key: reviewScopesFlagKey(o.workspaceId), enabled: true } })) > 0;
+    url = graphAuthorizeUrl(o.config, state, verifier, review ? REVIEW_SCOPES : []);
   }
   await prisma.metaOAuthState.create({
     data: { state, workspaceId: o.workspaceId, userId: o.userId, mode: o.mode, codeVerifier: verifier, expiresAt: new Date(Date.now() + OAUTH_STATE_TTL_MS) },
