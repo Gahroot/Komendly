@@ -26,26 +26,26 @@ export function engineLeadDeps(db: Db, send: SendMail, now: () => Date, env: Nod
   return {
     appUrl,
     now,
-    async ownerForPage() { return null; }, // the backfill supplies the owner itself
+    async ownerForChange() { return null; }, // the backfill supplies the owner itself
     async findLead(leadgenId) {
-      const row = await db.metaLead.findUnique({ where: { leadgenId }, select: { id: true, notifiedAt: true } });
+      const row = await db.metaLead.findUnique({ where: { leadgenId }, select: { id: true, notifiedAt: true, workspaceId: true, deletedAt: true } });
       if (row) return row;
-      const legacy = await db.adsEvent.findFirst({ where: { name: LEAD_ALERTED_EVENT, props: { path: ["leadgenId"], equals: leadgenId } }, select: { id: true, createdAt: true } });
-      return legacy ? { id: legacy.id, notifiedAt: legacy.createdAt } : null;
+      const legacy = await db.adsEvent.findFirst({ where: { name: LEAD_ALERTED_EVENT, props: { path: ["leadgenId"], equals: leadgenId } }, select: { id: true, createdAt: true, workspaceId: true } });
+      return legacy ? { id: legacy.id, notifiedAt: legacy.createdAt, workspaceId: legacy.workspaceId, deletedAt: null } : null;
     },
     async storeLead(r) {
       try {
         return await db.metaLead.create({
           data: { workspaceId: r.workspaceId, leadgenId: r.leadgenId, metaAdId: r.metaAdId, formId: r.formId, pageId: r.pageId, name: r.name, email: r.email, phone: r.phone, zip: r.zip, answers: r.answers, receivedAt: r.receivedAt },
-          select: { id: true, notifiedAt: true },
+          select: { id: true, notifiedAt: true, workspaceId: true, deletedAt: true },
         });
       } catch (e) {
         if (isUnique(e)) return null;
         throw e;
       }
     },
-    async claimNotify(id) {
-      return (await db.metaLead.updateMany({ where: { id, notifiedAt: null }, data: { notifiedAt: now() } })).count === 1;
+    async claimNotify(id, workspaceId) {
+      return (await db.metaLead.updateMany({ where: { id, workspaceId, notifiedAt: null, deletedAt: null }, data: { notifiedAt: now() } })).count === 1;
     },
     async releaseNotify(id) {
       await db.metaLead.updateMany({ where: { id }, data: { notifiedAt: null } });

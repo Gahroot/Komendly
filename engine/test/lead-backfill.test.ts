@@ -1,6 +1,6 @@
 // Lead reconciliation: stores leads the webhook missed, never emails old ones, never emails twice.
 import { describe, expect, it } from "vitest";
-import type { LeadAlertDeps, LeadOwner, NewLeadRow, StoredLead } from "../../src/lib/ads/leads/alert";
+import type { LeadAlertDeps, LeadOwner, NewLeadRow } from "../../src/lib/ads/leads/alert";
 import { backfillLeads, emptyBackfill } from "../../src/lib/ads/leads/backfill";
 import { reconcileLeads, type BackfillSource } from "../src/jobs/lead-backfill";
 
@@ -15,9 +15,9 @@ function fakeDeps(preStored: Array<{ leadgenId: string; notifiedAt: Date | null 
   const teamLeads: string[] = [];
   const deps: LeadAlertDeps = {
     appUrl: "https://app.example", now: () => NOW,
-    ownerForPage: async () => owner,
-    findLead: async (g) => { const r = rows.get(g); return r ? ({ id: r.id, notifiedAt: r.notifiedAt } as StoredLead) : null; },
-    storeLead: async (row) => { if (rows.has(row.leadgenId)) return null; const r = { id: `r-${row.leadgenId}`, notifiedAt: null, row }; rows.set(row.leadgenId, r); return { id: r.id, notifiedAt: null }; },
+    ownerForChange: async () => owner,
+    findLead: async (g) => { const r = rows.get(g); return r ? { id: r.id, notifiedAt: r.notifiedAt, workspaceId: owner.workspaceId, deletedAt: null } : null; },
+    storeLead: async (row) => { if (rows.has(row.leadgenId)) return null; const r = { id: `r-${row.leadgenId}`, notifiedAt: null, row }; rows.set(row.leadgenId, r); return { id: r.id, notifiedAt: null, workspaceId: row.workspaceId, deletedAt: null }; },
     claimNotify: async (id) => { const r = [...rows.values()].find((x) => x.id === id)!; if (r.notifiedAt) return false; r.notifiedAt = NOW; return true; },
     releaseNotify: async (id) => { [...rows.values()].find((x) => x.id === id)!.notifiedAt = null; },
     recordTeamLead: async ({ leadgenId }) => { teamLeads.push(leadgenId); },

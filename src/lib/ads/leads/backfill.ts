@@ -83,12 +83,12 @@ async function reconcileOne(owner: LeadOwner, form: { formId: string; pageId: st
   const when = created && !Number.isNaN(created.getTime()) ? created : null;
   const recent = !!when && o.now.getTime() - when.getTime() <= windowMs;
   const change: LeadgenChange = { pageId: form.pageId, formId: form.formId, leadgenId: lead.id, adId: lead.adId, createdTime: when ? Math.floor(when.getTime() / 1000) : null };
-  const deps: LeadAlertDeps = { ...d, ownerForPage: async () => owner, getLead: async () => lead };
+  const deps: LeadAlertDeps = { ...d, ownerForChange: async () => owner, getLead: async () => lead };
 
   const existing = await d.findLead(lead.id);
   if (existing) {
     // Stored but never emailed (e.g. the webhook's send failed and Meta stopped retrying): still news if it is recent.
-    if (!existing.notifiedAt && recent && o.emailsAllowed) {
+    if (!existing.deletedAt && existing.workspaceId === owner.workspaceId && !existing.notifiedAt && recent && o.emailsAllowed) {
       const r = await processLeadgen(change, deps);
       if (r.outcome === "sent") into.emailed++; else into.skipped++;
     } else into.skipped++;
@@ -106,7 +106,7 @@ async function reconcileOne(owner: LeadOwner, form: { formId: string; pageId: st
   }
   if (!recent) {
     // History: mark it handled so it can never be emailed later (by this job or a webhook retry).
-    await d.claimNotify(row.id);
+    await d.claimNotify(row.id, owner.workspaceId);
     into.silent++;
   }
 }
