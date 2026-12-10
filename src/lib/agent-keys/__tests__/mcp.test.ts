@@ -1,4 +1,4 @@
-// Hits the dev DB from .env.local (creates and deletes its own user + workspace).
+// Opt in only on a disposable local database; never inherit a remote .env.local target.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", () => ({
@@ -10,6 +10,16 @@ import { prisma } from "@/lib/prisma";
 import { getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { handleMcp } from "../mcp-handler";
 import { generateApiKey, hashApiKey, keyPrefix } from "../keys";
+
+const target = process.env.MCP_DB_TEST_URL;
+if (target) {
+  const url = new URL(target);
+  if (url.protocol !== "postgresql:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+      !/^\/(?:reference_preview|[a-z0-9_]+_test)$/.test(url.pathname) ||
+      process.env.DATABASE_URL !== target || process.env.POSTGRES_URL_NON_POOLING !== target) {
+    throw new Error("Hosted MCP integration requires an explicitly isolated loopback Postgres target");
+  }
+}
 
 const tag = `agentmcp-test-${Date.now()}`;
 let userId = "";
@@ -24,22 +34,24 @@ function rpc(body: unknown, auth: string | null = key) {
   });
 }
 
-beforeAll(async () => {
-  const user = await prisma.user.create({ data: { email: `${tag}@example.com`, passwordHash: "x", name: "MCP" } });
-  userId = user.id;
-  workspaceId = (await getOrCreateWorkspace(user)).id;
-  key = generateApiKey();
-  await prisma.agentApiKey.create({ data: { userId, workspaceId, name: "mcp", prefix: keyPrefix(key), keyHash: hashApiKey(key) } });
-});
+describe.skipIf(!target)("hosted MCP server", () => {
+  beforeAll(async () => {
+    const user = await prisma.user.create({ data: { email: `${tag}@example.com`, passwordHash: "x", name: "MCP" } });
+    userId = user.id;
+    workspaceId = (await getOrCreateWorkspace(user)).id;
+    key = generateApiKey();
+    await prisma.agentApiKey.create({ data: { userId, workspaceId, name: "mcp", prefix: keyPrefix(key), keyHash: hashApiKey(key) } });
+  });
 
-afterAll(async () => {
-  await prisma.adsEvent.deleteMany({ where: { userId } });
-  await prisma.adsWorkspace.deleteMany({ where: { id: workspaceId } });
-  await prisma.user.deleteMany({ where: { id: userId } });
-  await prisma.$disconnect();
-});
-
-describe("hosted MCP server", () => {
+  afterAll(async () => {
+    try {
+      if (userId) await prisma.adsEvent.deleteMany({ where: { userId } });
+      if (workspaceId) await prisma.adsWorkspace.deleteMany({ where: { id: workspaceId } });
+      if (userId) await prisma.user.deleteMany({ where: { id: userId } });
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
   it("rejects a missing or unknown key", async () => {
     expect((await handleMcp(rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null), null)).status).toBe(401);
     expect((await handleMcp(rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, generateApiKey()), null)).status).toBe(401);
@@ -55,6 +67,10 @@ describe("hosted MCP server", () => {
     expect(body.result.tools.map((t) => t.name).sort()).toEqual(expect.arrayContaining(
       ["ads_create_pack", "ads_get_run", "ads_list_runs", "autopilot_get", "autopilot_set", "get_account", "get_download_url", "studio_create_video", "studio_get_session", "studio_launch_video", "studio_list_sessions", "studio_remix", "studio_send_message", "upload_media", "studio_ad_copy", "campaign_kit"],
     ));
+    expect(body.result.tools.map((t) => t.name)).toEqual(expect.arrayContaining([
+      "references_search", "references_open", "references_frames", "references_inspect", "references_inspection",
+      "references_plan", "references_blueprint", "references_similar", "references_public_leads",
+    ]));
   });
 
   it("get_account returns the key owner's plan and credits (also via the path key)", async () => {

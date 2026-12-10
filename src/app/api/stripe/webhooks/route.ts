@@ -10,9 +10,10 @@ import { recordCheckoutRecovered } from "@/lib/growth/checkout-recovery";
 import { recordCheckoutSession } from "@/lib/growth/checkout-recovery-server";
 import { recordPaymentFailed, recordTestimonialChurn, recordWinbackPayment } from "@/lib/growth/winback";
 
-const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+import { handleReferenceStripeEvent } from "@/lib/reference-library/billing-sync-server";
 
 export async function POST(request: NextRequest) {
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!webhookSecret) {
     console.error("STRIPE_WEBHOOK_SECRET is not set");
     return NextResponse.json({ error: "Webhook secret not configured" }, { status: 500 });
@@ -42,6 +43,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (await handleReferenceStripeEvent(event)) {
+      return NextResponse.json({ received: true, product: "reference_library" });
+    }
     switch (event.type) {
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session;

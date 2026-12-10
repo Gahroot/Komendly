@@ -7,6 +7,7 @@ import { Composer } from "./composer";
 import { AssistantMessage, UserMessage } from "./message";
 import { LaunchOfferCard, PaywallCard } from "./offer-card";
 import { OzzyPerch } from "./ozzy-perch";
+import { DraftCitations, ReferenceResearch, type ReferenceDraft } from "./reference-research";
 import { StudioShell } from "./shell";
 import { studioDeliveredTurns, studioNextPrice, studioPriceLine, studioRetryLabel, studioWaitLine } from "@/lib/studio/contracts";
 import { pendingKey } from "./studio-home";
@@ -19,6 +20,7 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
   const [line, setLine] = useState<string | null>(null);
   const t = useStudioThread(initial, { onLine: setLine });
   const [value, setValue] = useState("");
+  const [referenceDraft, setReferenceDraft] = useState<ReferenceDraft | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploads = useUploads({ sessionId: initial.session.id, onUploaded: (u) => t.addUploads([u]), onError: (m) => toast.error(m) });
   const { scrollRef, contentRef, atBottom, scrollToBottom } = useStickToBottom();
@@ -133,6 +135,13 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
         )}
         <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-4">
           <OzzyPerch line={line} size={56} />
+          <div className="mb-2 flex justify-start">
+            <ReferenceResearch sessionId={t.session.id} initialBrief={value} canDraft={!t.active} onDraft={(draft) => {
+              setValue(draft.text);
+              setReferenceDraft(draft);
+            }} />
+          </div>
+          {referenceDraft && <DraftCitations draft={referenceDraft} onClear={() => setReferenceDraft(null)} />}
           <Composer
             value={value}
             onChange={setValue}

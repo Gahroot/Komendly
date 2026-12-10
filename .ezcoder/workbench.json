@@ -1,0 +1,698 @@
+{
+  "version": 2,
+  "appActions": {
+    "auth.login": {
+      "kind": "command",
+      "description": "Sign in through Komendly’s existing dashboard login.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "auth": "none"
+    },
+    "references.discovery": {
+      "kind": "query",
+      "description": "Browse link-only official launches and portfolios.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "default": "",
+            "type": "string",
+            "maxLength": 120
+          },
+          "limit": {
+            "default": 12,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          }
+        }
+      },
+      "auth": "session"
+    },
+    "references.inspect": {
+      "kind": "command",
+      "description": "Request exact source frames or an eligible listening range.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+          },
+          "kind": {
+            "default": "frames",
+            "type": "string",
+            "enum": [
+              "frames",
+              "audio"
+            ]
+          },
+          "startMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7200000
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7200000
+          },
+          "stepMs": {
+            "default": 250,
+            "type": "integer",
+            "minimum": 33,
+            "maximum": 4000
+          }
+        },
+        "required": [
+          "id",
+          "startMs"
+        ]
+      },
+      "auth": "session"
+    },
+    "references.inspection": {
+      "kind": "query",
+      "description": "Read the current state of a source inspection.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "auth": "session"
+    },
+    "references.open": {
+      "kind": "query",
+      "description": "Open a reference’s evidence and source citation.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "auth": "session"
+    },
+    "references.plan": {
+      "kind": "command",
+      "description": "Build an original editable timed plan with the existing Codex subscription.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "targetMs": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 300000
+          },
+          "selections": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "referenceId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                },
+                "momentId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                },
+                "use": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "referenceId",
+                "momentId"
+              ]
+            }
+          }
+        },
+        "required": [
+          "brief",
+          "targetMs",
+          "selections"
+        ]
+      },
+      "auth": "session"
+    },
+    "references.save": {
+      "kind": "command",
+      "description": "Save a reference moment with a workspace note.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+          },
+          "momentId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+          },
+          "note": {
+            "default": "",
+            "type": "string",
+            "maxLength": 600
+          }
+        },
+        "required": [
+          "id",
+          "momentId"
+        ]
+      },
+      "auth": "session"
+    },
+    "references.saved": {
+      "kind": "query",
+      "description": "Read this workspace’s saved reference moments.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "auth": "session"
+    },
+    "references.search": {
+      "kind": "query",
+      "description": "Search and browse eligible audiovisual references.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "default": "",
+            "type": "string",
+            "maxLength": 240
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "picture",
+              "motion_graphics",
+              "structure",
+              "sound_design"
+            ]
+          },
+          "contentClass": {
+            "type": "string",
+            "enum": [
+              "paid_ad",
+              "organic_edit"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "product_launch",
+              "motion_design",
+              "talking_head",
+              "explainer",
+              "product_demo",
+              "teaser",
+              "tiktok",
+              "reel",
+              "short",
+              "long_form",
+              "other"
+            ]
+          },
+          "niche": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 70
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "limit": {
+            "default": 12,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          }
+        }
+      },
+      "auth": "session"
+    },
+    "studio.referenceResearch": {
+      "kind": "command",
+      "description": "Exercise native Ozzy research with the real Studio workspace gate.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+          },
+          "research": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "access"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "search"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "query": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "category": {
+                        "type": "string",
+                        "enum": [
+                          "picture",
+                          "motion_graphics",
+                          "structure",
+                          "sound_design"
+                        ]
+                      },
+                      "contentClass": {
+                        "type": "string",
+                        "enum": [
+                          "paid_ad",
+                          "organic_edit"
+                        ]
+                      },
+                      "format": {
+                        "type": "string",
+                        "enum": [
+                          "product_launch",
+                          "motion_design",
+                          "talking_head",
+                          "explainer",
+                          "product_demo",
+                          "teaser",
+                          "tiktok",
+                          "reel",
+                          "short",
+                          "long_form",
+                          "other"
+                        ]
+                      },
+                      "niche": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 70
+                      },
+                      "offset": {
+                        "default": 0,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000
+                      },
+                      "limit": {
+                        "default": 12,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 24
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "open"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "blueprint"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                      },
+                      "section": {
+                        "type": "string",
+                        "enum": [
+                          "hook_and_narrative",
+                          "shots_and_motion",
+                          "look_and_delivery",
+                          "sound_and_mix",
+                          "packaging"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "similar"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                      },
+                      "momentId": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                      },
+                      "acrossNiches": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "limit": {
+                        "default": 5,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "momentId"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "inspect"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                      },
+                      "kind": {
+                        "default": "frames",
+                        "type": "string",
+                        "enum": [
+                          "frames",
+                          "audio"
+                        ]
+                      },
+                      "startMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7200000
+                      },
+                      "endMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7200000
+                      },
+                      "stepMs": {
+                        "default": 250,
+                        "type": "integer",
+                        "minimum": 33,
+                        "maximum": 4000
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "startMs"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "inspection"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "plan"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "brief": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "targetMs": {
+                        "type": "integer",
+                        "minimum": 2000,
+                        "maximum": 300000
+                      },
+                      "selections": {
+                        "minItems": 1,
+                        "maxItems": 3,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "referenceId": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                            },
+                            "momentId": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                            },
+                            "use": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "referenceId",
+                            "momentId"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "brief",
+                      "targetMs",
+                      "selections"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "draft"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "brief": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "targetMs": {
+                        "type": "integer",
+                        "minimum": 2000,
+                        "maximum": 300000
+                      },
+                      "selections": {
+                        "minItems": 1,
+                        "maxItems": 3,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "referenceId": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                            },
+                            "momentId": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                            },
+                            "use": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "referenceId",
+                            "momentId"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "brief",
+                      "targetMs",
+                      "selections"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "input"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "sessionId",
+          "research"
+        ]
+      },
+      "auth": "session"
+    }
+  }
+}

@@ -45,6 +45,8 @@ import { startAiGatewayLoop } from "./aigateway/loop";
 import { startBusinessOpsLoop } from "./ops/business";
 import { startOpsAgentLoop } from "./opsagent/loop";
 import { installMailRouter } from "./opsagent/route";
+import { startReferenceLibrary } from "./reference-library/loop";
+import { startPublicDiscovery } from "./reference-library/public-discovery";
 
 // Crash safety: a failure in ONE background loop (sync start error or a stray rejected promise from a timer) must never take the
 // whole engine (revenue work: ad rendering, Studio turns) down. Log and carry on; the loop's own heartbeat/ledger shows it as silent.
@@ -130,6 +132,8 @@ async function main(): Promise<void> {
   // Executive coordinator + weekly exec brief (sys_exec_coordinator / sys_exec_brief, OFF): routes approved objectives to allow-listed reversible actions (docs/exec/operating-model.md).
   // AI gateway (sys_ai_gateway): web AI requests run on the Codex subscription (docs/ops/ai-policy.md).
   const stopAiGateway = safeStart("startAiGatewayLoop", () => startAiGatewayLoop({ db }));
+  const stopReferenceLibrary = safeStart("startReferenceLibrary", () => startReferenceLibrary({ db }));
+  const stopPublicDiscovery = safeStart("startPublicDiscovery", () => startPublicDiscovery({ db }));
   const stopExec = safeStart("startExecLoop", () => startExecLoop({ db, send }));
   // Business ops (sys_finance_intel, sys_biz_admin, sys_partner_ops): P&L snapshots + Meta ad_spend capture, weekly obligations digest, partner statements/health. Never moves money (docs/ops/prd.md).
   const stopBusinessOps = safeStart("startBusinessOpsLoop", () => startBusinessOpsLoop({ db, send }));
@@ -163,6 +167,8 @@ async function main(): Promise<void> {
       stopOpsControl();
       stopExec();
       stopAiGateway();
+      stopReferenceLibrary();
+      stopPublicDiscovery();
       stopBusinessOps();
       stopOpsAgent();
       stopSubSuccess();
