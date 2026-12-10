@@ -63,13 +63,13 @@ claims:
     source: 1
   - text: "Meta lists Leads as the objective for instant form and website form campaigns, with Instant form or Website as the respective conversion location."
     source: 1
-  - text: "Meta recommends website forms when people need service details before a quote or booking."
+  - text: "Meta recommends website forms when customers need to visit a business's site to book an appointment or generate a quote."
     source: 1
   - text: "Meta lists Advantage+ tools for audience, placement, budget, and creative."
     source: 1
   - text: "The U.S. Department of Energy says electricians can assess whether a home has enough electrical capacity for EV charging."
     source: 2
-  - text: "Some homes have insufficient electrical capacity for Level 2 charging equipment."
+  - text: "Some homes might have insufficient electrical capacity for Level 2 charging equipment."
     source: 2
   - text: "Meta advises advertisers using chat ads to set expectations about who will contact a lead, through which channel, and when."
     source: 3
@@ -97,7 +97,7 @@ Use these checks to pick your first service. Treat them as a planning tool, not 
 
 Pick EV chargers if your crew wants that work and has real installs to show. Frame the offer around a home charging plan and a quote.
 
-The U.S. Department of Energy says an electrician can check if a home has enough power for EV charging. Some homes lack the power needed for Level 2 equipment.[^2] Make that check part of the quote process. Promise only what your crew can confirm.
+The U.S. Department of Energy says an electrician can check if a home has enough power for EV charging. Some homes might lack the power needed for Level 2 equipment.[^2] Make that check part of the quote process. Promise only what your crew can confirm.
 
 ### When should you pick panel upgrades?
 
@@ -171,8 +171,6 @@ Remove client details from the frame. Check for house numbers, paperwork, faces,
 
 Ask prospects for photos from a safe spot. Keep panel covers closed. Use a site visit for checks you cannot make from photos.
 
-For more visual ideas, see the [electrician ad examples](/ad-examples/electricians). Use this guide to build the page and quote process behind the ad.
-
 ## What should electrician Facebook ads say?
 
 Write each ad around one job, one reason to care, and one next step. Use the service name in the first line.
@@ -211,7 +209,7 @@ Keep each ad's claim within what your crew can prove. Set dates and prices only 
 
 Meta supports instant forms and forms on your own site.[^1] For this plan, start with the service page you just built.
 
-Meta lists Leads as the goal for both routes. It lists Instant form or Website as the place where the lead comes in.[^1] Meta also points to website forms when people need more detail before a quote or booking.[^1]
+Meta lists Leads as the goal for both routes. It lists Instant form or Website as the place where the lead comes in.[^1] Meta also points to website forms when people need to visit your site to book a time or get a quote.[^1]
 
 Use this setup brief:
 
