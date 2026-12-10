@@ -508,6 +508,9 @@ model AdsWorkspace {
   growthConnections   GrowthConnection[]
   growthPayments      GrowthPayment[]
   growthReports       GrowthReport[]
+  referenceEntitlement ReferenceEntitlement?
+  referenceInspections ReferenceInspection[]
+  referenceSelections ReferenceSelection[]
 
   @@index([ownerId])
   @@index([adsPlan])
@@ -2373,4 +2376,143 @@ model ContentInsight {
 
   @@unique([itemId, channel])
   @@index([workspaceId, measuredAt])
+}
+
+// Direct reference library: publishing grants are configured by the operator, never by feed content.
+model ReferencePublisher {
+  id            String   @id
+  credit        String
+  enabled       Boolean  @default(false)
+  allowFrames   Boolean  @default(false)
+  allowSound    Boolean  @default(false)
+  allowAudio    Boolean  @default(false)
+  allowPlanning Boolean  @default(false)
+  expiresAt     DateTime
+  lastSuccessAt DateTime?
+  leaseUntil    DateTime?
+  entries       LibraryReference[]
+}
+
+model LibraryReference {
+  id              String             @id @default(cuid())
+  publisherId     String
+  publisher       ReferencePublisher @relation(fields: [publisherId], references: [id], onDelete: Restrict)
+  sourceItemId    String
+  revision        String
+  sourceUrl       String
+  title           String
+  contentClass    String
+  format          String
+  niche           String
+  publishedAt     DateTime
+  status          String             @default("pending") // pending | limited | rejected | ready | withdrawn
+  reason          String
+  observedAt      DateTime
+  durationMs      Int?
+  width           Int?
+  height          Int?
+  audioState      String             @default("unavailable")
+  moments         Json               @default("[]")
+  pictureIndex    String             @default("")
+  soundIndex      String             @default("")
+  mediaDigest     String?
+  mediaLocator    String?
+  frames          ReferenceFrame[]
+  inspections     ReferenceInspection[]
+  selections      ReferenceSelection[]
+
+  @@unique([publisherId, sourceItemId])
+  @@index([status, publishedAt, id])
+  @@index([status, contentClass, format])
+  @@index([mediaDigest])
+}
+
+model ReferenceFrame {
+  referenceId   String
+  reference     LibraryReference @relation(fields: [referenceId], references: [id], onDelete: Cascade)
+  timestampMs   Int
+  jpeg          Bytes
+
+  @@id([referenceId, timestampMs])
+}
+
+
+model ReferenceEntitlement {
+  workspaceId String       @id
+  workspace   AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  revokedAt   DateTime?
+
+  // Standalone Stripe only. Null billing IDs also permit manually provisioned entitlements.
+  stripeAttemptId          String?   @unique
+  stripeAttemptAt          DateTime?
+  stripePriceId            String?
+  stripeCheckoutId         String?   @unique
+  stripeCustomerId         String?   @unique
+  stripeSubscriptionId     String?   @unique
+  stripeSubscriptionStatus String?
+  stripeVersion            Int       @default(0)
+  stripeEvents             ReferenceBillingEvent[]
+}
+
+// Written in the same transaction as the entitlement projection. Stripe event IDs are unique.
+model ReferenceBillingEvent {
+  id          String               @id
+  workspaceId String
+  entitlement ReferenceEntitlement @relation(fields: [workspaceId], references: [workspaceId], onDelete: Cascade)
+  createdAt   DateTime             @default(now())
+
+  @@index([workspaceId])
+}
+
+
+model ReferenceInspection {
+  id            String           @id @default(cuid())
+  key           String           @unique
+  workspaceId   String
+  workspace     AdsWorkspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  referenceId   String
+  reference     LibraryReference @relation(fields: [referenceId], references: [id], onDelete: Cascade)
+  revision      String
+  kind          String
+  startMs       Int
+  endMs         Int
+  stepMs        Int
+  status        String           @default("queued")
+  reason        String?
+  leaseUntil    DateTime?
+  expiresAt     DateTime
+  createdAt     DateTime         @default(now())
+  audio         Bytes?
+  frames        InspectionFrame[]
+
+  @@index([status, createdAt])
+  @@index([referenceId])
+  @@index([expiresAt])
+}
+
+model InspectionFrame {
+  inspectionId String
+  inspection   ReferenceInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  timestampMs  Int
+  jpeg         Bytes
+
+  @@id([inspectionId, timestampMs])
+}
+
+
+// Workspace research bookmarks only; no copy of publisher media or notes is stored.
+model ReferenceSelection {
+  id          String           @id @default(cuid())
+  workspaceId String
+  workspace   AdsWorkspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  referenceId String
+  reference   LibraryReference @relation(fields: [referenceId], references: [id], onDelete: Cascade)
+  momentId    String
+  note        String           @default("")
+  savedAt     DateTime         @default(now())
+  removedAt   DateTime?
+
+  @@unique([workspaceId, referenceId, momentId])
+  @@index([workspaceId, removedAt, savedAt])
 }

@@ -51,3 +51,6 @@ next-env.d.ts
 image.png
 image copy.png
 .env.vercel
+# EZ Workbench local state
+.ezcoder/workbench/sessions/
+.ezcoder/workbench/runs/

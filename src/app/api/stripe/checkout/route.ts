@@ -11,6 +11,7 @@ import { FIRST_VIDEO_OFFER, isLegacyTestimonialSubscriber } from "@/lib/first-vi
 import { findOfferUser, startFirstVideoCheckout } from "@/lib/first-video-server";
 import { recordCheckoutSession } from "@/lib/growth/checkout-recovery-server";
 import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
+import { isReferenceLibraryStripeObject } from "@/lib/reference-library/billing-stripe";
 
 const OFFER_ERRORS = {
   has_subscription: "You already have a plan, so the first-video offer doesn't apply. Top up minutes from Billing instead.",
@@ -166,6 +167,10 @@ export async function GET(request: NextRequest) {
     const session = await stripe.checkout.sessions.retrieve(sessionId, {
       expand: ["subscription", "customer"],
     });
+
+    if (isReferenceLibraryStripeObject(session)) {
+      return NextResponse.json({ error: "Checkout session not found" }, { status: 404 });
+    }
 
     if (session.payment_status !== "paid") {
       return NextResponse.json(
