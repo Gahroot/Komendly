@@ -16,8 +16,9 @@ image:
   alt: "Illustration of Facebook ads for electricians linking a home charger project to a service page and booking calendar"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads for electricians"
 secondary_keywords:
   - "meta ads for electricians"
