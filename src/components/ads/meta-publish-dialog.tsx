@@ -181,7 +181,7 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Publish to Meta</DialogTitle>
-          <DialogDescription>Everything is created paused. Nothing spends until you turn it on.</DialogDescription>
+          <DialogDescription>{ok && !ok.canActivate ? "Everything is created paused. Nothing spends until you turn it on." : "Ozzy puts your ads in your Meta ads account and turns them on. You see the daily budget before anything runs."}</DialogDescription>
         </DialogHeader>
 
         {ok && (
@@ -215,7 +215,7 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
         ) : step === "review" ? (
           <ReviewStep ads={chosenAds} ratios={ok.ratios} accountName={account?.name ?? adAccountId}
             pageName={accounts?.pages.find((p) => p.id === pageId)?.name ?? pageId}
-            countries={countries} budget={budgetMajor} currency={currency} goal={goal ?? "traffic"} />
+            countries={countries} budget={budgetMajor} currency={currency} goal={goal ?? "traffic"} live={ok.canActivate} />
         ) : (
           <DoneStep ads={ok.ads} campaigns={ok.campaigns} canActivate={ok.canActivate} currencyOf={currencyOf} onActivate={activate} />
         )}
@@ -234,7 +234,7 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
                 {idx > 1 ? <Button variant="ghost" onClick={back}><ChevronLeft /> Back</Button> : <span />}
                 {step === "review" ? (
                   <Button onClick={publish} disabled={!canNext.review}>
-                    {busy && <Loader2 className="animate-spin" />} Create {chosenAds.length} paused {chosenAds.length === 1 ? "ad" : "ads"}
+                    {busy && <Loader2 className="animate-spin" />} {ok.canActivate ? `Run ${chosenAds.length === 1 ? "this ad" : `these ${chosenAds.length} ads`}` : `Create ${chosenAds.length} paused ${chosenAds.length === 1 ? "ad" : "ads"}`}
                   </Button>
                 ) : (
                   <Button onClick={next} disabled={!canNext[step]}>Next</Button>

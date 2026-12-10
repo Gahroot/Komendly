@@ -22,8 +22,10 @@ export function DoneStep({
   return (
     <div className="space-y-4 text-sm">
       <p className="flex items-center gap-2">
-        {pending ? <><Loader2 className="size-4 animate-spin" /> Creating your paused ads in Meta. Keep this page open.</>
-          : canActivate ? "Your ads are in Meta, paused. Check them in Ads Manager, then turn them on here or there."
+        {pending ? <><Loader2 className="size-4 animate-spin" /> {canActivate ? "Putting your ads in Meta." : "Creating your paused ads in Meta."} Keep this page open.</>
+          : canActivate && campaigns.some((c) => c.activation === "active" || c.activation === "activating")
+            ? "Your ads are in Meta and switched on. Meta checks each ad before it starts showing it. You can pause them any time in Ads Manager."
+          : canActivate ? "Your ads are in Meta, paused. Turn them on here or in Ads Manager."
           : "Your ads are in Meta, paused. Check them in Ads Manager, then turn them on there."}
       </p>
       {managerUrl && (

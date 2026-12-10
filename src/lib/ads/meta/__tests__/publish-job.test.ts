@@ -5,7 +5,7 @@ import type { MetaPublisher } from "../core/types";
 
 type Row = { adId: string; ratio: string; jobId: string; status: string; metaAdId?: string | null; campaignId?: string | null; error?: string | null };
 
-function fakeDb(rows: Row[]) {
+function fakeDb(rows: Row[], o: { activateFlag?: boolean } = {}) {
   const qcPass = { pass: true };
   const ads = [
     { id: "a1", index: 0, headline: "H1", body: "B", cta: "Shop now", status: "ready", qcReport: qcPass, assets: [
@@ -13,7 +13,10 @@ function fakeDb(rows: Row[]) {
     { id: "a2", index: 1, headline: "H2", body: null, cta: null, status: "failed_qc", qcReport: { pass: false }, assets: [{ ratio: "1:1", storageKey: "k3", mime: "image/png" }] },
   ];
   const events: unknown[] = [];
+  const jobs: { type: string; payload: Record<string, unknown>; maxAttempts: number }[] = [];
   const db = {
+    adsFeatureFlag: { count: async () => (o.activateFlag ? 1 : 0) },
+    adJob: { create: async ({ data }: { data: { type: string; payload: Record<string, unknown>; maxAttempts: number } }) => { jobs.push(data); return { id: `job-${jobs.length}` }; } },
     adRun: { findUniqueOrThrow: async () => ({ goal: "sales", resolvedGoal: null, url: "https://shop.com", extraction: { landingPage: "https://shop.com/p", brandName: "Shop" }, corrections: null }) },
     ad: { findMany: async () => ads },
     adAsset: { findFirst: async () => null },
@@ -27,7 +30,7 @@ function fakeDb(rows: Row[]) {
       create: async ({ data }: { data: Row }) => { rows.push(data); return data; },
     },
   };
-  return { db, events };
+  return { db, events, jobs };
 }
 
 describe("publish_meta job", () => {
@@ -133,5 +136,45 @@ describe("activate_meta job", () => {
     const job = { id: "j3", type: "activate_meta", runId: "r1", adId: null, workspaceId: "w1", attempts: 0, maxAttempts: 2, payload: { campaignId: "999" } };
     const ctx = { db, job, signal: new AbortController().signal, now: () => new Date() } as unknown as JobContext;
     await expect(handleActivateMeta(ctx, { publisher })).rejects.toThrow(/Nothing Komendly published/);
+  });
+
+  describe("goes live after publishing (founder: ads people publish should run)", () => {
+    const run = async (activateFlag: boolean, publishedOk = true) => {
+      const rows: Row[] = [{ adId: "a1", ratio: "1:1", jobId: "j9", status: "pending" }];
+      const { db, jobs } = fakeDb(rows, { activateFlag });
+      const publisher: MetaPublisher = {
+        mode: "graph",
+        listAdAccounts: async () => [], listPages: async () => [],
+        uploadMedia: async () => ({ kind: "image", imageHash: "h" }),
+        createCampaign: async () => "c9",
+        createAdSet: async () => "s9",
+        createAd: async () => { if (!publishedOk) throw new Error("rejected"); return { adId: "ad9", creativeId: "cr" }; },
+        activate: async () => { throw new Error("the publish job itself never activates"); },
+      };
+      const storage = { get: async () => Buffer.from([1]), presignGet: async () => "https://s3/x" };
+      const job = { id: "j9", type: "publish_meta" as const, runId: "r1", adId: null, workspaceId: "w1", attempts: 0, maxAttempts: 1,
+        payload: { adIds: ["a1"], adAccountId: "act_1", pageId: "9", ratios: ["1:1"], requestedBy: "u1" } };
+      const ctx = { db, storage, job, signal: new AbortController().signal, now: () => new Date("2026-12-10T00:00:00Z") } as unknown as JobContext;
+      const summary = await handlePublishMeta(ctx, { publisher, store: prismaPublishStore(ctx.db, ctx.storage, { runId: "r1", workspaceId: "w1", jobId: "j9" }) });
+      return { summary, jobs };
+    };
+
+    it("queues turning the campaign on once the ads are in Meta", async () => {
+      const { summary, jobs } = await run(true);
+      expect(summary).toMatchObject({ campaignId: "c9", published: 1, activateJobId: "job-1" });
+      expect(jobs).toEqual([{ type: "activate_meta", runId: "r1", workspaceId: "w1", payload: { campaignId: "c9", requestedBy: "u1", auto: true }, priority: 5, maxAttempts: 2 }]);
+    });
+
+    it("leaves it paused when the meta_activate off switch is used", async () => {
+      const { summary, jobs } = await run(false);
+      expect(summary).toMatchObject({ published: 1, activateJobId: null });
+      expect(jobs).toEqual([]);
+    });
+
+    it("turns nothing on when no ad made it into Meta", async () => {
+      const { summary, jobs } = await run(true, false);
+      expect(summary).toMatchObject({ published: 0, activateJobId: null });
+      expect(jobs).toEqual([]);
+    });
   });
 });

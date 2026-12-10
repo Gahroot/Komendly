@@ -8,7 +8,7 @@ export function ConnectStep({ onConnect }: { onConnect: () => void }) {
     <div className="space-y-4 text-sm">
       <p>Connect the Facebook login that manages your ads account and your business&apos;s Facebook Page.</p>
       <ul className="space-y-2 text-muted-foreground">
-        <li className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" /> We only create ads you pick. Everything is created paused.</li>
+        <li className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" /> We only run ads you pick, at the daily budget you set.</li>
         <li className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" /> You can disconnect any time.</li>
       </ul>
       <Button onClick={onConnect}>Connect Meta account</Button>

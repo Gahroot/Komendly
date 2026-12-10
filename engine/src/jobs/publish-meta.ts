@@ -1,4 +1,7 @@
-// publish_meta job: creates PAUSED campaign/ad sets/ads on Meta for selected ads and records MetaPublish rows.
+// publish_meta job: creates PAUSED campaign/ad sets/ads on Meta for selected ads and records MetaPublish rows, then (founder
+// decision 10 Dec 2026: "if they're trying to run ads, they don't want them paused") queues activate_meta for the campaign so
+// it goes live without the owner opening Ads Manager. The owner confirmed the daily budget on the review step before
+// publishing. Kill switch: AdsFeatureFlag meta_activate (global) / meta_activate:<ws> off = campaigns stay paused.
 // Never retried automatically (maxAttempts 1) so a partial publish can't create duplicates.
 import type { Ratio } from "../../../src/lib/ads/contracts";
 import { decryptToken, encryptToken, tokenKey } from "../../../src/lib/ads/meta/core/crypto";
@@ -70,6 +73,11 @@ export async function workspaceToken(db: Db, workspaceId: string, now: number, e
   return token;
 }
 
+/** meta_activate on (global or this workspace) = publishing turns the campaign on. */
+export async function autoActivateEnabled(db: Db, workspaceId: string): Promise<boolean> {
+  return (await db.adsFeatureFlag.count({ where: { key: { in: ["meta_activate", `meta_activate:${workspaceId}`] }, enabled: true } })) > 0;
+}
+
 export async function handlePublishMeta(ctx: JobContext, deps: { publisher?: MetaPublisher; store?: PublishStore } = {}): Promise<unknown> {
   const { job, db } = ctx;
   if (!job.runId || !job.workspaceId) throw new PermanentJobError("publish_meta needs runId and workspaceId");
@@ -98,7 +106,15 @@ export async function handlePublishMeta(ctx: JobContext, deps: { publisher?: Met
       data: { name: "meta_published", workspaceId: job.workspaceId, userId: requestedBy, runId: job.runId,
         props: { jobId: job.id, adAccountId: payload.adAccountId, campaignId: summary.campaignId, published: summary.published, failed: summary.failed, mode: publisher.mode } },
     }).catch(() => undefined);
-    return summary;
+    let activateJobId: string | null = null;
+    if (summary.campaignId && summary.published > 0 && (await autoActivateEnabled(db, job.workspaceId))) {
+      const a = await db.adJob.create({
+        data: { type: "activate_meta", runId: job.runId, workspaceId: job.workspaceId, payload: { campaignId: summary.campaignId, requestedBy, auto: true }, priority: 5, maxAttempts: 2 },
+        select: { id: true },
+      });
+      activateJobId = a.id;
+    }
+    return { ...summary, activateJobId };
   } finally {
     await publisher.close?.();
   }
