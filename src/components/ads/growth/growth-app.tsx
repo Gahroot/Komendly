@@ -2,11 +2,11 @@
 /* ui-design: keep middot-join — Studio brand (DESIGN.md): middots are the product's existing meta separator, ArrowRight matches the homepage spellbar CTA, the sticky Pause bar uses the Studio's night glass material */
 /* ui-design: keep arrow-link — Studio brand (DESIGN.md): middots are the product's existing meta separator, ArrowRight matches the homepage spellbar CTA, the sticky Pause bar uses the Studio's night glass material */
 /* ui-design: keep glass-blur — Studio brand (DESIGN.md): middots are the product's existing meta separator, ArrowRight matches the homepage spellbar CTA, the sticky Pause bar uses the Studio's night glass material */
-// /ads/growth: first-time owners get the guided setup stage (growth-onboarding.tsx); owners who've confirmed their brief and
-// seen a first action land on the desk: three lanes (Needs your approval / Ozzy handled / Business results), Pause always in
+// /ads/growth: first-time owners get welcome -> reading -> Business DNA (growth-onboarding.tsx). After "Looks good" a slim
+// nav (Business DNA / First moves / Desk) holds the three screens; owners with a first action land on the desk: three lanes (Needs your approval / Ozzy handled / Business results), Pause always in
 // reach (sticky on phones), the month in a few large numbers, and the tools Ozzy listens to.
 import { useCallback, useState } from "react";
-import { ArrowRight, ChevronDown, Copy, Loader2, Pause, Play } from "lucide-react";
+import { ArrowRight, ChevronDown, Copy, Dna, Inbox, Loader2, Pause, Play, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,35 +18,79 @@ import type { GrowthView } from "@/lib/owner-growth/server";
 import { cn } from "@/lib/utils";
 import { teamFetch } from "@/components/ads/team/team-app";
 import { when } from "@/components/ads/team/team-bits";
+import type { MoveId } from "@/lib/owner-growth/dna";
 import { GrowthOnboarding, MilestoneLine, type SetupStep } from "./growth-onboarding";
+import { DnaCard, PageHead } from "./growth-dna";
+import { FirstMoves } from "./growth-moves";
 import { ConnectGrid, DigestToggle } from "./growth-connections";
 import { MonthSummary, Results } from "./growth-proof";
 import { ApprovalCard, FOCUS, GrowthOzzy, KICKER, Tag } from "./growth-items";
 
 const lines = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
 
-export function GrowthApp({ initial, start }: { initial: GrowthView; /** Dev preview only: open the setup stage on this step. */ start?: SetupStep | "desk" }) {
+export type GrowthStart = SetupStep | "moves" | "desk" | "dna-confirmed" | `move:${MoveId}`;
+type Section = "dna" | "moves" | "desk";
+const SECTIONS: { id: Section; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: "dna", label: "Business DNA", icon: Dna }, { id: "moves", label: "First moves", icon: Sparkles }, { id: "desk", label: "Desk", icon: Inbox },
+];
+
+export function GrowthApp({ initial, start }: { initial: GrowthView; /** Dev preview only: open on this screen. */ start?: GrowthStart }) {
   const [view, setView] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const ob = initial.onboarding;
   const onboarded = ob.briefConfirmed && (ob.hasTestAction || ob.hasLiveAction);
-  const [mode, setMode] = useState<"setup" | "desk">(start ? (start === "desk" ? "desk" : "setup") : onboarded ? "desk" : "setup");
+  const startSection: Section | null = start === "desk" ? "desk" : start === "moves" || start?.startsWith("move:") ? "moves" : start === "dna-confirmed" ? "dna" : null;
+  const [section, setSection] = useState<Section | null>(start ? startSection : ob.briefConfirmed ? (onboarded ? "desk" : "moves") : null);
 
   const refresh = useCallback(async () => {
     const r = await teamFetch<GrowthView>("/api/ads/growth");
     if (r.ok) setView(r.data);
   }, []);
-  const patch = async (body: Record<string, unknown>, ok: string) => {
+  const patch = useCallback(async (body: Record<string, unknown>, ok: string) => {
     setBusy(String(body.action));
     const r = await teamFetch<GrowthView>("/api/ads/growth", { method: "PATCH", body: JSON.stringify(body) });
     if (r.ok) { setView(r.data); toast.success(ok); } else toast.error(r.error);
     setBusy(null);
     return r.ok;
-  };
-  const toDesk = () => { setMode("desk"); window.scrollTo({ top: 0 }); };
+  }, []);
+  const open = (s: Section) => { setSection(s); window.scrollTo({ top: 0 }); };
 
-  if (mode === "setup") return <GrowthOnboarding view={view} patch={patch} busy={busy} refresh={refresh} onDesk={toDesk} start={start && start !== "desk" ? start : undefined} />;
-  return <Desk view={view} patch={patch} busy={busy} refresh={refresh} onSetup={() => { setMode("setup"); window.scrollTo({ top: 0 }); }} />;
+  if (section === null) {
+    const step = start === "welcome" || start === "reading" || start === "dna" ? start : undefined;
+    return <GrowthOnboarding view={view} patch={patch} busy={busy} refresh={refresh} onConfirmed={() => open("moves")} start={step} />;
+  }
+  return (
+    <div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)]">
+      <nav aria-label="Ozzy" className="sticky top-0 z-20 border-b border-border bg-[var(--studio-ink)]/85 px-2 lg:top-16 lg:h-[calc(100dvh-4rem)] lg:border-b-0 lg:border-r lg:bg-transparent lg:px-3 lg:pt-8">
+        <ul className="flex justify-center gap-1 lg:flex-col lg:justify-start">
+          {SECTIONS.map((x) => (
+            <li key={x.id}>
+              <button type="button" onClick={() => open(x.id)} aria-current={section === x.id ? "page" : undefined}
+                className={cn("flex min-h-11 w-full items-center gap-2 whitespace-nowrap rounded-xl px-2.5 text-sm leading-tight transition-colors duration-150 lg:gap-2.5 lg:px-3", FOCUS,
+                  section === x.id ? "bg-[var(--studio-gold)] font-semibold text-[var(--studio-gold-ink)]" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+                <x.icon aria-hidden className="size-4" />{x.label}
+                {x.id === "desk" && view.needsApproval.length > 0 && <span className="ml-auto rounded-full bg-[var(--studio-ink)]/60 px-1.5 text-xs tabular-nums">{view.needsApproval.length}<span className="sr-only"> waiting</span></span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="min-w-0">
+        {section === "dna" && (
+          <div className="mx-auto max-w-6xl space-y-10 px-4 pb-20 pt-10 sm:px-6">
+            <PageHead icon={Dna} title="Your Business DNA" sub="Ozzy uses this in every reply and ad. Tap the pencil on anything to change it." />
+            <DnaCard view={view} patch={patch} busy={busy} />
+          </div>
+        )}
+        {section === "moves" && (
+          <div className="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:px-6">
+            <FirstMoves view={view} patch={patch} busy={busy} refresh={refresh} onDesk={() => open("desk")} initialOpen={start?.startsWith("move:") ? (start.slice(5) as MoveId) : null} />
+          </div>
+        )}
+        {section === "desk" && <Desk view={view} patch={patch} busy={busy} refresh={refresh} onSetup={() => open("moves")} />}
+      </div>
+    </div>
+  );
 }
 
 function PauseButton({ view, patch, busy, className }: { view: GrowthView; patch: (b: Record<string, unknown>, ok: string) => Promise<boolean>; busy: string | null; className?: string }) {
@@ -98,8 +142,8 @@ function Desk({ view, patch, busy, refresh, onSetup }: { view: GrowthView; patch
         )}
         {!setupDone && (
           <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
-            <span aria-hidden className="size-2 shrink-0 rounded-full bg-[var(--studio-gold)]" />Setup isn&apos;t finished yet.
-            <button type="button" onClick={onSetup} className={cn("inline-flex min-h-10 items-center gap-1 rounded font-medium text-[var(--studio-gold)] underline underline-offset-4", FOCUS)}>Finish setup<ArrowRight className="size-3.5" /></button>
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-[var(--studio-gold)]" />Ozzy hasn&apos;t shown you a first move yet.
+            <button type="button" onClick={onSetup} className={cn("inline-flex min-h-10 items-center gap-1 rounded font-medium text-[var(--studio-gold)] underline underline-offset-4", FOCUS)}>See first moves<ArrowRight className="size-3.5" /></button>
           </p>
         )}
       </div>
@@ -118,7 +162,7 @@ function Desk({ view, patch, busy, refresh, onSetup }: { view: GrowthView; patch
 
         <Lane id="handled" title="Ozzy handled" count={view.handled.length} className="lg:pt-[62px]">
           {view.handled.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">Nothing yet. Send a test inquiry from setup to see Ozzy work.</p>
+            <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">Nothing yet. Open First moves to watch Ozzy answer a sample inquiry.</p>
           ) : (
             <ul className="space-y-2">
               {view.handled.map((it) => (

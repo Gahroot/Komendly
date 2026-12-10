@@ -132,8 +132,11 @@ function requestTopic(inquiry: Pick<NormalizedOpportunity, "service" | "message"
 }
 
 /** 1-2 diagnostic questions they haven't answered yet (address, scope, timing). */
-export function qualifyingQuestions(inquiry: Pick<NormalizedOpportunity, "zip" | "message" | "service">): string[] {
+export function qualifyingQuestions(inquiry: Pick<NormalizedOpportunity, "zip" | "message" | "service">, businessType?: Brief["businessType"]): string[] {
   const text = `${inquiry.service ?? ""} ${inquiry.message ?? ""}`;
+  // Not tied to a place: ask about the problem and timing, never an address.
+  if (businessType === "professional_service") return ["What's the main thing you'd like help with right now?", TIMING.test(text) ? "Who else on your side should be part of the conversation?" : "What timeline are you working with?"];
+  if (businessType === "online_store") return ["Which product (or products) are you looking at?", "What will you be using it for? That helps us point you to the right one."];
   const qs: string[] = [];
   if (!inquiry.zip && !ADDRESS.test(text)) qs.push("What's the address (or at least the ZIP code) for the job?");
   if (!TIMING.test(text)) qs.push("When would you like this done?");
@@ -154,8 +157,8 @@ export function holdingReply(businessName: string, brief: Brief, inquiry: Normal
   const text = `${inquiry.service ?? ""} ${inquiry.message ?? ""}`;
   const timing = text.match(TIMING)?.[0];
   const price = PRICE_ASK.test(text);
-  const qs = qualifyingQuestions(inquiry);
-  const intro = price ? `To give you an accurate price${timing ? " and a time that works" : ""}, could you tell us:` : timing ? "So we can line up the right time, could you tell us:" : "A couple of quick questions so we can help:";
+  const qs = qualifyingQuestions(inquiry, brief.businessType);
+  const intro = price ? `To give you an accurate price${timing ? " and a time that works" : ""}, could you tell us:` : timing && brief.businessType !== "professional_service" ? "So we can line up the right time, could you tell us:" : "A couple of quick questions so we can help:";
   const promise = brief.responsePromise?.trim().replace(/\.?$/, ".");
   const reach = [brief.bookingUrl ? `If it's easier, you can pick a time here: ${brief.bookingUrl}` : null, brief.phone ? `${brief.bookingUrl ? "Or" : "You can also"} call us at ${brief.phone}.` : null].filter(Boolean).join("\n");
   const lines = [

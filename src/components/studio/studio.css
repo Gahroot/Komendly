@@ -23,6 +23,16 @@
   --studio-gold: #ffcf4a;
   --studio-ember: #ff8a4c;
   --studio-ink: #0c0820;
+  --studio-gold-ink: #2a0f10; /* text on gold */
+  --studio-tile: oklch(1 0 0 / 3.5%); /* quiet tile inside a card (growth DNA, first moves) */
+  /* "Paper": an email as it lands in an inbox (growth first moves). Light on purpose: a real reply, not Studio chrome. */
+  --paper: #fbfaf8;
+  --paper-ink: #1f1d1a;
+  --paper-soft: #4a453d;
+  --paper-faint: #635d53;
+  --paper-well: #f2efe9;
+  --paper-rule: #e7e2da;
+  --logo-plate: #fffdf8; /* logos are drawn for light backgrounds */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-pop: cubic-bezier(0.3, 1.6, 0.6, 1);

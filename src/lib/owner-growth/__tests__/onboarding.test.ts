@@ -72,7 +72,7 @@ describe("install snippets + sample inquiry", () => {
   it("the sample inquiry is a labelled test that normalizes cleanly", () => {
     const body = sampleInquiry(briefSchema.parse({ offer: "Drain cleaning", serviceZips: ["78701"] }), "owner@acme.test");
     const n = normalizeInbound(body, { now: Date.now(), hash });
-    expect(n.ok && n.value).toMatchObject({ mode: "test", zip: "78701", contactEmail: "owner@acme.test", service: "Drain cleaning" });
+    expect(n.ok && n.value).toMatchObject({ mode: "test", zip: "78701", contactEmail: "owner@acme.test", service: "drain cleaning" });
   });
 });
 

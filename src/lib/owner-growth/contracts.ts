@@ -75,6 +75,9 @@ export const SUCCESS_LABELS: Record<(typeof SUCCESS_DEFINITIONS)[number], string
 // Text the owner confirms is clipped to its limit instead of rejected: long website copy must never block saving.
 const clipped = (n: number) => z.preprocess((v) => (typeof v === "string" ? (v.trim().length > n ? `${v.trim().slice(0, n - 1).trimEnd()}…` : v.trim()) : v), z.string().max(n));
 export const BUSINESS_REACH = ["local", "regional", "national", "online"] as const;
+/** What kind of business this is (inferred from the website read; one tap to change). Drives the default win and first moves. */
+export const BUSINESS_TYPES = ["local_service", "professional_service", "online_store"] as const;
+export type BusinessType = (typeof BUSINESS_TYPES)[number];
 export const briefSchema = z.object({
   businessName: clipped(120).optional(),
   services: z.array(clipped(300).pipe(z.string().min(1))).max(30).default([]),
@@ -91,6 +94,7 @@ export const briefSchema = z.object({
   buyer: clipped(400).optional(),
   // Where customers come from. Only "local" uses a service area / ZIP rules; online, national and global businesses skip it.
   reach: z.enum(BUSINESS_REACH).optional(),
+  businessType: z.enum(BUSINESS_TYPES).optional(),
   successDefinition: z.enum(SUCCESS_DEFINITIONS).optional(),
   serviceArea: clipped(300).optional(), // plain words ("Austin metro"); ZIPs above are what the rules check
   capacityPerWeek: z.number().int().min(0).max(10_000).optional(), // new jobs/consults the owner can take a week

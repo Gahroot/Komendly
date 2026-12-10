@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { gatewayText } from "@/lib/ai-gateway/client";
 import { appBaseUrl, sendAdsMail } from "@/lib/ads/mailer";
 import { isPaidWorkspace } from "@/lib/ads/billing-gates";
+import { isAdLocked } from "@/lib/ads/bonus-access";
 import { AdsHttpError } from "@/lib/ads/workspace";
 import type { TeamAccess } from "@/lib/ads/team/server";
 import { loadResultsBlock, type ResultsBlock } from "./results-server";
@@ -22,6 +23,8 @@ import { brandRefreshView, ensureBrandRefresh } from "@/lib/ads/brand-refresh-se
 import { domainOf, normalizeUrl } from "@/lib/ads/run";
 import { logoUrlFor } from "@/lib/ads/brand-logo";
 import { presignGet } from "@/lib/ads/storage";
+import type { BrandProfile } from "@prisma/client";
+import { inferBusinessType, pickQuotes, safeFontFamily, type Quote, type TypeGuess } from "./dna";
 import {
   businessName as pipelineBusinessName, dispatchAttempt as pipelineDispatch, ensureService as pipelineEnsure, feed as pipelineFeed, isUniqueViolation, markMilestone, payloadHash,
   optOut as pipelineOptOut, processOpportunity as pipelineProcess, sha256, verifyOptOutToken, who, type OutMail, type PipelineDeps, type SendOutcome, type TextFn,
@@ -207,7 +210,7 @@ export async function setPaused(a: TeamAccess, paused: boolean, origin?: string)
 export async function setStandingPolicy(a: TeamAccess, body: unknown) {
   if (a.role !== "owner") throw new AdsHttpError(403, "owner_only", "Only the account owner can change what Ozzy may send on its own.");
   const parsed = standingPolicyInputSchema.safeParse(body);
-  if (!parsed.success) throw new AdsHttpError(400, "invalid", parsed.error.issues[0]?.path.includes("agreed") ? "Please tick the box to approve the rule." : parsed.error.issues[0]?.message ?? "Check the rule.");
+  if (!parsed.success) throw new AdsHttpError(400, "invalid", parsed.error.issues[0]?.path.includes("agreed") ? "Please tick the box to approve the rule." : "Ozzy couldn't save that rule. Check the ZIP codes and the daily limit, then try again.");
   const v = parsed.data;
   const ws = a.workspace;
   if (v.autoSend) requirePaid(ws);
@@ -244,7 +247,7 @@ export async function recordOwnerOutcome(a: TeamAccess, opportunityId: string, b
   requireDecider(a);
   const parsed = ownerPaidSchema.safeParse(body ?? {});
   if (!parsed.success) {
-    const msg = parsed.error.issues[0]?.path[0] === "outcome" ? "Pick won, lost or paid." : parsed.error.issues[0]?.message ?? "Check the details.";
+    const msg = parsed.error.issues[0]?.path[0] === "outcome" ? "Pick won, lost or paid." : "Ozzy couldn't save that. Check the amount and date, then try again.";
     throw new AdsHttpError(400, "invalid", msg);
   }
   const b = parsed.data;
@@ -299,6 +302,27 @@ export interface GrowthView {
   proof: ResultsBlock;
   /** Cal.com + QuickBooks connection details (registry providers backed by GrowthConnection). */
   connections: ProviderConnectionsView;
+  /** "Ads from your website": the latest finished ad pack for this site (stable preview URLs), or null = none yet. */
+  ads: SiteAds | null;
+}
+export interface SiteAds { runId: string; images: { id: string; url: string; headline: string }[] }
+
+/** Ready static ads from this workspace's latest finished run for the site's domain. Expired files and locked bonus ads are left out. */
+async function siteAds(workspaceId: string, siteUrl: string | null, now: number): Promise<SiteAds | null> {
+  if (!siteUrl) return null;
+  let domain: string;
+  try { domain = domainOf(normalizeUrl(siteUrl)); } catch { return null; }
+  const runs = await db.adRun.findMany({ where: { workspaceId, status: { in: ["completed", "partial"] }, url: { contains: domain } }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, url: true } });
+  for (const run of runs) {
+    try { if (domainOf(normalizeUrl(run.url)) !== domain) continue; } catch { continue; }
+    const ads = await db.ad.findMany({
+      where: { runId: run.id, status: "ready", kind: "static" }, orderBy: { index: "asc" }, take: 12,
+      select: { headline: true, visualBrief: true, assets: { where: { ratio: { in: ["4:5", "1:1"] }, mime: { startsWith: "image/" }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date(now) } }] }, select: { id: true }, take: 1 } },
+    });
+    const images = ads.filter((a) => a.assets[0] && !isAdLocked(a.visualBrief, false)).slice(0, 4).map((a) => ({ id: a.assets[0]!.id, url: `/api/ads/assets/${a.assets[0]!.id}/preview`, headline: a.headline }));
+    if (images.length) return { runId: run.id, images };
+  }
+  return null;
 }
 
 const oppView = (o: GrowthOpportunity | null): GrowthItem["opportunity"] => o && {
@@ -339,13 +363,14 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
   const [proposal, owner] = await Promise.all([proposalView(ws.id, service), db.user.findUnique({ where: { id: ws.ownerId }, select: { createdAt: true } })]);
   const t = (d: Date | null | undefined) => d?.getTime() ?? null;
   const inbound = inboundUrl(origin, ws.id, service.inboundKeyVersion);
-  const [proof, calcomConn, qboConn] = await Promise.all([
+  const [proof, calcomConn, qboConn, ads] = await Promise.all([
     loadResultsBlock(ws, { now, days: 30, paused: service.status === "paused", hasStandingPolicy: Boolean(policy), hasInboundLink: Boolean(inbound) }),
     db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "calcom" } } }),
     db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "quickbooks" } } }),
+    siteAds(ws.id, service.siteUrl, now).catch(() => null),
   ]);
   return {
-    proof,
+    proof, ads,
     connections: providerConnectionsView({ calcom: calcomConn, quickbooks: qboConn }, { origin, workspaceId: ws.id, canDecide: canDecide(a) }),
     onboarding: {
       ...proposal, briefConfirmed: Boolean(service.briefConfirmedAt), gaps: briefGaps(brief), hasTestAction: Boolean(service.firstTestActionAt), hasLiveAction: Boolean(service.firstLiveActionAt),
@@ -406,24 +431,38 @@ export async function rereadSite(a: TeamAccess) {
 }
 
 /** What the website read saved about how the business looks (BrandProfile logo, colours, photos). Read-only; empty when unknown. */
-export interface BrandVisuals { id: string; logoUrl: string | null; colors: { hex: string; role: string }[]; photos: { url: string; kind: string }[] }
+export interface BrandVisuals {
+  id: string; logoUrl: string | null; colors: { hex: string; role: string }[]; photos: { url: string; kind: string }[];
+  /** Business DNA card: the read website as-is (fonts by Google Fonts family name, voice, offer, audience, top quotes). */
+  name?: string | null; url?: string | null; fonts?: { family: string; role: string }[]; voice?: string | null; offer?: string | null; audience?: string | null;
+  quotes?: Quote[]; inferred?: TypeGuess;
+}
 export type ProposalView = { status: "none" | "reading" | "ready" | "failed"; message: string | null; proposal: BriefProposal | null; siteUrl: string | null; brand?: BrandVisuals | null };
 
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}){1,2}$/;
 /** Same rule as ads edit-server isOwnImageKey: only this workspace's uploads/brand files are signed. */
 const isOwnImageKey = (ws: string, key: string) => key.startsWith(`ws/${ws}/`) && /^(uploads|brand)\/[A-Za-z0-9_\-./]+$/.test(key.slice(ws.length + 4)) && !key.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
-async function brandVisuals(workspaceId: string, b: { id: string; logoKey: string | null; colors: unknown; assets: unknown }): Promise<BrandVisuals> {
-  const colors = (Array.isArray(b.colors) ? b.colors : [])
+async function brandVisuals(workspaceId: string, b: BrandProfile): Promise<BrandVisuals> {
+  const colors = (Array.isArray(b.colors) ? (b.colors as Array<{ hex?: unknown; role?: unknown } | null>) : [])
     .filter((c): c is { hex: string; role?: unknown } => typeof c?.hex === "string" && HEX_RE.test(c.hex.trim()))
     .map((c) => ({ hex: c.hex.trim().toUpperCase(), role: typeof c.role === "string" ? c.role : "brand" }))
     .filter((c, i, all) => all.findIndex((x) => x.hex === c.hex) === i).slice(0, 6);
-  const keys = (Array.isArray(b.assets) ? b.assets : [])
+  const keys = (Array.isArray(b.assets) ? (b.assets as Array<{ key?: unknown; kind?: unknown } | null>) : [])
     .filter((a): a is { key: string; kind?: unknown } => typeof a?.key === "string" && a.kind !== "icon" && isOwnImageKey(workspaceId, a.key)).slice(0, 6);
   const photos: BrandVisuals["photos"] = [];
   for (const a of keys) {
     try { photos.push({ url: await presignGet(a.key, { seconds: 600 }), kind: typeof a.kind === "string" ? a.kind : "photo" }); } catch { /* one unsignable key never hides the rest */ }
   }
-  return { id: b.id, logoUrl: b.logoKey ? logoUrlFor(`/api/ads/brands/${b.id}/logo`, b.logoKey) : null, colors, photos };
+  const fonts = (Array.isArray(b.fonts) ? b.fonts : []).flatMap((f) => {
+    const family = safeFontFamily((f as { family?: unknown })?.family);
+    const role = (f as { role?: unknown })?.role;
+    return family ? [{ family, role: typeof role === "string" ? role : "body" }] : [];
+  }).slice(0, 3);
+  return {
+    id: b.id, logoUrl: b.logoKey ? logoUrlFor(`/api/ads/brands/${b.id}/logo`, b.logoKey) : null, colors, photos,
+    name: b.name, url: b.url, fonts, voice: b.voice, offer: b.mainOffer, audience: b.audience, quotes: pickQuotes(b.proof),
+    inferred: inferBusinessType(b, proposeBrief(b).zips),
+  };
 }
 
 async function proposalView(workspaceId: string, svc: { siteUrl: string | null; brandProfileId: string | null }): Promise<ProposalView> {

@@ -41,7 +41,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
 }
 
 /** The grid of tools. `compact` = the desk's smaller tiles. */
-export function ConnectGrid({ view, patch, busy, compact = false }: { view: GrowthView; patch: Patch; busy: string | null; compact?: boolean }) {
+export function ConnectGrid({ view, patch, busy, compact = false, only, single = false }: { view: GrowthView; patch: Patch; busy: string | null; compact?: boolean; /** One tile per row (narrow side columns). */ single?: boolean; /** Show just these channel keys (a first move's one connection). */ only?: string[] }) {
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("quickbooks");
@@ -54,11 +54,11 @@ export function ConnectGrid({ view, patch, busy, compact = false }: { view: Grow
     if (m) (m[0] ? toast.success : toast.error)(m[1]);
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
-  const channels = view.proof.channels;
+  const channels = only ? view.proof.channels.filter((c) => only.includes(c.key)) : view.proof.channels;
   const current = channels.find((c) => c.key === open) ?? null;
   return (
     <>
-      <ul className={cn("grid gap-3", compact ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3")}>
+      <ul className={cn("grid gap-3", single ? "grid-cols-1" : compact ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3")}>
         {channels.map((c, i) => {
           const Icon = ICON[c.key] ?? Globe;
           return (

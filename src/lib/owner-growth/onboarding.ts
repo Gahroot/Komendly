@@ -97,7 +97,7 @@ export function installSnippets(inboundUrl: string, sampleZip = "10001"): Instal
       "Content tab → Actions After Submit → add “Webhook”.",
       `In the new Webhook section, paste: ${inboundUrl}`,
       "Leave “Advanced Data” off. Name your fields Name, Email, Phone, ZIP, Service and Message (the labels are what we read).",
-      "Update the page. Then use “Send a test inquiry” below, or submit your form once yourself.",
+      "Update the page. Then submit your form once yourself: the inquiry shows up on your desk within a minute.",
     ],
     zapier: [
       "In Zapier (or Make, n8n), add an action “Webhooks → POST”.",
@@ -122,15 +122,23 @@ export function installSnippets(inboundUrl: string, sampleZip = "10001"): Instal
   };
 }
 
-/** A realistic labelled test inquiry built from the brief (never sent for real: mode test). */
+/** A realistic labelled test inquiry built from the brief (never sent for real: mode test). Worded for the business type. */
 export function sampleInquiry(b: Brief, ownerEmail: string | null): Record<string, unknown> {
-  const service = b.offer || b.services[0] || "your services";
+  const raw = b.offer || b.services[0] || "";
+  const first = raw.split(/\s*(?:,|;|\band\b|\.)\s*/i).find((x) => x.trim().length >= 3)?.trim().slice(0, 80) || raw.slice(0, 80);
+  const service = first || "your services";
+  const what = /^[A-Z][a-z]/.test(service) ? service.charAt(0).toLowerCase() + service.slice(1) : service;
+  const message = b.businessType === "online_store"
+    ? `Hi! I'm looking at ${what} and I'm not sure which one is right for me. Could you help me choose?`
+    : b.businessType === "professional_service"
+      ? `Hi, I run a small team and we're looking for help with ${what}. Could we set up a time to talk about what that would look like?`
+      : `Hi! I found you online and I'm interested in ${what}. What would be the next step?`;
   return {
-    name: "Test Customer (from Komendly)",
+    name: "Jordan (Komendly test)",
     email: ownerEmail ?? "test@example.com",
-    zip: b.serviceZips[0] ?? undefined,
-    service,
-    message: `Hi! I found you online and I'm interested in ${service.toLowerCase()}. What would be the next step? (This is a Komendly test inquiry.)`,
+    zip: b.businessType === "local_service" || !b.businessType ? b.serviceZips[0] ?? undefined : undefined,
+    service: /^[A-Z][a-z]+( [a-z]|$)/.test(service) ? service.charAt(0).toLowerCase() + service.slice(1) : service,
+    message: `${message} (This is a Komendly test inquiry.)`,
     test: true,
     source: "webhook",
   };
