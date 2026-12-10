@@ -1,0 +1,256 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { ExternalLink, Loader2, Megaphone, Pause, Play, ShieldAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InlineError } from "@/components/ui/inline-error";
+import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
+import { cn } from "@/lib/utils";
+import { fromMinorUnits } from "@/lib/ads/meta/publish-options";
+import type { RunningCampaign, RunningView } from "@/lib/ads/running/contracts";
+import { limitLine, paceLine } from "@/lib/ads/running/limit";
+import { STATE_LABEL } from "@/lib/ads/running/state";
+import { budgetLine, campaignLine, cardAction, numberTiles } from "@/lib/ads/running/view-model";
+
+type OkView = Extract<RunningView, { access: "ok" }> & { headline?: string };
+type Note = { kind: "ok" | "error"; text: string } | null;
+
+const DOT: Record<RunningCampaign["state"], string> = {
+  running: "bg-emerald-400", starting: "bg-amber-400", in_review: "bg-amber-400", paused: "bg-muted-foreground", paused_by_limit: "bg-destructive",
+  problem: "bg-destructive", ended: "bg-muted-foreground", unknown: "bg-muted-foreground",
+};
+
+async function api<T>(url: string, init?: RequestInit): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(url, { ...init, cache: "no-store", headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+    const body = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) return { ok: false, error: body.error ?? "Something went wrong. Please try again." };
+    return { ok: true, data: body };
+  } catch {
+    return { ok: false, error: "We couldn't reach Komendly. Check your connection and try again." };
+  }
+}
+
+/** The owner's ads on Facebook and Instagram: what is running, what it brought, the monthly limit, and a pause button. Phone first. */
+export function RunningApp({ initial }: { initial: RunningView & { headline?: string } }) {
+  const [view, setView] = useState<RunningView & { headline?: string }>(initial);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<Note>(null);
+
+  const reload = useCallback(async () => {
+    const r = await api<RunningView & { headline?: string }>("/api/ads/running");
+    if (r.ok) setView(r.data);
+    else setNote({ kind: "error", text: r.error });
+  }, []);
+
+  // Coming back from the Facebook connect window: read everything again.
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin === window.location.origin && (e.data as { type?: string })?.type === "komendly:meta") void reload();
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, [reload]);
+
+  const run = async (key: string, fn: () => Promise<{ ok: boolean; error?: string; text?: string }>) => {
+    setBusy(key); setNote(null);
+    try {
+      const r = await fn();
+      setNote(r.ok ? (r.text ? { kind: "ok", text: r.text } : null) : { kind: "error", text: r.error ?? "Something went wrong." });
+      await reload();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (view.access === "upgrade") {
+    return (
+      <EmptyState icon={Megaphone} title="Running ads is part of the paid plan." description="Pick your ads, publish them, and Ozzy keeps them running within your monthly limit."
+        action={{ label: "See plans", href: "/ads/billing" }} />
+    );
+  }
+  const v = view;
+  const readOk = !v.readError;
+  const tiles = numberTiles(v.totals, v.currency, readOk && v.campaigns.length > 0);
+  const limitReached = v.limit?.level === "reached";
+  const anyPausable = v.campaigns.some((c) => cardAction(c, { canResume: v.canResume, limitReached })?.kind === "pause" && c.state !== "unknown");
+
+  const pause = (campaignId: string | "all") => run(`pause:${campaignId}`, async () => {
+    const r = await api<{ ok: boolean; failed?: string[] }>("/api/ads/running/pause", { method: "POST", body: JSON.stringify(campaignId === "all" ? { all: true } : { campaignId }) });
+    if (!r.ok) return { ok: false, error: r.error };
+    return r.data.ok ? { ok: true, text: campaignId === "all" ? "Your ads are paused. Facebook can take a few minutes to stop them, and nothing is deleted. Turn them back on any time." : "Paused. Facebook can take a few minutes to stop it. Turn it back on any time." } : { ok: false, error: "We couldn't pause everything. Try again, or pause it in Ads Manager." };
+  });
+  const resume = (campaignId: string) => run(`resume:${campaignId}`, async () => {
+    const r = await api<{ ok: boolean }>("/api/ads/running/resume", { method: "POST", body: JSON.stringify({ campaignId }) });
+    return r.ok ? { ok: true, text: "Turning your ads back on. Facebook may check them again first." } : { ok: false, error: r.error };
+  });
+
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6 sm:px-6 sm:py-10">
+      <header className="space-y-2">
+        <h1 className="font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Running ads</h1>
+        {v.headline && <p className="text-pretty text-lg text-muted-foreground">{v.headline}</p>}
+      </header>
+
+      {v.reconnect && (
+        <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-amber-400/50 bg-amber-400/10 p-4 sm:flex-row sm:items-center">
+          <p className="flex min-w-0 flex-1 items-start gap-2.5 text-[15px]"><ShieldAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-amber-500" />
+            <span>Your Facebook connection needs to be renewed. Until then we can&apos;t read your results, or pause and turn on your ads.</span></p>
+          <Button onClick={() => window.open("/api/ads/meta/connect", "komendly-meta", "width=600,height=760")}>Reconnect Facebook</Button>
+        </div>
+      )}
+      {!v.reconnect && v.readError && <InlineError message={`${v.readError} Your ads are not affected.`} onRetry={() => void reload()} />}
+
+      <div aria-live="polite">
+        {note && <p role={note.kind === "error" ? "alert" : "status"} className={cn("rounded-xl border px-4 py-3 text-[15px]", note.kind === "error" ? "border-destructive/40 bg-destructive/10" : "border-border bg-card/50")}>{note.text}</p>}
+      </div>
+
+      {tiles.length > 0 && (
+        <dl className={cn("grid gap-3", tiles.length === 1 ? "grid-cols-1" : "grid-cols-3")}>
+          {tiles.map((t) => (
+            <div key={t.label} className="rounded-2xl border border-border bg-card/50 p-3 sm:p-4">
+              <dd className="font-display text-2xl tabular-nums sm:text-3xl">{t.value}</dd>
+              <dt className="mt-1 text-xs text-muted-foreground sm:text-sm">{t.label}</dt>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {v.campaigns.length > 0 && <LimitCard v={v} onSaved={reload} />}
+
+      {v.campaigns.length === 0 ? (
+        <EmptyState icon={Megaphone} title="Your ads aren't on yet." description="Pick the ads you like from your pack and tap Publish to Meta. Ozzy puts them on Facebook and Instagram, and you can pause them here any time."
+          action={{ label: "Choose ads to run", href: "/ads/app" }} />
+      ) : (
+        <section aria-labelledby="campaigns-h" className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="campaigns-h" className="font-display text-xl font-medium">Your campaigns</h2>
+            {anyPausable && (
+              <Button variant="outline" disabled={busy !== null} onClick={() => void pause("all")} className="min-h-11">
+                {busy === "pause:all" ? <Loader2 className="animate-spin" /> : <Pause />} Pause all my ads
+              </Button>
+            )}
+          </div>
+          <ul className="space-y-3">
+            {v.campaigns.map((c) => {
+              const action = cardAction(c, { canResume: v.canResume, limitReached });
+              const budget = budgetLine(c, v.currency);
+              return (
+                <li key={c.campaignId} className="space-y-3 rounded-2xl border border-border bg-card/50 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="break-words font-medium">{c.name}</p>
+                      <p className="mt-0.5 text-sm text-muted-foreground">{c.ads} {c.ads === 1 ? "ad" : "ads"} in {c.adSets} {c.adSets === 1 ? "ad set" : "ad sets"}{budget ? ` · ${budget}` : ""}</p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs"><span aria-hidden className={cn("size-2 rounded-full", DOT[c.state])} />{STATE_LABEL[c.state]}</span>
+                  </div>
+                  <p className="text-sm">{campaignLine(c, v.currency)}</p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    {action?.kind === "pause" && (
+                      <Button variant="outline" disabled={busy !== null} onClick={() => void pause(c.campaignId)} className="min-h-11">
+                        {busy === `pause:${c.campaignId}` ? <Loader2 className="animate-spin" /> : <Pause />} Pause
+                      </Button>
+                    )}
+                    {action?.kind === "resume" && (
+                      <Button disabled={busy !== null || !!action.disabledReason} onClick={() => void resume(c.campaignId)} className="min-h-11">
+                        {busy === `resume:${c.campaignId}` ? <Loader2 className="animate-spin" /> : <Play />} Turn back on
+                      </Button>
+                    )}
+                    {c.adsManagerUrl && (
+                      <a href={c.adsManagerUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">
+                        Open in Ads Manager <ExternalLink className="size-3.5" aria-hidden />
+                      </a>
+                    )}
+                  </div>
+                  {action?.kind === "resume" && action.disabledReason && <p className="text-sm text-muted-foreground">{action.disabledReason}</p>}
+                  {c.state === "paused_by_limit" && !limitReached && <p className="text-sm text-muted-foreground">Stopped at your monthly limit. It turns back on by itself when there is room again.</p>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      <p className="text-xs text-muted-foreground">
+        Numbers come straight from Facebook and can run a day behind. They count what Facebook credits to your ads. Komendly can&apos;t promise any sales or leads.
+        Need help? <Link href="/ads/app/help" className="underline underline-offset-4">Ask us</Link>.
+      </p>
+    </div>
+  );
+}
+
+/** The monthly limit: the meter, the one sentence under it, and a field to change it. With no limit set the field is open and prefilled. */
+function LimitCard({ v, onSaved }: { v: OkView; onSaved: () => Promise<void> }) {
+  const limit = v.limit;
+  const [editing, setEditing] = useState(!limit);
+  const [value, setValue] = useState(String(limit ? Math.round(fromMinorUnits(limit.monthlyLimitMinor, v.currency)) : v.suggestedLimitMajor));
+  const [restart, setRestart] = useState(limit?.restartNextMonth ?? true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    setSaving(true); setError(null);
+    const r = await api<{ ok: boolean }>("/api/ads/running/limit", { method: "PUT", body: JSON.stringify({ limit: value.trim(), restartNextMonth: restart, currency: v.currency }) });
+    setSaving(false);
+    if (!r.ok) { setError(r.error); return; }
+    setEditing(false);
+    await onSaved();
+  };
+
+  const level = limit?.level ?? "ok";
+  return (
+    <section aria-labelledby="limit-h" className="space-y-3 rounded-2xl border border-border bg-card/50 p-4 sm:p-5">
+      <h2 id="limit-h" className="font-display text-xl font-medium">Monthly limit</h2>
+      {limit && limit.spentMinor !== null && !editing && (
+        <>
+          <p className="font-display text-2xl tabular-nums"><span>{money(limit.remainingMinor, v.currency)} left</span> <span className="text-base text-muted-foreground">of {money(limit.monthlyLimitMinor, v.currency)} in {v.monthLabel}</span></p>
+          <Progress value={limit.pct} aria-label={`${limit.pct}% of your monthly limit used`}
+            className={cn("h-3", level === "reached" ? "bg-destructive/20 [&_[data-slot=progress-indicator]]:bg-destructive" : level === "near" ? "bg-amber-400/20 [&_[data-slot=progress-indicator]]:bg-amber-400" : "")} />
+          <p className="text-[15px]">{level === "ok"
+            ? (paceLine(limit.remainingMinor, v.daysLeft, v.currency) ?? `Your ads stop when the ${money(limit.monthlyLimitMinor, v.currency)} is used.`)
+            : limitLine({ limitMinor: limit.monthlyLimitMinor, spentMinor: limit.spentMinor, currency: v.currency, monthLabel: v.monthLabel })}</p>
+        </>
+      )}
+      {limit && limit.spentMinor === null && !editing && <p className="text-[15px]">Your limit is {money(limit.monthlyLimitMinor, v.currency)} a month. We can&apos;t read your spend right now.</p>}
+      {!limit && <p className="text-[15px] text-muted-foreground">Choose the most you want to spend on these ads in a month. Ozzy stops your ads when it&apos;s reached, and won&apos;t turn them back on until you&apos;ve set one.</p>}
+
+      {editing ? (
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <label htmlFor="limit-input" className="block text-sm font-medium">The most to spend each month</label>
+          <div className="flex items-center gap-2">
+            <span aria-hidden className="text-lg text-muted-foreground">{currencySymbol(v.currency)}</span>
+            <Input id="limit-input" inputMode="numeric" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value.replace(/[^\d]/g, ""))} className="h-12 max-w-40 text-lg tabular-nums" aria-describedby="limit-help" />
+          </div>
+          <label className="flex min-h-11 items-start gap-3 text-sm">
+            <input type="checkbox" checked={restart} onChange={(e) => setRestart(e.target.checked)} className="mt-1 size-5" />
+            <span>Start my ads again on the 1st of each month if they stopped at the limit.</span>
+          </label>
+          <p id="limit-help" className="text-xs text-muted-foreground">We check every few minutes. Facebook reports spend with a delay, so you could go a little over before your ads stop.</p>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={saving} className="min-h-11">{saving && <Loader2 className="animate-spin" />} Save limit</Button>
+            {limit && <Button type="button" variant="ghost" onClick={() => { setEditing(false); setError(null); }} className="min-h-11">Cancel</Button>}
+          </div>
+        </form>
+      ) : (
+        <Button variant="outline" onClick={() => setEditing(true)} className="min-h-11">Change limit</Button>
+      )}
+    </section>
+  );
+}
+
+function money(minor: number, currency: string): string {
+  const major = fromMinorUnits(minor, currency);
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: Number.isInteger(major) ? 0 : 2, maximumFractionDigits: 2 }).format(major);
+}
+
+function currencySymbol(currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value ?? currency;
+  } catch {
+    return currency;
+  }
+}

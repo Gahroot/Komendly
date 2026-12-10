@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adSetPlan, countryFromLocale, defaultPublishGoal, suggestedDailyBudget, toMinorUnits } from "../publish-options";
+import { adSetPlan, countryFromLocale, ctaLabel, defaultPublishGoal, landingHostOf, suggestedDailyBudget, toMinorUnits } from "../publish-options";
 
 describe("publish options", () => {
   it("guesses the country from the browser locale", () => {
@@ -35,5 +35,33 @@ describe("fromMinorUnits", () => {
     const { fromMinorUnits } = await import("../publish-options");
     expect(fromMinorUnits(1500, "USD")).toBe(15);
     expect(fromMinorUnits(2000, "JPY")).toBe(2000);
+  });
+});
+
+describe("ctaLabel", () => {
+  it("shows the button text Meta will show for the ad's own words", () => {
+    expect(ctaLabel("Shop now")).toBe("Shop Now");
+    expect(ctaLabel("Learn more")).toBe("Learn More");
+    expect(ctaLabel("Get a quote")).toBe("Get Quote");
+  });
+  it("falls back to Learn More when there is nothing to go on", () => {
+    expect(ctaLabel(null)).toBe("Learn More");
+    expect(ctaLabel(undefined)).toBe("Learn More");
+    expect(ctaLabel("")).toBe("Learn More");
+  });
+});
+
+describe("landingHostOf", () => {
+  it("drops the scheme, www, path and query", () => {
+    expect(landingHostOf("https://www.acme.com/shop?x=1")).toBe("acme.com");
+    expect(landingHostOf("http://shop.acme.co.uk/")).toBe("shop.acme.co.uk");
+  });
+  it("accepts a bare domain", () => {
+    expect(landingHostOf("acme.com/sale")).toBe("acme.com");
+  });
+  it("is null when there is no usable URL", () => {
+    expect(landingHostOf(null)).toBeNull();
+    expect(landingHostOf("")).toBeNull();
+    expect(landingHostOf("http://")).toBeNull();
   });
 });

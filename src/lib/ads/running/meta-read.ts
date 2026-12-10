@@ -1,0 +1,88 @@
+// What the "Running ads" page and the limit cron read from Meta (Marketing API, via ads_management). Framework-free.
+import { GraphClient } from "@/lib/ads/meta/core/graph-publisher";
+import { actId } from "@/lib/ads/meta/core/mapping";
+import { toMinorUnits } from "@/lib/ads/meta/publish-options";
+import { leadResults, purchaseResults, purchaseValue } from "@/lib/ads/results/insights";
+
+export interface CampaignRead { id: string; name: string; effectiveStatus: string }
+
+/** Names and effective statuses of campaigns (one call for up to 50 ids). A campaign Meta no longer knows is simply absent. */
+export async function readCampaignStatuses(graph: GraphClient, ids: string[], signal?: AbortSignal): Promise<Map<string, CampaignRead>> {
+  const out = new Map<string, CampaignRead>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50).filter((id) => /^\d+$/.test(id));
+    if (!chunk.length) continue;
+    const r = await graph.request<Record<string, { id?: string; name?: string; effective_status?: string } | undefined>>("GET", "", { ids: chunk.join(","), fields: "name,effective_status" }, signal);
+    for (const id of chunk) {
+      const c = r[id];
+      if (c) out.set(id, { id, name: c.name?.trim() || "Your campaign", effectiveStatus: c.effective_status ?? "UNKNOWN" });
+    }
+  }
+  return out;
+}
+
+export interface MonthRow { campaignId: string; spendMinor: number; sales: number; salesValueMinor: number; leads: number }
+
+/** This month's numbers per campaign (account time zone, as Meta counts a month). Only the ids asked for. */
+export async function readMonthInsights(graph: GraphClient, adAccountId: string, campaignIds: string[], currency: string, signal?: AbortSignal): Promise<Map<string, MonthRow>> {
+  const out = new Map<string, MonthRow>();
+  const ids = campaignIds.filter((id) => /^\d+$/.test(id));
+  if (!ids.length) return out;
+  const r = await graph.request<{ data?: Array<Record<string, unknown>> }>("GET", `${actId(adAccountId)}/insights`, {
+    level: "campaign",
+    date_preset: "this_month",
+    filtering: [{ field: "campaign.id", operator: "IN", value: ids }],
+    fields: "campaign_id,spend,actions,action_values",
+    limit: "500",
+  }, signal);
+  for (const row of r.data ?? []) {
+    const id = typeof row.campaign_id === "string" ? row.campaign_id : null;
+    if (!id || !ids.includes(id)) continue;
+    const spend = Number(row.spend);
+    out.set(id, {
+      campaignId: id,
+      spendMinor: Number.isFinite(spend) && spend > 0 ? toMinorUnits(spend, currency) : 0,
+      sales: purchaseResults(row.actions),
+      salesValueMinor: toMinorUnits(purchaseValue(row.action_values), currency),
+      leads: leadResults(row.actions),
+    });
+  }
+  return out;
+}
+
+export async function readAccountCurrency(graph: GraphClient, adAccountId: string, signal?: AbortSignal): Promise<string> {
+  const r = await graph.request<{ currency?: string }>("GET", actId(adAccountId), { fields: "currency" }, signal);
+  return typeof r.currency === "string" && /^[A-Z]{3}$/.test(r.currency) ? r.currency : "USD";
+}
+
+export interface RunningSnapshot {
+  currency: string;
+  statuses: Map<string, CampaignRead>;
+  /** Month-to-date per campaign (a campaign with no delivery yet has no row). */
+  month: Map<string, MonthRow>;
+  /** Month-to-date spend over every campaign asked for. */
+  spentMinor: number;
+}
+
+/** Everything the page and the cron need in one read: statuses, this month's numbers and the account currency. Throws if any part fails. */
+export async function readRunningSnapshot(graph: GraphClient, campaigns: Array<{ campaignId: string; adAccountId: string | null }>, signal?: AbortSignal): Promise<RunningSnapshot> {
+  const byAccount = new Map<string, string[]>();
+  for (const c of campaigns) {
+    if (!c.adAccountId) throw new Error("A campaign has no ad account on record.");
+    byAccount.set(c.adAccountId, [...(byAccount.get(c.adAccountId) ?? []), c.campaignId]);
+  }
+  const snap: RunningSnapshot = { currency: "USD", statuses: new Map(), month: new Map(), spentMinor: 0 };
+  let currency: string | null = null;
+  for (const [account, ids] of byAccount) {
+    for (const [id, s] of await readCampaignStatuses(graph, ids, signal)) snap.statuses.set(id, s);
+    const cur = await readAccountCurrency(graph, account, signal);
+    if (currency && currency !== cur) throw new Error(`Ad accounts use different currencies (${currency}, ${cur}).`);
+    currency = cur;
+    for (const [id, row] of await readMonthInsights(graph, account, ids, cur, signal)) {
+      snap.month.set(id, row);
+      snap.spentMinor += row.spendMinor;
+    }
+  }
+  snap.currency = currency ?? "USD";
+  return snap;
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ExternalLink, Loader2, Power } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatMoney, fromMinorUnits } from "@/lib/ads/meta/publish-options";
@@ -24,15 +25,18 @@ export function DoneStep({
       <p className="flex items-center gap-2">
         {pending ? <><Loader2 className="size-4 animate-spin" /> {canActivate ? "Putting your ads in Meta." : "Creating your paused ads in Meta."} Keep this page open.</>
           : canActivate && campaigns.some((c) => c.activation === "active" || c.activation === "activating")
-            ? "Your ads are in Meta and switched on. Meta checks each ad before it starts showing it. You can pause them any time in Ads Manager."
+            ? "Your ads are in Meta and switched on. Meta checks each ad before it starts showing it. You can pause them any time on the Running ads page."
           : canActivate ? "Your ads are in Meta, paused. Turn them on here or in Ads Manager."
           : "Your ads are in Meta, paused. Check them in Ads Manager, then turn them on there."}
       </p>
-      {managerUrl && (
-        <Button asChild variant="outline">
-          <a href={managerUrl} target="_blank" rel="noreferrer">Open Ads Manager <ExternalLink /></a>
-        </Button>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {canActivate && !pending && campaigns.length > 0 && <Button asChild><Link href="/ads/running">See your running ads</Link></Button>}
+        {managerUrl && (
+          <Button asChild variant="outline">
+            <a href={managerUrl} target="_blank" rel="noreferrer">Open Ads Manager <ExternalLink /></a>
+          </Button>
+        )}
+      </div>
       {canActivate && !pending && campaigns.map((c) => (
         <TurnOn key={c.campaignId} campaign={c} currency={currencyOf(c.adAccountId)} onActivate={onActivate} />
       ))}
@@ -48,7 +52,7 @@ function TurnOn({ campaign: c, currency, onActivate }: { campaign: MetaCampaignV
   const perSet = fromMinorUnits(c.dailyBudgetMinor, currency);
   const label = `${c.ads} ${c.ads === 1 ? "ad" : "ads"} in ${c.adSets} ${c.adSets === 1 ? "ad set" : "ad sets"}`;
 
-  if (c.activation === "active") return <p className="rounded-md border border-border bg-card/50 px-3 py-2">Running: {label}. Manage or pause it in Ads Manager.</p>;
+  if (c.activation === "active") return <p className="rounded-md border border-border bg-card/50 px-3 py-2">Running: {label}. Pause it, or see what it brought, on the <Link href="/ads/running" className="underline underline-offset-4">Running ads page</Link>.</p>;
   if (c.activation === "activating") return <p className="flex items-center gap-2 rounded-md border border-border bg-card/50 px-3 py-2"><Loader2 className="size-4 animate-spin" /> Turning on {label}…</p>;
 
   const confirm = async () => {

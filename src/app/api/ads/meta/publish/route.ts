@@ -3,6 +3,7 @@ import { rateLimit } from "@/lib/ads/abuse";
 import { requireMetaAccess } from "@/lib/ads/meta/access";
 import { loadMetaToken } from "@/lib/ads/meta/connection";
 import { PublishRequestSchema, enqueueMetaPublish } from "@/lib/ads/meta/publish-request";
+import { ensureLimitForPublish } from "@/lib/ads/running/server";
 import { AdsHttpError, adsErrorResponse, requireWorkspaceMember } from "@/lib/ads/workspace";
 
 export async function POST(request: Request) {
@@ -15,6 +16,8 @@ export async function POST(request: Request) {
     if (!(await rateLimit(`meta_publish:${workspace.id}`, 10, 3600))) {
       throw new AdsHttpError(429, "rate_limited", "Too many publish requests. Try again in a while.");
     }
+    // Every campaign Ozzy publishes has a monthly limit on record before it can be switched on.
+    await ensureLimitForPublish({ workspaceId: workspace.id, userId: user.id }, parsed.data);
     const result = await enqueueMetaPublish(parsed.data, { workspaceId: workspace.id, userId: user.id });
     return NextResponse.json(result, { status: 202 });
   } catch (error) {

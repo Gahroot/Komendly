@@ -15,6 +15,8 @@ export const PublishRequestSchema = z.object({
   ratios: z.array(z.enum(RATIOS)).min(1).optional(),
   countries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(25).optional(),
   goal: z.enum(PUBLISH_GOALS).optional(),
+  /** The most to spend in a month, in the ad account's minor units (whole dollars). Recorded as the owner's limit; defaults to the daily budgets over a month. */
+  monthlyLimit: z.number().int().positive().max(1_000_000_00).optional(),
 });
 export type PublishRequest = z.infer<typeof PublishRequestSchema>;
 

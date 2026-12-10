@@ -8,7 +8,7 @@ import type { PublishGoal } from "@/lib/ads/meta/core/publish";
 import { GOAL_OPTIONS, MAX_COUNTRIES, META_COUNTRIES } from "@/lib/ads/meta/publish-options";
 
 export function TargetingStep({
-  countries, onCountries, budget, onBudget, currency, goal, onGoal,
+  countries, onCountries, budget, onBudget, currency, goal, onGoal, limit, onLimit, limitError,
 }: {
   countries: string[];
   onCountries: (c: string[]) => void;
@@ -17,6 +17,10 @@ export function TargetingStep({
   currency: string;
   goal: PublishGoal;
   onGoal: (g: PublishGoal) => void;
+  /** Monthly limit in major units, as typed. */
+  limit: string;
+  onLimit: (v: string) => void;
+  limitError?: string | null;
 }) {
   const name = (code: string) => META_COUNTRIES.find((c) => c.code === code)?.name ?? code;
   const addable = META_COUNTRIES.filter((c) => !countries.includes(c.code));
@@ -49,7 +53,14 @@ export function TargetingStep({
       <div className="space-y-1.5">
         <Label htmlFor="meta-budget">Daily budget per ad set ({currency})</Label>
         <Input id="meta-budget" inputMode="decimal" className="sm:w-40" value={budget} onChange={(e) => onBudget(e.target.value.replace(/[^\d.]/g, ""))} />
-        <p className="text-xs text-muted-foreground">$10 to $20 a day is a good start. You can change it or pause any time in Ads Manager.</p>
+        <p className="text-xs text-muted-foreground">$10 to $20 a day is a good start. You can pause any time on the Running ads page.</p>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="meta-limit">The most to spend in a month ({currency})</Label>
+        <Input id="meta-limit" inputMode="numeric" className="sm:w-40" value={limit} onChange={(e) => onLimit(e.target.value.replace(/[^\d]/g, ""))} aria-invalid={!!limitError} aria-describedby="meta-limit-help" />
+        <p id="meta-limit-help" className="text-xs text-muted-foreground">Your ads stop when they reach this. We check every few minutes, and Facebook reports spend with a delay, so you could go a little over. You can change it any time.</p>
+        {limitError && <p role="alert" className="text-xs text-destructive">{limitError}</p>}
       </div>
 
       <fieldset className="space-y-1.5">

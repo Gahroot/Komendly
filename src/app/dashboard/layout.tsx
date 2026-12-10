@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { getOrCreateWorkspace, isPaidWorkspace } from "@/lib/ads/workspace";
 import { isLegacyTestimonialPlan, isPaidOzzyPlan, walletView } from "@/lib/hub/summary";
 import { billingHomeHref } from "@/lib/ads/plan-checkout";
 import { ADS_HOME, isAdsOnly } from "@/lib/hub/customer-kind";
@@ -26,7 +26,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <StudioRoot className={`${fraunces.variable} studio-app relative isolate min-h-screen`}>
       <StudioBackdrop />
-      <ShopifyBillingScope><HubShell wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} homeHref={adsOnly ? ADS_HOME : "/dashboard"}>{children}</HubShell></ShopifyBillingScope>
+      <ShopifyBillingScope><HubShell wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} runningAds={isPaidWorkspace(ws)} homeHref={adsOnly ? ADS_HOME : "/dashboard"}>{children}</HubShell></ShopifyBillingScope>
     </StudioRoot>
   );
 }

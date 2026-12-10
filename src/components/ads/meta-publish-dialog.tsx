@@ -6,7 +6,8 @@ import { ChevronLeft, Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { PublishGoal } from "@/lib/ads/meta/core/publish";
-import { countryFromLocale, defaultPublishGoal, suggestedDailyBudget, toMinorUnits } from "@/lib/ads/meta/publish-options";
+import { adSetPlan, countryFromLocale, defaultPublishGoal, suggestedDailyBudget, toMinorUnits } from "@/lib/ads/meta/publish-options";
+import { suggestedMonthlyLimitMajor, validateLimitMajor } from "@/lib/ads/running/limit";
 import type { MetaStatus } from "@/lib/ads/meta/status-types";
 import { AccountCheckStep, currentReadiness } from "./meta-steps/account-check";
 import { ConnectStep } from "./meta-steps/connect";
@@ -32,6 +33,8 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
   const [countries, setCountries] = useState<string[]>([]);
   const [budget, setBudget] = useState("");
   const [budgetTouched, setBudgetTouched] = useState(false);
+  const [limit, setLimit] = useState("");
+  const [limitTouched, setLimitTouched] = useState(false);
   const [goal, setGoal] = useState<PublishGoal | null>(null);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -91,6 +94,13 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
     setBudget(s === null ? "" : String(s));
   }, [account, budgetTouched]);
 
+  // Monthly limit: prefilled with what the daily budgets add up to over a month, until the owner types their own.
+  const dailyNow = Number(budget);
+  const adSetCount = ok ? Math.max(1, adSetPlan(ok.ads.filter((a) => a.eligible && selected.includes(a.id)), ok.ratios).length) : 1;
+  useEffect(() => {
+    if (!limitTouched && dailyNow > 0) setLimit(String(suggestedMonthlyLimitMajor(dailyNow, adSetCount)));
+  }, [limitTouched, dailyNow, adSetCount]);
+
   const pending = !!ok?.ads.some((a) => a.publishes.some((p) => p.status === "pending")) || !!ok?.campaigns.some((c) => c.activation === "activating");
   useEffect(() => {
     if (!open || !pending) return;
@@ -142,11 +152,12 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
 
   const chosenAds = ok ? ok.ads.filter((a) => a.eligible && selected.includes(a.id)) : [];
   const budgetMajor = Number(budget);
+  const limitCheck = validateLimitMajor(limit, currency);
   const canNext: Record<MetaStep, boolean> = {
     connect: connected,
     account: !!adAccountId && !!pageId && !!ok && currentReadiness(ok, adAccountId)?.ok === true,
     ads: chosenAds.length > 0,
-    targeting: countries.length > 0 && budgetMajor > 0 && !!goal,
+    targeting: countries.length > 0 && budgetMajor > 0 && !!goal && limitCheck.ok,
     review: !busy,
     done: false,
   };
@@ -163,6 +174,7 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
         body: JSON.stringify({
           runId, adIds: chosenAds.map((a) => a.id), adAccountId, pageId, countries,
           budget: toMinorUnits(budgetMajor, currency), goal: goal ?? undefined,
+          monthlyLimit: limitCheck.ok ? limitCheck.minor : undefined,
         }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -211,11 +223,13 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
           <PickAdsStep ads={ok.ads} selected={selected} onChange={setSelected} />
         ) : step === "targeting" ? (
           <TargetingStep countries={countries} onCountries={setCountries} budget={budget} onBudget={(b) => { setBudgetTouched(true); setBudget(b); }}
-            currency={currency} goal={goal ?? "traffic"} onGoal={setGoal} />
+            currency={currency} goal={goal ?? "traffic"} onGoal={setGoal}
+            limit={limit} onLimit={(v) => { setLimitTouched(true); setLimit(v); }} limitError={limitTouched && !limitCheck.ok ? limitCheck.error : null} />
         ) : step === "review" ? (
           <ReviewStep ads={chosenAds} ratios={ok.ratios} accountName={account?.name ?? adAccountId}
             pageName={accounts?.pages.find((p) => p.id === pageId)?.name ?? pageId}
-            countries={countries} budget={budgetMajor} currency={currency} goal={goal ?? "traffic"} live={ok.canActivate} />
+            countries={countries} budget={budgetMajor} currency={currency} goal={goal ?? "traffic"} live={ok.canActivate}
+            monthlyLimit={limitCheck.ok ? Number(limit) : undefined} landingHost={ok.landingHost} />
         ) : (
           <DoneStep ads={ok.ads} campaigns={ok.campaigns} canActivate={ok.canActivate} currencyOf={currencyOf} onActivate={activate} />
         )}

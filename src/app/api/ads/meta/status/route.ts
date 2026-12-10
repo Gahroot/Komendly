@@ -6,9 +6,10 @@ import { metaPublishMode } from "@/lib/ads/meta/config";
 import { publisherForWorkspace } from "@/lib/ads/meta/connection";
 import { adsManagerUrl } from "@/lib/ads/meta/core/mapping";
 import { DEFAULT_DAILY_BUDGET_MINOR } from "@/lib/ads/meta/core/publish";
+import { ctaLabel, landingHostOf } from "@/lib/ads/meta/publish-options";
 import { qcPassed } from "@/lib/ads/meta/publish-request";
 import { accountReadiness } from "@/lib/ads/meta/readiness";
-import type { MetaCampaignView, MetaStatus } from "@/lib/ads/meta/status-types";
+import type { MetaCampaignView, MetaPreviewMedia, MetaStatus } from "@/lib/ads/meta/status-types";
 import { PREVIEW_RATIO } from "@/lib/ads/bonus-access";
 import { AdsHttpError, adsErrorResponse, requireWorkspaceMember } from "@/lib/ads/workspace";
 
@@ -18,6 +19,12 @@ function thumbOf(assets: Array<{ id: string; ratio: string; mime: string }>): { 
     ?? assets.find((x) => (RATIOS as readonly string[]).includes(x.ratio))
     ?? assets.find((x) => x.ratio === PREVIEW_RATIO);
   return { thumb: pick ? `/api/ads/assets/${pick.id}/preview` : null, thumbIsVideo: !!pick?.mime.startsWith("video/") };
+}
+
+/** The real file for one size, for the preview. Null when the ad has no such size. */
+function previewOf(assets: Array<{ id: string; ratio: string; mime: string }>, ratios: readonly string[]): MetaPreviewMedia | null {
+  const a = ratios.map((r) => assets.find((x) => x.ratio === r)).find(Boolean);
+  return a ? { url: `/api/ads/assets/${a.id}/preview`, isVideo: a.mime.startsWith("video/") } : null;
 }
 
 /** Campaigns Komendly published for this run, with what "Turn on" would spend and the latest activation state. */
@@ -63,11 +70,11 @@ export async function GET(request: Request) {
     if (access === "upgrade") return NextResponse.json({ access });
 
     const [run, conn, ads, campaigns, canActivate] = await Promise.all([
-      prisma.adRun.findUniqueOrThrow({ where: { id: runId }, select: { ratios: true, goal: true, resolvedGoal: true } }),
+      prisma.adRun.findUniqueOrThrow({ where: { id: runId }, select: { ratios: true, goal: true, resolvedGoal: true, url: true, extraction: true, corrections: true } }),
       prisma.metaConnection.findUnique({ where: { workspaceId: workspace.id } }),
       prisma.ad.findMany({
         where: { runId, workspaceId: workspace.id }, orderBy: { index: "asc" },
-        select: { id: true, kind: true, index: true, headline: true, status: true, qcReport: true, assets: { select: { id: true, ratio: true, mime: true } },
+        select: { id: true, kind: true, index: true, headline: true, body: true, cta: true, status: true, qcReport: true, assets: { select: { id: true, ratio: true, mime: true } },
           publishes: { orderBy: { createdAt: "desc" }, take: 6, select: { id: true, ratio: true, status: true, metaAdId: true, campaignId: true, adAccountId: true, error: true, createdAt: true } } },
       }),
       loadCampaigns(runId, workspace.id),
@@ -97,10 +104,12 @@ export async function GET(request: Request) {
       accounts,
       ratios: RATIOS.filter((r) => run.ratios.includes(r)),
       goal: run.resolvedGoal ?? run.goal,
+      landingHost: landingHostOf(((run.corrections ?? {}) as { landingPage?: string }).landingPage ?? ((run.extraction ?? {}) as { landingPage?: string }).landingPage ?? run.url),
       canActivate,
       campaigns,
       ads: ads.map((a) => ({
-        id: a.id, kind: a.kind, index: a.index, headline: a.headline,
+        id: a.id, kind: a.kind, index: a.index, headline: a.headline, body: a.body?.trim() || null, ctaLabel: ctaLabel(a.cta),
+        preview: { feed: previewOf(a.assets, ["4:5", "1:1"]), story: previewOf(a.assets, ["9:16"]) },
         eligible: a.status === "ready" && qcPassed(a.qcReport),
         ratios: a.assets.map((x) => x.ratio).filter((r) => (RATIOS as readonly string[]).includes(r)),
         ...thumbOf(a.assets),

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { getCurrentUser } from "@/lib/auth";
-import { getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { getOrCreateWorkspace, isPaidWorkspace } from "@/lib/ads/workspace";
 import { isLegacyTestimonialPlan, isPaidOzzyPlan, walletView } from "@/lib/hub/summary";
 import { billingHomeHref } from "@/lib/ads/plan-checkout";
 import { ADS_HOME, isAdsOnly } from "@/lib/hub/customer-kind";
@@ -18,11 +18,11 @@ export async function SignedInShell({ children }: { children: ReactNode }) {
     const ws = await getOrCreateWorkspace(user);
     const adsOnly = isAdsOnly(await getCustomerKind(user, ws));
     const billingHref = billingHomeHref({ paidOzzyPlan: isPaidOzzyPlan(ws), legacyTestimonialPlan: isLegacyTestimonialPlan(user), testimonialMinutes: user.bonusMinutes });
-    return { wallet: walletView(user, ws), billingHref, adsOnly };
+    return { wallet: walletView(user, ws), billingHref, adsOnly, runningAds: isPaidWorkspace(ws) };
   })().catch(() => null);
   if (!shell) return <>{children}</>;
   return (
-    <HubShell scroll="page" wallet={shell.wallet} billingHref={shell.billingHref} adsOnly={shell.adsOnly} homeHref={shell.adsOnly ? ADS_HOME : "/dashboard"}>
+    <HubShell scroll="page" wallet={shell.wallet} billingHref={shell.billingHref} adsOnly={shell.adsOnly} runningAds={shell.runningAds} homeHref={shell.adsOnly ? ADS_HOME : "/dashboard"}>
       {children}
     </HubShell>
   );

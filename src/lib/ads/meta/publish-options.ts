@@ -1,4 +1,5 @@
 // Choices for the "Where, budget, goal" step of the Meta publish flow. Pure, client-safe (web only).
+import { ctaType } from "./core/mapping";
 import { PUBLISH_GOALS, type PublishGoal } from "./core/publish";
 import { placementLabel } from "./status-types";
 
@@ -20,6 +21,27 @@ export const META_COUNTRIES: readonly { code: string; name: string }[] = [
 ];
 
 export const MAX_COUNTRIES = 25;
+
+const CTA_LABELS: Record<string, string> = {
+  SHOP_NOW: "Shop Now", SIGN_UP: "Sign Up", SUBSCRIBE: "Subscribe", DOWNLOAD: "Download", INSTALL_MOBILE_APP: "Install Now",
+  CONTACT_US: "Contact Us", GET_OFFER: "Get Offer", GET_QUOTE: "Get Quote", APPLY_NOW: "Apply Now", LEARN_MORE: "Learn More",
+};
+
+/** The button text Meta will show for an ad's free-text CTA (same mapping the publisher uses). */
+export function ctaLabel(cta: string | null | undefined): string {
+  const t = ctaType(cta, "OUTCOME_TRAFFIC");
+  return CTA_LABELS[t] ?? "Learn More";
+}
+
+/** "https://www.acme.com/shop?x=1" -> "acme.com". Null when it isn't a URL. */
+export function landingHostOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url.startsWith("http") ? url : `https://${url}`).hostname.replace(/^www\./, "") || null;
+  } catch {
+    return null;
+  }
+}
 
 /** "en-GB" -> "GB" when it's in our list, else US. */
 export function countryFromLocale(locale: string | null | undefined): string {

@@ -19,11 +19,19 @@ export interface MetaPublishRowView {
   error: string | null;
   adsManagerUrl: string | null;
 }
+/** One picture for the preview: the real file Meta will get, via the signed-in asset route. */
+export interface MetaPreviewMedia { url: string; isVideo: boolean }
 export interface MetaAdView {
   id: string;
   kind: string;
   index: number;
   headline: string;
+  /** Text above the picture (what Meta shows as the post text); falls back to the headline when the ad has none. */
+  body: string | null;
+  /** Button label as Meta will show it ("Shop Now", "Learn More"). */
+  ctaLabel: string;
+  /** The feed (4:5, else 1:1) and story (9:16) pictures, when the ad has them. */
+  preview: { feed: MetaPreviewMedia | null; story: MetaPreviewMedia | null };
   eligible: boolean;
   ratios: string[];
   /** Preview image URL for the picker, null when the ad has no image yet. */
@@ -57,6 +65,8 @@ export type MetaStatus =
       ratios: string[];
       /** Run goal (resolved preferred), used to prefill the campaign goal. */
       goal: string;
+      /** Website the ads send people to, as a bare host ("acme.com"), for the preview. Null when unknown. */
+      landingHost: string | null;
       /** "Turn on now" is available (meta_activate flag). */
       canActivate: boolean;
       campaigns: MetaCampaignView[];
