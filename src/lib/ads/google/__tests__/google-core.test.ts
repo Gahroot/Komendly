@@ -9,21 +9,27 @@ import { normalizeCustomerId } from "../core/types";
 
 const ENV = { GOOGLE_ADS_CLIENT_ID: "cid", GOOGLE_ADS_CLIENT_SECRET: "sec", GOOGLE_ADS_MANAGER_ID: "111-222-3333", GOOGLE_ADS_MANAGER_REFRESH_TOKEN: "mrt", GOOGLE_ADS_API_VERSION: "v26" };
 
-type Call = { url: string; headers: Record<string, string>; body: any };
-function mockFetch(handler: (url: string, body: any) => unknown) {
+type CreateFields = {
+  status?: string; advertisingChannelType?: string; networkSettings?: unknown; targetSpend?: unknown; amountMicros?: string;
+  ad?: { responsiveSearchAd?: { headlines: unknown[] }; demandGenMultiAssetAd?: { businessName: string; squareMarketingImages: unknown[] } };
+};
+type TestOperation = Record<string, { create?: CreateFields; remove?: string }>;
+type TestBody = { query?: string; mutateOperations?: TestOperation[] };
+type Call = { url: string; headers: Record<string, string>; body: TestBody | undefined };
+function mockFetch(handler: (url: string, body: TestBody) => unknown) {
   const calls: Call[] = [];
   const f = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "at", expires_in: 3600 }), { status: 200 });
     const body = init?.body && typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     calls.push({ url, headers: (init?.headers ?? {}) as Record<string, string>, body });
-    const out = handler(url, body);
+    const out = handler(url, body ?? {});
     if (out instanceof Response) return out;
     return new Response(JSON.stringify(out ?? {}), { status: 200 });
   });
   return { f, calls };
 }
-const client = (f: any) => new GoogleAdsClient({ auth: { token: async () => "at" }, fetch: f, version: "v26" });
+const client = (f: ReturnType<typeof mockFetch>["f"]) => new GoogleAdsClient({ auth: { token: async () => "at" }, fetch: f, version: "v26" });
 
 // Odd/long inputs incl. emoji, ALL CAPS, wide chars, repeated punctuation.
 const WEIRD = [
@@ -83,17 +89,17 @@ const payload = (over: Record<string, unknown> = {}) => parseGooglePublishPayloa
 
 describe("mutate payloads", () => {
   it("search: everything PAUSED, Google Search only, Maximize clicks with cap", () => {
-    const ops = searchOperations("1234567890", "Komendly Search", payload({ maxCpc: 2.5 })) as any[];
-    const camp = ops.find((o) => o.campaignOperation).campaignOperation.create;
+    const ops = searchOperations("1234567890", "Komendly Search", payload({ maxCpc: 2.5 })) as TestOperation[];
+    const camp = ops.find((o) => o.campaignOperation)!.campaignOperation!.create!;
     expect(camp.status).toBe("PAUSED");
     expect(camp.networkSettings).toEqual({ targetGoogleSearch: true, targetSearchNetwork: false, targetContentNetwork: false, targetPartnerSearchNetwork: false });
     expect(camp.targetSpend).toEqual({ cpcBidCeilingMicros: "2500000" });
-    expect(ops.find((o) => o.adGroupOperation).adGroupOperation.create.status).toBe("PAUSED");
-    const ad = ops.find((o) => o.adGroupAdOperation).adGroupAdOperation.create;
+    expect(ops.find((o) => o.adGroupOperation)!.adGroupOperation!.create!.status).toBe("PAUSED");
+    const ad = ops.find((o) => o.adGroupAdOperation)!.adGroupAdOperation!.create!;
     expect(ad.status).toBe("PAUSED");
-    expect(ad.ad.responsiveSearchAd.headlines).toHaveLength(3);
+    expect(ad.ad!.responsiveSearchAd!.headlines).toHaveLength(3);
     expect(ops.filter((o) => o.campaignCriterionOperation)).toHaveLength(2);
-    expect(ops.find((o) => o.campaignBudgetOperation).campaignBudgetOperation.create.amountMicros).toBe("20000000");
+    expect(ops.find((o) => o.campaignBudgetOperation)!.campaignBudgetOperation!.create!.amountMicros).toBe("20000000");
   });
   it("rejects bad payloads server-side", () => {
     expect(() => payload({ search: { headlines: ["x".repeat(31), "b", "c"], descriptions: ["a", "b"], path1: "", path2: "" } })).toThrow(/longer than 30/);
@@ -124,7 +130,7 @@ describe("publish + rollback", () => {
   it("rolls back a created search campaign when demand gen fails", async () => {
     const { f, calls } = mockFetch((url, body) => {
       if (url.endsWith("googleAds:search")) return { results: [] };
-      const ops = body.mutateOperations as any[];
+      const ops = body.mutateOperations as TestOperation[];
       if (ops.some((o) => o.campaignOperation?.create?.advertisingChannelType === "DEMAND_GEN")) return new Response(JSON.stringify({ error: { code: 400, message: "bad", details: [{ errors: [{ message: "Image too small.", errorCode: { imageError: "IMAGE_TOO_SMALL" } }] }] } }), { status: 400 });
       if (ops[0].campaignBudgetOperation?.create) return { mutateOperationResponses: ops.map((o, i) => ({ [Object.keys(o)[0]!.replace("Operation", "Result")]: { resourceName: `customers/1234567890/x/${i + 1}` } })) };
       return { mutateOperationResponses: [] };
@@ -132,7 +138,7 @@ describe("publish + rollback", () => {
     const { store, results } = memStore();
     const s = await publishToGoogle({ client: client(f), store, payload: payload({ campaigns: ["search", "demand_gen"] }), businessName: "Acme", currency: "USD", now: () => new Date("2026-11-27T10:00:00Z") });
     expect(s).toEqual({ created: [], failed: ["search", "demand_gen"], rolledBack: true });
-    const removes = calls.flatMap((c) => (c.body?.mutateOperations ?? []).filter((o: any) => o.campaignOperation?.remove || o.campaignBudgetOperation?.remove));
+    const removes = calls.flatMap((c) => (c.body?.mutateOperations ?? []).filter((o) => o.campaignOperation?.remove || o.campaignBudgetOperation?.remove));
     expect(removes.length).toBe(2);
     expect(results.search!.status).toBe("failed");
     expect(results.demand_gen!.error).toContain("Image too small");
@@ -148,7 +154,7 @@ describe("publish + rollback", () => {
   it("search-only publish needs no pack ads (text ad from the draft)", async () => {
     const { f, calls } = mockFetch((url, body) => {
       if (url.endsWith("googleAds:search")) return { results: [] };
-      const ops = (body.mutateOperations ?? []) as any[];
+      const ops = (body.mutateOperations ?? []) as TestOperation[];
       return { mutateOperationResponses: ops.map((o, i) => ({ [Object.keys(o)[0]!.replace("Operation", "Result")]: { resourceName: `customers/1234567890/x/${i + 1}` } })) };
     });
     const { store, results } = memStore({ loadAds: async () => [] });
@@ -160,16 +166,16 @@ describe("publish + rollback", () => {
   it("demand gen uses multi-asset ad, PAUSED, business name <= 25, respects the minimum budget", async () => {
     const { f, calls } = mockFetch((url, body) => {
       if (url.endsWith("googleAds:search")) return { results: [{ currencyConstant: { demandGenInfo: { minimumBudgetPerDayMicros: "5000000" } } }] };
-      return { mutateOperationResponses: (body.mutateOperations as any[]).map((_, i) => ({ r: { resourceName: `customers/1/campaigns/${i}` } })) };
+      return { mutateOperationResponses: (body.mutateOperations as TestOperation[]).map((_, i) => ({ r: { resourceName: `customers/1/campaigns/${i}` } })) };
     });
     const { store } = memStore();
     await publishToGoogle({ client: client(f), store, payload: payload({ campaigns: ["demand_gen"] }), businessName: "An Extremely Long Business Name LLC", currency: "USD", now: () => new Date() });
-    const ops = calls.find((c) => c.url.endsWith("googleAds:mutate"))!.body.mutateOperations as any[];
-    const ad = ops.find((o) => o.adGroupAdOperation).adGroupAdOperation.create;
+    const ops = calls.find((c) => c.url.endsWith("googleAds:mutate"))!.body!.mutateOperations as TestOperation[];
+    const ad = ops.find((o) => o.adGroupAdOperation)!.adGroupAdOperation!.create!;
     expect(ad.status).toBe("PAUSED");
-    expect(ad.ad.demandGenMultiAssetAd.businessName.length).toBeLessThanOrEqual(25);
-    expect(ad.ad.demandGenMultiAssetAd.squareMarketingImages).toHaveLength(1);
-    expect(ops.find((o) => o.campaignOperation).campaignOperation.create.status).toBe("PAUSED");
+    expect(ad.ad!.demandGenMultiAssetAd!.businessName.length).toBeLessThanOrEqual(25);
+    expect(ad.ad!.demandGenMultiAssetAd!.squareMarketingImages).toHaveLength(1);
+    expect(ops.find((o) => o.campaignOperation)!.campaignOperation!.create!.status).toBe("PAUSED");
     const low = memStore();
     const s = await publishToGoogle({ client: client(f), store: low.store, payload: payload({ campaigns: ["demand_gen"], dailyBudget: 2 }), businessName: "Acme", currency: "USD", now: () => new Date() });
     expect(s.failed).toEqual(["demand_gen"]);

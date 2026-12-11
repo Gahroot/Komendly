@@ -75,6 +75,7 @@ COPY src/lib/ads/trial-confirm.ts src/lib/ads/trial-confirm.ts
 COPY src/lib/ads/brand-freshness.ts src/lib/ads/brand-freshness.ts
 COPY src/lib/testimonial/contracts.ts src/lib/testimonial/contracts.ts
 COPY src/lib/studio/contracts.ts src/lib/studio/contracts.ts
+COPY src/lib/reference-library/contracts.ts src/lib/reference-library/contracts.ts
 COPY src/lib/hub/money-model.ts src/lib/hub/money-model.ts
 COPY src/lib/ads/billing-config.ts src/lib/ads/billing-config.ts
 COPY src/lib/ads/self-refund-rules.ts src/lib/ads/self-refund-rules.ts

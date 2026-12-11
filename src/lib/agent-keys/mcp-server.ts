@@ -31,6 +31,7 @@ import { UPGRADE_URL } from "./policy";
 import { instrumentTools, linkForAgent, upgradePromptAllowed, upgradeUrlForAgent } from "./assistant";
 import { checkJobLimit, JOB_LIMIT_MESSAGE } from "./resolve";
 import { registerGrowthTools } from "./growth-tools";
+import { registerReferenceTools } from "./reference-tools";
 import { adGalleryToolMeta, GALLERY_RESULT_META, registerAdGallery } from "./ad-gallery";
 import { creativeFilename, metaCtaFor, placementsFor, SHARE_LINK_SECONDS, suggestAdCopy, type AdCopy } from "./meta-kit";
 
@@ -519,6 +520,7 @@ export function buildOzzyServer(info: McpRequestInfo): McpServer {
   const server = new McpServer({ name: "ozzy", title: "Ozzy by Komendly", version: "1.0.0" }, { instructions: MCP_INSTRUCTIONS });
   instrumentTools(server);
   registerAdGallery(server);
+  registerReferenceTools(server);
   registerGrowthTools(server, { origin: info.origin, ok, fail, run });
 
   server.registerTool("get_account", { title: "Account", description: "Plan, credit balance (or usage_left_percent on 20x/50x plans), free Ozzy Studio videos left and whether the free Ad Pack was used.", inputSchema: {}, annotations: { readOnlyHint: true } }, () =>

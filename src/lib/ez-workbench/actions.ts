@@ -1,0 +1,70 @@
+import { z } from "zod";
+import { NextRequest } from "next/server";
+import { POST as login } from "@/app/api/ads/auth/login/route";
+import { AdsHttpError } from "@/lib/ads/workspace";
+import { getCookieUser } from "@/lib/auth";
+import { openReference, searchLibrary } from "@/lib/reference-library/catalog-server";
+import { findReferences, inspectionId, planInput, readReference, requestEvidence } from "@/lib/reference-library/contracts";
+import { queueReferenceInspection, readReferenceInspection } from "@/lib/reference-library/inspection-server";
+import { WorkbenchError, createWorkbench, workbenchActionFactory, type JSONSchema } from "./runtime";
+
+import { publicLeadsInput, saveInput } from "@/lib/reference-library/research";
+import { saveReferenceMoment, savedReferenceMoments } from "@/lib/reference-library/selections-server";
+import { planFromReferences } from "@/lib/reference-library/plan-server";
+import { browsePublicLeads } from "@/lib/reference-library/research-server";
+import { referenceId } from "@/lib/reference-library/contracts";
+import { studioResearchInput } from "@/lib/studio/research";
+import { runStudioResearch } from "@/lib/studio/research-server";
+
+const studioRequest = z.object({ sessionId: referenceId, research: studioResearchInput });
+
+const schema = (x: z.ZodType): JSONSchema => z.toJSONSchema(x, { io: "input" }) as unknown as JSONSchema;
+
+const action = workbenchActionFactory<{ id: string }>();
+const credentials = z.object({ email: z.email(), password: z.string().min(1).max(200) });
+
+export const workbench = createWorkbench({
+  app: "komendly",
+  actions: [
+    action({ name: "auth.login", kind: "command", auth: "none", description: "Sign in through Komendly’s existing dashboard login.",
+      input: { parse: credentials.parse, jsonSchema: schema(credentials) },
+      run: async (input, ctx) => {
+        const response = await login(new NextRequest(new URL("/api/ads/auth/login", ctx.request.url), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }));
+        if (!response.ok) throw new WorkbenchError("unauthorized", "Komendly login did not create a session.");
+        for (const cookie of response.headers.getSetCookie()) ctx.setCookie(cookie);
+        return { signedIn: true };
+      },
+    }),
+    action({ name: "studio.referenceResearch", kind: "command", auth: "session", description: "Exercise native Ozzy research with the real Studio workspace gate.",
+      input: { parse: studioRequest.parse, jsonSchema: schema(studioRequest) }, run: ({ sessionId, research }) => runStudioResearch(sessionId, research),
+    }),
+    action({ name: "references.search", kind: "query", auth: "session", description: "Search and browse eligible audiovisual references.",
+      input: { parse: findReferences.parse, jsonSchema: schema(findReferences) }, run: searchLibrary,
+    }),
+    action({ name: "references.open", kind: "query", auth: "session", description: "Open a reference’s evidence and source citation.",
+      input: { parse: readReference.parse, jsonSchema: schema(readReference) }, run: openReference,
+    }),
+    action({ name: "references.saved", kind: "query", auth: "session", description: "Read this workspace’s saved reference moments.",
+      input: { parse: z.object({}).parse, jsonSchema: schema(z.object({})) }, run: async () => ({ items: await savedReferenceMoments() }),
+    }),
+    action({ name: "references.save", kind: "command", auth: "session", description: "Save a reference moment with a workspace note.",
+      input: { parse: saveInput.parse, jsonSchema: schema(saveInput) }, run: saveReferenceMoment,
+    }),
+    action({ name: "references.plan", kind: "command", auth: "session", description: "Build an original editable timed plan with the existing Codex subscription.",
+      input: { parse: planInput.parse, jsonSchema: schema(planInput) }, run: planFromReferences,
+    }),
+    action({ name: "references.discovery", kind: "query", auth: "session", description: "Browse link-only official launches and portfolios.",
+      input: { parse: publicLeadsInput.parse, jsonSchema: schema(publicLeadsInput) }, run: browsePublicLeads,
+    }),
+    action({ name: "references.inspect", kind: "command", auth: "session", description: "Request exact source frames or an eligible listening range.",
+      input: { parse: requestEvidence.parse, jsonSchema: schema(requestEvidence) }, run: queueReferenceInspection,
+    }),
+    action({ name: "references.inspection", kind: "query", auth: "session", description: "Read the current state of a source inspection.",
+      input: { parse: inspectionId.parse, jsonSchema: schema(inspectionId) }, run: ({ id }) => readReferenceInspection(id),
+    }),
+  ],
+  resolveSession: async () => { const user = await getCookieUser(); return user ? { id: user.id } : null; },
+  mapError: (error) => {
+    if (error instanceof AdsHttpError) return new WorkbenchError(error.status === 401 ? "unauthorized" : error.status === 403 ? "forbidden" : error.status === 404 ? "not_found" : "internal", error.message);
+  },
+});

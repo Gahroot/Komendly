@@ -29,14 +29,15 @@ async function main() {
   const email = new Map(users.map((u) => [u.id, u.email]));
   const internal = new Set(owners.filter((o) => isInternalAccount(email.get(o.ownerId))).map((o) => o.id));
   const real = dedupeRevenueEvents(pay.filter((p) => p.workspaceId && !internal.has(p.workspaceId)));
-  const amt = (p: any) => (typeof p?.amountCents === "number" ? p.amountCents : 0);
+  const props = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const amt = (p: unknown) => { const cents = props(p).amountCents; return typeof cents === "number" ? cents : 0; };
 
   const dir = path.join("docs", "ops", "records", month);
   mkdirSync(dir, { recursive: true });
   const w = (f: string, s: string) => writeFileSync(path.join(dir, f), s);
   w("revenue.csv", toCsv(["date", "event_id", "workspace_id", "type", "amount_usd"], real.map((p) => [p.createdAt, p.id, p.workspaceId, p.name, dollars(amt(p.props))])));
   w("refunds.csv", toCsv(["date", "workspace_id", "stripe_refund_id", "amount_usd", "reason"], refunds.filter((r) => !internal.has(r.workspaceId)).map((r) => [r.createdAt, r.workspaceId, r.stripeRefundId, dollars(r.amountCents), r.reason])));
-  w("ad-spend.csv", toCsv(["date", "amount_usd", "source"], spend.map((s) => [(s.props as any)?.day ?? s.createdAt, dollars(amt(s.props)), (s.props as any)?.source ?? ""])));
+  w("ad-spend.csv", toCsv(["date", "amount_usd", "source"], spend.map((s) => [props(s.props).day ?? s.createdAt, dollars(amt(s.props)), props(s.props).source ?? ""])));
   w("partner-payouts.csv", toCsv(["paid_at", "partner_id", "referred_workspace_id", "commission_usd", "payout_reference"], paid.map((c) => [c.paidAt, c.partnerId, c.referredWorkspaceId, dollars(c.commissionCents), c.payoutRef])));
   const fin = await loadFinance(db, FIXED_ITEMS, new Date(to.getTime() + 1), process.env); // "now" just after the month so it is the last full month
   const p = fin.month.label === month ? fin.month : null;

@@ -12,7 +12,10 @@ export function MaintenanceBanner() {
     let cancelled = false;
     try {
       const cached = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as { at: number; on: boolean } | null;
-      if (cached && Date.now() - cached.at < TTL_MS) { setOn(cached.on); return; }
+      if (cached && Date.now() - cached.at < TTL_MS) {
+        const timer = window.setTimeout(() => setOn(cached.on), 0);
+        return () => window.clearTimeout(timer);
+      }
     } catch { /* ignore */ }
     fetch("/api/ops/status", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { getAdsStripe } from "@/lib/ads/billing-stripe";
 import { handleAdsStripeEvent } from "@/lib/ads/billing-webhook";
+import { isReferenceLibraryStripeObject } from "@/lib/reference-library/billing-stripe";
 
 export async function POST(request: NextRequest) {
   const stripe = getAdsStripe();
@@ -19,6 +20,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
   try {
+    if (isReferenceLibraryStripeObject(event.data.object)) {
+      return NextResponse.json({ received: true, handled: false });
+    }
     const handled = await handleAdsStripeEvent(event);
     return NextResponse.json({ received: true, handled });
   } catch (err) {

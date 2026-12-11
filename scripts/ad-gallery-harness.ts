@@ -1,4 +1,3 @@
-// @ts-nocheck -- local dev harness (needs playwright, not a web dependency); run with npx tsx.
 // Local MCP Apps host harness for ui://komendly/ad-gallery (no DB, no network, no sign-in).
 // Reads the widget over MCP from the real server (tools/list + resources/read via an in-memory transport), then hosts it
 // the way Claude/ChatGPT do: sandboxed iframe + CSP built from `_meta.ui.csp`, JSON-RPC over postMessage (ui/initialize,
@@ -15,7 +14,24 @@ import { buildOzzyServer } from "@/lib/agent-keys/mcp-server";
 
 const root = process.cwd();
 const out = path.join(root, "docs/ai-assistants/screenshots");
-const { chromium } = createRequire(path.join(root, "engine/package.json"))("playwright") as typeof import("playwright");
+const { chromium } = createRequire(path.join(root, "engine/package.json"))("playwright") as { chromium: { launch(): Promise<Browser> } };
+interface Browser {
+  newPage(options: { viewport: { width: number; height: number }; deviceScaleFactor: number }): Promise<BrowserPage>;
+  close(): Promise<void>;
+}
+interface BrowserLocator { first(): BrowserLocator; click(): Promise<void>; waitFor(): Promise<void> }
+interface BrowserPage {
+  on(event: "console", fn: (message: { type(): string; text(): string }) => void): void;
+  on(event: "pageerror", fn: (error: Error) => void): void;
+  setContent(html: string): Promise<void>;
+  evaluate<T, R>(fn: (arg: T) => R, arg: T): Promise<R>;
+  evaluate<R>(fn: () => R): Promise<R>;
+  waitForFunction(fn: () => boolean, arg?: undefined, options?: { timeout: number }): Promise<unknown>;
+  frameLocator(selector: string): { getByRole(role: string, options: { name: string }): BrowserLocator; getByText(text: string): BrowserLocator };
+  waitForTimeout(ms: number): Promise<void>;
+  locator(selector: string): { screenshot(options: { path: string }): Promise<unknown> };
+  close(): Promise<void>;
+};
 
 // Stand-in for the ads storage host: serves the sample ads over http so the widget treats them like real presigned links.
 const PORT = 4791;
@@ -74,12 +90,15 @@ async function main() {
   const tool = tools.find((t) => t.name === "ads_get_run");
   const uri = (tool?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri;
   if (!uri) throw new Error("ads_get_run has no _meta.ui.resourceUri");
-  const res = (await client.readResource({ uri })).contents[0] as { mimeType: string; text: string; _meta: { ui: { csp: { connectDomains: string[]; resourceDomains: string[] } } } };
-  console.log(`tools/list: ads_get_run -> ${uri}; resources/read: ${res.mimeType}, ${res.text.length} chars, csp`, JSON.stringify(res._meta.ui.csp));
+  const res = (await client.readResource({ uri })).contents[0];
+  if (!res || !("text" in res)) throw new Error("Expected a text widget resource");
+  const ui = res._meta?.ui as { csp?: { connectDomains: string[]; resourceDomains: string[] } } | undefined;
+  if (!ui?.csp) throw new Error("Widget resource has no CSP");
+  console.log(`tools/list: ads_get_run -> ${uri}; resources/read: ${res.mimeType}, ${res.text.length} chars, csp`, JSON.stringify(ui.csp));
   await client.close();
   await new Promise<void>((r) => files.listen(PORT, "127.0.0.1", r));
   // Declared CSP + the fixture host standing in for the storage host.
-  const csp = { ...res._meta.ui.csp, resourceDomains: [...res._meta.ui.csp.resourceDomains, FIXTURE_ORIGIN] };
+  const csp = { ...ui.csp, resourceDomains: [...ui.csp.resourceDomains, FIXTURE_ORIGIN] };
   const html = res.text.replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${cspFor(csp)}">`);
 
   const browser = await chromium.launch();

@@ -63,18 +63,18 @@ export function decideFirst10(i: {
 /** Load from the ledger and decide. Every read fails soft to empty (an unreadable ledger yields 0 verified, never a guess). */
 export async function loadFirst10Progress(db: ExecDb): Promise<First10Progress> {
   const soft = async <T,>(f: () => Promise<T>, d: T): Promise<T> => { try { return await f(); } catch { return d; } };
-  const payments = await soft<any[]>(() => db.adsEvent.findMany({ where: { name: { in: PAY }, workspaceId: { not: null } }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, workspaceId: true, props: true, createdAt: true }, take: 5000 }), []);
+  const payments = await soft<Parameters<typeof decideFirst10>[0]["payments"]>(() => db.adsEvent.findMany({ where: { name: { in: PAY }, workspaceId: { not: null } }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, workspaceId: true, props: true, createdAt: true }, take: 5000 }), []);
   const ids = [...new Set(payments.map((p) => p.workspaceId as string))];
   const [ws, refunds, excl, signups, runs, refundRows] = await Promise.all([
-    soft<any[]>(() => db.adsWorkspace.findMany({ where: { id: { in: ids } }, select: { id: true, ownerId: true } }), []),
-    soft<any[]>(() => db.adsEvent.findMany({ where: { name: { in: ["refunded", "refund", "charge_refunded"] }, workspaceId: { in: ids } }, select: { workspaceId: true } }), []),
-    soft<any[]>(() => db.adsEvent.findMany({ where: { name: FIRST10_EXCLUSION_EVENT }, select: { props: true } }), []),
-    soft<any[]>(() => db.adsEvent.findMany({ where: { name: "signed_up", workspaceId: { in: ids } }, select: { workspaceId: true, props: true } }), []),
-    soft<any[]>(() => db.adRun.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, costMicros: true } }), []),
+    soft<{ id: string; ownerId: string }[]>(() => db.adsWorkspace.findMany({ where: { id: { in: ids } }, select: { id: true, ownerId: true } }), []),
+    soft<{ workspaceId: string | null }[]>(() => db.adsEvent.findMany({ where: { name: { in: ["refunded", "refund", "charge_refunded"] }, workspaceId: { in: ids } }, select: { workspaceId: true } }), []),
+    soft<{ props: unknown }[]>(() => db.adsEvent.findMany({ where: { name: FIRST10_EXCLUSION_EVENT }, select: { props: true } }), []),
+    soft<{ workspaceId: string; props: unknown }[]>(() => db.adsEvent.findMany({ where: { name: "signed_up", workspaceId: { in: ids } }, select: { workspaceId: true, props: true } }), []),
+    soft<{ workspaceId: string; costMicros: number | bigint | null }[]>(() => db.adRun.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, costMicros: true } }), []),
     // Real refunds are AdsRefund rows (self-serve button + Stripe dashboard), not an event named "refunded".
-    soft<any[]>(() => db.adsRefund.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, amountCents: true } }), []),
+    soft<{ workspaceId: string; amountCents: number }[]>(() => db.adsRefund.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, amountCents: true } }), []),
   ]);
-  const users = await soft<any[]>(() => db.user.findMany({ where: { id: { in: [...new Set(ws.map((w) => w.ownerId as string))] } }, select: { id: true, email: true } }), []);
+  const users = await soft<{ id: string; email: string }[]>(() => db.user.findMany({ where: { id: { in: [...new Set(ws.map((w) => w.ownerId as string))] } }, select: { id: true, email: true } }), []);
   const email = new Map<string, string>(users.map((u) => [u.id, u.email]));
   const owners: Record<string, { email: string | null }> = {}; for (const w of ws) owners[w.id] = { email: email.get(w.ownerId) ?? null };
   const touch = new Map<string, string>(); for (const s of signups) { const ft = asObj(asObj(s.props).firstTouch); touch.set(s.workspaceId, String(ft.utm_source ?? (asObj(s.props).klyLead ? "kly_email" : ft.referrer_host ?? "direct"))); }

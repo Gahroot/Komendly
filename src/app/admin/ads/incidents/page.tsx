@@ -18,7 +18,7 @@ export default async function AdminAdsIncidentsPage() {
 }
 
 async function Incidents() {
-  const now = Date.now();
+  const now = new Date().getTime();
   const [events, infra, review, expDigest] = await Promise.all([
     prisma.adsEvent.findMany({ where: { name: "incident", createdAt: { gte: new Date(now - 60 * 86_400_000) } }, orderBy: { createdAt: "desc" }, take: 200 }),
     prisma.adsEvent.findMany({ where: { name: "infra_check" }, orderBy: { createdAt: "desc" }, take: 40 }),
