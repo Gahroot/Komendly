@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ReferenceMoment } from "../../../src/lib/reference-library/contracts";
-import { AUDIO_BIN_MS, MAX_SCAN_WINDOWS, SCAN_HEIGHT, SCAN_WIDTH, measureMix, measurePicture, scanWindows, spreadCandidates, type MixBin } from "./signals";
+import { AUDIO_BIN_MS, MAX_SCAN_WINDOWS, SCAN_HEIGHT, SCAN_WIDTH, measureMix, measurePicture, refinePictureBracket, scanWindows, spreadCandidates, type MixBin } from "./signals";
 
 const run = promisify(execFile);
 const demux = ["-protocol_whitelist", "file", "-enable_drefs", "0", "-f", "mov"];
@@ -47,8 +47,9 @@ export async function frameAt(file: string, atMs: number, signal: AbortSignal): 
 type SampleWindow = ReturnType<typeof scanWindows>[number];
 const windowInput = (file: string, { startMs, endMs }: SampleWindow) => ["-threads", "2", "-copyts", "-start_at_zero", "-ss", seconds(startMs), "-t", seconds(endMs - startMs), ...demux, "-i", file];
 
-async function pictureWindow(file: string, window: SampleWindow, signal: AbortSignal) {
-  const { stdout, stderr } = await ffmpeg(["-loglevel", "info", ...windowInput(file, window), "-map", "0:v:0", "-an", "-sn", "-vf", `select=isnan(prev_selected_t)+gte(t-prev_selected_t\\,0.075),scale=${SCAN_WIDTH}:${SCAN_HEIGHT}:flags=area,format=rgb24,settb=1/1000000,showinfo=checksum=0`, "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1"], signal, 1_100_000);
+async function pictureWindow(file: string, window: SampleWindow, signal: AbortSignal, dense = false) {
+  const sampling = dense ? "" : "select=isnan(prev_selected_t)+gte(t-prev_selected_t\\,0.075),";
+  const { stdout, stderr } = await ffmpeg(["-loglevel", "info", ...windowInput(file, window), "-map", "0:v:0", "-an", "-sn", "-vf", `${sampling}scale=${SCAN_WIDTH}:${SCAN_HEIGHT}:flags=area,format=rgb24,settb=1/1000000,showinfo=checksum=0`, "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1"], signal, dense ? 350_000 : 1_100_000);
   const stride = SCAN_WIDTH * SCAN_HEIGHT * 3;
   const stamps = times(stderr);
   if (stamps.length * stride !== stdout.length) throw new Error("reference_picture_timestamps_mismatch");
@@ -110,6 +111,16 @@ export async function inspectClip(video: Buffer, publisherMoments: readonly Refe
     const mix = spreadCandidates(measureMix(sound, info.durationMs), info.durationMs, 3).map(uniqueId);
     const notes = publisherMoments.filter((m) => m.endMs <= info.durationMs && (m.category !== "sound_design" || (info.audioState === "track_present" && m.layers.length > 0))).sort((a, b) => a.startMs - b.startMs);
     const moments = [...measured.slice(0, 4), ...mix.slice(0, 2), ...notes.slice(0, 1), ...measured.slice(4), ...mix.slice(2), ...notes.slice(1)].slice(0, MAX_MOMENTS);
+    const precise = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+    for (let i = 0; i < moments.length && !precise.aborted; i++) {
+      const moment = moments[i]!;
+      const cue = moment.measurement;
+      if (cue?.kind !== "picture_change" || cue.onset !== "abrupt") continue;
+      try {
+        const frames = await pictureWindow(file, { startMs: Math.max(0, cue.beforeMs - 30), endMs: Math.min(info.durationMs, cue.afterMs + 31) }, precise, true);
+        moments[i] = refinePictureBracket(moment, frames);
+      } catch { signal.throwIfAborted(); }
+    }
     const targets = new Set<number>();
     for (let t = 0; t <= 3000 && t < info.durationMs; t += 250) targets.add(t);
     for (let i = 1; i <= 6; i++) targets.add(Math.round(i * Math.max(0, info.durationMs - 250) / 6));

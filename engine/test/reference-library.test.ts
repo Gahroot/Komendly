@@ -31,7 +31,8 @@ it("qualifies a change without AI, records actual variable frame timings and rej
   const inspected = await inspectClip(paid, [], signal());
   expect(inspected.reason).toBe("timed_technique");
   if (inspected.reason !== "timed_technique") throw new Error(inspected.reason);
-  expect(inspected.moments.some((m) => m.evidence === "measured" && m.startMs > 1300 && m.startMs < 1500)).toBe(true);
+  const change = inspected.moments.find(m => m.evidence === "measured" && m.startMs > 1300 && m.startMs < 1500);
+  expect(change?.measurement).toMatchObject({ kind: "picture_change", precision: "adjacent_decoded", beforeMs: 1333, afterMs: 1400 });
   expect(inspected.frames.filter((f) => f.timestampMs < 1000)).toHaveLength(4);
   expect(inspected.frames.some((f) => f.timestampMs > 250 && f.timestampMs < 350)).toBe(true);
   const exact = await withClip(paid, (file) => frameAt(file, 509, signal()));

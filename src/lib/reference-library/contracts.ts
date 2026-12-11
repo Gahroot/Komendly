@@ -29,7 +29,7 @@ export const waveformAllowed = (g: PublisherGrant) => pictureAllowed(g) && g.ope
 
 const dbfs = z.number().min(-120).max(24);
 export const referenceMeasurement = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("picture_change"), onset: z.enum(["abrupt", "localized"]), changedAreaPct: z.number().min(0).max(100), beforeMs: ms, afterMs: ms }),
+  z.object({ kind: z.literal("picture_change"), onset: z.enum(["abrupt", "localized"]), changedAreaPct: z.number().min(0).max(100), beforeMs: ms, afterMs: ms, precision: z.literal("adjacent_decoded").optional() }),
   z.object({ kind: z.literal("mix_level_shift"), beforeDbfs: dbfs, afterDbfs: dbfs, windowMs: z.literal(100) }),
   z.object({ kind: z.literal("near_silent_gap"), beforeDbfs: dbfs, afterDbfs: dbfs, atMostDbfs: dbfs, windowMs: z.literal(100) }),
 ]);

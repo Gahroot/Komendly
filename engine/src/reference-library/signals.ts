@@ -29,6 +29,23 @@ function distance(a: PictureSample, b: PictureSample) {
   return { mean: difference / pixels / 255, fraction: changedPixels / pixels };
 }
 
+/** Refine only a distinct source-frame transition. An ambiguous bracket stays an interval. */
+export function refinePictureBracket(moment: ReferenceMoment, frames: readonly PictureSample[]): ReferenceMoment {
+  const coarse = moment.measurement;
+  if (coarse?.kind !== "picture_change" || coarse.onset !== "abrupt") return moment;
+  const steps = frames.slice(1).flatMap((after, i) => {
+    const before = frames[i]!;
+    if (before.timestampMs < coarse.beforeMs || after.timestampMs > coarse.afterMs || after.timestampMs <= before.timestampMs) return [];
+    return [{ before, after, ...distance(before, after) }];
+  }).sort((a, b) => b.mean - a.mean);
+  const step = steps[0];
+  if (!step || step.mean < .13 || step.fraction < .25 || step.mean < (steps[1]?.mean ?? 0) * 1.6 + .01) return moment;
+  const beforeMs = step.before.timestampMs, afterMs = step.after.timestampMs;
+  const changedAreaPct = Math.round(step.fraction * 100);
+  return { ...moment, startMs: afterMs, measurement: { ...coarse, beforeMs, afterMs, changedAreaPct, precision: "adjacent_decoded" },
+    observation: `About ${changedAreaPct}% of reduced picture pixels changed sharply between consecutive decoded frames at ${beforeMs} and ${afterMs} ms. A cut is possible, not confirmed.` };
+}
+
 export function measurePicture(samples: readonly PictureSample[], durationMs: number): Candidate[] {
   const candidates: Candidate[] = [];
   for (let i = 3; i + 2 < samples.length; i++) {
