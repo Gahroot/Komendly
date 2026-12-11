@@ -16,8 +16,9 @@ image:
   alt: "Illustration of comparison ads shown as paired cards beside a shop, with matching objects and a proof sheet"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "comparison ads"
 secondary_keywords:
   - "us vs them ads"
