@@ -16,8 +16,9 @@ image:
   alt: "Illustration of tax season advertising with calendar pages, document folders, ad cards, and open chairs beside a tax office."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "tax season advertising"
 secondary_keywords:
   - "tax preparation advertising"
