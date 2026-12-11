@@ -29,58 +29,68 @@ export function allocateRefunds(pays: { id: string; workspaceId: string; paidAt:
 }
 
 export async function loadPartnerOps(db: EconomicsDb, now: Date = new Date(), month: string = lastFullMonth(now), env: Record<string, string | undefined> = process.env): Promise<PartnerOps> {
-  const partners = await db.adsPartner.findMany({ where: { status: { in: ["approved", "paused"] } } });
+  type Partner = { id: string; userId: string; workspaceId: string; status: string; company: string | null; commissionPct: number; approvedAt: Date | null };
+  type PartnerUser = { id: string; name: string | null; email: string };
+  type ReferralCode = { code: string; workspaceId: string; kind: string };
+  type Referral = { code: string; source: string; referredWorkspaceId: string; referredUserId: string; referrerWorkspaceId: string; createdAt: Date };
+  type Payment = { id: string; workspaceId: string; name: string; props: { amountCents?: unknown } | null; createdAt: Date };
+  type StatementSnap = { props: { partnerId?: string; status?: string; payableCents?: number } | null };
+  const partners: Partner[] = await db.adsPartner.findMany({ where: { status: { in: ["approved", "paused"] } } });
   if (!partners.length) return { month, rows: [], pendingPayoutCents: 0 };
-  const wsIds: string[] = partners.map((p: any) => p.workspaceId);
-  const [users, codes, referrals, events, snaps] = await Promise.all([
-    db.user.findMany({ where: { id: { in: partners.map((p: any) => p.userId) } }, select: { id: true, name: true, email: true } }),
+  const wsIds: string[] = partners.map((p) => p.workspaceId);
+  const [users, codes, referrals, events, snaps]: [PartnerUser[], ReferralCode[], Referral[],
+    { name: string; workspaceId: string | null; createdAt: Date; props: { payoutRef?: unknown } | null }[], StatementSnap[],
+  ] = await Promise.all([
+    db.user.findMany({ where: { id: { in: partners.map((p) => p.userId) } }, select: { id: true, name: true, email: true } }),
     db.adsReferralCode.findMany({ where: { workspaceId: { in: wsIds } }, select: { code: true, workspaceId: true, kind: true } }),
     db.adsReferral.findMany({ where: { referrerWorkspaceId: { in: wsIds } } }),
     db.adsEvent.findMany({ where: { name: { in: [PARTNER_PAID_EVENTS.activation, PARTNER_PAID_EVENTS.thanks, "admin_partner_paid"] }, workspaceId: { in: wsIds } }, orderBy: { createdAt: "desc" }, select: { name: true, workspaceId: true, createdAt: true, props: true } }),
     db.adsEvent.findMany({ where: { name: "partner_statement", props: { path: ["month"], equals: prevMonth(month) } }, select: { props: true } }),
   ]);
-  const codeKind = new Map<string, string>(codes.map((c: any) => [c.code, c.kind]));
-  const partnerRefs = referrals.filter((r: any) => r.source === "partner" || codeKind.get(r.code) === "partner");
-  const refWs: string[] = partnerRefs.map((r: any) => r.referredWorkspaceId);
-  const refUsers = await db.user.findMany({ where: { id: { in: partnerRefs.map((r: any) => r.referredUserId) } }, select: { id: true, email: true } });
-  const emailOfUser = new Map<string, string>(refUsers.map((u: any) => [u.id, u.email]));
-  const [payEv, refundRows, commissions] = await Promise.all([
+  const codeKind = new Map<string, string>(codes.map((c) => [c.code, c.kind]));
+  const partnerRefs = referrals.filter((r) => r.source === "partner" || codeKind.get(r.code) === "partner");
+  const refWs: string[] = partnerRefs.map((r) => r.referredWorkspaceId);
+  const refUsers: { id: string; email: string }[] = await db.user.findMany({ where: { id: { in: partnerRefs.map((r) => r.referredUserId) } }, select: { id: true, email: true } });
+  const emailOfUser = new Map<string, string>(refUsers.map((u) => [u.id, u.email]));
+  const [payEv, refundRows, commissions]: [Payment[], Parameters<typeof allocateRefunds>[1],
+    { partnerId: string; commissionCents: number; status: string; createdAt: Date }[],
+  ] = await Promise.all([
     db.adsEvent.findMany({ where: { name: { in: ["purchased", "renewed", "paid_converted"] }, workspaceId: { in: refWs } }, orderBy: { createdAt: "asc" }, select: { id: true, workspaceId: true, name: true, props: true, createdAt: true } }),
     db.adsRefund.findMany({ where: { workspaceId: { in: refWs } }, select: { workspaceId: true, amountCents: true, createdAt: true } }),
-    db.adsCommission.findMany({ where: { partnerId: { in: partners.map((p: any) => p.id) } }, select: { partnerId: true, commissionCents: true, status: true, createdAt: true } }),
+    db.adsCommission.findMany({ where: { partnerId: { in: partners.map((p) => p.id) } }, select: { partnerId: true, commissionCents: true, status: true, createdAt: true } }),
   ]);
-  const payments = allocateRefunds(dedupeRevenueEvents(payEv).map((p: any) => ({ id: p.id, workspaceId: p.workspaceId, paidAt: p.createdAt, amountCents: typeof p.props?.amountCents === "number" ? p.props.amountCents : 0 })), refundRows);
-  const userById = new Map<string, any>(users.map((u: any) => [u.id, u]));
+  const payments = allocateRefunds(dedupeRevenueEvents(payEv).map((p) => ({ id: p.id, workspaceId: p.workspaceId, paidAt: p.createdAt, amountCents: typeof p.props?.amountCents === "number" ? p.props.amountCents : 0 })), refundRows);
+  const userById = new Map(users.map((u) => [u.id, u]));
   const base = (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
-  const prev = new Map<string, any>(snaps.map((s: any) => [s.props?.partnerId, s.props]));
+  const prev = new Map(snaps.flatMap(({ props }) => typeof props?.partnerId === "string" ? [[props.partnerId, props] as const] : []));
 
-  const rows: PartnerRow[] = partners.map((p: any) => {
+  const rows: PartnerRow[] = partners.map((p) => {
     const u = userById.get(p.userId);
-    const mine = partnerRefs.filter((r: any) => r.referrerWorkspaceId === p.workspaceId);
-    const refFacts: ReferralFact[] = mine.map((r: any) => ({ referredWorkspaceId: r.referredWorkspaceId, referredUserId: r.referredUserId, referredEmail: emailOfUser.get(r.referredUserId) ?? null, createdAt: r.createdAt, internal: isInternalAccount(emailOfUser.get(r.referredUserId)) }));
+    const mine = partnerRefs.filter((r) => r.referrerWorkspaceId === p.workspaceId);
+    const refFacts: ReferralFact[] = mine.map((r) => ({ referredWorkspaceId: r.referredWorkspaceId, referredUserId: r.referredUserId, referredEmail: emailOfUser.get(r.referredUserId) ?? null, createdAt: r.createdAt, internal: isInternalAccount(emailOfUser.get(r.referredUserId)) }));
     const mineWs = new Set(refFacts.map((r) => r.referredWorkspaceId));
-    const ev = events.filter((e: any) => e.workspaceId === p.workspaceId);
+    const ev = events.filter((e) => e.workspaceId === p.workspaceId);
     const monthEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1));
-    const paidEv = ev.find((e: any) => e.name === "admin_partner_paid" && e.createdAt >= monthEnd);
+    const paidEv = ev.find((e) => e.name === "admin_partner_paid" && e.createdAt >= monthEnd);
     const prevS = prev.get(p.id);
-    const recorded = commissions.filter((c: any) => c.partnerId === p.id && c.status !== "void" && monthOf(c.createdAt) === month).reduce((t: number, c: any) => t + c.commissionCents, 0);
+    const recorded = commissions.filter((c) => c.partnerId === p.id && c.status !== "void" && monthOf(c.createdAt) === month).reduce((t: number, c) => t + c.commissionCents, 0);
     const statement = buildStatement({
       partner: { id: p.id, userId: p.userId, workspaceId: p.workspaceId, email: u?.email ?? null, status: p.status, name: p.company || u?.name || undefined },
       month, referrals: refFacts, payments: payments.filter((x) => mineWs.has(x.workspaceId)),
-      carryoverCents: prevS && prevS.status === "below_minimum" ? prevS.payableCents : 0,
+      carryoverCents: prevS && prevS.status === "below_minimum" ? (prevS.payableCents ?? 0) : 0,
       paid: paidEv ? { reference: String(paidEv.props?.payoutRef ?? "recorded"), amountCents: 0 } : null,
       recordedCommissionCents: recorded, liveCommissionPct: p.commissionPct, now,
     });
     const allEarned = buildStatement({ ...{ partner: { id: p.id, userId: p.userId, workspaceId: p.workspaceId, email: u?.email ?? null, status: p.status }, month: monthOf(now), referrals: refFacts, payments: payments.filter((x) => mineWs.has(x.workspaceId)), now } });
-    const lastRef = mine.map((r: any) => r.createdAt as Date).sort((a: Date, b: Date) => b.getTime() - a.getTime())[0] ?? null;
+    const lastRef = mine.map((r) => r.createdAt as Date).sort((a: Date, b: Date) => b.getTime() - a.getTime())[0] ?? null;
     const input: HealthInput = {
       id: p.id, name: p.company || u?.name || "there", status: p.status, approvedAt: p.approvedAt, referralsTotal: mine.length, lastReferralAt: lastRef,
       payingCustomers: new Set(payments.filter((x) => mineWs.has(x.workspaceId) && x.amountCents > 0).map((x) => x.workspaceId)).size,
       commissionCents: statement.commissionCents + allEarned.commissionCents,
-      activationSentAt: ev.find((e: any) => e.name === PARTNER_PAID_EVENTS.activation)?.createdAt ?? null,
-      thanksSentAt: ev.find((e: any) => e.name === PARTNER_PAID_EVENTS.thanks)?.createdAt ?? null,
+      activationSentAt: ev.find((e) => e.name === PARTNER_PAID_EVENTS.activation)?.createdAt ?? null,
+      thanksSentAt: ev.find((e) => e.name === PARTNER_PAID_EVENTS.thanks)?.createdAt ?? null,
     };
-    const code = codes.find((c: any) => c.workspaceId === p.workspaceId && c.kind === "partner") ?? codes.find((c: any) => c.workspaceId === p.workspaceId);
+    const code = codes.find((c) => c.workspaceId === p.workspaceId && c.kind === "partner") ?? codes.find((c) => c.workspaceId === p.workspaceId);
     return { statement, health: "healthy" as Health, input, link: code ? `${base}/r/${encodeURIComponent(code.code)}` : null, email: u?.email ?? null, pendingCents: statement.status === "pending_owner_approval" ? statement.payableCents : 0 };
   });
   const top = topPerformers(rows.map((r) => r.input));

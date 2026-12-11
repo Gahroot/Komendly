@@ -26,7 +26,12 @@ export async function loadFinance(db: EconomicsDb, fixedItems: readonly FixedIte
   const cash = envNum(env.FIN_CASH_CENTS);
 
   const since = new Date(now.getTime() - 70 * DAY);
-  const [refunds, runs, klyDaily, spend, sends, cbEvents] = await Promise.all([
+  type DatedEvent = { createdAt: Date; props: { amountCents?: unknown } | null };
+  const [refunds, runs, klyDaily, spend, sends, cbEvents]: [
+    { workspaceId: string; amountCents: number; createdAt: Date }[],
+    { costMicros: number | bigint | null; createdAt: Date }[],
+    { day: Date; costMicros: number | bigint | null }[], DatedEvent[], { sentAt: Date }[], DatedEvent[],
+  ] = await Promise.all([
     db.adsRefund.findMany({ where: { createdAt: { gte: since } }, select: { workspaceId: true, amountCents: true, createdAt: true } }),
     db.adRun.findMany({ where: { createdAt: { gte: since } }, select: { costMicros: true, createdAt: true } }),
     db.klyDaily?.findMany?.({ where: { day: { gte: since } }, select: { day: true, costMicros: true, sent: true } }).catch(() => []) ?? [],
@@ -34,14 +39,14 @@ export async function loadFinance(db: EconomicsDb, fixedItems: readonly FixedIte
     db.outboundSend?.findMany?.({ where: { sentAt: { gte: since }, dryRun: false }, select: { sentAt: true } }).catch(() => []) ?? [],
     db.adsEvent.findMany({ where: { name: { in: ["dispute_created", "chargeback", "charge_dispute_created"] }, createdAt: { gte: since } }, select: { props: true, createdAt: true, workspaceId: true } }),
   ]);
-  const realRefunds = refunds.filter((r: any) => realWs.has(r.workspaceId));
+  const realRefunds = refunds.filter((r) => realWs.has(r.workspaceId));
   const inRange = <T,>(rows: T[], at: (r: T) => Date, from: Date, to: Date) => rows.filter((r) => at(r) >= from && at(r) < to);
   const dayKey = (d: Date) => d.toISOString().slice(0, 10);
 
   // AI cost per day, last 14 days, for the anomaly check
   const aiPerDay = (to: Date) => Array.from({ length: 14 }, (_, k) => {
     const d0 = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) - (13 - k) * DAY);
-    return Math.round(runs.filter((r: any) => dayKey(r.createdAt) === dayKey(d0)).reduce((t: number, r: any) => t + Number(r.costMicros ?? 0), 0) / 10_000);
+    return Math.round(runs.filter((r) => dayKey(r.createdAt) === dayKey(d0)).reduce((t: number, r) => t + Number(r.costMicros ?? 0), 0) / 10_000);
   });
 
   const firstPayAt = new Map<string, Date>();
@@ -52,14 +57,14 @@ export async function loadFinance(db: EconomicsDb, fixedItems: readonly FixedIte
     const days = Math.round((to.getTime() - from.getTime()) / DAY);
     const pays = inRange(econ.payments, (p) => p.at, from, to);
     const gross = pays.reduce((t, p) => t + p.amountCents, 0);
-    const ref = inRange(realRefunds, (r: any) => r.createdAt, from, to);
-    const aiMicros = inRange(runs, (r: any) => r.createdAt, from, to).reduce((t: number, r: any) => t + Number(r.costMicros ?? 0), 0);
-    const kly = inRange(klyDaily as any[], (r) => r.day, from, to).reduce((t, r) => t + Number(r.costMicros ?? 0), 0);
-    const sp = inRange(spend, (r: any) => r.createdAt, from, to);
+    const ref = inRange(realRefunds, (r) => r.createdAt, from, to);
+    const aiMicros = inRange(runs, (r) => r.createdAt, from, to).reduce((t: number, r) => t + Number(r.costMicros ?? 0), 0);
+    const kly = inRange(klyDaily, (r) => r.day, from, to).reduce((t, r) => t + Number(r.costMicros ?? 0), 0);
+    const sp = inRange(spend, (r) => r.createdAt, from, to);
     const metaKnown = spend.length > 0;
-    const metaCents = metaKnown ? sp.reduce((t: number, r: any) => t + (typeof r.props?.amountCents === "number" ? r.props.amountCents : 0), 0) : null;
-    const sentN = inRange(sends as any[], (r) => r.sentAt, from, to).length;
-    const cb = inRange(cbEvents, (r: any) => r.createdAt, from, to);
+    const metaCents = metaKnown ? sp.reduce((t: number, r) => t + (typeof r.props?.amountCents === "number" ? r.props.amountCents : 0), 0) : null;
+    const sentN = inRange(sends, (r) => r.sentAt, from, to).length;
+    const cb = inRange(cbEvents, (r) => r.createdAt, from, to);
     const newCustomers = [...firstPayAt.values()].filter((d) => d >= from && d < to).length;
     const chans = new Map<string, ChannelFact>();
     const get = (c: string) => chans.get(c) ?? (chans.set(c, { channel: c, revenueCents: 0, acquisitionCents: c === "meta_paid" ? metaCents : c === "kly_email" ? Math.round(kly / 10_000) : 0, signups: 0, payments: 0 }), chans.get(c)!);
@@ -68,8 +73,8 @@ export async function loadFinance(db: EconomicsDb, fixedItems: readonly FixedIte
     if (metaCents !== null) get("meta_paid");
     return buildPnl({
       label, from, to, grossRevenueCents: gross, paymentCount: pays.length,
-      refundCents: ref.reduce((t: number, r: any) => t + r.amountCents, 0), refundCount: ref.length,
-      chargebackCents: cbEvents.length ? cb.reduce((t: number, r: any) => t + Math.abs(Number(r.props?.amountCents ?? 0)), 0) : null,
+      refundCents: ref.reduce((t: number, r) => t + r.amountCents, 0), refundCount: ref.length,
+      chargebackCents: cbEvents.length ? cb.reduce((t: number, r) => t + Math.abs(Number(r.props?.amountCents ?? 0)), 0) : null,
       chargebackCount: cbEvents.length ? cb.length : null,
       aiCents: Math.round(aiMicros / 10_000), mediaCents: mediaMonthly === null ? null : Math.round((mediaMonthly * days) / 30),
       emailCents: emailPerSend === null ? null : Math.round(sentN * emailPerSend),
@@ -79,8 +84,8 @@ export async function loadFinance(db: EconomicsDb, fixedItems: readonly FixedIte
   };
 
   const month = period("month"), week = period("week");
-  const kslSends30 = (sends as any[]).filter((s) => s.sentAt >= new Date(now.getTime() - 30 * DAY)).length;
-  const runs30 = runs.filter((r: any) => r.createdAt >= new Date(now.getTime() - 30 * DAY)).length;
+  const kslSends30 = (sends).filter((s) => s.sentAt >= new Date(now.getTime() - 30 * DAY)).length;
+  const runs30 = runs.filter((r) => r.createdAt >= new Date(now.getTime() - 30 * DAY)).length;
   const candidates = unnecessaryCandidates(fixed.known.concat(fixed.unknown).map((item) => {
     const k = (item as FixedItem & { outcomeKey?: string }).outcomeKey;
     return { item, outcomes: k === "kly_sends" ? kslSends30 : k === "ad_runs" ? runs30 : null };

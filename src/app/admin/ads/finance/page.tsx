@@ -98,7 +98,7 @@ async function Finance() {
               <TableRow key={o.id}><TableCell>{o.title}{o.note && <span className="block text-xs text-muted-foreground">{o.note}</span>}</TableCell><TableCell>{o.due ?? "unknown, needs your input"}{o.dateApproximate ? " (approx.)" : ""}</TableCell><TableCell><Badge variant={o.state === "overdue" ? "destructive" : "outline"}>{o.state.replace("_", " ")}</Badge></TableCell><TableCell>{whoLabel(o)}</TableCell></TableRow>
             ))}</TableBody>
           </Table>
-          <p className="mt-2 text-xs text-muted-foreground">Edit docs/ops/obligations.json. No legal or tax advice is given: "needs a professional" items go to your accountant/lawyer.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Edit docs/ops/obligations.json. No legal or tax advice is given: &quot;needs a professional&quot; items go to your accountant/lawyer.</p>
         </CardContent>
       </Card>
     </div>

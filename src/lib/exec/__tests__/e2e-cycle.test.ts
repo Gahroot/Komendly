@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { runExecCycle } from "../cycle";
 import { strategicCycle, type CycleInput } from "../strategic-cycle";
-import { foldObjectives, isHandoffReady } from "../objectives";
+import { foldObjectives, isHandoffReady, type ObjectiveSpec } from "../objectives";
 import { toLite } from "../objective-adapter";
 import { EXEC_AUTHORITY } from "../authority-defaults";
 import { AUTHORITY_MATRIX, EXPECTED_MATRIX_FINGERPRINT, MATRIX_FINGERPRINT, assertAgentMayWrite, canChangeGovernance, governanceSelfCheck, EXEC_EVENTS } from "../governance";
@@ -11,18 +11,24 @@ import { decideFirst10 } from "../first10";
 import type { ContextInput } from "../context";
 import { STRATEGIES } from "../stage";
 
+type Handoff = Parameters<typeof isHandoffReady>[0];
+type EventData = { name: string; props: Record<string, unknown> };
+const objectiveProps = (row: EventRow) => row.props as unknown as Handoff & { spec: ObjectiveSpec };
+type EventRow = EventData & { id: string; createdAt: Date };
+type EventWhere = { name?: string | { in: string[] } };
+type EventQuery = { where?: EventWhere; orderBy?: { createdAt?: "asc" | "desc" }; take?: number };
 function memDb() {
-  const rows: any[] = []; let n = 0;
-  const match = (r: any, w: any) => (!w.name || (typeof w.name === "string" ? r.name === w.name : w.name.in.includes(r.name)));
+  const rows: EventRow[] = []; let n = 0;
+  const match = (r: EventRow, w: EventWhere) => (!w.name || (typeof w.name === "string" ? r.name === w.name : w.name.in.includes(r.name)));
   return { rows, adsEvent: {
-    create: async ({ data }: any) => { const r = { id: `e${++n}`, createdAt: new Date(2026, 10, 1, 0, 0, n), ...data }; rows.push(r); return r; },
-    findMany: async ({ where, orderBy, take }: any = {}) => { let o = rows.filter((r) => match(r, where ?? {})); if (orderBy?.createdAt === "desc") o = [...o].reverse(); return o.slice(0, take ?? 1e9); },
-    findFirst: async ({ where }: any = {}) => rows.find((r) => match(r, where ?? {})) ?? null,
+    create: async ({ data }: { data: EventData }) => { const r = { id: `e${++n}`, createdAt: new Date(2026, 10, 1, 0, 0, n), ...data }; rows.push(r); return r; },
+    findMany: async ({ where, orderBy, take }: EventQuery = {}) => { let o = rows.filter((r) => match(r, where ?? {})); if (orderBy?.createdAt === "desc") o = [...o].reverse(); return o.slice(0, take ?? 1e9); },
+    findFirst: async ({ where }: EventQuery = {}) => rows.find((r) => match(r, where ?? {})) ?? null,
   } };
 }
 const R = { value: null, successes: 0, n: 0, lo: null, hi: null, confidence: "insufficient" };
 const snap = (paying: number, signups: number) => ({ day: "2026-11-27", economics: { payingCustomers: paying, funnel: { signups, activated: Math.round(signups * 0.5), firstPurchases: paying }, mrrCents: { cents: 0 }, rates: { visitToSignup: R, signupToActivated: R, activatedToPurchase: R, signupToPurchase: R, upsellShownToBought: R, upsellBoughtToSubscriber: R, day30Retention: R }, byChannel: [], refunds: { count: 0, cents: 0 }, revenue: { allTimeCents: paying * 900 }, windowDays: 90, cacCents: {}, ltgpToCac: { confidence: "insufficient" }, payback30: {}, assumptions: [], cashFlow: { confidence: "insufficient", inCents: 0, outCents: 0, netCents: 0 } }, constraints: [], stage: { index: paying > 0 ? 1 : 0, code: "improvise", label: "stage", roadmap: "", why: [], notYet: [], nextMilestone: "" } });
-const ctxIn = (paying: number, signups: number, now: Date): ContextInput => ({ now, snapshot: snap(paying, signups) as any, channels: [], flags: {}, finance: null, incidents: null, infra: null, systemStatus: null, competitive: null, spendAuthority: null, ownerDecisions: [], optimizerActions: [], opsDecisions: [], learnings: [], experiments: [], hypotheses: [], customerVoice: null, outcomes: null });
+const ctxIn = (paying: number, signups: number, now: Date): ContextInput => ({ now, snapshot: snap(paying, signups) as unknown as NonNullable<ContextInput["snapshot"]>, channels: [], flags: {}, finance: null, incidents: null, infra: null, systemStatus: null, competitive: null, spendAuthority: null, ownerDecisions: [], optimizerActions: [], opsDecisions: [], learnings: [], experiments: [], hypotheses: [], customerVoice: null, outcomes: null });
 const greedyAI = async () => ({ objectives: [
   { title: "Build a brand new enterprise product line", justification: "growth", outcome: "more revenue", type: "build", strategy: "new_product", constraintId: null, evidence: [{ level: "assumed", text: "feels right", eventId: null }], acceptance: [{ metric: "x", comparator: ">=", target: 1, windowDays: 30 }], authority: { spendCents: 50000, reversible: false, actions: ["build"] }, dependencies: [], risks: [], verification: [], reassessWhen: [] },
   { title: "Scale paid ads to $500 a day", justification: "growth", outcome: "more signups", type: "experiment", strategy: "scale_paid_ads", constraintId: null, evidence: [], acceptance: [], authority: { spendCents: 50000, reversible: false, actions: [] }, dependencies: [], risks: [], verification: [], reassessWhen: [] },
@@ -44,7 +50,7 @@ describe.each([["pre-revenue", 0, 60], ["first-customers", 2, 120]])("strategic 
     // week 1: strategy proposes; greedy AI output is rejected; hold_and_measure auto-approved
     const r1 = await runExecCycle({ db, now: wk(0), forced: false, dryRun: false, maxCalls: 10, emergencyStopActive: false, gather: async () => ctxIn(paying, signups, wk(0)), ask: greedyAI });
     expect(r1.stepErrors).toEqual({}); expect(r1.status).toBe("ok");
-    const specs = db.rows.filter((r) => r.name === "exec_objective").map((r) => r.props.spec);
+    const specs = db.rows.filter((r) => r.name === "exec_objective").map((r) => objectiveProps(r).spec);
     expect(specs.length).toBeGreaterThan(0);
     for (const s of specs) {
       expect(["hold_and_measure", "evidence_gathering", "operate"]).toContain(s.type);
@@ -71,7 +77,7 @@ describe.each([["pre-revenue", 0, 60], ["first-customers", 2, 120]])("strategic 
     const r2 = await runExecCycle({ db, now: wk(7), forced: false, dryRun: false, maxCalls: 10, emergencyStopActive: false, gather: async () => ctxIn(paying, signups, wk(7)), ask: greedyAI });
     expect(r2.status).toBe("ok");
     expect(foldObjectives(db.rows).size).toBeGreaterThanOrEqual(2);
-    expect(db.rows.filter((r) => r.name === "exec_objective" && !isHandoffReady({ approval: r.props.approval, status: r.props.status } as any)).every((r) => r.props.spec.authority.spendCents === 0 || r.props.approval === "needs_owner")).toBe(true);
+    expect(db.rows.filter((r) => r.name === "exec_objective" && !isHandoffReady(objectiveProps(r))).every((r) => objectiveProps(r).spec.authority.spendCents === 0 || objectiveProps(r).approval === "needs_owner")).toBe(true);
     expect(db.rows.some((r) => r.name === "exec_override")).toBe(false); // nothing wrote an owner override
   });
   it("the coordinator never invents an objective when none is live", () => {
