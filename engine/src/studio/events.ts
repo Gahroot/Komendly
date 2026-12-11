@@ -40,6 +40,10 @@ export function friendlyTool(name: string, arg: string): FriendlyTool | null {
       return /index\.html$/.test(a) ? { label: "Tweaking the scenes", phase: "building" } : { label: "Making changes", phase: "building" };
     case "screenshot":
       return { label: "Checking the frames", phase: "reviewing" };
+    case "ozzy_reference_search":
+      return { label: "Finding editing references", phase: "looking" };
+    case "ozzy_reference_inspect":
+      return { label: "Studying a reference moment", phase: "looking" };
     case "web_fetch":
       return { label: "Reading your website", phase: "looking" };
     case "web_search":
@@ -64,6 +68,7 @@ export type ChildLine =
   | { type: "text_delta"; text: string }
   | { type: "tool"; name: string; arg: string }
   | { type: "tool_end"; name: string }
+  | { type: "reference_tool_result"; name: string; call: number; imageParts: number; textBytes: number }
   | { type: "question"; question: string; options: Array<{ label: string; value?: string; hint?: string; recommended?: boolean }>; allowOther?: boolean }
   | { type: "session"; path: string }
   | { type: "usage"; inputTokens: number; outputTokens: number; cacheRead: number }

@@ -6,7 +6,8 @@ import { findReferences, inspectionId, planInput, readEvidence, readReference, r
 import { queueReferenceInspection, readReferenceInspection } from "@/lib/reference-library/inspection-server";
 import { planFromReferences } from "@/lib/reference-library/plan-server";
 import { blueprintInput, publicLeadsInput, similarInput } from "@/lib/reference-library/research";
-import { browsePublicLeads, referenceBlueprint, similarReferences } from "@/lib/reference-library/research-server";
+import { browsePublicLeads, referenceBlueprint, referenceTimeline, similarReferences } from "@/lib/reference-library/research-server";
+import { timelineInput } from "@/lib/reference-library/timeline";
 
 export function registerReferenceTools(server: McpServer) {
   const guard = async (fn: () => Promise<CallToolResult>): Promise<CallToolResult> => {
@@ -22,6 +23,7 @@ export function registerReferenceTools(server: McpServer) {
   server.registerTool("references_open", { title: "Open a reference", description: "Get a format card, timecoded edit observations, sound layers when available, and original source citation.", inputSchema: readReference, annotations }, (input) => guard(async () => text(await openReference(input))));
   server.registerTool("references_public_leads", { title: "Browse official launch and portfolio links", description: "Find link-only public discovery candidates. These links do not count as premium references or verified paid delivery, and no frames or audio are offered.", inputSchema: publicLeadsInput, annotations }, (input) => guard(async () => text(await browsePublicLeads(input))));
   server.registerTool("references_blueprint", { title: "Read a reference blueprint", description: "Get a format card and one or all evidence-linked edit blueprint sections. Includes a separately requestable sound-and-mix timeline, and marks unknown details.", inputSchema: blueprintInput, annotations }, (input) => guard(async () => text(await referenceBlueprint(input))));
+  server.registerTool("references_timeline", { title: "Read the source-clock editing timeline", description: "Show observable picture, graphics and sound together around a moment. Use references_frames and references_inspect for permissioned media; unobserved sound timings are not inferred.", inputSchema: timelineInput, annotations }, (input) => guard(async () => text(await referenceTimeline(input))));
   server.registerTool("references_similar", { title: "Find comparable editing moments", description: "Find additional clips using a technique found at a specific reference moment, optionally outside that niche.", inputSchema: similarInput, annotations }, (input) => guard(async () => text(await similarReferences(input))));
   server.registerTool("references_frames", { title: "View recorded reference frames", description: "Get chronological JPEGs and actual timestamps around an interval from the indexed frame sheet. A range can have no indexed frame.", inputSchema: readEvidence, annotations }, (input) => guard(async () => {
     const { frames, ...evidence } = await readIndexedEvidence(input);

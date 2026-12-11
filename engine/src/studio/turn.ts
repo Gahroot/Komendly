@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 // child process (run-studio-agent.mjs) -> stream friendly StudioEvent rows -> deliver the newest MP4 the agent
 // rendered (watermark + length cap by the engine) -> charge in one transaction -> persist the session.
 import { spawn } from "node:child_process";
+import { bindStudioReferenceTools, studioReferenceMode, studioReferencePublisherIds } from "./reference-tools";
 import { dropMissingAudio, isMissingAudioError, repairAudioAutomation } from "./missing-audio";
 import { access, appendFile, copyFile, mkdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, delimiter, dirname, extname, join, relative } from "node:path";
@@ -199,7 +200,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   }
   const session = await db.studioSession.findUnique({ where: { id: sessionId } });
   const asstMsg = await db.studioMessage.findUnique({ where: { id: assistantMessageId } });
-  if (!session || !firstUserMsg || !asstMsg) throw new PermanentJobError("studio session or message not found");
+  if (!session || !firstUserMsg || firstUserMsg.sessionId !== session.id || !asstMsg || asstMsg.sessionId !== session.id) throw new PermanentJobError("studio session or message not found");
   // "error": the sweep (stuck.ts) already told the customer this one failed; running it now would surprise them (and could charge a second video).
   if (asstMsg.status === "cancelled" || asstMsg.status === "done" || asstMsg.status === "error") return { skipped: asstMsg.status };
   // A video for this reply already exists (the worker died after charging, then the job came back): finish the reply, never render or charge again.
@@ -458,7 +459,10 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
 
     tm.phase("login");
     // 3. Login for the child (leased; a refreshed pair is adopted back after the run).
-    await writeAgentSettings(home);
+    const referenceMode = studioReferenceMode(process.env.STUDIO_REFERENCE_LIBRARY, process.env.STUDIO_REFERENCE_WORKSPACES, session.workspaceId);
+    const approvedPublisherIds = studioReferencePublisherIds(process.env.STUDIO_REFERENCE_PUBLISHERS);
+    const nativeReferences = referenceMode !== "off" && approvedPublisherIds.length > 0 && !autopilot && userMsg.sessionId === sessionId && asstMsg.sessionId === sessionId;
+    await writeAgentSettings(home, nativeReferences);
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, EZCODER_NO_UPDATE_CHECK: "1", HYPERFRAMES_NO_TELEMETRY: "1", HYPERFRAMES_NO_UPDATE_CHECK: "1" };
     // kit/bin/testimonial.mjs keeps the whole story unless the user explicitly asked for a short cut.
     if (wantsShortCut(convo.join("\n\n") || userMsg.content)) env.STUDIO_ALLOW_SHORT = "1";
@@ -546,7 +550,14 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     liveTimer = setInterval(() => void live.tick(), 3_000);
     const runAgent = (promptPath: string = promptFile, sessionPath: string | null | undefined = resume, budgetMs?: number) => new Promise<{ ok: boolean; error?: string; asked: boolean; usage?: { inputTokens: number; outputTokens: number; cacheRead: number } }>((resolve) => {
       const brainArgs = brain === "mimo" ? ["--provider", "xiaomi", "--model", process.env.STUDIO_MIMO_MODEL || MIMO_DEFAULT_MODEL] : ["--model", model];
-      const child = spawn(process.execPath, [RUNNER, project, promptPath, ...brainArgs, "--thinking", thinking, "--turn", String(promoStarter || ownConcept ? Math.max(1, priorUserTurns) : priorUserTurns), ...(sessionPath ? ["--session", sessionPath] : [])], { cwd: project, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+      const child = spawn(process.execPath, [RUNNER, project, promptPath, ...brainArgs, "--thinking", thinking, "--turn", String(promoStarter || ownConcept ? Math.max(1, priorUserTurns) : priorUserTurns), ...(sessionPath ? ["--session", sessionPath] : []), ...(nativeReferences ? ["--reference-tools"] : [])], { cwd: project, env, stdio: ["ignore", "pipe", "pipe", "ipc"], detached: process.platform !== "win32" });
+      if (nativeReferences) {
+        const handle = bindStudioReferenceTools({ db, workspaceId: session.workspaceId, sessionId, userId: session.userId, mode: referenceMode, approvedPublisherIds, signal: turnAbort.signal,
+          trace: (data) => log("info", "studio reference prepared", { sessionId, assistantMessageId, model: brainArgs[brainArgs.length - 1], ...data }) });
+        child.on("message", (request: unknown) => {
+          void handle(request).then((response) => { if (response && child.connected) child.send(response, () => undefined); }).catch(() => undefined);
+        });
+      }
       // The agent's own preview/snapshot servers and background tasks share its process group: kill the whole group.
       const killGroup = (sig: NodeJS.Signals) => {
         try {
@@ -556,12 +567,13 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       };
       let done: { ok: boolean; error?: string; asked: boolean; usage?: { inputTokens: number; outputTokens: number; cacheRead: number } } = { ok: false, error: "agent exited without a result", asked: false };
       let stderr = "";
-      child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4_000)));
-      createInterface({ input: child.stdout }).on("line", (raw) => {
+      child.stderr?.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4_000)));
+      if (child.stdout) createInterface({ input: child.stdout }).on("line", (raw) => {
         const line = parseChildLine(raw);
         if (!line) return;
         if (line.type === "session") sessionFile = line.path;
         else if (line.type === "usage") done.usage = line;
+        else if (line.type === "reference_tool_result") log("info", "studio reference entered tool result", { sessionId, assistantMessageId, model: brainArgs[brainArgs.length - 1], ...line });
         else if (line.type === "qa") log("info", "studio qa", { sessionId, ...(line as Record<string, unknown>) });
         else if (line.type === "done") done = { ...done, ok: line.ok, error: line.error, asked: (line as { asked?: boolean }).asked === true };
         else {

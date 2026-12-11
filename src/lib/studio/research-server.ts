@@ -5,7 +5,7 @@ import { getReferenceFrame, openReference, requireReferenceAccess, searchLibrary
 import { httpsUrl, referenceId } from "@/lib/reference-library/contracts";
 import { queueReferenceInspection, readReferenceInspection } from "@/lib/reference-library/inspection-server";
 import { planFromReferences } from "@/lib/reference-library/plan-server";
-import { referenceBlueprint, similarReferences } from "@/lib/reference-library/research-server";
+import { referenceBlueprint, referenceTimeline, similarReferences } from "@/lib/reference-library/research-server";
 import { studioDraftText, studioResearchInput } from "./research";
 import { requireStudioSession } from "./server";
 
@@ -58,6 +58,10 @@ export async function runStudioResearch(sessionId: string, raw: unknown) {
         return { action: request.action, reference: { ...reference, source: sourceCitation(reference.source) }, sections: sections.map((section) => ({
           ...section, moments: section.moments.map(({ frames, ...moment }) => ({ ...moment, frames: frames.map(({ timestampMs }) => ({ timestampMs, path: studioMedia(sessionId, "frame", request.input.id, timestampMs) })) })),
         })) } as const;
+      }
+      case "timeline": {
+        const timeline = await referenceTimeline(request.input);
+        return { action: request.action, ...timeline, source: sourceCitation(timeline.source), frames: timeline.frames.map(({ timestampMs }) => ({ timestampMs, path: studioMedia(sessionId, "frame", timeline.referenceId, timestampMs) })) } as const;
       }
       case "similar": {
         const result = await similarReferences(request.input);

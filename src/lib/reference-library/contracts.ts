@@ -34,6 +34,10 @@ export const referenceMeasurement = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("near_silent_gap"), beforeDbfs: dbfs, afterDbfs: dbfs, atMostDbfs: dbfs, windowMs: z.literal(100) }),
 ]);
 
+const referenceLayer = z.object({ layer: z.enum(LAYERS), role: text(240), interval: z.object({ startMs: ms, endMs: ms }).optional() });
+const layerIntervalsFit = (m: { startMs: number; endMs: number; layers: z.infer<typeof referenceLayer>[] }) => m.layers.every(({interval}) =>
+  !interval || (interval.startMs >= m.startMs && interval.endMs <= m.endMs && interval.endMs > interval.startMs));
+
 export const momentSchema = z.object({
   id: referenceId,
   category: z.enum(TECHNIQUES),
@@ -43,10 +47,10 @@ export const momentSchema = z.object({
   observation: text(440),
   pictureSync: text(240).optional(),
   listenerEffect: text(240).optional(),
-  layers: z.array(z.object({ layer: z.enum(LAYERS), role: text(240) })).max(6).default([]),
+  layers: z.array(referenceLayer).max(6).default([]),
   evidence: z.enum(["measured", "publisher_observation"]),
   measurement: referenceMeasurement.optional(),
-}).refine((m) => m.endMs > m.startMs, "Moment must end after it starts");
+}).refine((m) => m.endMs > m.startMs, "Moment must end after it starts").refine(layerIntervalsFit, "Layer intervals must fit inside their observation window");
 export type ReferenceMoment = z.infer<typeof momentSchema>;
 
 const feedMoment = z.object({
@@ -58,8 +62,8 @@ const feedMoment = z.object({
   observation: text(440),
   pictureSync: text(240).optional(),
   listenerEffect: text(240).optional(),
-  layers: z.array(z.object({ layer: z.enum(LAYERS), role: text(240) })).max(6).default([]),
-}).refine((m) => m.endMs > m.startMs, "Moment must end after it starts");
+  layers: z.array(referenceLayer).max(6).default([]),
+}).refine((m) => m.endMs > m.startMs, "Moment must end after it starts").refine(layerIntervalsFit, "Layer intervals must fit inside their observation window");
 export const feedItem = z.object({
   id: referenceId,
   revision: text(96), // Must change when publisher metadata or original changes.

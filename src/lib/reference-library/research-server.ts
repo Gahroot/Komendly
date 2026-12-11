@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { openReference, requireReferenceAccess, searchLibrary } from "./catalog-server";
 import { PUBLIC_LEAD_TTL_MS } from "./contracts";
 import { blueprintInput, blueprintSections, publicLeadsInput, similarInput } from "./research";
+import { assembleReferenceTimeline, sourceTimelineWindow, timelineInput } from "./timeline";
+import { framePath, readIndexedEvidence } from "./catalog-server";
 
 export async function referenceBlueprint(raw: z.input<typeof blueprintInput>) {
   const { id, section } = blueprintInput.parse(raw);
@@ -14,6 +16,17 @@ export async function referenceBlueprint(raw: z.input<typeof blueprintInput>) {
       summary: ref.moments[0]?.observation ?? null, performance: ref.performance, audio: ref.audio },
     sections: blueprintSections(ref.moments, ref.frames, section),
   };
+}
+
+export async function referenceTimeline(raw: z.input<typeof timelineInput>) {
+  const input = timelineInput.parse(raw);
+  const ref = await openReference({ id: input.id });
+  const range = sourceTimelineWindow(input, ref.moments, ref.durationMs);
+  if (!range) throw new AdsHttpError(404, "reference_interval_unavailable", "This source interval or moment is unavailable.");
+  const indexed = ref.availability === "inspectable" ? await readIndexedEvidence({ id: input.id, ...range, limit: input.limit }) : null;
+  const frames = (indexed?.frames ?? []).map(({ timestampMs }) => ({ timestampMs, path: framePath(input.id, timestampMs) }));
+  const result = assembleReferenceTimeline({ ...ref, ...(indexed ? { moments: indexed.moments, availability: indexed.reference.availability, audio: indexed.reference.audio } : {}), frames }, range, input.limit);
+  return { ...result, source: ref.citation, title: ref.title };
 }
 
 export async function similarReferences(raw: z.input<typeof similarInput>) {

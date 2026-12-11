@@ -283,6 +283,45 @@
       },
       "auth": "session"
     },
+    "references.timeline": {
+      "kind": "query",
+      "description": "Read observable picture, graphics, and sound on one source clock.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+          },
+          "momentId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+          },
+          "startMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7200000
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7200000
+          },
+          "limit": {
+            "default": 6,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "auth": "session"
+    },
     "studio.referenceResearch": {
       "kind": "command",
       "description": "Exercise native Ozzy research with the real Studio workspace gate.",
@@ -436,6 +475,53 @@
                     "required": [
                       "id"
                     ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "timeline"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                      },
+                      "momentId": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+                      },
+                      "startMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7200000
+                      },
+                      "endMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7200000
+                      },
+                      "limit": {
+                        "default": 6,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 8
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [

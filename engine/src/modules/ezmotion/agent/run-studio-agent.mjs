@@ -22,8 +22,9 @@ let cliDist;
 try { cliDist = dirname(require.resolve("@prestyj/cli")); } catch { cliDist = process.env.EZMOTION_CLI_DIST; }
 if (!cliDist) { out({ type: "done", ok: false, error: "@prestyj/cli not installed" }); process.exit(3); }
 const load = (p) => import(pathToFileURL(join(cliDist, p)).href);
-const { createMotionAgentSession } = await load("motion-agent/motion-agent.js");
+const { createMotionAgentSession, MOTION_TOOL_NAMES } = await load("motion-agent/motion-agent.js");
 const { createAskUserTool } = await load("tools/ask-user.js");
+const { createSessionWithReferenceTools } = await import(new URL("./studio-reference-tools.mjs", import.meta.url).href);
 const { decideAsk } = await import(new URL("./ask-filter.mjs", import.meta.url).href);
 const { pixelQa } = await import(new URL("./pixel-qa.mjs", import.meta.url).href);
 const { findFrameIssues, findMissingAssets, findLayoutProblems, findUnreadableText, missingPrices, qaFixPrompt, hasAudio, wantsSilence, newestCompositionHtml, newestCompositionDir } = await import(new URL("./blank-check.mjs", import.meta.url).href);
@@ -56,7 +57,7 @@ const askUserTool = createAskUserTool(async (request) => {
 let session;
 let usage = { inputTokens: 0, outputTokens: 0, cacheRead: 0 };
 try {
-  session = await createMotionAgentSession({
+  session = await createSessionWithReferenceTools(createMotionAgentSession, MOTION_TOOL_NAMES, { referenceTools: args.includes("--reference-tools"), delivered: (event) => out({ type: "reference_tool_result", ...event }), settings: {
     // --provider xiaomi: MiMo fallback when the Codex weekly window is nearly used up (studio/brain.ts).
     provider: opt("--provider", "openai"),
     model: opt("--model", "gpt-6.2-sol"),
@@ -67,7 +68,7 @@ try {
     sessionId: opt("--session", undefined),
     backgroundMcpConnect: true,
     additionalTools: [askUserTool],
-  });
+  } });
   const names = new Map();
   session.eventBus.on("text_delta", ({ text }) => { if (!stoppedForQuestion) out({ type: "text_delta", text }); });
   session.eventBus.on("tool_call_start", ({ toolCallId, name, args: a }) => {

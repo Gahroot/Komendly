@@ -13,7 +13,7 @@ import { join } from "node:path";
 export const AGENT_SETTINGS = { localMemoryGate: false } as const;
 
 /** Writes AGENT_SETTINGS into the run's HOME, keeping any other keys already there. Returns the file path. */
-export async function writeAgentSettings(home: string): Promise<string> {
+export async function writeAgentSettings(home: string, ephemeralReferenceEvidence = false): Promise<string> {
   const dir = join(home, ".ezcoder");
   const file = join(dir, "settings.json");
   await mkdir(dir, { recursive: true });
@@ -24,6 +24,6 @@ export async function writeAgentSettings(home: string): Promise<string> {
   } catch {
     // missing or unreadable: start from the engine's settings only
   }
-  await writeFile(file, `${JSON.stringify({ ...existing, ...AGENT_SETTINGS }, null, 2)}\n`, { mode: 0o600 });
+  await writeFile(file, `${JSON.stringify({ ...existing, ...AGENT_SETTINGS, ...(ephemeralReferenceEvidence ? { autoCompact: false } : {}) }, null, 2)}\n`, { mode: 0o600 });
   return file;
 }

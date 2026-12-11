@@ -2,12 +2,14 @@ import { z } from "zod";
 import { findReferences, inspectionId, planInput, readReference, requestEvidence, TECHNIQUES } from "@/lib/reference-library/contracts";
 
 import { blueprintInput, similarInput } from "@/lib/reference-library/research";
+import { timelineInput } from "@/lib/reference-library/timeline";
 
 export const studioResearchInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("access") }).strict(),
   z.object({ action: z.literal("search"), input: findReferences }).strict(),
   z.object({ action: z.literal("open"), input: readReference }).strict(),
   z.object({ action: z.literal("blueprint"), input: blueprintInput }).strict(),
+  z.object({ action: z.literal("timeline"), input: timelineInput }).strict(),
   z.object({ action: z.literal("similar"), input: similarInput }).strict(),
   z.object({ action: z.literal("inspect"), input: requestEvidence }).strict(),
   z.object({ action: z.literal("inspection"), input: inspectionId }).strict(),

@@ -11,8 +11,9 @@ import { WorkbenchError, createWorkbench, workbenchActionFactory, type JSONSchem
 import { publicLeadsInput, saveInput } from "@/lib/reference-library/research";
 import { saveReferenceMoment, savedReferenceMoments } from "@/lib/reference-library/selections-server";
 import { planFromReferences } from "@/lib/reference-library/plan-server";
-import { browsePublicLeads } from "@/lib/reference-library/research-server";
+import { browsePublicLeads, referenceTimeline } from "@/lib/reference-library/research-server";
 import { referenceId } from "@/lib/reference-library/contracts";
+import { timelineInput } from "@/lib/reference-library/timeline";
 import { studioResearchInput } from "@/lib/studio/research";
 import { runStudioResearch } from "@/lib/studio/research-server";
 
@@ -43,6 +44,9 @@ export const workbench = createWorkbench({
     }),
     action({ name: "references.open", kind: "query", auth: "session", description: "Open a reference’s evidence and source citation.",
       input: { parse: readReference.parse, jsonSchema: schema(readReference) }, run: openReference,
+    }),
+    action({ name: "references.timeline", kind: "query", auth: "session", description: "Read observable picture, graphics, and sound on one source clock.",
+      input: { parse: timelineInput.parse, jsonSchema: schema(timelineInput) }, run: referenceTimeline,
     }),
     action({ name: "references.saved", kind: "query", auth: "session", description: "Read this workspace’s saved reference moments.",
       input: { parse: z.object({}).parse, jsonSchema: schema(z.object({})) }, run: async () => ({ items: await savedReferenceMoments() }),
