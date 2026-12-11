@@ -9,7 +9,7 @@ import { AdsHttpError } from "@/lib/ads/workspace";
 import { META_LEAD_REVIEW_PATH } from "@/lib/ads/meta/review-policy";
 import { createReviewWorkspace, leadReviewReady, requireReviewTarget, reviewConnection, reviewDeliveries, reviewSubscription, reviewWorkspace, startReviewConsent } from "@/lib/ads/meta/review-server";
 
-export const metadata: Metadata = { title: "Meta lead review", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Meta lead review" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 async function signedInUserId() {

@@ -208,7 +208,7 @@ The IRS advises taxpayers against relying on a refund arriving by a set date.[^1
 
 For image and copy approval, share a draft with the person who owns the service. Use our [Facebook ad mockup guide](/blog/facebook-ad-mockup) to plan that review. Ask them to check every claim and booking term.
 
-## What should happen after someone clicks your ad?
+## What should readers see after clicking your ad?
 
 Send readers to a page that repeats the offer. Put the service, place, and booking step near the top.
 
