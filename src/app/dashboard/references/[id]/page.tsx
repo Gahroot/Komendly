@@ -9,7 +9,7 @@ import { AdsHttpError } from "@/lib/ads/workspace";
 import { InspectInterval } from "./inspect-interval";
 import { SaveReferenceMoment } from "../library-controls";
 
-export const metadata = { title: "Inspect reference", robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: "Inspect reference" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 const timecode = (ms: number) => `${Math.floor(ms / 60_000)}:${(ms % 60_000 / 1000).toFixed(3).padStart(6, "0")}`;

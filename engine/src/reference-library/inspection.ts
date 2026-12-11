@@ -13,6 +13,7 @@ export async function runInspection(deps: Dependencies, grants: readonly Publish
   const expiry = { expiresAt: { lte: now } };
   const stale = await db.referenceInspection.findMany({ where: expiry, orderBy: { expiresAt: "asc" }, take: 20, select: { id: true } });
   if (stale.length) await db.referenceInspection.deleteMany({ where: { id: { in: stale.map((x) => x.id) }, ...expiry } });
+  if (!grants.length) return;
   const runnable = { expiresAt: { gt: now }, OR: [{ status: "queued" }, { status: "running", leaseUntil: { lt: now } }] };
   const job = await db.referenceInspection.findFirst({ where: runnable, orderBy: { createdAt: "asc" }, include: {
     reference: { include: { publisher: true } }, workspace: { include: { referenceEntitlement: true } },
@@ -25,7 +26,7 @@ export async function runInspection(deps: Dependencies, grants: readonly Publish
   const unavailable = async (reason: string) => { await db.referenceInspection.updateMany({ where: match, data: { status: "unavailable", reason, leaseUntil: null } }); };
   const ref = job.reference;
   const source = grants.find((g) => g.id === ref.publisherId);
-  if (!source || !pictureAllowed(source) || !ref.publisher.enabled || !ref.publisher.allowFrames || ref.publisher.expiresAt <= now || new Date(source.expiresAt) <= now || !ref.mediaLocator || ref.status !== "ready" || ref.revision !== job.revision || !entitledWorkspace(job.workspace, now)
+  if (!source || !source.classes.some((contentClass) => contentClass === ref.contentClass) || !pictureAllowed(source) || !ref.publisher.enabled || !ref.publisher.allowFrames || ref.publisher.expiresAt <= now || new Date(source.expiresAt) <= now || !ref.mediaLocator || ref.status !== "ready" || ref.revision !== job.revision || !entitledWorkspace(job.workspace, now)
     || (job.kind === "audio" && (!audioAllowed(source) || !ref.publisher.allowAudio || ref.audioState !== "track_present"))) {
     await unavailable("access_or_media_unavailable"); return;
   }
@@ -55,13 +56,12 @@ export async function runInspection(deps: Dependencies, grants: readonly Publish
 }
 
 export function startInspectionQueue(deps: Dependencies, grants: readonly PublisherGrant[], stop: AbortSignal) {
-  if (!grants.length) return () => undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const poll = async () => {
     if (stop.aborted) return;
     try { await runInspection(deps, grants, stop); }
     catch { if (!stop.aborted) log("warn", "reference library inspection poll failed"); }
-    if (!stop.aborted) timer = setTimeout(() => void poll(), 2500);
+    if (!stop.aborted) timer = setTimeout(() => void poll(), grants.length ? 2500 : 60_000);
   };
   void poll();
   return () => clearTimeout(timer);

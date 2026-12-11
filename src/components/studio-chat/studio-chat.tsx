@@ -82,11 +82,14 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
   const send = async () => {
     const text = value;
     const ids = uploads.readyIds;
+    const citations = referenceDraft;
     setValue("");
     uploads.clear();
-    if (!(await submit(text, ids))) setValue(text);
+    if (await submit(text, ids)) setReferenceDraft((current) => current === citations ? null : current);
+    else setValue(text);
   };
   const prefill = (text: string) => {
+    setReferenceDraft(null);
     setValue(text);
     // Focus inside the click itself: iOS only opens the keyboard for a synchronous focus in a user gesture.
     textareaRef.current?.focus();

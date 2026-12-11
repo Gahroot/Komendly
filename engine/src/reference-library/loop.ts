@@ -111,7 +111,13 @@ export async function refreshPublisher(deps: Dependencies, grant: PublisherGrant
   const expiresAt = new Date(grant.expiresAt);
   const enabled = expiresAt > time;
   const config = { credit: grant.credit, enabled, expiresAt, allowFrames: pictureAllowed(grant), allowSound: enabled && waveformAllowed(grant), allowAudio: audioAllowed(grant), allowPlanning: grant.operations.planFromNotes };
-  await db.referencePublisher.upsert({ where: { id: grant.id }, create: { id: grant.id, ...config }, update: config });
+  await db.$transaction(async (tx) => {
+    await tx.referencePublisher.upsert({ where: { id: grant.id }, create: { id: grant.id, ...config }, update: config });
+    const outOfScope = { publisherId: grant.id, contentClass: { notIn: grant.classes }, status: { not: "withdrawn" } };
+    await tx.referenceInspection.deleteMany({ where: { reference: outOfScope } });
+    await tx.referenceFrame.deleteMany({ where: { reference: outOfScope } });
+    await tx.libraryReference.updateMany({ where: { ...outOfScope, reason: { not: "class_not_granted" } }, data: { status: "pending", reason: "class_not_granted", moments: [], pictureIndex: "", soundIndex: "", mediaLocator: null, mediaDigest: null } });
+  });
   if (!enabled) return;
   const leaseUntil = new Date(time.getTime() + LEASE_MS);
   const lock = await db.referencePublisher.updateMany({ where: { id: grant.id, OR: [{ leaseUntil: null }, { leaseUntil: { lt: time } }] }, data: { leaseUntil } });
@@ -148,7 +154,9 @@ export async function refreshPublisher(deps: Dependencies, grant: PublisherGrant
 export function startReferenceLibrary(deps: Dependencies, env: NodeJS.ProcessEnv = process.env): () => void {
   if (env.REFLIB_PUBLISHERS === undefined) {
     log("info", "reference library waiting for operator publisher grants");
-    return () => undefined;
+    const stop = new AbortController();
+    const stopInspections = startInspectionQueue(deps, [], stop.signal);
+    return () => { stop.abort(); stopInspections(); };
   }
   let grants: PublisherGrant[];
   try { grants = grantsSchema.parse(JSON.parse(env.REFLIB_PUBLISHERS)); }

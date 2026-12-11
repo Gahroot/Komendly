@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { PUBLIC_LEAD_TTL_MS } from "../../../src/lib/reference-library/contracts";
 import type { Db } from "../db";
 import { log } from "../log";
 import { readPublisherUrl } from "./publisher-http";
@@ -48,16 +49,16 @@ export function publicLeads(html: string, source: PublicSource, allowed: (p: str
   for (const m of clean.matchAll(/<a\s[^>]{0,2000}?\bhref\s*=\s*(?:"([^"<>]{1,500})"|'([^'<>]{1,500})')[^>]{0,2000}>([\s\S]{0,4000}?)<\/a\s*>/gi)) {
     let url: URL;
     try { url = new URL(entities(m[1] ?? m[2]!), root); } catch { continue; }
-    const slug = url.pathname.slice(source.prefix.length).replace(/\/$/, "");
-    if (url.origin !== root.origin || url.username || url.password || !url.pathname.startsWith(source.prefix) || !/^[a-z\d][a-z\d-]{1,140}$/i.test(slug) || (source.suffix && !slug.endsWith(source.suffix)) || !allowed(url.pathname)) continue;
+    const canonicalPath = url.pathname.replace(/\/$/, "");
+    const slug = canonicalPath.slice(source.prefix.length);
+    if (url.origin !== root.origin || url.username || url.password || !url.pathname.startsWith(source.prefix) || !/^[a-z\d][a-z\d-]{1,140}$/i.test(slug) || (source.suffix && !slug.endsWith(source.suffix)) || !allowed(url.pathname) || !allowed(canonicalPath)) continue;
     const title = entities(m[3]!.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
     const display = title.length >= 6 && title.length <= 180 && !/^(learn more|read more|view (case study|project))$/i.test(title) ? title : slug.replaceAll("-", " ");
-    result.set(`${url.origin}${url.pathname.replace(/\/$/, "")}`, display);
+    result.set(`${url.origin}${canonicalPath}`, display);
     if (result.size === 20) break;
   }
   return result;
 }
-const discoveryExpiry = 14 * 86_400_000;
 
 export async function discoverPublicSource({ db, retrieve = readPublisherUrl, now = () => new Date() }: { db: Db; retrieve?: typeof readPublisherUrl; now?: () => Date }, source: PublicSource, stop: AbortSignal) {
   const observedAt = now();
@@ -70,22 +71,33 @@ export async function discoverPublicSource({ db, retrieve = readPublisherUrl, no
     if (response.contentType !== "text/plain") throw new Error("not_robots_txt");
     robots = response.body.toString("utf8");
   } catch (e) { if (!(e instanceof Error && e.message === "publisher_http_404")) throw e; }
-  if (!robotAllows(robots, root.pathname)) return 0;
+  const publisherId = `${PUBLIC_PREFIX}${source.id}`;
+  if (!robotAllows(robots, root.pathname)) {
+    await db.referencePublisher.updateMany({ where: { id: publisherId, enabled: true }, data: { enabled: false } });
+    return 0;
+  }
   const response = await retrieve(source.collection, origins, 2 * 1024 * 1024, signal);
   if (response.contentType !== "text/html") throw new Error("not_public_html");
   const leads = publicLeads(response.body.toString("utf8"), source, (path) => robotAllows(robots, path));
-  if (!leads.size) return 0;
   stop.throwIfAborted();
-  const publisherId = `${PUBLIC_PREFIX}${source.id}`;
-  const enabled = { enabled: true, credit: source.credit, expiresAt: new Date(+observedAt + discoveryExpiry), lastSuccessAt: observedAt };
+  const enabled = { enabled: true, credit: source.credit, expiresAt: new Date(+observedAt + PUBLIC_LEAD_TTL_MS), lastSuccessAt: observedAt };
   const config = { ...enabled, allowFrames: false, allowSound: false, allowAudio: false, allowPlanning: false };
   await db.$transaction(async (tx) => {
     await tx.referencePublisher.upsert({ where: { id: publisherId }, update: config, create: { id: publisherId, ...config } });
+    const visible = await tx.libraryReference.findMany({ where: { publisherId, status: "limited", observedAt: { gt: new Date(+observedAt - PUBLIC_LEAD_TTL_MS) } }, select: { id: true, sourceUrl: true } });
+    const blocked = visible.filter(({ sourceUrl }) => {
+      try { const url = new URL(sourceUrl); return !robotAllows(robots, url.pathname + url.search); }
+      catch { return true; }
+    }).map(({ id }) => id);
+    if (blocked.length) await tx.libraryReference.updateMany({ where: { id: { in: blocked }, publisherId, status: "limited", reason: "public_discovery" }, data: { status: "pending", reason: "public_discovery_robots_blocked" } });
     for (const [sourceUrl, title] of leads) {
       const sourceItemId = createHash("sha256").update(sourceUrl).digest("hex").slice(0, 32);
       const facts = { publisherId, sourceItemId, sourceUrl, title, niche: source.niche, format: source.format, contentClass: source.contentClass, revision: "public-link-v1", status: "limited", reason: "public_discovery", observedAt };
       // publishedAt is required by the existing catalog; it is not surfaced for public leads (only observedAt is).
-      await tx.libraryReference.upsert({ where: { publisherId_sourceItemId: { publisherId, sourceItemId } }, create: { ...facts, publishedAt: observedAt }, update: { title, observedAt } });
+      await tx.libraryReference.upsert({ where: { publisherId_sourceItemId: { publisherId, sourceItemId } }, create: { ...facts, publishedAt: observedAt }, update: {} });
+      await tx.libraryReference.updateMany({ where: { publisherId, sourceItemId, OR: [
+        { status: "limited", reason: "public_discovery" }, { status: "pending", reason: "public_discovery_robots_blocked" },
+      ] }, data: { title, observedAt, status: "limited", reason: "public_discovery" } });
     }
   });
   return leads.size;

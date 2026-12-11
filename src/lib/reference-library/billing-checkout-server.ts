@@ -52,6 +52,20 @@ async function billingOwner() {
   return member.workspace;
 }
 
+export async function referenceLibraryBillingOptions() {
+  try {
+    const workspace = await billingOwner();
+    const row = await prisma.referenceEntitlement.findUnique({ where: { workspaceId: workspace.id } });
+    return {
+      canCheckout: !workspace.suspendedAt && !row?.revokedAt && (!row?.stripeSubscriptionId || terminalReferenceSubscription(row.stripeSubscriptionStatus)) && referenceLibraryCheckoutEnabled(),
+      canManage: Boolean(row?.stripeCustomerId && portalConfigId() && appOrigin() && process.env.STRIPE_SECRET_KEY),
+    };
+  } catch (error) {
+    if (error instanceof AdsHttpError) return { canCheckout: false, canManage: false };
+    throw error;
+  }
+}
+
 const unavailable = () => new AdsHttpError(503, "billing_unavailable", "Reference Library checkout is not available right now.");
 const pending = () => new AdsHttpError(409, "checkout_pending", "A Reference Library checkout is already in progress. Try again shortly or contact support if it stays pending.");
 const manage = () => new AdsHttpError(409, "has_subscription", "This workspace already has a Reference Library subscription. Use Manage subscription.");

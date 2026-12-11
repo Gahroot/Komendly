@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextRequest } from "next/server";
-import { POST as login } from "@/app/api/auth/login/route";
+import { POST as login } from "@/app/api/ads/auth/login/route";
 import { AdsHttpError } from "@/lib/ads/workspace";
 import { getCookieUser } from "@/lib/auth";
 import { openReference, searchLibrary } from "@/lib/reference-library/catalog-server";
@@ -29,8 +29,8 @@ export const workbench = createWorkbench({
     action({ name: "auth.login", kind: "command", auth: "none", description: "Sign in through Komendly’s existing dashboard login.",
       input: { parse: credentials.parse, jsonSchema: schema(credentials) },
       run: async (input, ctx) => {
-        const response = await login(new NextRequest(new URL("/api/auth/login", ctx.request.url), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }));
-        if (!response.ok || (await response.json()).requiresPayment) throw new WorkbenchError("unauthorized", "Komendly login did not create a session.");
+        const response = await login(new NextRequest(new URL("/api/ads/auth/login", ctx.request.url), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }));
+        if (!response.ok) throw new WorkbenchError("unauthorized", "Komendly login did not create a session.");
         for (const cookie of response.headers.getSetCookie()) ctx.setCookie(cookie);
         return { signedIn: true };
       },

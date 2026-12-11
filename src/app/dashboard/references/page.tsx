@@ -6,11 +6,11 @@ import { requireReferenceAccess, searchLibrary } from "@/lib/reference-library/c
 import { findReferences, type ReferenceMoment } from "@/lib/reference-library/contracts";
 import { browsePublicLeads } from "@/lib/reference-library/research-server";
 import { savedReferenceMoments } from "@/lib/reference-library/selections-server";
-import { referenceLibraryCheckoutEnabled } from "@/lib/reference-library/billing-checkout-server";
+import { referenceLibraryBillingOptions } from "@/lib/reference-library/billing-checkout-server";
 import { LibraryBilling } from "./library-controls";
 import { PlanDraft } from "./plan-draft";
 
-export const metadata = { title: "Reference library", robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: "Reference library" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 const fields = "min-h-11 min-w-0 rounded-lg border border-input bg-background px-3 text-foreground focus-visible:ring-2 focus-visible:ring-ring";
@@ -26,10 +26,9 @@ export default async function ReferenceLibraryPage({ searchParams }: { searchPar
   let leads: Awaited<ReturnType<typeof browsePublicLeads>> | undefined;
   const saved = view === "saved";
   let savedItems: Awaited<ReturnType<typeof savedReferenceMoments>> | undefined;
-  let access: "full" | "standalone" | undefined;
   let offer = false;
   try {
-    access = (await requireReferenceAccess()).access;
+    await requireReferenceAccess();
     if (discovery) leads = await browsePublicLeads({ query: input.query.slice(0, 120), limit: 24 });
     else if (saved) savedItems = await savedReferenceMoments();
     else result = await searchLibrary(input);
@@ -38,6 +37,10 @@ export default async function ReferenceLibraryPage({ searchParams }: { searchPar
     offer = error instanceof AdsHttpError && error.code === "reference_access_required";
     message = error instanceof AdsHttpError ? error.message : "We couldn’t load the library. Try again in a moment.";
   }
+  const billing = await referenceLibraryBillingOptions().catch(() => null);
+  const canCheckout = offer && Boolean(billing?.canCheckout);
+  const canManage = Boolean(billing?.canManage);
+  const checkoutSession = typeof sessionId === "string" ? sessionId : undefined;
   const next = result?.nextOffset != null ? new URLSearchParams({ q: input.query, category: input.category ?? "", contentClass: input.contentClass ?? "", after: String(result.nextOffset) }) : null;
   return (
     <section className="min-w-0 space-y-6">
@@ -47,7 +50,7 @@ export default async function ReferenceLibraryPage({ searchParams }: { searchPar
         <Link href="/dashboard/references?view=discovery" aria-current={discovery ? "page" : undefined} className={secondaryActionClass}>Public discovery</Link>
         <Link href="/dashboard/references?view=saved" aria-current={saved ? "page" : undefined} className={secondaryActionClass}>Saved moments</Link>
       </nav>
-      {referenceLibraryCheckoutEnabled() && (offer || access === "standalone" || typeof sessionId === "string") && <LibraryBilling standalone={access === "standalone"} sessionId={typeof sessionId === "string" ? sessionId : undefined} />}
+      {(canCheckout || canManage || checkoutSession) && <LibraryBilling canCheckout={canCheckout} canManage={canManage} sessionId={checkoutSession} />}
       {message ? <p role="status" className="rounded-xl border border-border p-4 text-foreground">{message}</p> : (
         <>
           {saved ? <section className="space-y-3" aria-label="Workspace saved moments">
