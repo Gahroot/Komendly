@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AdsHttpError } from "@/lib/ads/workspace";
 import { prisma } from "@/lib/prisma";
 import { openReference, requireReferenceAccess, searchLibrary } from "./catalog-server";
+import { PUBLIC_LEAD_TTL_MS } from "./contracts";
 import { blueprintInput, blueprintSections, publicLeadsInput, similarInput } from "./research";
 
 export async function referenceBlueprint(raw: z.input<typeof blueprintInput>) {
@@ -29,8 +30,9 @@ export async function similarReferences(raw: z.input<typeof similarInput>) {
 export async function browsePublicLeads(raw: z.input<typeof publicLeadsInput>) {
   await requireReferenceAccess();
   const { query, limit } = publicLeadsInput.parse(raw);
+  const now = new Date();
   const rows = await prisma.libraryReference.findMany({
-    where: { status: "limited", reason: "public_discovery", publisherId: { startsWith: "public-index-" }, publisher: { enabled: true, expiresAt: { gt: new Date() } },
+    where: { status: "limited", reason: "public_discovery", publisherId: { startsWith: "public-index-" }, observedAt: { gt: new Date(+now - PUBLIC_LEAD_TTL_MS) }, publisher: { enabled: true, expiresAt: { gt: now } },
       ...(query ? { OR: [{ title: { contains: query, mode: "insensitive" } }, { niche: { contains: query, mode: "insensitive" } }] } : {}) },
     orderBy: [{ observedAt: "desc" }, { id: "asc" }], take: limit,
     select: { id: true, sourceUrl: true, title: true, observedAt: true, niche: true, contentClass: true, publisher: { select: { credit: true } } },

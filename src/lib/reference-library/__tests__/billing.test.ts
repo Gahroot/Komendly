@@ -6,6 +6,7 @@ import { POST as portal } from "@/app/api/auth/reference-library/billing/portal/
 import { POST as stripeWebhook } from "@/app/api/stripe/webhooks/route";
 import { POST as adsWebhook } from "@/app/api/ads-billing/webhook/route";
 import { GET as testimonialReturn } from "@/app/api/stripe/checkout/route";
+import { referenceLibraryBillingOptions } from "../billing-checkout-server";
 import { entitledWorkspace } from "../contracts";
 
 const mocks = vi.hoisted(() => ({
@@ -307,4 +308,12 @@ describe("Reference Library Stripe lifecycle (all services mocked)", () => {
     expect(row?.stripeSubscriptionStatus).toBe("paused");
     expect(access()).toBe(null);
   });
+});
+
+it("keeps an owner's existing portal visible with new checkout turned off", async () => {
+  vi.stubEnv("STRIPE_REFERENCE_LIBRARY_PRICE_ID", "");
+  mocks.find.mockResolvedValue({ stripeCustomerId: "cus_existing", stripeSubscriptionId: "sub_existing", stripeSubscriptionStatus: "past_due" });
+  await expect(referenceLibraryBillingOptions()).resolves.toEqual({ canCheckout: false, canManage: true });
+  mocks.member.mockResolvedValue({ workspace, role: "member" });
+  await expect(referenceLibraryBillingOptions()).resolves.toEqual({ canCheckout: false, canManage: false });
 });

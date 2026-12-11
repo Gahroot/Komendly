@@ -4,7 +4,7 @@ import { currentAgent } from "@/lib/agent-keys/context";
 import { getCookieUser } from "@/lib/auth";
 import { AdsHttpError, requireBoundWorkspace } from "@/lib/ads/workspace";
 import { prisma } from "@/lib/prisma";
-import { entitledWorkspace, findReferences, momentSchema, readEvidence, readReference, searchedWords, type ReferenceMoment } from "./contracts";
+import { entitledWorkspace, PUBLIC_LEAD_TTL_MS, findReferences, momentSchema, readEvidence, readReference, searchedWords, type ReferenceMoment } from "./contracts";
 
 const momentList = z.array(momentSchema);
 const select = {
@@ -32,7 +32,7 @@ export async function requireReferenceAccess(now = new Date()) {
 
 const grant = (now: Date): Prisma.ReferencePublisherWhereInput => ({ enabled: true, expiresAt: { gt: now } });
 export const readyLibraryReference = (now: Date): Prisma.LibraryReferenceWhereInput => ({ status: "ready", publisher: { ...grant(now), allowFrames: true } });
-const current = (now: Date): Prisma.LibraryReferenceWhereInput => ({ OR: [readyLibraryReference(now), { status: "limited", publisher: grant(now) }] });
+const current = (now: Date): Prisma.LibraryReferenceWhereInput => ({ OR: [readyLibraryReference(now), { status: "limited", publisher: grant(now), OR: [{ reason: { not: "public_discovery" } }, { observedAt: { gt: new Date(+now - PUBLIC_LEAD_TTL_MS) } }] }] });
 const missing = () => new AdsHttpError(404, "reference_not_found", "This reference isn’t available.");
 const citation = (r: RecordRow) => ({ url: r.sourceUrl, credit: r.publisher.credit, observedAt: r.observedAt.toISOString(), publicationDate: r.reason === "public_discovery" || r.reason === "local_preview" ? null : r.publishedAt.toISOString() });
 const permittedMoments = (r: RecordRow) => {

@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { primaryActionClass, secondaryActionClass } from "@/components/ui/action-styles";
 
 const root = "/api/auth/reference-library/billing";
-export function LibraryBilling({ standalone, sessionId }: { standalone: boolean; sessionId?: string }) {
+export function LibraryBilling({ canCheckout, canManage, sessionId }: { canCheckout: boolean; canManage: boolean; sessionId?: string }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -18,10 +18,10 @@ export function LibraryBilling({ standalone, sessionId }: { standalone: boolean;
     }).catch(() => { if (!controller.signal.aborted) setNote("Could not check your subscription. Refresh to retry."); });
     return () => controller.abort();
   }, [sessionId]);
-  async function start() {
+  async function start(target: "portal" | "checkout") {
     setNote(""); setBusy(true);
     try {
-      const res = await fetch(`${root}/${standalone ? "portal" : "checkout"}`, { method: "POST" });
+      const res = await fetch(`${root}/${target}`, { method: "POST" });
       const data = await res.json() as { url?: string; error?: string };
       if (!res.ok || !data.url) { setNote(data.error ?? "Could not open Stripe. Try again."); return; }
       window.location.assign(data.url);
@@ -29,7 +29,10 @@ export function LibraryBilling({ standalone, sessionId }: { standalone: boolean;
     finally { setBusy(false); }
   }
   return <div className="space-y-2">
-    <button type="button" className={standalone ? secondaryActionClass : primaryActionClass} disabled={busy} onClick={start}>{standalone ? "Manage library subscription" : "Subscribe to the reference library"}</button>
+    <div className="flex flex-wrap gap-2">
+      {canCheckout && <button type="button" className={primaryActionClass} disabled={busy} onClick={() => void start("checkout")}>Subscribe to the reference library</button>}
+      {canManage && <button type="button" className={secondaryActionClass} disabled={busy} onClick={() => void start("portal")}>Manage library subscription</button>}
+    </div>
     {note && <p role="status" className="text-sm">{note}</p>}
   </div>;
 }

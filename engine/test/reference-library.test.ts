@@ -120,6 +120,16 @@ describe.skipIf(!endpoint)("publisher poll with real Postgres and deterministic 
       expect(cleaned.soundIndex).not.toContain("Near-silent gap");
       expect(cleaned.moments).not.toEqual(expect.arrayContaining([expect.objectContaining({ category: "sound_design", evidence: "measured" })]));
       expect((await db.referencePublisher.findUniqueOrThrow({ where: { id: grant.id } })).allowSound).toBe(true);
+      const roomTone = await db.libraryReference.findUniqueOrThrow({ where: { publisherId_sourceItemId: { publisherId: grant.id, sourceItemId: "room-tone-test" } } });
+      const expired = await db.referenceInspection.create({ data: { ...form, referenceId: roomTone.id, revision: roomTone.revision, key: `expired-${roomTone.id}`, kind: "frames", endMs: 509, expiresAt: new Date(0) } });
+      await runInspection({ db }, [], signal());
+      expect(await db.referenceInspection.findUnique({ where: { id: expired.id } })).toBeNull();
+      const narrowed = { ...grant, classes: grant.classes.filter((kind) => kind !== "paid_ad") };
+      await expect(refreshPublisher({ db, retrieve: failedFeed }, narrowed, signal())).rejects.toThrow("feed unavailable");
+      expect((await states())["room-tone-test"]).toBe("pending");
+      expect((await soundEvidence()).soundIndex).toBe("");
+      expect(await db.referenceFrame.count({ where: { referenceId: roomTone.id } })).toBe(0);
+      expect((await states()).bakery).toBe("ready");
     } finally { await db.$disconnect(); }
   }, 75_000);
 });
