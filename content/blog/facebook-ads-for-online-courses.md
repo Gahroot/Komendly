@@ -16,8 +16,9 @@ image:
   alt: "Illustration of Facebook ads for online courses built from lesson frames, course maps and sample task sheets."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads for online courses"
 secondary_keywords:
   - "online course advertising"
