@@ -66,12 +66,23 @@ export function isPlayable(html: string): boolean {
   return /data-composition-id/i.test(html) && /<\/(body|html)>/i.test(html);
 }
 
+/**
+ * Inside the chat's iframe the runtime stamps data-start/data-duration/data-hf-autostamped on every element the timeline
+ * touches and then rewrites each one's inline `visibility` on every tick. A render never does that. So a scene the
+ * timeline hides with `tl.set(scene,{visibility:'hidden'})` was shown anyway: all scenes piled up, the last one (the
+ * call to action) on top, and the preview looked frozen on one frame while the bar counted. This undoes each stamp the
+ * moment it is made (the flag attribute is always set last), so the preview behaves exactly like the render.
+ */
+export const NO_AUTOSTAMP = `<script data-hyperframes-preview-guard="1">(function(){var s=Element.prototype.setAttribute,r=Element.prototype.removeAttribute;Element.prototype.setAttribute=function(n,v){s.call(this,n,v);if(n==="data-hf-autostamped"){r.call(this,"data-start");r.call(this,"data-duration");r.call(this,"data-hf-autostamped")}}})()</script>`;
+
 /** Pure: drop any runtime script the agent left in and load ours (path relative to the entry). */
 export function injectRuntime(html: string, entryRel: string): string {
   const depth = entryRel.split("/").length - 1;
   const src = `${"../".repeat(depth)}${LIVE_RUNTIME_REL}`;
-  const cleaned = html.replace(/<script\b[^>]*(hyperframe\.runtime|hyperframe-runtime|data-hyperframes-preview-runtime)[^>]*>\s*<\/script>/gi, "");
-  const tag = `<script data-hyperframes-preview-runtime="1" src="${src}"></script>`;
+  const cleaned = html
+    .replace(/<script\b[^>]*data-hyperframes-preview-guard[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replace(/<script\b[^>]*(hyperframe\.runtime|hyperframe-runtime|data-hyperframes-preview-runtime)[^>]*>\s*<\/script>/gi, "");
+  const tag = `${NO_AUTOSTAMP}<script data-hyperframes-preview-runtime="1" src="${src}"></script>`;
   if (/<\/head>/i.test(cleaned)) return cleaned.replace(/<\/head>/i, `${tag}\n</head>`);
   if (/<body\b[^>]*>/i.test(cleaned)) return cleaned.replace(/<body\b[^>]*>/i, (m) => `${m}${tag}`);
   return tag + cleaned;

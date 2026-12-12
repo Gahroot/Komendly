@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LiveManifestSchema } from "../../src/lib/studio/contracts";
-import { LIVE_RUNTIME_REL, collectLive, compositionSize, injectRuntime, isPlayable, livePublisher, liveRefs, safeRel } from "../src/studio/live";
+import { LIVE_RUNTIME_REL, NO_AUTOSTAMP, collectLive, compositionSize, injectRuntime, isPlayable, livePublisher, liveRefs, safeRel } from "../src/studio/live";
 
 const HTML = `<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body>
 <div id="root" data-composition-id="root" data-width="1080" data-height="1920">
@@ -46,6 +46,33 @@ describe("studio live preview", () => {
     const out = injectRuntime(`<html><head><script src="/runtime.js" data-hyperframes-preview-runtime></script></head><body></body></html>`, "comp/index.html");
     expect(out).toContain(`src="../${LIVE_RUNTIME_REL}"`);
     expect(out).not.toContain("/runtime.js\"");
+  });
+
+  it("puts the autostamp guard before the runtime, once, even when injected twice", () => {
+    const once = injectRuntime(`<html><head></head><body></body></html>`, "comp/index.html");
+    const twice = injectRuntime(once, "comp/index.html");
+    expect(twice.match(/data-hyperframes-preview-guard/g)).toHaveLength(1);
+    expect(twice.match(/data-hyperframes-preview-runtime/g)).toHaveLength(1);
+    expect(once.indexOf("data-hyperframes-preview-guard")).toBeGreaterThan(-1);
+    expect(once.indexOf("data-hyperframes-preview-guard")).toBeLessThan(once.indexOf("data-hyperframes-preview-runtime"));
+  });
+
+  it("the guard undoes the runtime's data-start stamp (it hid timeline visibility and piled all scenes up)", () => {
+    const attrs = new Map<string, string>();
+    class FakeEl {
+      setAttribute(n: string, v: string) { attrs.set(n, v); }
+      removeAttribute(n: string) { attrs.delete(n); }
+    }
+    const code = NO_AUTOSTAMP.replace(/^<script[^>]*>/, "").replace(/<\/script>$/, "");
+    new Function("Element", code)({ prototype: FakeEl.prototype });
+    const el = new FakeEl();
+    el.setAttribute("id", "end");
+    el.setAttribute("data-start", "0");
+    el.setAttribute("data-duration", "20");
+    el.setAttribute("data-hf-autostamped", "1");
+    expect([...attrs.keys()]).toEqual(["id"]);
+    el.setAttribute("data-start", "2");
+    expect(attrs.get("data-start")).toBe("2");
   });
 
   it("collects referenced files (media only when referenced, nothing outside the project)", async () => {
