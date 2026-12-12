@@ -171,9 +171,13 @@ RUN ln -s /app/engine/node_modules /app/node_modules
 RUN node scripts/prisma-generate.mjs && mkdir -p /data \
     && SHELL_BIN=$(find /ms-playwright -type f \( -name headless_shell -o -name chrome-headless-shell \) | head -n1) \
     && test -n "$SHELL_BIN" && ln -s "$SHELL_BIN" /opt/headless-shell && /opt/headless-shell --version \
-    && chown -R app:app /app /data /ms-playwright
+    && chown -R app:app /app /data /ms-playwright \
+    && mkdir -p /opt/capped-bin && ln -s /app/engine/scripts/ffmpeg-capped.sh /opt/capped-bin/ffmpeg
 
 USER app
+# Every `ffmpeg` called by name (the engine's own encodes, the Studio agent's commands) goes through the same thread cap:
+# 12 Dec one uncapped agent ffmpeg ran 215 threads next to two Studio turns and the container hit its task limit and restarted.
+ENV PATH=/opt/capped-bin:$PATH
 ENV HOME=/home/app
 # EZMotion (HyperFrames) reuses Playwright's Chrome headless shell instead of
 # `hyperframes browser ensure` (its downloader hangs in non-TTY builds).
