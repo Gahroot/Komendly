@@ -23,7 +23,8 @@ try { cliDist = dirname(require.resolve("@prestyj/cli")); } catch { cliDist = pr
 if (!cliDist) { out({ type: "done", ok: false, error: "@prestyj/cli not installed" }); process.exit(3); }
 const load = (p) => import(pathToFileURL(join(cliDist, p)).href);
 const { createMotionAgentSession } = await load("motion-agent/motion-agent.js");
-const { createAskUserTool } = await load("tools/ask-user.js");
+// @prestyj/cli <= 5.43 ships the tool in dist/tools; 5.44+ (and gpt-6.3-astra support, 6.7+) moved it into @prestyj/engine.
+const { createAskUserTool } = await load("tools/ask-user.js").catch(() => import(pathToFileURL(join(cliDist, "..", "node_modules", "@prestyj", "engine", "dist", "tools", "ask-user.js")).href));
 const { decideAsk } = await import(new URL("./ask-filter.mjs", import.meta.url).href);
 const { pixelQa } = await import(new URL("./pixel-qa.mjs", import.meta.url).href);
 const { findFrameIssues, findMissingAssets, findLayoutProblems, findUnreadableText, missingPrices, qaFixPrompt, hasAudio, wantsSilence, newestCompositionHtml, newestCompositionDir } = await import(new URL("./blank-check.mjs", import.meta.url).href);

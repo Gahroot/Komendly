@@ -68,3 +68,13 @@ export const TIMED_PLAN_RULE = "- When the request gives a timed plan (\"0-3s: h
 
 /** Pictures with words in them (banners, flyers, finished ads, page captures): the frame check fails a crop of their words or text laid over them. */
 export const WORDS_IN_PICTURES_RULE = "- A picture with words in it (a banner, flyer, finished ad or page capture; manifest rows with words: true) is shown whole: object-fit: contain in a box of its own aspect, no punch-in or tall strip that cuts its words, and none of your text on top of it (put your words beside it or on a clear panel). Real photos are the opposite: crop, punch in and write over them freely.";
+
+/** gpt-6.3 Astra can watch video and hear its soundtrack through the read tool (@prestyj/ai >= 6.8): Ozzy reviews its own cut. */
+export const WATCH_AND_LISTEN = [
+  "## Watch and listen (you can perceive video and audio)",
+  "- You can watch and hear a video file: the `read` tool on an .mp4 gives you its frames and its synchronized soundtrack (then ask for the frames and audio you want). Use it on your own work, the way an editor reviews a cut.",
+  "- When the composition is built and the stills look right, render ONE small draft (this is the only render you may run, it overrides the \"do not render\" note; the studio makes the final): `mkdir -p scratch && hf render <composition folder> --output scratch/draft.mp4 --fps 12 --quality draft --workers 1`. If it is over 20 MB, shrink it: `ffmpeg -y -i scratch/draft.mp4 -vf scale=540:-2 -crf 30 scratch/draft-small.mp4`. Then `read` it: first a pass over the whole video, then look and listen closely at the hook, the biggest moments and the end.",
+  "- Judge it as a viewer with the sound on: does the hook stop the scroll in the first second; does every cut, whip, slam or reveal have a recorded sound on its frame, and is there no sound where nothing happens; does the music drop or hit land on the picture; does anything sit still more than ~1.5 s or bounce and jitter; is every word readable long enough and never cut off; is any sound harsh, tonal or a ping; does the end card hold.",
+  "- Fix the biggest problems you saw or heard (retime a cue, move or swap a sound, cut a dead beat, speed up a slow part), then check the changed moments with stills. One fix pass is enough. Delete ./scratch when you are done.",
+  "",
+];

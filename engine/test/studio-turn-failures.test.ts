@@ -104,6 +104,6 @@ describe("model refused by the Codex login", () => {
     expect(modelRefused("gpt-6.2-sol isn't included in your ChatGPT plan.")).toBe(true);
     expect(modelRefused("spawn failed: EAGAIN")).toBe(false);
     expect(modelRefused(undefined)).toBe(false);
-    expect(STUDIO_FALLBACK_MODEL).toBe("gpt-6.1-sol");
+    expect(STUDIO_FALLBACK_MODEL).toBe("gpt-6.2-sol");
   });
 });

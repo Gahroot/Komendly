@@ -24,6 +24,8 @@ export const DEFAULT_PRICES: PriceTable = {
     "gpt-6.1-sol": { inPerM: 2, outPerM: 10 },
     "gpt-6-luna": { inPerM: 0.1, outPerM: 0.5 },
     "gpt-6-astra": { inPerM: 10, outPerM: 50 },
+    "gpt-6.2-astra": { inPerM: 8, outPerM: 40 },
+    "gpt-6.3-astra": { inPerM: 8, outPerM: 40 },
   },
   image: { low: 0.006, medium: 0.053, high: 0.211, auto: 0.211 },
   imageRef: 0.016,

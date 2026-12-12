@@ -39,6 +39,7 @@ import { installBrandPhotos } from "./brand-photos";
 import { markPhotoWords } from "./photo-words";
 import { writeDirection } from "./director";
 import { LEAN_BAR, leanExemplar, leanPromoBrief, leanStudioMd, leanTurnPrompt } from "./lean-brief";
+import { WATCH_AND_LISTEN } from "./look-rules";
 import { installSiteComponents } from "./site-components";
 import { compositionMusicCredits, ensureMusic, withMusicCredit } from "./music-fallback";
 import { ensureBrandWorld } from "./brand-world";
@@ -136,7 +137,7 @@ export function reworkBudgetMs(leftMs: number, renders = 1): number {
 }
 
 /** Model used when the Codex login refuses the configured one. */
-export const STUDIO_FALLBACK_MODEL = "gpt-6.1-sol";
+export const STUDIO_FALLBACK_MODEL = "gpt-6.2-sol";
 /** Pure: the agent failed because the login's plan doesn't include the model. */
 export function modelRefused(error: string | undefined): boolean {
   return /not supported when using Codex with a ChatGPT account|isn't included in your ChatGPT plan|model_not_found|not available through your ChatGPT account/i.test(error ?? "");
@@ -448,6 +449,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       if (concept) await writeFile(join(project, "concept.md"), `${concept}\n`);
     }
     const promptFile = join(root, "prompt.txt");
+    // gpt-6.3 Astra perceives video and audio (the read tool returns an .mp4's frames + soundtrack): it reviews a draft of its own cut.
+    const watch = /^gpt-6\.3-astra/.test(model) && process.env.STUDIO_WATCH !== "0";
+    if (watch) { await appendFile(join(project, "studio.md"), `\n${WATCH_AND_LISTEN.join("\n")}\n`); log("info", "studio watch and listen on", { sessionId, model }); }
     // Lean brief (STUDIO_BRIEF=lean): style standards out, references in (for a strong model).
     if (lean) await writeFile(join(project, "studio.md"), leanStudioMd(await readFile(join(project, "studio.md"), "utf8")));
     // The owner's reference edits as the bar (STUDIO_REFS=1): the full brief plus ./kit/references, and the director compares with them.
@@ -803,6 +807,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // 5. Delivery (not after a question, a cancel or a timeout).
     const attachments: object[] = [];
     let delivered: { renderId: string; version: number } | null = null;
+    log("info", "studio agent usage", { sessionId, model, thinking, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, costMicros: usage.costMicros, agentMs: Date.now() - started });
     let renderFailed = false;
     /** Declared videos that didn't finish (the reply names them). */
     const unfinished: string[] = [];
