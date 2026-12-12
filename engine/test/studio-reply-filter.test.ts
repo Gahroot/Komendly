@@ -23,3 +23,18 @@ describe("links to the agent's own files", () => {
     expect(userFacingText("Music by [Kevin MacLeod](https://incompetech.com).")).toBe("Music by [Kevin MacLeod](https://incompetech.com).");
   });
 });
+
+describe("links to the agent's sandbox never reach the user (12 Dec: '[Watch the ad](sandbox:[file]j1/…/x.mp4)' showed live)", () => {
+  it("scrub drops the link, streaming holds a half-written link until it closes", async () => {
+    const { scrub, StudioEventMapper } = await import("../src/studio/events");
+    expect(scrub("[Watch Kodiak’s ad](sandbox:/Users/x/project/thaw/renders/Kodiak-v2.mp4) A furnace dies.")).toBe("Watch Kodiak’s ad A furnace dies.");
+    expect(scrub("See [the site](https://kodiak.example) now")).toBe("See [the site](https://kodiak.example) now");
+    const rows: Array<{ type: string; data: { text?: string } }> = [];
+    let t = 0;
+    const m = new StudioEventMapper((r) => rows.push(...(r as unknown as typeof rows)), () => (t += 1000), 100);
+    for (const d of ["The text is clean. [Watch ", "the ad](sand", "box:/tmp/a/project/renders/x.mp4) ", "Frost creeps in."]) m.handle({ type: "text_delta", text: d } as never);
+    m.flush();
+    const shown = rows.filter((r) => r.type === "text_delta").map((r) => r.data.text).join("");
+    expect(shown).toBe("The text is clean. Watch the ad Frost creeps in.");
+  });
+});

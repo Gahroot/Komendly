@@ -85,6 +85,7 @@ export function studioBrief(o: { brand: BriefBrand | null; uploads: BriefUpload[
   lines.push(
     "",
     "## Rules for this studio",
+    "- Your reply is read by a business owner in a chat, next to the video the studio shows itself: one or two plain lines about what the video is. NEVER put a link, a file name, a path or a download in it (\"[Watch the video](renders/x.mp4)\" leads nowhere for them; they cannot open your files).",
     `- Length: the finished video must be at most ${max} seconds (longer output is cut off).`,
     "- RENDERING: NEVER run `hf render`, `hyperframes render`, motion-blur.mjs or reveal.mjs. The studio renders the final video itself, faster, right after you finish, and shows the user progress. Your job: build or edit the HyperFrames composition (index.html), check a few stills with `hf snapshot`, fix what looks wrong, then stop and tell the user it's ready. Skip the final render (the studio renders it).",
     "- Work fast and visibly: save a complete, playable index.html EARLY (all scenes roughly in place, even before polishing) and then refine it in place; the user watches a live preview of every save.",

@@ -93,6 +93,10 @@ export function scrub(text: string): string {
 
 /**
  * Turns child lines into StudioEvent rows: text deltas batched (flush every `batchMs`), tool steps deduped,
+    // A markdown link to the agent's own file or sandbox ("[Watch the ad](sandbox:/…/renders/x.mp4)", "(./renders/x.mp4)") goes nowhere
+    // for the user (owner 12 Dec): keep its words, drop the link. Real web links stay.
+    .replace(/\[([^\]\n]+)\]\((?!https?:\/\/|mailto:)[^)\n]*\)/g, "$1")
+    .replace(/\bsandbox:\S*/g, "")
  * a `status` row whenever the phase changes. Clock and sink injected (deterministic tests).
  */
 export class StudioEventMapper {
@@ -124,7 +128,7 @@ export class StudioEventMapper {
         this.buf += line.text;
         this.text += line.text;
         this.segment += line.text;
-        if (this.now() - this.bufSince >= this.batchMs) this.flush();
+        if (this.now() - this.bufSince >= this.batchMs) this.flush(false);
         return;
       }
       case "tool": {
@@ -159,13 +163,18 @@ export class StudioEventMapper {
 
   /** Call on a timer (and at the end) so a quiet stream still flushes within ~batchMs. */
   tick(): void {
-    if (this.buf && this.now() - this.bufSince >= this.batchMs) this.flush();
+    if (this.buf && this.now() - this.bufSince >= this.batchMs) this.flush(false);
   }
 
-  flush(): void {
+  flush(all = true): void {
     if (!this.buf) return;
-    const text = scrub(this.buf);
-    this.buf = "";
+    let out = this.buf;
+    // Streaming: a markdown link may still be half written ("[Watch the ad](sand"). Wait for its end so the cleanup sees all of it.
+    if (!all) {
+      const i = out.lastIndexOf("[");
+      if (i >= 0 && out.length - i < 600 && !/\]\([^)]*\)/.test(out.slice(i))) { this.buf = out.slice(i); out = out.slice(0, i); } else this.buf = "";
+    } else this.buf = "";
+    const text = scrub(out);
     if (text) this.emit([{ type: "text_delta", data: { text } }]);
   }
 
