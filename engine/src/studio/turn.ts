@@ -82,7 +82,12 @@ import { chooseBrandProfile } from "./brand-pick";
 import { contentAdSites, installContentAds } from "./content-ads";
 import { chargeAndRecord, isPaidStudioWorkspace, planTurnCharge } from "./charge";
 import { errorReply, friendlyError } from "./failure";
-import { failStudioTurn, restartsOf, STUDIO_MAX_RESTARTS, studioTurnDeadlineMs, studioTurnMaxAgeMs } from "./stuck";
+import { failStudioTurn, restartsOf, STUDIO_MAX_RESTARTS, studioTurnMaxAgeMs } from "./stuck";
+
+/** The agent printed nothing (no words, no tool start or end) this long: a hung command or a stalled model call (12 Dec: 53 min). */
+export function agentSilenceLimitMs(env: NodeJS.ProcessEnv = process.env): number {
+  return Number(env.STUDIO_AGENT_SILENCE_MS) || 20 * 60_000;
+}
 
 /** Shown at the top of a reply whose first attempt was cut off by a worker restart (the reset event clears that attempt). */
 export const RESTART_NOTE = "Quick heads-up: my studio restarted while I was making this, so I'm building it again from the start. Nothing is charged until your video is done.\n\n";
@@ -214,7 +219,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   // Waited hours in the queue (30 Nov: engine frozen ~5h): don't start it now, the customer was told it failed and can make it again.
   const autopilot = ctx.job.payload.autopilot === true && session.autopilotWeek !== null;
   const waited = ctx.now().getTime() - asstMsg.createdAt.getTime();
-  if (waited > Math.min(studioTurnMaxAgeMs(autopilot), studioTurnDeadlineMs(autopilot))) {
+  if (waited > studioTurnMaxAgeMs(autopilot)) {
     await failStudioTurn(db, { sessionId, assistantMessageId, code: "stale", note: "waited too long in the queue", now: ctx.now() });
     return { skipped: "stale" };
   }
@@ -249,6 +254,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     log("warn", "studio turn restarted", { sessionId, restarts, earlierEvents: earlier });
   }
   await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: "streaming", jobId: ctx.job.id } });
+  // The sweep times this attempt from here (a restarted turn gets its full time).
+  await db.$executeRaw`UPDATE "AdJob" SET payload = jsonb_set(COALESCE(payload, '{}'::jsonb), '{attemptStartedAt}', to_jsonb(${new Date().toISOString()}::text)) WHERE id = ${ctx.job.id}`.catch(() => undefined);
   await db.studioSession.update({ where: { id: sessionId }, data: { status: "working", lastActivityAt: new Date() } });
   mapper.setPhase("thinking", "Thinking");
 
@@ -579,7 +586,17 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       let done: { ok: boolean; error?: string; asked: boolean; usage?: { inputTokens: number; outputTokens: number; cacheRead: number } } = { ok: false, error: "agent exited without a result", asked: false };
       let stderr = "";
       child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4_000)));
+      // Silence watchdog: a hung command or a stalled model call. Stop the agent; the turn goes on to deliver what is built.
+      let lastLineAt = Date.now();
+      const silence = setInterval(() => {
+        if (Date.now() - lastLineAt < agentSilenceLimitMs()) return;
+        log("warn", "studio agent silent: stopping it", { sessionId, silentMin: Math.round((Date.now() - lastLineAt) / 60_000), lastTool: lastTool.name, lastArg: lastTool.arg.slice(0, 160) });
+        done = { ...done, ok: false, error: "agent went silent" };
+        clearInterval(silence);
+        kill();
+      }, 30_000);
       createInterface({ input: child.stdout }).on("line", (raw) => {
+        lastLineAt = Date.now();
         const line = parseChildLine(raw);
         if (!line) return;
         if (line.type === "session") sessionFile = line.path;
@@ -593,7 +610,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
           mapper.handle(line);
         }
       });
-      const kill = () => killGroup("SIGTERM");
+      // A hung command can ignore SIGTERM (12 Dec: a closed Kodiak turn held a Studio slot for an hour): force it 10 s later.
+      const kill = () => { killGroup("SIGTERM"); setTimeout(() => killGroup("SIGKILL"), 10_000).unref(); };
       // A spawn that fails under load (EAGAIN) fails this turn, not the whole engine.
       child.on("error", (e) => { done = { ...done, ok: false, error: `spawn failed: ${e.message}` }; resolve(done); });
       turnAbort.signal.addEventListener("abort", kill, { once: true });
@@ -601,6 +619,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       const budget = budgetMs ? setTimeout(() => { done = { ...done, ok: false, error: "round budget used up" }; kill(); }, budgetMs) : null;
       child.on("close", (code) => {
         if (budget) clearTimeout(budget);
+        clearInterval(silence);
         turnAbort.signal.removeEventListener("abort", kill);
         // Leftover preview servers from this turn (so "too many preview sessions" can never build up).
         killGroup("SIGKILL");
@@ -659,8 +678,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       }
     }
     let outOfTime = false;
-    if (!result.ok && result.error === "round budget used up" && !turnAbort.signal.aborted && (await changedComposition(project, turnStart))) {
-      log("warn", "studio build ran long: delivering the composition so far", { sessionId });
+    if (!result.ok && (result.error === "round budget used up" || result.error === "agent went silent") && !turnAbort.signal.aborted && (await changedComposition(project, turnStart))) {
+      log("warn", "studio build ran long: delivering the composition so far", { sessionId, why: result.error });
       result = { ok: true, asked: false, ...(result.usage ? { usage: result.usage } : {}) };
       outOfTime = true;
     }

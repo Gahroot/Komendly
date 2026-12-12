@@ -1,7 +1,7 @@
 // Dev DB (skipped without DATABASE_URL). A Studio chat stuck "working" must unlock; an old queued turn must not run later.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { friendlyError, errorReply } from "../src/studio/failure";
-import { restartsOf, STUDIO_MAX_RESTARTS, studioTurnDeadlineMs, studioTurnMaxAgeMs } from "../src/studio/stuck";
+import { attemptStartOf, restartsOf, STUDIO_MAX_RESTARTS, studioAttemptLimitMs, studioTurnDeadlineMs, studioTurnMaxAgeMs } from "../src/studio/stuck";
 
 describe("failure copy", () => {
   it("is one sentence and says 'Nothing was charged' for failures with no video", () => {
@@ -15,9 +15,13 @@ describe("failure copy", () => {
     expect(friendlyError("cancelled")).not.toContain("charged");
   });
   it("deadline: every reply has a hard end (3 h by default), configurable; restarts are read defensively", () => {
-    expect(studioTurnDeadlineMs(false, {})).toBe(3 * 3600_000);
+    expect(studioTurnDeadlineMs(false, {})).toBe(6 * 3600_000);
     expect(studioTurnDeadlineMs(true, {})).toBeGreaterThan(studioTurnDeadlineMs(false, {}));
     expect(studioTurnDeadlineMs(false, { STUDIO_TURN_DEADLINE_MS: "5000" })).toBe(5000);
+    expect(studioAttemptLimitMs({ STUDIO_TURN_TIMEOUT_MS: "7200000" })).toBe(140 * 60_000);
+    expect(attemptStartOf({ attemptStartedAt: "2026-12-12T20:23:41.000Z" })?.toISOString()).toBe("2026-12-12T20:23:41.000Z");
+    expect(attemptStartOf({ attemptStartedAt: "nope" })).toBeNull();
+    expect(attemptStartOf(null)).toBeNull();
     expect(restartsOf({ restarts: 2 })).toBe(2);
     expect(restartsOf({ restarts: "x" })).toBe(0);
     expect(restartsOf(null)).toBe(0);
@@ -92,8 +96,15 @@ describe.skipIf(!hasDb)("stuck studio turns (dev DB)", async () => {
     expect((await db.studioMessage.findUniqueOrThrow({ where: { id: c.asst.id } })).status).toBe("streaming");
   });
 
-  it("past the deadline every reply closes, running included (12 Dec: a restarted turn showed 'ready' for over an hour)", async () => {
+  it("a restarted turn is timed from its new start, not from the send (12 Dec: Kodiak's re-run was cut at 68 min)", async () => {
     const c = await chat({ jobStatus: "running", ageMin: 4 * 60 });
+    await db.adJob.update({ where: { id: c.job.id }, data: { payload: { ...(c.job.payload as object), attemptStartedAt: minAgo(30).toISOString() } } });
+    await sweepStuckStudioTurns(db, now);
+    expect((await db.studioMessage.findUniqueOrThrow({ where: { id: c.asst.id } })).status).toBe("streaming");
+  });
+
+  it("past the deadline every reply closes, running included (12 Dec: a restarted turn showed 'ready' for over an hour)", async () => {
+    const c = await chat({ jobStatus: "running", ageMin: 7 * 60 });
     await sweepStuckStudioTurns(db, now);
     const m = await db.studioMessage.findUniqueOrThrow({ where: { id: c.asst.id } });
     expect(m.status).toBe("error");

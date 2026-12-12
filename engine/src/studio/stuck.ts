@@ -21,15 +21,29 @@ export function studioTurnMaxAgeMs(autopilot: boolean, env: NodeJS.ProcessEnv = 
 }
 
 /**
- * The latest a reply may still be open, from when it was sent: past this it is closed with a clear sentence (no charge,
- * "Make it again"), whether it is queued, retrying after a restart, or running. 12 Dec: worker restarts kept re-queuing
- * a Kodiak turn and the chat showed the dead attempt's "your ad is ready" for over an hour. A turn that runs normally
- * finishes long before this (turn limit ~2 h incl. queue): it is the backstop that guarantees every chat unlocks.
+ * Absolute backstop from when the reply was sent: past this it is closed whatever its job is doing (no charge, "Make it again").
+ * Wide enough for a wait in line plus two full attempts; the normal limits below close almost everything long before.
  */
 export function studioTurnDeadlineMs(autopilot: boolean, env: NodeJS.ProcessEnv = process.env): number {
   const own = Number(autopilot ? env.STUDIO_AUTOPILOT_DEADLINE_MS : env.STUDIO_TURN_DEADLINE_MS);
   if (own > 0) return own;
-  return autopilot ? 6 * 3600_000 : 3 * 3600_000;
+  return autopilot ? 10 * 3600_000 : 6 * 3600_000;
+}
+
+/**
+ * How long one attempt may run, counted from when that attempt started (a turn restarted by a deploy gets its full time,
+ * 12 Dec: counting from the send closed Kodiak's re-run after 68 min). The turn's own timer (STUDIO_TURN_TIMEOUT_MS) ends a
+ * normal run first; this catches a handler that never came back.
+ */
+export function studioAttemptLimitMs(env: NodeJS.ProcessEnv = process.env): number {
+  return (Number(env.STUDIO_TURN_TIMEOUT_MS) || 40 * 60_000) + 20 * 60_000;
+}
+
+/** When the job's current attempt started (written by the turn handler), else null. */
+export function attemptStartOf(payload: unknown): Date | null {
+  const v = (payload as { attemptStartedAt?: unknown } | null)?.attemptStartedAt;
+  const d = typeof v === "string" ? new Date(v) : null;
+  return d && Number.isFinite(d.getTime()) ? d : null;
 }
 
 /** A turn interrupted this many times by worker restarts is closed instead of tried again (the 3rd start would be the same gamble). */
@@ -84,7 +98,7 @@ const TERMINAL_GRACE_MS = 2 * 60_000;
 
 /**
  * Every minute: replies still queued/streaming whose job is gone (dead/cancelled/finished without writing the reply), has
- * waited past its max age, or is past the hard deadline (studioTurnDeadlineMs, running jobs included).
+ * waited past its max age, ran past its attempt limit, or is past the absolute deadline.
  */
 export async function sweepStuckStudioTurns(db: Db, now: Date = new Date()): Promise<number> {
   await unlockOrphanSessions(db, now);
@@ -103,9 +117,10 @@ export async function sweepStuckStudioTurns(db: Db, now: Date = new Date()): Pro
     const age = now.getTime() - m.createdAt.getTime();
     const autopilot = Boolean(job?.payload && typeof job.payload === "object" && (job.payload as Record<string, unknown>).autopilot === true);
     let why: { code: "interrupted" | "stale" | "overdue"; note: string } | null = null;
-    if (age > studioTurnDeadlineMs(autopilot)) {
-      // Backstop for everything else, running included: the live worker sees the closed reply within seconds and stops.
-      why = { code: job?.status === "running" ? "overdue" : "stale", note: `open ${Math.round(age / 60_000)} min (deadline)` };
+    const attemptAge = job?.status === "running" ? now.getTime() - (attemptStartOf(job.payload) ?? m.createdAt).getTime() : 0;
+    if (age > studioTurnDeadlineMs(autopilot) || attemptAge > studioAttemptLimitMs()) {
+      // Backstop, running included: the live worker sees the closed reply within seconds and stops.
+      why = { code: job?.status === "running" ? "overdue" : "stale", note: `open ${Math.round(age / 60_000)} min, attempt ${Math.round(attemptAge / 60_000)} min (deadline)` };
     } else if (!job) {
       if (age > GRACE_MS) why = { code: "interrupted", note: "job missing" };
     } else if (job.status === "dead" || job.status === "canceled" || job.status === "succeeded") {
