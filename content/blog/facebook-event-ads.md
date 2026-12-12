@@ -16,8 +16,9 @@ image:
   alt: "Illustration of facebook event ads forming a path from a hands-on class to a gold ticket"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook event ads"
 secondary_keywords:
   - "facebook event advertising"
