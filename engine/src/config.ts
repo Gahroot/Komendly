@@ -33,7 +33,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EngineConfig {
   if (provider !== "codex" && provider !== "openai") throw new Error("AI_PROVIDER must be codex|openai");
   return {
     port: int("PORT", 4100),
-    workerId: env.ENGINE_WORKER_ID ?? `worker:${os.hostname()}:${process.pid}`,
+    // Unique per boot: after a crash Railway restarts the same container (same hostname, same pid), and a reused id hid the dead
+    // process's jobs from recoverOrphanedJobs ("not mine to recover") for the whole 15 min stale window (12 Dec).
+    workerId: env.ENGINE_WORKER_ID ?? `worker:${os.hostname()}:${process.pid}:${Date.now().toString(36)}`,
     concurrency: int("ENGINE_CONCURRENCY", 20),
     pollMs: int("ENGINE_POLL_MS", 1000),
     staleLockMs: int("ENGINE_STALE_LOCK_MS", 15 * 60_000),
