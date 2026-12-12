@@ -86,7 +86,10 @@ export function scrub(text: string): string {
   return text
     // A markdown link to the agent's own file or sandbox ("[Watch the ad](sandbox:/…/renders/x.mp4)", "(./renders/x.mp4)") goes nowhere
     // for the user (owner 12 Dec): keep its words, drop the link. Real web links stay.
-    .replace(/\[([^\]\n]+)\]\((?!https?:\/\/|mailto:)[^)\n]*\)/g, "$1")
+    .replace(/\[([^\]\n]+)\]\(\s*(?!https?:\/\/|mailto:)[^)]{0,600}\)/g, "$1")
+    // A link cut off before its closing bracket, or with a line break inside it: keep the words, drop the rest.
+    .replace(/\[([^\]\n]+)\]\(\s*(?!https?:\/\/|mailto:)[^)]{0,600}$/g, "$1")
+    .replace(/\(\s*sandbox:[^)]*\)?/g, "")
     .replace(/\bsandbox:\S*/g, "")
     .replace(/(?:\/(?:Users|home|tmp|var|private|app|root|opt)\/)[^\s'"`)]*/g, (m) => {
       const i = m.lastIndexOf("/project/");

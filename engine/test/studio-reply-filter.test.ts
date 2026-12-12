@@ -38,3 +38,12 @@ describe("links to the agent's sandbox never reach the user (12 Dec: '[Watch the
     expect(shown).toBe("The text is clean. Watch the ad Frost creeps in.");
   });
 });
+
+describe("sandbox links with a line break or cut off mid-way", () => {
+  it("keep the words, drop the link", async () => {
+    const { scrub } = await import("../src/studio/events");
+    expect(scrub("[Watch Kodiak’s ad](sandbox:\n/var/app/j1/c/project/thaw/renders/K.mp4) A furnace dies.")).toBe("Watch Kodiak’s ad A furnace dies.");
+    expect(scrub("Here: [Watch Kodiak’s ad](sandbox:/app/j1/c/project/thaw/renders/K.mp4")).toBe("Here: Watch Kodiak’s ad");
+    expect(scrub("see /Users/me/.ezcoder/auth.json")).toBe("see [file]");
+  });
+});
