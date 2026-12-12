@@ -13,6 +13,7 @@ export function friendlyError(code: string): string {
     case "delivery": return "I built your video but couldn't save the finished file. Nothing was charged.";
     case "interrupted": return "My video maker was interrupted while it worked on this, so it didn't finish. Nothing was charged.";
     case "stale": return "This waited too long in line, so I didn't start it. Nothing was charged.";
+    case "overdue": return "This one ran far longer than it should have, so I stopped it. Nothing was charged.";
     default: return "Something broke on my side while making your video, so it didn't finish. Nothing was charged.";
   }
 }

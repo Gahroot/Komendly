@@ -9,7 +9,7 @@ import { ProviderUnavailableError } from "./providers/errors";
 import type { AIProvider, UsageMeter } from "./providers/types";
 import { JobAbortedError } from "./jobs/abort";
 import { cappedTypes, DEFAULT_FAIRNESS, overCap, startLaneLimits } from "./queue/fairness";
-import { budgetLevel, claimableTypes, heartbeatStale, nextCriticalSince, readTaskBudget, reapOrphanBrowsers, shouldExit, type BudgetLevel, type TaskBudget } from "./queue/task-budget";
+import { budgetLevel, claimableTypes, heartbeatStale, nextCriticalSince, readTaskBudget, readTaskHogs, reapOrphanBrowsers, shouldExit, type BudgetLevel, type TaskBudget } from "./queue/task-budget";
 import { claimJobs, completeJob, enqueueOnce, failJob, recoverOrphanedJobs, recoverStaleJobs, releaseJob, renewLeases, type ClaimedJob } from "./queue/queue";
 import type { Storage } from "./storage/s3";
 import { cleanupJob } from "./jobs/cleanup";
@@ -278,7 +278,8 @@ export class Runner {
     this.criticalSince = nextCriticalSince(this.criticalSince, level, now);
     if (level !== "ok" && now - this.budgetLoggedAt > 60_000) {
       this.budgetLoggedAt = now;
-      log(level === "critical" ? "error" : "warn", "task budget " + level + ": not claiming browser/ffmpeg work", { current: b?.current, max: b?.max, active: this.active.size });
+      const hogs = await readTaskHogs().catch(() => []);
+      log(level === "critical" ? "error" : "warn", "task budget " + level + ": not claiming browser/ffmpeg work", { current: b?.current, max: b?.max, active: this.active.size, types: [...this.activeTypes.values()].join(","), hogs: hogs.map((h) => `${h.prog}=${h.threads}/${h.procs}p`).join(" ") });
     }
     if (shouldExit(this.criticalSince, now)) {
       log("error", "task budget exhausted for minutes: exiting so the platform restarts a clean container", { current: b?.current, max: b?.max });

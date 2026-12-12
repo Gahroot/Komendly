@@ -82,7 +82,10 @@ import { chooseBrandProfile } from "./brand-pick";
 import { contentAdSites, installContentAds } from "./content-ads";
 import { chargeAndRecord, isPaidStudioWorkspace, planTurnCharge } from "./charge";
 import { errorReply, friendlyError } from "./failure";
-import { failStudioTurn, studioTurnMaxAgeMs } from "./stuck";
+import { failStudioTurn, restartsOf, STUDIO_MAX_RESTARTS, studioTurnDeadlineMs, studioTurnMaxAgeMs } from "./stuck";
+
+/** Shown at the top of a reply whose first attempt was cut off by a worker restart (the reset event clears that attempt). */
+export const RESTART_NOTE = "Quick heads-up: my studio restarted while I was making this, so I'm building it again from the start. Nothing is charged until your video is done.\n\n";
 import { freshAutopilotMessage, retryAutopilotTurn } from "../jobs/autopilot-retry";
 import { type StudioEventRow, StudioEventMapper, finalReply, parseChildLine, userFacingText } from "./events";
 import { finalizeDelivery, posterFrame, probeMedia, ratioOf } from "./media";
@@ -210,9 +213,16 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   }
   // Waited hours in the queue (30 Nov: engine frozen ~5h): don't start it now, the customer was told it failed and can make it again.
   const autopilot = ctx.job.payload.autopilot === true && session.autopilotWeek !== null;
-  if (ctx.now().getTime() - asstMsg.createdAt.getTime() > studioTurnMaxAgeMs(autopilot)) {
+  const waited = ctx.now().getTime() - asstMsg.createdAt.getTime();
+  if (waited > Math.min(studioTurnMaxAgeMs(autopilot), studioTurnDeadlineMs(autopilot))) {
     await failStudioTurn(db, { sessionId, assistantMessageId, code: "stale", note: "waited too long in the queue", now: ctx.now() });
     return { skipped: "stale" };
+  }
+  // Cut off by worker restarts twice already: close it plainly (no charge, "Make it again") instead of a third gamble.
+  const restarts = restartsOf(ctx.job.payload);
+  if (restarts >= STUDIO_MAX_RESTARTS) {
+    await failStudioTurn(db, { sessionId, assistantMessageId, code: "interrupted", note: `restarted ${restarts} times`, now: ctx.now() });
+    return { skipped: "restarted" };
   }
   // The user already moved on (a newer reply exists): this older turn must not run, or one chat could be charged twice.
   if (!(await isLatestReply(db, sessionId, assistantMessageId))) {
@@ -231,6 +241,13 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   tm.phase("setup");
   const ev = eventWriter(db, sessionId, assistantMessageId);
   const mapper = new StudioEventMapper(ev.write, Date.now);
+  // A second start of this reply (worker restart or deploy): clear the dead attempt's text ("your ad is ready"), steps and live
+  // preview from the chat, and say plainly that it is being made again.
+  const earlier = await db.studioEvent.count({ where: { messageId: assistantMessageId, type: { in: ["text_delta", "tool", "live", "preview"] } } }).catch(() => 0);
+  if (restarts > 0 || earlier > 0) {
+    ev.write([{ type: "reset", data: { text: RESTART_NOTE, label: "Starting again" } }]);
+    log("warn", "studio turn restarted", { sessionId, restarts, earlierEvents: earlier });
+  }
   await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: "streaming", jobId: ctx.job.id } });
   await db.studioSession.update({ where: { id: sessionId }, data: { status: "working", lastActivityAt: new Date() } });
   mapper.setPhase("thinking", "Thinking");
@@ -251,7 +268,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   const timer = setTimeout(() => turnAbort.abort("timeout"), studioTurnTimeoutMs());
   const cancelPoll = setInterval(() => {
     db.studioMessage.findUnique({ where: { id: assistantMessageId }, select: { status: true } })
-      .then((m) => { if (m?.status === "cancelled") turnAbort.abort("cancelled"); })
+      // "error" while running = the sweep closed it at the deadline (stuck.ts): stop at once, the reply is already written.
+      .then((m) => { if (m?.status === "cancelled") turnAbort.abort("cancelled"); else if (m?.status === "error") turnAbort.abort("closed"); })
       .catch(() => undefined);
   }, 2_000);
   const tick = setInterval(() => mapper.tick(), 150);
@@ -958,6 +976,10 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     if (renderFailed && !reason) throw Object.assign(new Error(RENDER_FAILED), { studioCode: "render" });
     tm.phase("finish");
     // 7. Finish the message.
+    if (reason === "closed") {
+      await ev.drain();
+      return { ok: false, code: "closed" };
+    }
     if (reason) {
       const code = reason === "cancelled" ? "cancelled" : "timeout";
       ev.write([{ type: "error", data: { message: friendlyError(code), code } }]);

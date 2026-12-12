@@ -20,6 +20,26 @@ export function studioTurnMaxAgeMs(autopilot: boolean, env: NodeJS.ProcessEnv = 
   return autopilot ? 3 * 3600_000 : 2 * 3600_000;
 }
 
+/**
+ * The latest a reply may still be open, from when it was sent: past this it is closed with a clear sentence (no charge,
+ * "Make it again"), whether it is queued, retrying after a restart, or running. 12 Dec: worker restarts kept re-queuing
+ * a Kodiak turn and the chat showed the dead attempt's "your ad is ready" for over an hour. A turn that runs normally
+ * finishes long before this (turn limit ~2 h incl. queue): it is the backstop that guarantees every chat unlocks.
+ */
+export function studioTurnDeadlineMs(autopilot: boolean, env: NodeJS.ProcessEnv = process.env): number {
+  const own = Number(autopilot ? env.STUDIO_AUTOPILOT_DEADLINE_MS : env.STUDIO_TURN_DEADLINE_MS);
+  if (own > 0) return own;
+  return autopilot ? 6 * 3600_000 : 3 * 3600_000;
+}
+
+/** A turn interrupted this many times by worker restarts is closed instead of tried again (the 3rd start would be the same gamble). */
+export const STUDIO_MAX_RESTARTS = 2;
+
+export function restartsOf(payload: unknown): number {
+  const n = Number((payload as { restarts?: unknown } | null)?.restarts ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 export type FailResult = "failed" | "delivered" | "skipped";
 
 /**
@@ -27,7 +47,7 @@ export type FailResult = "failed" | "delivered" | "skipped";
  * `failed`: message -> error with the plain sentence, session -> error (only if this is the latest reply), job cancelled so
  * it can't start later, and the Monday video gets its one automatic retry.
  */
-export async function failStudioTurn(db: Db, o: { sessionId: string; assistantMessageId: string; code: "interrupted" | "stale"; note: string; now: Date; retryAutopilot?: boolean }): Promise<FailResult> {
+export async function failStudioTurn(db: Db, o: { sessionId: string; assistantMessageId: string; code: "interrupted" | "stale" | "overdue"; note: string; now: Date; retryAutopilot?: boolean }): Promise<FailResult> {
   const m = await db.studioMessage.findUnique({ where: { id: o.assistantMessageId }, select: { status: true, jobId: true, content: true } });
   if (!m || !ACTIVE.includes(m.status)) return "skipped";
   const latest = await isLatestReply(db, o.sessionId, o.assistantMessageId).catch(() => true);
@@ -63,8 +83,8 @@ const GRACE_MS = 10 * 60_000;
 const TERMINAL_GRACE_MS = 2 * 60_000;
 
 /**
- * Every minute: replies still queued/streaming whose job is gone (dead/cancelled/finished without writing the reply) or has
- * waited past its max age. A running job is left alone (its lease is renewed; the 40 min job timeout covers a hung one).
+ * Every minute: replies still queued/streaming whose job is gone (dead/cancelled/finished without writing the reply), has
+ * waited past its max age, or is past the hard deadline (studioTurnDeadlineMs, running jobs included).
  */
 export async function sweepStuckStudioTurns(db: Db, now: Date = new Date()): Promise<number> {
   await unlockOrphanSessions(db, now);
@@ -82,8 +102,11 @@ export async function sweepStuckStudioTurns(db: Db, now: Date = new Date()): Pro
     const job = m.jobId ? byId.get(m.jobId) : undefined;
     const age = now.getTime() - m.createdAt.getTime();
     const autopilot = Boolean(job?.payload && typeof job.payload === "object" && (job.payload as Record<string, unknown>).autopilot === true);
-    let why: { code: "interrupted" | "stale"; note: string } | null = null;
-    if (!job) {
+    let why: { code: "interrupted" | "stale" | "overdue"; note: string } | null = null;
+    if (age > studioTurnDeadlineMs(autopilot)) {
+      // Backstop for everything else, running included: the live worker sees the closed reply within seconds and stops.
+      why = { code: job?.status === "running" ? "overdue" : "stale", note: `open ${Math.round(age / 60_000)} min (deadline)` };
+    } else if (!job) {
       if (age > GRACE_MS) why = { code: "interrupted", note: "job missing" };
     } else if (job.status === "dead" || job.status === "canceled" || job.status === "succeeded") {
       if (!job.finishedAt || now.getTime() - job.finishedAt.getTime() > TERMINAL_GRACE_MS) why = { code: "interrupted", note: `job ${job.status}` };

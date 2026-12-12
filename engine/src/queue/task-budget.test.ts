@@ -60,3 +60,18 @@ describe("orphanBrowsers", () => {
     expect(orphanBrowsers([{ pid: 21, ppid: 1, pgid: 20, ageSec: 900, cmd: "/opt/headless-shell" }])).toEqual([21]);
   });
 });
+
+describe("summarizeTasks", () => {
+  it("groups threads by program, Chrome by process type, node by script", async () => {
+    const { summarizeTasks } = await import("./task-budget");
+    const out = summarizeTasks([
+      { cmd: "/opt/chrome/chrome --type=renderer --x", threads: 20 },
+      { cmd: "/opt/chrome/chrome --type=renderer --y", threads: 22 },
+      { cmd: "/opt/chrome/chrome --headless", threads: 40 },
+      { cmd: "node /app/node_modules/hyperframes/dist/cli.js render", threads: 11 },
+      { cmd: "ffmpeg -i x", threads: 9 },
+    ]);
+    expect(out[0]).toEqual({ prog: "chrome:renderer", procs: 2, threads: 42 });
+    expect(out.map((o) => o.prog)).toEqual(["chrome:renderer", "chrome:browser", "node dist/cli.js", "ffmpeg"]);
+  });
+});

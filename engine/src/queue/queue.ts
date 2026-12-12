@@ -129,7 +129,10 @@ export async function releaseJob(db: Db, id: string, delayMs: number, note?: str
   delayMs = jittered(delayMs);
   await db.$executeRaw`
     UPDATE "AdJob" SET status = 'queued', attempts = GREATEST(attempts - 1, 0), "lockedBy" = NULL, "lockedAt" = NULL,
-      "runAt" = now() + (${delayMs}::int * interval '1 millisecond'), "lastError" = COALESCE(${note ?? null}, "lastError")
+      -- An immediate hand-back (cap overshoot, shutdown) keeps the job's place in line: the claim ages jobs by runAt, and
+      -- resetting it sent a Studio turn that had waited an hour behind every newer one (12 Dec).
+      "runAt" = CASE WHEN ${delayMs}::int <= 0 THEN LEAST("runAt", now()) ELSE now() + (${delayMs}::int * interval '1 millisecond') END,
+      "lastError" = COALESCE(${note ?? null}, "lastError")
     WHERE id = ${id}`;
 }
 

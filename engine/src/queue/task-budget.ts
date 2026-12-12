@@ -112,3 +112,39 @@ export async function reapOrphanBrowsers(minAgeSec = 120): Promise<number> {
   }
   return n;
 }
+
+/**
+ * Pure: who holds the tasks, by program (threads count against pids.max). Logged when the budget is tight so the next
+ * squeeze names its cause (12 Dec: the container died at 911/1000 during two Studio turns with no hint which part).
+ */
+export function summarizeTasks(rows: ReadonlyArray<{ cmd: string; threads: number }>, top = 6): Array<{ prog: string; procs: number; threads: number }> {
+  const by = new Map<string, { prog: string; procs: number; threads: number }>();
+  for (const r of rows) {
+    const parts = r.cmd.trim().split(/\s+/);
+    const exe = (parts[0] ?? "?").split("/").pop() || "?";
+    const kind = /chrom|headless_shell/i.test(exe) ? (parts.find((p) => p.startsWith("--type="))?.slice(7) ?? "browser") : null;
+    const script = exe === "node" ? (parts.slice(1).find((p) => !p.startsWith("-"))?.split("/").slice(-2).join("/") ?? "") : "";
+    const prog = kind ? `chrome:${kind}` : script ? `node ${script}` : exe;
+    const g = by.get(prog) ?? { prog, procs: 0, threads: 0 };
+    g.procs += 1;
+    g.threads += Math.max(1, r.threads);
+    by.set(prog, g);
+  }
+  return [...by.values()].sort((a, b) => b.threads - a.threads).slice(0, top);
+}
+
+/** Reads every process's thread count (Linux only; [] elsewhere). */
+export async function readTaskHogs(top = 6): Promise<Array<{ prog: string; procs: number; threads: number }>> {
+  if (process.platform !== "linux") return [];
+  const { readdir, readFile } = await import("node:fs/promises");
+  const rows: Array<{ cmd: string; threads: number }> = [];
+  for (const d of await readdir("/proc").catch(() => [] as string[])) {
+    if (!/^\d+$/.test(d)) continue;
+    const stat = await readFile(`/proc/${d}/stat`, "utf8").catch(() => "");
+    const cmd = (await readFile(`/proc/${d}/cmdline`, "utf8").catch(() => "")).replace(/\0/g, " ");
+    if (!stat || !cmd) continue;
+    const f = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    rows.push({ cmd, threads: Number(f[17]) || 1 });
+  }
+  return summarizeTasks(rows, top);
+}

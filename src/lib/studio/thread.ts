@@ -174,6 +174,11 @@ export function applyEvent(messages: readonly ThreadMessage[], e: ThreadEvent): 
       next = { ...m, renderIds: [...m.renderIds, id], progress: null };
       break;
     }
+    case "reset":
+      // The worker restarted mid-turn and the turn runs again: never leave the dead attempt's "your ad is ready" or its preview standing.
+      if (m.final) return messages as ThreadMessage[];
+      next = { ...m, status: live, content: str(d.text) ?? "", steps: [], previews: [], question: null, questions: [], live: null, progress: null, phase: "thinking", phaseLabel: str(d.label) ?? "Starting again" };
+      break;
     case "error":
       next = { ...m, status: str(d.code) === "cancelled" ? "cancelled" : "error", error: str(d.message) ?? "Something went wrong.", phase: "error", progress: null };
       break;

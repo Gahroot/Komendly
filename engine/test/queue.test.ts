@@ -86,5 +86,13 @@ describe.skipIf(!hasDb)("queue (dev DB)", async () => {
     const r3 = await db.adJob.findUniqueOrThrow({ where: { id: c3.id } });
     expect(r3.status).toBe("queued");
     expect(r3.attempts).toBe(c3.attempts - 1);
+
+    // an immediate hand-back keeps the job's place in line; a delayed one moves it later
+    const old = await db.adJob.create({ data: { type: t, status: "running", attempts: 1, lockedBy: "w", lockedAt: new Date(), runAt: new Date(Date.now() - 3_600_000) } });
+    await q.releaseJob(db, old.id, 0, "cap");
+    expect((await db.adJob.findUniqueOrThrow({ where: { id: old.id } })).runAt.getTime()).toBeLessThan(Date.now() - 3_000_000);
+    await q.releaseJob(db, old.id, 60_000, "later");
+    expect((await db.adJob.findUniqueOrThrow({ where: { id: old.id } })).runAt.getTime()).toBeGreaterThan(Date.now() + 30_000);
+    await db.adJob.deleteMany({ where: { id: old.id } });
   });
 });

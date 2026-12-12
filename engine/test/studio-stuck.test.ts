@@ -1,7 +1,7 @@
 // Dev DB (skipped without DATABASE_URL). A Studio chat stuck "working" must unlock; an old queued turn must not run later.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { friendlyError, errorReply } from "../src/studio/failure";
-import { studioTurnMaxAgeMs } from "../src/studio/stuck";
+import { restartsOf, STUDIO_MAX_RESTARTS, studioTurnDeadlineMs, studioTurnMaxAgeMs } from "../src/studio/stuck";
 
 describe("failure copy", () => {
   it("is one sentence and says 'Nothing was charged' for failures with no video", () => {
@@ -13,6 +13,16 @@ describe("failure copy", () => {
       expect(t.match(/\./g)?.length).toBeLessThanOrEqual(2); // cause + "Nothing was charged."
     }
     expect(friendlyError("cancelled")).not.toContain("charged");
+  });
+  it("deadline: every reply has a hard end (3 h by default), configurable; restarts are read defensively", () => {
+    expect(studioTurnDeadlineMs(false, {})).toBe(3 * 3600_000);
+    expect(studioTurnDeadlineMs(true, {})).toBeGreaterThan(studioTurnDeadlineMs(false, {}));
+    expect(studioTurnDeadlineMs(false, { STUDIO_TURN_DEADLINE_MS: "5000" })).toBe(5000);
+    expect(restartsOf({ restarts: 2 })).toBe(2);
+    expect(restartsOf({ restarts: "x" })).toBe(0);
+    expect(restartsOf(null)).toBe(0);
+    expect(STUDIO_MAX_RESTARTS).toBe(2);
+    expect(friendlyError("overdue")).toContain("Nothing was charged.");
   });
   it("age limits: autopilot waits longer than a customer turn", () => {
     expect(studioTurnMaxAgeMs(false, {})).toBeLessThan(studioTurnMaxAgeMs(true, {}));
@@ -47,11 +57,11 @@ describe.skipIf(!hasDb)("stuck studio turns (dev DB)", async () => {
     await db.$disconnect();
   });
 
-  async function chat(o: { jobStatus: "dead" | "queued" | "running"; ageMin: number; autopilotWeek?: string; withRender?: boolean }) {
+  async function chat(o: { jobStatus: "dead" | "queued" | "running"; ageMin: number; autopilotWeek?: string; withRender?: boolean; restarts?: number }) {
     const session = await db.studioSession.create({ data: { workspaceId: wsId, userId, title: tag, status: "working", model: "m", thinking: "high", ...(o.autopilotWeek ? { autopilotWeek: o.autopilotWeek } : {}) } });
     const user = await db.studioMessage.create({ data: { sessionId: session.id, role: "user", content: "Coming up: Cyber Monday today", status: "done", createdAt: minAgo(o.ageMin) } });
     const asst = await db.studioMessage.create({ data: { sessionId: session.id, role: "assistant", status: "streaming", createdAt: minAgo(o.ageMin) } });
-    const job = await db.adJob.create({ data: { type: "studio_turn", workspaceId: wsId, status: o.jobStatus, finishedAt: o.jobStatus === "dead" ? minAgo(o.ageMin - 1) : null, payload: { sessionId: session.id, userMessageId: user.id, assistantMessageId: asst.id, ...(o.autopilotWeek ? { autopilot: true } : {}) } } });
+    const job = await db.adJob.create({ data: { type: "studio_turn", workspaceId: wsId, status: o.jobStatus, finishedAt: o.jobStatus === "dead" ? minAgo(o.ageMin - 1) : null, payload: { sessionId: session.id, userMessageId: user.id, assistantMessageId: asst.id, ...(o.autopilotWeek ? { autopilot: true } : {}), ...(o.restarts ? { restarts: o.restarts } : {}) } } });
     await db.studioMessage.update({ where: { id: asst.id }, data: { jobId: job.id } });
     if (o.withRender) await db.studioRender.create({ data: { sessionId: session.id, messageId: asst.id, workspaceId: wsId, version: 1, key: "k", ratio: "9:16", seconds: 15, width: 1080, height: 1920 } as never });
     return { session, user, asst, job };
@@ -76,10 +86,30 @@ describe.skipIf(!hasDb)("stuck studio turns (dev DB)", async () => {
     expect((await db.studioMessage.findUniqueOrThrow({ where: { id: young.asst.id } })).status).toBe("streaming");
   });
 
-  it("a running job is never swept", async () => {
+  it("a running job is not swept before the deadline", async () => {
     const c = await chat({ jobStatus: "running", ageMin: 30 });
     await sweepStuckStudioTurns(db, now);
     expect((await db.studioMessage.findUniqueOrThrow({ where: { id: c.asst.id } })).status).toBe("streaming");
+  });
+
+  it("past the deadline every reply closes, running included (12 Dec: a restarted turn showed 'ready' for over an hour)", async () => {
+    const c = await chat({ jobStatus: "running", ageMin: 4 * 60 });
+    await sweepStuckStudioTurns(db, now);
+    const m = await db.studioMessage.findUniqueOrThrow({ where: { id: c.asst.id } });
+    expect(m.status).toBe("error");
+    expect(m.content).toBe(friendlyError("overdue"));
+    expect((await db.studioSession.findUniqueOrThrow({ where: { id: c.session.id } })).status).toBe("error");
+  });
+
+  it("a turn cut off by restarts twice is closed when it comes back, never started a third time", async () => {
+    const c = await chat({ jobStatus: "queued", ageMin: 20, restarts: 2 });
+    await db.studioMessage.update({ where: { id: c.asst.id }, data: { status: "queued" } });
+    const handler = createStudioTurnHandler();
+    const res = await handler({ db, job: { id: c.job.id, payload: { sessionId: c.session.id, userMessageId: c.user.id, assistantMessageId: c.asst.id, restarts: 2 } }, now: () => now, signal: new AbortController().signal, usage: [] } as never);
+    expect(res).toMatchObject({ skipped: "restarted" });
+    const m = await db.studioMessage.findUniqueOrThrow({ where: { id: c.asst.id } });
+    expect(m.status).toBe("error");
+    expect(m.content).toBe(friendlyError("interrupted"));
   });
 
   it("a turn that already delivered a video is finished, never marked 'Nothing was charged'", async () => {

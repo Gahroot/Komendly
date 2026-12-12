@@ -101,3 +101,20 @@ describe("phase orbs", () => {
     expect(orbFor(null)).toBe("breathing");
   });
 });
+
+describe("a turn that starts again after a worker restart (12 Dec: 'your ad is ready' + live preview stood for 30+ min)", () => {
+  it("reset clears the dead attempt's text, steps and preview; the new attempt streams on a clean reply", () => {
+    const [m] = applyEvents([msg()], [
+      ev(1, "text_delta", { text: "Your 20-second Kodiak ad is ready." }),
+      ev(2, "tool", { label: "Building scene 1" }),
+      ev(3, "live", { version: "v1", ratio: "9:16", width: 1080, height: 1920 }),
+      ev(4, "reset", { text: "Starting again.\n\n", label: "Starting again" }),
+      ev(5, "text_delta", { text: "Building it now." }),
+    ]);
+    expect(m).toMatchObject({ content: "Starting again.\n\nBuilding it now.", steps: [], live: null, status: "streaming", phase: "thinking" });
+  });
+  it("never touches a finished reply", () => {
+    const [m] = applyEvents([msg({ content: "Here's your video.", final: true, status: "done" })], [ev(1, "reset", { text: "x" })]);
+    expect(m?.content).toBe("Here's your video.");
+  });
+});

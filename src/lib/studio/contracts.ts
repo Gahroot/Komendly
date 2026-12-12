@@ -178,6 +178,7 @@ export const STUDIO_EVENT_TYPES = [
   "render", // { renderId, version, ratio, seconds, watermarked, free?, posterKey? } — a finished video was delivered
   "live", // { version, width, height, ratio } — a playable live preview of the work in progress (files under studioKeys.live*)
   "charge", // { renderId, credits, free: boolean, balanceAfter?: number, freeVideosLeft?: number }
+  "reset", // { text?, label? } — the turn started again (the worker restarted): clear the earlier attempt's text, steps, previews and live preview
   "error", // { message, code? }
   "done", // { messageId } — the turn finished (assistant message content is final)
 ] as const;
