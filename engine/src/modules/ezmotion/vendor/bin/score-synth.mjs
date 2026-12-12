@@ -63,6 +63,8 @@ const SFX_NAMES = [
   "paper",
   // recorded-library families (kit/sfx): played from real recordings, no synth version
   "scratch",
+  "camera-drive",
+  "escapement",
   "shutter",
   "rumble",
   "foley-fire",
@@ -105,6 +107,8 @@ function softenHits(timed, strength, isLong) {
 // row); risers and swells are placed so their peak (peakAt, else their end) lands on the cue time.
 const SFX_DIR = process.env.SCORE_SFX_DIR || resolve(dirname(fileURLToPath(import.meta.url)), "..", "sfx");
 const FAMILIES = {
+  "camera-drive": ["camera-drive"],
+  escapement: ["escapement"],
   whoosh: ["whoosh"], "whoosh-short": ["whoosh-short", "whoosh"], breath: ["whoosh-soft", "whoosh-short", "whoosh"],
   riser: ["riser"], swell: ["swell", "riser"], impact: ["impact"], thud: ["impact-soft", "impact"], "sub-drop": ["sub-drop", "impact"],
   glitch: ["glitch"], scratch: ["scratch", "glitch"], typing: ["typing"], click: ["click"], tick: ["click"], tap: ["click"], press: ["click"],
@@ -112,7 +116,7 @@ const FAMILIES = {
   rumble: ["rumble", "sub-drop"], "foley-fire": ["foley-fire"], "foley-engine": ["foley-engine"], "foley-water": ["foley-water"],
   "foley-wind": ["foley-wind"], "foley-door": ["foley-door"], "foley-crowd": ["foley-crowd"], "foley-footsteps": ["foley-footsteps"],
 };
-const RECORDED_ONLY = new Set(["scratch", "shutter", "rumble", "foley-fire", "foley-engine", "foley-water", "foley-wind", "foley-door", "foley-crowd", "foley-footsteps"]);
+const RECORDED_ONLY = new Set(["camera-drive", "escapement", "scratch", "shutter", "rumble", "foley-fire", "foley-engine", "foley-water", "foley-wind", "foley-door", "foley-crowd", "foley-footsteps"]);
 let LIB = null;
 function library() {
   if (LIB) return LIB;

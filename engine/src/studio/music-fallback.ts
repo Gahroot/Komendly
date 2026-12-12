@@ -55,7 +55,7 @@ export type MusicStyle = "pulse" | "cinematic" | "minimal" | "lofi";
 
 /** The user asked for a silent video. */
 export function wantsSilence(text: string): boolean {
-  return /\b(no|without|skip|mute[ds]?|silent|zero)\s+(background\s+)?(music|sound|audio)\b|\bsilent( video| ad)?\b|\bno soundtrack\b/i.test(text);
+  return /\b(no|without|skip|mute[ds]?|silent|zero)\s+(background\s+)?(music|sound|audio)\b|\bsilent( video| ad)?\b|\bno soundtrack\b|\b(?:voice(?:over)?|speech|dialogue|sfx|effects|original audio) only\b|\b(?:keep|preserve|leave) (?:the )?(?:original |existing )?(?:audio|mix|soundtrack)\b/i.test(text);
 }
 
 const MOODS: Array<{ style: MusicStyle; bpm: [number, number]; re: RegExp }> = [
@@ -211,7 +211,10 @@ export async function ensureMusicBed(o: { video: string; workDir: string; userTe
   if (!ff) return null;
   const quiet = (await silences(o.video, o.durationSec, o.signal)) ?? [];
   const html = o.composition ? await readFile(join(o.composition, "index.html"), "utf8").catch(() => null) : null;
-  const plan = planMusicBed({ durationSec: o.durationSec, userText: o.userText, silences: quiet, musicSpans: html === null ? null : compositionMusicSpans(html, o.durationSec) });
+  // Our effects stem counts as audio, not a musical bed. Start one continuous phrase at zero,
+  // never restart the music on the intentionally quiet title or layer over embedded dialogue.
+  const onlyFoley = html !== null && /data-ozzy-sound="1"/.test(html) && !/<video\b/i.test(html) && (html.match(/<audio\b/gi)?.length===1);
+  const plan = planMusicBed({ durationSec: o.durationSec, userText: onlyFoley ? `${o.userText} music` : o.userText, silences: quiet, musicSpans: html === null ? null : compositionMusicSpans(html, o.durationSec) });
   if (!plan) return null;
   const lib = o.libraryDir ?? MUSIC_DIR;
   const tracks = await loadLibrary(lib);

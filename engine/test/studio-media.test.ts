@@ -112,10 +112,10 @@ describe("delivery loudness (two-pass loudnorm to about -14 LUFS)", () => {
   it("re-encodes the audio through the filter even when the video is remuxed", () => {
     const a = finalArgs2({ input: "i", output: "o", maxSeconds: 60, hasAudio: true, copy: { video: true, audio: true }, loudnorm: "loudnorm=I=-14" });
     expect(a.join(" ")).toContain("-c:v copy");
-    expect(a.join(" ")).toContain("-af loudnorm=I=-14,aresample=48000,aformat=channel_layouts=stereo -ac 2 -c:a aac");
+    expect(a.join(" ")).toContain("-af loudnorm=I=-14,aresample=96000,aformat=channel_layouts=stereo,alimiter=limit=0.72:attack=5:release=70:level=false:latency=true,aresample=48000,afade=t=in:st=0:d=0.030 -ac 2 -c:a aac");
     expect(a).not.toContain("copy -movflags"); // audio not copied
     const b = finalArgs2({ input: "i", output: "o", maxSeconds: 60, hasAudio: true, loudnorm: "loudnorm=I=-14" });
-    expect(b.join(" ")).toContain("-af loudnorm=I=-14,aresample=48000,aformat=channel_layouts=stereo");
+    expect(b.join(" ")).toContain("-af loudnorm=I=-14,aresample=96000,aformat=channel_layouts=stereo,alimiter=limit=0.72:attack=5:release=70:level=false:latency=true,aresample=48000,afade=t=in:st=0:d=0.030");
   });
 });
 

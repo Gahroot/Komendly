@@ -3,7 +3,7 @@ import { STUDIO_MAX_SECONDS } from "../../../src/lib/studio/contracts";
 import { WRITING_RULES } from "../../../src/lib/writing-style";
 import { brandExtraLines } from "./brand-extras";
 import { type BriefPhoto, describePhoto } from "./brand-photos";
-import { DESIGN_SHORT, DESIGN_STANDARD, LOOK_RULES, LOOK_RULES_SHORT, MOTION_SHORT, MOTION_STANDARD, MOVES_LINE, SOUND_STANDARD, TIMED_PLAN_RULE, WORDS_IN_PICTURES_RULE } from "./look-rules";
+import { DESIGN_SHORT, DESIGN_STANDARD, LOOK_RULES, LOOK_RULES_SHORT, MOTION_SHORT, MOTION_STANDARD, MOVES_LINE, SOUND_DIRECTION, SOUND_STANDARD, TIMED_PLAN_RULE, WORDS_IN_PICTURES_RULE } from "./look-rules";
 import { classifyRecipe, recipeBlock } from "./recipes";
 import { type SiteComponent, describeComponent } from "./site-components";
 
@@ -210,7 +210,7 @@ export function turnPrompt(o: { userText: string; firstTurn: boolean; attached: 
   // New videos get the motion standard; a revision keeps the look the user already has.
   if (o.firstTurn || o.concept) note.push(MOTION_SHORT, DESIGN_SHORT);
   if (o.design && !o.concept) note.push("Before building, write ./design.md (type scale, the emphasised word per line, the motion and transition per beat, what's on screen per beat; see \"Design pass\" in ./studio.md). After building, compare your contact sheet with the matching ./kit/exemplars sheet before you polish.");
-  note.push(LOOK_RULES_SHORT);
+  note.push(LOOK_RULES_SHORT, SOUND_DIRECTION);
   const ref = o.attached.find((a) => a.reference);
   if (ref) note.push(`This is a remix: ./uploads/${ref.file} is the reference ad. Follow "Remixing a reference ad" in ./studio.md (measure it with kit/bin/reference-study.mjs, write the beat map, then build their story to its pace and style; never its scenes, footage, logos, people, names or exact copy).`);
   if (o.firstTurn) note.push("Read ./studio.md first: it describes this studio, the user's files and the delivery rules.");

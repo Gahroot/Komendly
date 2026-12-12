@@ -37,10 +37,10 @@ export function soundFinding(events: number[], cues: number[], hasSfxTrack: bool
   const what = !cues.length || !hasSfxTrack
     ? `no sound design: ${events.length} big visual moments (scene changes, whips, slams) and no sound effects under them`
     : `only ${Math.round(covered * 100)}% of the ${events.length} big visual moments have a sound effect (pro edits mark 50-80%)`;
-  const listed = planned.length ? `the composition already lists its sound moments in window.__cues: write exactly these to ./audio/cues.json ({"version":1,"cues":[...]}): ${JSON.stringify(planned.slice(0, 40))}; then ` : "";
+  const listed = planned.length ? `Already queued for the automatic pass: ${JSON.stringify(planned.slice(0,40))}. Do not add a second stem. ` : '';
   return {
     kind: "sound-missing", level: "advisory", target: "the sound", times: bare.slice(0, 8), what,
-    fix: listed + "add recorded effects on these moments in ./audio/cues.json (whoosh on whips/slides/wipes, impact on slams and hero landings, riser into reveals, sub-drop under the hero or logo, foley for the world in the shot), render them with kit/bin/score-synth.mjs and keep audio/sfx.wav as an <audio> element; never dry pitched blips",
+    fix: listed + 'Mark only meaningful gestures in window.__cues or audio/cues.json with seconds t and sfx (tap, cards, typing, lock, transition, reveal, logo). The automatic pass handles window.__cues. Keep holds and speech clear; never dry pitched blips.',
   };
 }
 
@@ -50,7 +50,9 @@ export async function compositionCues(compDir: string, projectDir?: string): Pro
   const cues: number[] = [];
   for (const d of dirs) for (const f of ["cues.json", "score.json", "tempo-map.json"]) cues.push(...cueTimesFrom(await readFile(join(d, f), "utf8").catch(() => "")));
   const html = await readFile(join(compDir, "index.html"), "utf8").catch(() => "");
-  const hasSfxTrack = /<audio\b[^>]*\bsrc\s*=\s*["'][^"']*(sfx|fx|effects)[^"']*\.(wav|mp3|m4a|ogg)["']/i.test(html);
+  const generated = html.match(/src="audio\/(ozzy-sfx-[a-f0-9]{16})\.wav"/i)?.[1];
+  if (generated) cues.push(...cueTimesFrom(await readFile(join(compDir,'audio',generated+'.json'),'utf8').catch(()=>'')));
+  const hasSfxTrack = /<audio\b[^>]*\bsrc\s*=\s*["'][^"']*(sfx|fx|effects|foley-)[^"']*\.(wav|mp3|m4a|ogg)["']/i.test(html);
   return { cues: [...new Set(cues.map((t) => Math.round(t * 100) / 100))].sort((a, b) => a - b), hasSfxTrack };
 }
 

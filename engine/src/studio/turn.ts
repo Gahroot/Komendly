@@ -71,6 +71,9 @@ export function sameSite(a: string | null | undefined, b: string | null | undefi
 }
 import { compositionSheet, compositionStyles, editReworkPrompt, exemplarFor, fixConceptPalette, loadExemplar, needsReworkWithQa, type QaNotes, reworkPrompt, tasteCheck, withPaletteNote, writeConcept } from "./creative";
 import { candidateNotes, type FrameQa, frameQaSafe, mergeQa, motionSummary, PROMO_MOTION, qaRework } from "./frame-qa";
+import { finishExport } from './sound-finish';
+import { physicalActions } from './physical-actions';
+import { directSound, skipEffects } from './sound-direction';
 import { autoSound, bigEvents, compositionCues, soundFinding } from "./sound-qa";
 import { studioBrandPick } from "./brand-pick";
 import { offPalette, paletteNote, videoPalette } from "./palette";
@@ -849,6 +852,14 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     /** Declared videos that didn't finish (the reply names them). */
     const unfinished: string[] = [];
     // Render one composition the engine's way (retries, missing audio, music safety net, flash check). Null = not deliverable.
+    // Preserve explicit sound choices across visual-only revisions.
+    const soundIntent = [...convo].reverse().find(line=>skipEffects(line) || /\b(?:add|restore|enable|use|include) (?:the )?(?:sound|effects|sfx|foley|audio)\b/i.test(line)) ?? userMsg.content;
+    const soundExport = async (file: string, workDir: string) => {
+      const result = await finishExport(file, workDir, skipEffects(soundIntent) ? soundIntent : userMsg.content, sessionId, turnAbort.signal)
+        .catch(e => { log('warn','studio export sound failed',{error:errMsg(e)}); return null; });
+      if (result?.credit) musicCredits.push(result.credit);
+      return result?.file ?? file;
+    };
     const renderComp = async (comp: string, workDir: string, label: string): Promise<string | null> => {
       let source: string | null = null;
       musicCredits.push(...(await compositionMusicCredits(await readFile(join(comp, "index.html"), "utf8").catch(() => "")).catch(() => [])));
@@ -859,8 +870,13 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       prog.emit({ pct: 0, stage: "start" }, true);
       // Sound design pass: a composition with no effects track gets its own listed moments scored with the recorded library.
       try {
-        const planned = (await frameQaSafe(comp, { projectDir: project, signal: turnAbort.signal, timeoutMs: 30_000, cuesOnly: true }))?.cues ?? [];
-        const snd = await autoSound(comp, project, planned, (args, cwd) => runNode(args, cwd, turnAbort.signal));
+        const result = await frameQaSafe(comp, { projectDir: project, signal: turnAbort.signal, timeoutMs: 30_000, cuesOnly: true });
+        const planned = result?.cues ?? [];
+        let snd = await directSound(comp, planned, {clockRead: Boolean(result), text:soundIntent, speech:Boolean(testimonial) || clipInfo.some(c=>c.hasAudio && !c.reference)});
+        // Preserve specialised environmental recordings that have no layered recipe.
+        if (snd.reason==='no gestures' && planned.some(c=>c.sfx.startsWith('foley-'))) {
+          snd=await autoSound(comp, project, planned, (args, cwd) => runNode(args, cwd, turnAbort.signal));
+        }
         if (snd.added || snd.cues) log("info", "studio auto sound", { sessionId, comp: relative(project, comp), ...snd });
       } catch (e) {
         log("warn", "studio auto sound failed", { sessionId, error: String(e).slice(0, 200) });
@@ -889,7 +905,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         // Safety net: no sound in the finished video (and silence wasn't asked for) -> original music fitted to the request.
         if (process.env.STUDIO_MUSIC_FALLBACK !== "0") {
           const info = await probe(out, turnAbort.signal).catch(() => null);
-          const withMusic = info ? await ensureMusic({ video: out, workDir, composition: comp, userText: userMsg.content, durationSec: info.durationSec, salt: sessionId, signal: turnAbort.signal }).catch((e) => { log("warn", "studio music fallback failed", { error: errMsg(e) }); return null; }) : null;
+          const withMusic = info ? await ensureMusic({ video: out, workDir, composition: comp, userText: skipEffects(soundIntent) ? soundIntent : userMsg.content, durationSec: info.durationSec, salt: sessionId, signal: turnAbort.signal }).catch((e) => { log("warn", "studio music fallback failed", { error: errMsg(e) }); return null; }) : null;
           if (withMusic) { source = withMusic.file; if (withMusic.credit) musicCredits.push(withMusic.credit); log("info", "studio music fallback", { sessionId, style: withMusic.style, track: withMusic.trackId ?? null }); }
         }
         // Flash safety (WCAG 2.3.1): soften failing seconds; still flashing -> not delivered (handled as a failed render).
@@ -923,7 +939,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         await mkdir(dir, { recursive: true });
         let src: string | null = null;
         if (d.file) {
-          if (afterVideos.has(d.file)) { src = join(project, d.file); deliveredRels.add(d.file); }
+          if (afterVideos.has(d.file)) { src = await soundExport(join(project, d.file), dir); deliveredRels.add(d.file); }
         } else if (d.composition) {
           const comp = join(project, d.composition);
           const html = await readFile(join(comp, "index.html"), "utf8").catch(() => "");
@@ -961,7 +977,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       const agentIsFinal = agentRel && comp ? await agentCutIsFinal(join(project, agentRel), comp, turnAbort.signal) : true;
       if (agentRel && agentIsFinal && (!comp || agentMtime > compMtime)) {
         deliveredRels.add(agentRel);
-        source = join(project, agentRel);
+        source = await soundExport(join(project, agentRel), root);
       } else if (comp && placeholderComposition(await readFile(join(comp, "index.html"), "utf8").catch(() => ""))) {
         // Never deliver the starter canvas or the sample ad as the user's video.
         log("warn", "studio: composition still placeholder, not delivering", { sessionId });
@@ -1144,6 +1160,13 @@ export async function agentCutIsFinal(file: string, comp: string, signal: AbortS
   const html = await readFile(join(comp, "index.html"), "utf8").catch(() => "");
   if (!html) return true;
   if (html.includes(basename(file))) return false;
+  // The agent's own preview can be newer than its HTML, but cannot include a pending automatic stem.
+  // Only prefer the composition for a standard local preview, never a custom export or finished mix.
+  if (process.env.STUDIO_AUTO_SFX !== '0' && dirname(file) === join(comp, 'renders') &&
+      (/window\.__cues\s*=/.test(html) || physicalActions(html, []).length > 0) && !/<video\b|data-sound-design=|data-ozzy-sound=/i.test(html)) {
+    const audio = html.match(/<audio\b[^>]*>/gi) ?? [];
+    if (audio.length === 1 && /\bid=["']music["']/i.test(audio[0]!)) return false;
+  }
   const dur = Number(/data-duration="([\d.]+)"/.exec(html)?.[1] ?? 0);
   if (!(dur > 0)) return true;
   const info = await probe(file, signal).catch(() => null);

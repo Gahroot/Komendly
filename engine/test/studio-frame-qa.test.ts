@@ -224,3 +224,15 @@ describe.skipIf(!browserOk)("frame QA motion density in Chromium", () => {
     expect(r?.findings.filter((f) => f.kind === "scene-change")).toEqual([]);
   }, 90_000);
 });
+
+describe.skipIf(!browserOk)('default sound clock',()=>{
+  it('reads a real unlabelled movement and scores its stop without a sound request',async()=>{
+    const dir=await comp('implicit-motion',`<div id="button" class="abs" style="width:500px;height:300px;background:red"></div>`, `tl.from('#button',{x:-500,duration:0.5},0.75);`);
+    const qa=await frameQa(dir,{cuesOnly:true});
+    expect(qa?.cues).toEqual([{t:1.25,name:'button',sfx:'transition'}]);
+    const {directSound}=await import('../src/studio/sound-direction');
+    expect((await directSound(dir,qa!.cues!,{text:'Introduce our product',speech:false})).added).toBe(true);
+    const {compositionCues}=await import('../src/studio/sound-qa');
+    expect(await compositionCues(dir)).toEqual({hasSfxTrack:true,cues:[1.25]});
+  });
+});

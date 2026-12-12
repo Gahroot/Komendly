@@ -76,6 +76,12 @@ COPY src/lib/ads/brand-freshness.ts src/lib/ads/brand-freshness.ts
 COPY src/lib/testimonial/contracts.ts src/lib/testimonial/contracts.ts
 COPY src/lib/studio/contracts.ts src/lib/studio/contracts.ts
 COPY src/lib/reference-library/contracts.ts src/lib/reference-library/contracts.ts
+COPY src/lib/reference-library/sound-bank.ts src/lib/reference-library/sound-bank.ts
+COPY src/lib/reference-library/sound-score.ts src/lib/reference-library/sound-score.ts
+COPY src/lib/reference-library/sound-render.ts src/lib/reference-library/sound-render.ts
+COPY src/lib/reference-library/foley-scenes.ts src/lib/reference-library/foley-scenes.ts
+COPY src/lib/reference-library/phrase.ts src/lib/reference-library/phrase.ts
+COPY src/lib/reference-library/sound-studies.ts src/lib/reference-library/sound-studies.ts
 COPY src/lib/hub/money-model.ts src/lib/hub/money-model.ts
 COPY src/lib/ads/billing-config.ts src/lib/ads/billing-config.ts
 COPY src/lib/ads/self-refund-rules.ts src/lib/ads/self-refund-rules.ts

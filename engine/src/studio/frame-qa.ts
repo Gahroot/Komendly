@@ -300,6 +300,20 @@ export function mergeQa(list: { label: string; qa: FrameQa }[], maxCandidates = 
 }
 
 
+/** Literal clock for canvas-heavy compositions. Never execute project code in the worker.
+ * Dynamic schedules, reassignment and unfamiliar syntax use normal browser inspection. */
+export function literalSoundClock(html:string): PlannedCue[] | null {
+  const blocks = Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi),m=>m[1]!).join('\n');
+  if ((blocks.match(/\b__cues\b/g)??[]).length !== 1) return null;
+  const literal = blocks.match(/(?:^|[;\n])\s*window\.__cues\s*=\s*(\[[^\[\]]{1,24000}\])\s*;/)?.[1];
+  if (!literal) return null;
+  try {
+    const list=JSON.parse(literal.replace(/(\bt\s*:\s*)\.(\d+)/g, (_,key,digits)=>`${key}0.${digits}`).replace(/'([^'"\\\n]*)'/g,'"$1"').replace(/([{,]\s*)(t|name|sfx|kind)\s*:/g,'$1"$2":'));
+    if (!Array.isArray(list) || !list.length || list.length>200 || !list.every(c=>c && Number.isFinite(c.t) && typeof (c.sfx??c.kind)==='string')) return null;
+    return list.map(c=>({t:Math.round(c.t*100)/100,sfx:c.sfx??c.kind,...(typeof c.name==='string'?{name:c.name.slice(0,60)}:{})}));
+  } catch { return null; }
+}
+
 /** The sound moments a composition lists itself (window.__cues or a #CUES JSON block), read from the loaded page. */
 async function readCues(page: import("playwright").Page): Promise<PlannedCue[]> {
   return page.evaluate(() => {
@@ -307,6 +321,34 @@ async function readCues(page: import("playwright").Page): Promise<PlannedCue[]> 
       let list: unknown = w.__cues;
       if (!list) { try { list = JSON.parse(document.getElementById("CUES")?.textContent || "null"); } catch { list = null; } }
       const arr = Array.isArray(list) ? list : (list as { cues?: unknown } | null)?.cues;
+      // Explicit direction wins. Otherwise use the actual timeline, never a metronome or caption timestamps.
+      if (!Array.isArray(arr) || !arr.length) {
+        const timelines = (window as unknown as {__timelines?:Record<string,{labels?:Record<string,number>}>}).__timelines;
+        const root=document.querySelector('[data-composition-id]');
+        const labels=timelines?.[root?.getAttribute('data-composition-id') ?? '']?.labels;
+        const named=Object.entries(labels ?? {}).filter(([key,t])=>Number.isFinite(t) && t>0 && /scene|cut|reveal|hero|button|card|lock|logo|tap|reply|swipe|typing|transition/i.test(key))
+          .map(([name,t])=>({t,name:name.slice(0,60),sfx:'transition'}));
+        if (named.length) return named.slice(0,200);
+        // Unlabelled GSAP edits: follow the actual end of significant top-level moves.
+        // Ignore text runs, invisible proxies, looping decoration and idle time.
+        type Move = { targets():unknown[]; startTime():number; duration():number; repeat():number; vars:Record<string,unknown> };
+        const timeline=timelines?.[root?.getAttribute('data-composition-id') ?? ''] as { getChildren?:(nested:boolean,tweens:boolean,timelines:boolean)=>Move[] } | undefined;
+        const moves=timeline?.getChildren?.(false,true,false)?.slice(0,600).flatMap(move=>{
+          const node=move.targets()[0];
+          if (!(node instanceof Element) || move.repeat()!==0 || move.duration()>2.2 || !node.matches('img, video, section, .scene, [data-scene], [data-sound], [id], .card')) return [];
+          if (node.closest('audio, [data-caption], .caption, .word, .letter') || !Object.keys(move.vars).some(key=>/^(?:x|y|xPercent|yPercent|scale|clipPath|rotation|autoAlpha)$/.test(key))) return [];
+          const t=Math.round((move.startTime()+move.duration())*1000)/1000;
+          if(t<.25)return [];
+          const name=(node.getAttribute('data-sound') || node.id || node.getAttribute('class') || 'transition').slice(0,60);
+          return [{t,name,sfx:'transition'}];
+        });
+        if (moves?.length) return moves.slice(0,200);
+        return Array.from(document.querySelectorAll('[data-start]')).flatMap(el=>{
+          const t=Number(el.getAttribute('data-start'));
+          if (!(t>0 && Number.isFinite(t)) || el.matches('audio, [data-composition-id]') || !el.matches('video, img, section, [data-scene], .scene, [data-sound]')) return [];
+          return [{t,name:(el.getAttribute('data-sound') || el.id || 'scene').slice(0,60),sfx:'transition'}];
+        }).slice(0,200);
+      }
       return Array.isArray(arr) ? arr.slice(0, 200).flatMap((c) => (c && typeof c.t === "number" ? [{ t: Math.round(c.t * 100) / 100, sfx: String(c.sfx ?? c.kind ?? "whoosh"), ...(c.name ? { name: String(c.name).slice(0, 60) } : {}) }] : [])) : [];
     }).catch(() => [] as PlannedCue[]);
 }
@@ -600,6 +642,8 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
   const num = (k: string) => Number(new RegExp(`data-${k}="([\\d.]+)"`).exec(html)?.[1] ?? 0);
   const width = num("width") || 1080, height = num("height") || 1920, duration = num("duration");
   if (!(duration > 0)) return null;
+  const literal=opts.cuesOnly ? literalSoundClock(html) : null;
+  if (literal) return {width,height,duration,samples:0,boundaries:[],findings:[],candidates:[],motion:null,cues:literal,ms:Date.now()-t0};
   const runtime = await readFile(runtimeFile, "utf8").catch(() => null);
   if (!runtime) return null;
   const roots = [resolve(compDir), resolve(opts.projectDir ?? compDir)];
@@ -633,7 +677,12 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
       }
       return route.fulfill({ status: 404, body: "" });
     });
-    await page.goto(`${ORIGIN}/`, { waitUntil: "load", timeout: 45_000 });
+    await page.goto(`${ORIGIN}/`, { waitUntil: opts.cuesOnly ? 'domcontentloaded' : 'load', timeout: 45_000 });
+    // The picture clock can already be present while a heavy canvas, fonts or audio are loading.
+    if (opts.cuesOnly) {
+      const explicit = await page.evaluate(() => Array.isArray((window as unknown as {__cues?:unknown}).__cues) || !!document.getElementById('CUES'));
+      if (explicit) return { width, height, duration, samples: 0, boundaries: [], findings: [], candidates: [], motion: null, cues: await readCues(page), ms: Date.now() - t0 };
+    }
     await page.waitForFunction(() => (window as unknown as { __playerReady?: boolean }).__playerReady === true, null, { timeout: 15_000 });
     await page.evaluate(() => document.fonts?.ready);
     if (opts.cuesOnly) return { width, height, duration, samples: 0, boundaries: [], findings: [], candidates: [], motion: null, cues: await readCues(page), ms: Date.now() - t0 };

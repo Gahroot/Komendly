@@ -1,7 +1,7 @@
 // Ozzy Studio, lean brief (STUDIO_BRIEF=lean): for a strong model (gpt-6.2-sol). The long standards in studio.md were
 // written while production ran on a weaker model; a strong model does better with the job, the tools, the few real bugs
 // and the owner's reference edits to look at (./kit/references) than with hundreds of lines of style rules.
-import { CLEAN_SCENES, WORDS_IN_PICTURES_RULE, TIMED_PLAN_RULE } from "./look-rules";
+import { SOUND_DIRECTION, CLEAN_SCENES, WORDS_IN_PICTURES_RULE, TIMED_PLAN_RULE } from "./look-rules";
 
 /** Sections of the full studio.md a strong model doesn't need (style standards, not mechanics or bugs). */
 const DROP = ["Building blocks", "Motion technique library", "Motion design standard", "Design standard", "Design pass", "Look rules", "Atmosphere", "Motion system", "Make it move", "Craft rules", "Recipe:"];
@@ -20,7 +20,7 @@ export const LEAN_BUGS = [
   WORDS_IN_PICTURES_RULE,
   TIMED_PLAN_RULE,
   "- Copy: say the offer exactly as they said it; never invent prices, dates, claims or reviews.",
-  "- Sound: a real track from the library (`node kit/bin/music.mjs search <mood words> --seconds <len>`, then `use <id> <folder>`), and recorded effects on the big visual moments (write audio/cues.json and run kit/bin/score-synth.mjs: read its header). Never synthesized blips or pings.",
+  "- Sound: a real track from the library (`node kit/bin/music.mjs search <mood words> --seconds <len>`, then `use <id> <folder>`), unless asked otherwise. Never synthesized blips or pings.",
   "- Write files with your file tools, never echo or an unquoted heredoc (the shell eats $ and digits).",
 ];
 
@@ -49,6 +49,7 @@ export function leanPromoBrief(): string {
 /** What the agent receives this turn in lean mode: their words, the no-render note, where to look. */
 export function leanTurnPrompt(o: { userText: string; firstTurn: boolean; attached: Array<{ file: string; reference?: boolean }>; extra?: string | null; describe?: (a: never) => string }): string {
   const note = ["Do NOT run hf render, motion-blur.mjs or reveal.mjs: build the composition, check stills, and stop; the studio renders the final video itself."];
+  note.push(SOUND_DIRECTION);
   if (o.extra) note.push(o.extra);
   if (o.firstTurn) note.push("Read ./studio.md first, then open the reference sheets that fit (./kit/references/README.md).");
   if (o.attached.length) note.push(`Attached with this message: ${o.attached.map((a) => `./uploads/${a.file}${a.reference ? " (a REFERENCE AD: study it, never use its footage)" : ""}`).join("; ")}.`);

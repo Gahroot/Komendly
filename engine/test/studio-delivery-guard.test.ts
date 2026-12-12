@@ -37,3 +37,12 @@ describe("placeholder guard", () => {
     expect(placeholderComposition('<!-- PLACEHOLDER: replace --><div class="ln"><span class="t d">Fresh bread daily</span></div>')).toBe(false);
   });
 });
+
+it('does not ship a music-only camera preview in place of the auto-scored composition',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'camera-guard-'));
+  const html=`<div id="camera"><audio id="music" src="bed.wav"></audio></div><script>move('focus',.4,.5,{rotation:0});</script>`;
+  writeFileSync(join(dir,'index.html'),html);
+  expect(await agentCutIsFinal(join(dir,'renders','preview.mp4'),dir,ctl)).toBe(false);
+  writeFileSync(join(dir,'index.html'),html.replace('<audio','<audio data-sound-design="authored"'));
+  expect(await agentCutIsFinal(join(dir,'renders','preview.mp4'),dir,ctl)).toBe(true);
+});

@@ -91,7 +91,7 @@ export function finalArgs(o: { input: string; output: string; maxSeconds: number
   const args = ["-y", "-v", "error", "-i", o.input];
   // loudnorm resamples to 192 kHz internally: bring it back to 48 kHz for AAC. The layout is pinned to stereo: a render's audio
   // can arrive with an unspecified channel layout, and some ffmpeg builds then fail with "Cannot select channel layout".
-  const audio = o.copyAudioAsIs ? ["-c:a", "copy"] : o.loudnorm ? ["-af", `${o.loudnorm},aresample=48000,aformat=channel_layouts=stereo`, "-ac", "2", "-c:a", "aac", "-b:a", "192k"] : ["-ac", "2", "-c:a", "aac", "-b:a", "160k"];
+  const audio = o.copyAudioAsIs ? ["-c:a", "copy"] : o.loudnorm ? ["-af", `${o.loudnorm},aresample=96000,aformat=channel_layouts=stereo,alimiter=limit=0.72:attack=5:release=70:level=false:latency=true,aresample=48000,afade=t=in:st=0:d=0.030`, "-ac", "2", "-c:a", "aac", "-b:a", "192k"] : ["-ac", "2", "-c:a", "aac", "-b:a", "160k"];
   if (o.copy?.video && !o.watermark) {
     args.push("-t", String(o.maxSeconds), "-map", "0:v:0", "-c:v", "copy");
     if (o.hasAudio) args.push("-map", "0:a:0?", ...(o.copy.audio && !o.loudnorm ? ["-c:a", "copy"] : audio));

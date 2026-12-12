@@ -19,7 +19,7 @@
   }
  ],
  "format": "48 kHz mono 16-bit PCM WAV; transient at 0-10 ms (risers/swells: peakAt = seconds to the climax/hit)",
- "gate": "Apple SoundAnalysis top label (classifier) + energy-weighted spectral flatness above 250 Hz (ffmpeg aspectralstats; full band for sub-drop/rumble). Tonal labels (bell/chime/beep/mallet/singing_bowl/telephone/whistle...) or flatness < 0.02 rejected for every family except shimmer.",
+ "gate": "Apple SoundAnalysis top label (classifier) + energy-weighted spectral flatness above 250 Hz (ffmpeg aspectralstats; full band for sub-drop/rumble). Tonal labels (bell/chime/beep/mallet/singing_bowl/telephone/whistle...) or flatness < 0.02 rejected for every family except shimmer. Escapement: separately ear-checked physical contacts, unsaturated source slices and trimmed onset, not machine-classified. Camera drive: ear-checked motor and roller recordings, not machine-classified.",
  "items": [
   {
    "file": "whoosh/whoosh-01.wav",
@@ -1565,6 +1565,150 @@
    "sourceTitle": "Door Slamming #4",
    "classifier": "door",
    "flatness": 0.1775
+  },
+  {
+   "file": "escapement/escapement-01.wav",
+   "family": "escapement",
+   "seconds": 0.18631,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/stopwatch-1-s2137.html",
+   "sourceId": "2137",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Stopwatch 1 · bezel tooth",
+   "recipe": "366–542ms, aresample=48000,asetrate=44160,aresample=48000,highpass=f=100,lowpass=f=11200,lowpass=f=11200, trim to onset, fade edges",
+   "sourceSha256": "d487650c7e56b8277ae58a8c41f35c4fb1ede6fc29d5779968cfd1f7db460caf"
+  },
+  {
+   "file": "escapement/escapement-02.wav",
+   "family": "escapement",
+   "seconds": 0.21596,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/tic-tac-mechanical-alarm-clock-2-s2655.html",
+   "sourceId": "2655",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Mechanical alarm clock 2 · crown contact",
+   "recipe": "222–404ms, aresample=48000,asetrate=39360,aresample=48000,highpass=f=100,lowpass=f=10800,lowpass=f=10800, trim to onset, fade edges",
+   "sourceSha256": "289cbfda79b511b70713f9981bab4ff567dca06fccdfb96697cbd382239d583b"
+  },
+  {
+   "file": "escapement/escapement-03.wav",
+   "family": "escapement",
+   "seconds": 0.21923,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/stopwatch-1-s2137.html",
+   "sourceId": "2137",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Stopwatch 1 · collar tooth",
+   "recipe": "1366–1540ms, aresample=48000,asetrate=36960,aresample=48000,highpass=f=100,lowpass=f=10800,lowpass=f=10800, trim to onset, fade edges",
+   "sourceSha256": "d487650c7e56b8277ae58a8c41f35c4fb1ede6fc29d5779968cfd1f7db460caf"
+  },
+  {
+   "file": "escapement/escapement-04.wav",
+   "family": "escapement",
+   "seconds": 0.24842,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/tic-tac-mechanical-alarm-clock-2-s2655.html",
+   "sourceId": "2655",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Mechanical alarm clock 2 · detent",
+   "recipe": "1117–1309ms, aresample=48000,asetrate=36000,aresample=48000,highpass=f=100,lowpass=f=8500,lowpass=f=8500, trim to onset, fade edges",
+   "sourceSha256": "289cbfda79b511b70713f9981bab4ff567dca06fccdfb96697cbd382239d583b"
+  },
+  {
+   "file": "escapement/escapement-05.wav",
+   "family": "escapement",
+   "seconds": 0.28948,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/keys-and-lock-5-s2425.html",
+   "sourceId": "2425",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Keys and lock 5 · case seat",
+   "recipe": "489–730ms, aresample=48000,asetrate=39360,aresample=48000,highpass=f=100,lowpass=f=1900,lowpass=f=1900, trim to onset, fade edges",
+   "sourceSha256": "180ece4e0883deabdfb4773aca3a3c3ab5a8b19685d8105d1d7db6174a6d7cb6"
+  },
+  {
+   "file": "escapement/escapement-06.wav",
+   "family": "escapement",
+   "seconds": 0.38081,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/small-ratchet-s0794.html",
+   "sourceId": "0794",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Small ratchet · short wind",
+   "recipe": "1397–1660ms, aresample=48000,asetrate=32640,aresample=48000,highpass=f=100,lowpass=f=6600,lowpass=f=6600, trim to onset, fade edges",
+   "sourceSha256": "73514f00fe02898aaa4f02b4fa165696be77629cf09f5a70a1a421600e8b354f"
+  },
+  {
+   "file": "escapement/escapement-07.wav",
+   "family": "escapement",
+   "seconds": 0.4985,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/small-ratchet-s0794.html",
+   "sourceId": "0794",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Small ratchet · slowing rotation",
+   "recipe": "2257–2650ms, aresample=48000,asetrate=37440,aresample=48000,highpass=f=100,lowpass=f=7800,lowpass=f=7800, trim to onset, fade edges",
+   "sourceSha256": "73514f00fe02898aaa4f02b4fa165696be77629cf09f5a70a1a421600e8b354f"
+  },
+  {
+   "file": "escapement/escapement-08.wav",
+   "family": "escapement",
+   "seconds": 0.1816,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/small-ratchet-s0794.html",
+   "sourceId": "0794",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Small ratchet · short glide",
+   "recipe": "786–950ms, aresample=48000,asetrate=42240,aresample=48000,highpass=f=100,lowpass=f=6000,lowpass=f=6000, trim to onset, fade edges",
+   "sourceSha256": "73514f00fe02898aaa4f02b4fa165696be77629cf09f5a70a1a421600e8b354f"
+  },
+  {
+   "file": "camera-drive/camera-drive-01.wav",
+   "family": "camera-drive",
+   "seconds": 0.55698,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/autofocus-canon-d600-s0688.html",
+   "sourceId": "0688",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Focus motor",
+   "recipe": "1900–2340ms, aresample=48000,asetrate=37440,aresample=48000,highpass=f=145,lowpass=f=4700,lowpass=f=4700, trim to onset, fade edges",
+   "sourceSha256": "3c708f34ed8d071125dbcf1a7013c546d838234381b8b8601ee0973a5287356e"
+  },
+  {
+   "file": "camera-drive/camera-drive-02.wav",
+   "family": "camera-drive",
+   "seconds": 0.9851,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/calculator-printer-1-s3553.html",
+   "sourceId": "3553",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Paper transport",
+   "recipe": "966–1700ms, aresample=48000,asetrate=35040,aresample=48000,highpass=f=145,lowpass=f=5400,lowpass=f=5400, trim to onset, fade edges",
+   "sourceSha256": "8a35c8a07e52d3f7dbed3d458e26511f781d7c9be56b239e4e3126b0f7402b6d"
+  },
+  {
+   "file": "camera-drive/camera-drive-03.wav",
+   "family": "camera-drive",
+   "seconds": 0.5634,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/inkjet-printer-s0169.html",
+   "sourceId": "0169",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Roller release",
+   "recipe": "1920–2500ms, aresample=48000,asetrate=48000,aresample=48000,highpass=f=145,lowpass=f=5700,lowpass=f=5700, trim to onset, fade edges",
+   "sourceSha256": "c1a2ff7405b82975cef02d17e308ea2cae06cfbe3ed4f400c8796b80d841aa4f"
+  },
+  {
+   "file": "camera-drive/camera-drive-04.wav",
+   "family": "camera-drive",
+   "seconds": 0.20419,
+   "source": "bigsoundbank",
+   "sourceUrl": "https://bigsoundbank.com/inkjet-printer-s0169.html",
+   "sourceId": "0169",
+   "licence": "CC0-1.0",
+   "sourceTitle": "Carriage stop",
+   "recipe": "105–333ms, aresample=48000,asetrate=52320,aresample=48000,highpass=f=145,lowpass=f=6400,lowpass=f=6400, trim to onset, fade edges",
+   "sourceSha256": "c1a2ff7405b82975cef02d17e308ea2cae06cfbe3ed4f400c8796b80d841aa4f"
   }
  ]
 }
