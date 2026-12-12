@@ -84,6 +84,10 @@ export function parseChildLine(line: string): ChildLine | null {
 /** Strips absolute paths and anything that looks like a credential from text shown to the user. */
 export function scrub(text: string): string {
   return text
+    // A markdown link to the agent's own file or sandbox ("[Watch the ad](sandbox:/…/renders/x.mp4)", "(./renders/x.mp4)") goes nowhere
+    // for the user (owner 12 Dec): keep its words, drop the link. Real web links stay.
+    .replace(/\[([^\]\n]+)\]\((?!https?:\/\/|mailto:)[^)\n]*\)/g, "$1")
+    .replace(/\bsandbox:\S*/g, "")
     .replace(/(?:\/(?:Users|home|tmp|var|private|app|root|opt)\/)[^\s'"`)]*/g, (m) => {
       const i = m.lastIndexOf("/project/");
       return i >= 0 ? `./${m.slice(i + 9)}` : "[file]";
@@ -93,10 +97,6 @@ export function scrub(text: string): string {
 
 /**
  * Turns child lines into StudioEvent rows: text deltas batched (flush every `batchMs`), tool steps deduped,
-    // A markdown link to the agent's own file or sandbox ("[Watch the ad](sandbox:/…/renders/x.mp4)", "(./renders/x.mp4)") goes nowhere
-    // for the user (owner 12 Dec): keep its words, drop the link. Real web links stay.
-    .replace(/\[([^\]\n]+)\]\((?!https?:\/\/|mailto:)[^)\n]*\)/g, "$1")
-    .replace(/\bsandbox:\S*/g, "")
  * a `status` row whenever the phase changes. Clock and sink injected (deterministic tests).
  */
 export class StudioEventMapper {
