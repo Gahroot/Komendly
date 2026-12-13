@@ -16,8 +16,9 @@ image:
   alt: "Illustration of gift card advertising with a card, phone, envelope, and scenes of meals, spa visits, and classes"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "gift card advertising"
 secondary_keywords:
   - "gift voucher advertising"
