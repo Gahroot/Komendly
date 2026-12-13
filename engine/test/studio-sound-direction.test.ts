@@ -222,3 +222,11 @@ it('scores semantic composition roots and inserts the effects inside the frame w
   expect(result.added).toBe(true);
   expect(await readFile(file, 'utf8')).toMatch(/<main[^>]*>\s*<audio [^>]*data-ozzy-sound="1"[^>]*><\/audio>\s*<\/main>/);
 });
+
+it('reserves a stop on a dial and does not use camera motors for mechanical slides or light glints',()=>{
+ const cues=[{t:.3,sfx:'exposure',name:'light crests on steel edge'}, {t:1.68,sfx:'eject',name:'slide of brass carrier'}, {t:3.48,sfx:'focus',name:'machined crown ratchet friction'}, {t:4.1,sfx:'metal',name:'pointer'}, {t:4.47,sfx:'lock',name:'steel stop'}];
+ const plan=planGestures(cues,6000,false,'a precision dial');
+ expect(plan.map(p=>p.ms)).toEqual([1680,3480,4470]);
+ expect(plan.every(p=>p.score.layers.filter(l=>!l.mute).every(l=>l.asset.family==='escapement'))).toBe(true);
+ expect(planGestures(cues,6000,false,'camera with a dial').some(p=>p.camera)).toBe(true);
+});

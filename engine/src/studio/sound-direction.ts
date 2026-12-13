@@ -87,8 +87,16 @@ export function planGestures(
     /\b(?:watch|mechanical|clockwork|bezel|timepiece|compass|dial|escapement)\b/i.test(
       context,
     );
+  // A glint on a rotating bevel is not a shutter. Some motion timelines use
+  // camera verbs metaphorically, even when describing a physical dial assembly.
+  const precisionObject = (precision || hardware.length >= 3) &&
+    !/\b(camera|photograph|photo|lens|shutter|film|printer)\b/i.test(
+      [context, ...cues.map(c => c.name)].join(" "),
+    );
   const candidates = cues
     .slice(0, 200)
+    .map(c => !precisionObject || !cameraActions.includes(c.sfx) ? c :
+      { ...c, sfx: c.sfx === "exposure" ? "quiet" : "metal" })
     .flatMap((c) => {
       const ms = Math.round(c.t * 1000);
       const text = `${c.name ?? ""} ${c.sfx}`
@@ -131,7 +139,7 @@ export function planGestures(
       return [
         {
           ms,
-          weight,
+          weight: metal && action === "lock" ? 5 : weight,
           design,
           isCount,
           camera,
