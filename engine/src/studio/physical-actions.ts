@@ -44,7 +44,7 @@ export function physicalActions(
     }
   }
   for (const m of script.matchAll(
-    /\bmove\(\s*['"]#?([\w-]+)['"]\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*\{([^}]{1,400})\}/g,
+    /\b(?:move|at)\(\s*['"]#?([\w-]+)['"]\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*\{([^}]{1,400})\}/g,
   ))
     add(m[1]!, Number(m[2]), Number(m[3]), m[4]!);
   for (const m of script.matchAll(
@@ -56,9 +56,13 @@ export function physicalActions(
       Number(m[2]!.match(/duration\s*:\s*([\d.]+)/)?.[1]),
       m[2]!,
     );
+  for (const m of script.matchAll(/\.set\(\s*['"]#(?:flash|bloom)['"]\s*,\s*\{\s*visibility\s*:\s*['"]visible['"]\s*\}\s*,\s*([\d.]+)\s*\)/g)) {
+    if (Number.isFinite(Number(m[1]))) times.push({sfx:"exposure", name:"flash", t:Number(m[1])});
+  }
   const mapped = cues.map((c) => {
     const label = `${c.sfx} ${c.name ?? ""}`.toLowerCase();
-    if (/\b(hold|quiet|silent|caption|logo|reveal)\b/.test(label)) return c;
+    // A named catch on a focus ring or the landing of the print is a contact, not a motor.
+    if (/^(metal|lock|hold|quiet|silent|caption|logo|reveal|cards|tap|impact|snap)$/i.test(c.sfx)) return c;
     const sfx = /\b(focus|autofocus|lens)\b/.test(label)
       ? "focus"
       : /\b(shutter|exposure|flash burst)\b/.test(label)
@@ -95,8 +99,11 @@ export function physicalActions(
       )
         continue;
     }
-    if (c.sfx==='eject' && result.some(q=>q.sfx==='eject' && q.t<c.t && c.t-q.t<2 &&
-      !times.some(e=>e.sfx==='exposure' && e.t>q.t && e.t<c.t))) continue;
+    // Once a sheet is out, later transforms of that sheet are only layout changes.
+    // A new exposure starts a new cycle; distinct explicit feeds can also stand alone.
+    if (c.sfx === 'eject' && result.some(q => q.sfx === 'eject' && q.t < c.t &&
+        (c.t - q.t < 2 || (times.includes(c) && c.name === q.name)) &&
+        ![...times, ...mapped].some(e => e.sfx === 'exposure' && e.t > q.t && e.t < c.t))) continue;
     // Moving the ejected photo to the end card is not another motor stroke or page turn.
     if (c.sfx==='transition' && /^(card|feed|photo|paper)$/i.test(c.name??'') &&
         times.some(e=>e.sfx==='eject' && c.t>=e.t && c.t-e.t<3))continue;

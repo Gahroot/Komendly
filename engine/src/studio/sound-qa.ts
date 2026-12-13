@@ -82,7 +82,7 @@ export function withSfxTrack(html: string, src: string, duration: number): strin
   const el = `<audio id="sfx" src="${src}" data-start="0" data-duration="${duration}" data-automation='{"version":1,"lanes":[{"target":"volume","points":[{"t":0,"v":0.85}]}]}'></audio>`;
   const music = /<audio\b[^>]*\bid\s*=\s*["']music["'][^>]*>\s*<\/audio>/i.exec(html);
   if (music) return html.slice(0, music.index + music[0].length) + `\n  ${el}` + html.slice(music.index + music[0].length);
-  const root = /<div\b[^>]*\bdata-composition-id\s*=[^>]*>/i.exec(html);
+  const root = /<[a-z][\w:-]*\b[^>]*\sdata-composition-id\s*=[^>]*>/i.exec(html);
   if (!root) return html;
   return html.slice(0, root.index + root[0].length) + `\n  ${el}` + html.slice(root.index + root[0].length);
 }

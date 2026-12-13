@@ -463,7 +463,7 @@ export async function directSound(
       (whole, id, lane) =>
         hash(Buffer.from(lane)).slice(0, 16) === id ? "" : whole,
     );
-  const root = html.match(/<div\b[^>]*\bdata-composition-id\s*=[^>]*>/i)?.[0];
+  const root = html.match(/<[a-z][\w:-]*\b[^>]*\sdata-composition-id\s*=[^>]*>/i)?.[0];
   const duration = Math.round(
     Number(root?.match(/\bdata-duration\s*=\s*["']([\d.]+)["']/i)?.[1]) * 1000,
   );

@@ -1161,11 +1161,14 @@ export async function agentCutIsFinal(file: string, comp: string, signal: AbortS
   if (!html) return true;
   if (html.includes(basename(file))) return false;
   // The agent's own preview can be newer than its HTML, but cannot include a pending automatic stem.
-  // Only prefer the composition for a standard local preview, never a custom export or finished mix.
-  if (process.env.STUDIO_AUTO_SFX !== '0' && dirname(file) === join(comp, 'renders') &&
-      (/window\.__cues\s*=/.test(html) || physicalActions(html, []).length > 0) && !/<video\b|data-sound-design=|data-ozzy-sound=/i.test(html)) {
+  // A preview can live anywhere in the project. The clock and the isolated bed, not the
+  // output folder, tell us that Studio still owns the final mix. Keep authored cuts intact.
+  if (process.env.STUDIO_AUTO_SFX !== "0" &&
+      !/<video\b|data-(?:sound-design|ozzy-sound)\s*=|<meta\b[^>]*mixed with [^>]*sound effects/i.test(html)) {
     const audio = html.match(/<audio\b[^>]*>/gi) ?? [];
-    if (audio.length === 1 && /\bid=["']music["']/i.test(audio[0]!)) return false;
+    const musicOnly = audio.length === 1 && /\bid\s*=\s*["'](?:music|bed|soundtrack|bgm)["']/i.test(audio[0]!);
+    if ((musicOnly || (!audio.length && dirname(file) === join(comp, "renders"))) &&
+        (/window\.__cues\s*=|\bid\s*=\s*["']CUES["']/.test(html) || physicalActions(html, []).length > 0)) return false;
   }
   const dur = Number(/data-duration="([\d.]+)"/.exec(html)?.[1] ?? 0);
   if (!(dur > 0)) return true;

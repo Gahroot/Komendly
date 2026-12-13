@@ -46,3 +46,13 @@ it('does not ship a music-only camera preview in place of the auto-scored compos
   writeFileSync(join(dir,'index.html'),html.replace('<audio','<audio data-sound-design="authored"'));
   expect(await agentCutIsFinal(join(dir,'renders','preview.mp4'),dir,ctl)).toBe(true);
 });
+
+it('a timed music bed still needs scoring when the preview is in the project root',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'root-preview-'));
+  const html=`<audio id="music" src="assets/audio/music.wav"></audio><script>window.__cues=[{t:2.16,sfx:'shutter'}];</script>`;
+  writeFileSync(join(dir,'index.html'),html);
+  const preview=join(dir,'..','preview.mp4');
+  expect(await agentCutIsFinal(preview,dir,ctl)).toBe(false);
+  writeFileSync(join(dir,'index.html'),html+'<audio id="fx" src="fx.wav"></audio>');
+  expect(await agentCutIsFinal(preview,dir,ctl)).toBe(true);
+});

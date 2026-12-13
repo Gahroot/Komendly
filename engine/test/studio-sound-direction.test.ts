@@ -205,3 +205,20 @@ it('avoids game clicks for a rotating watch without changing a neighbouring scre
  expect(p.slice(0,2).flatMap(c=>c.score.layers).every(l=>l.asset.family==='escapement')).toBe(true);
  expect(p[2]?.design).toBe('surface');
 });
+
+it('matches camera moves without treating a detent or print settling as another motor',()=>{
+ const html=`<div id="camera"><div id="feed"></div></div><script>
+ at('#focus',1.4,.52,{rotation:-26});tl.set('#flash',{visibility:'visible'},2.165);
+ at('#print',2.8,.25,{y:-245});at('#print',3.2,.31,{y:8});at('#print',4.9,.22,{scale:1,y:-425});</script>`;
+ const cues=physicalActions(html,[{t:0,sfx:'metal',name:'brass focus ring dry detent'}, {t:2.1,sfx:'tap',name:'cream enamel shutter release'}, {t:5.12,sfx:'lock',name:'print settles flat'}]);
+ expect(cues.filter(c=>['focus','exposure','eject'].includes(c.sfx)).map(c=>c.t)).toEqual([1.4,2.165,2.8]);
+});
+
+it('scores semantic composition roots and inserts the effects inside the frame without a bed', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'studio-main-'));
+  const file = join(dir, 'index.html');
+  await writeFile(file, '<main data-composition-id="camera" data-duration="7"></main>');
+  const result = await directSound(dir, [{ t: 2.17, sfx: 'shutter' }], { text: '', speech: false });
+  expect(result.added).toBe(true);
+  expect(await readFile(file, 'utf8')).toMatch(/<main[^>]*>\s*<audio [^>]*data-ozzy-sound="1"[^>]*><\/audio>\s*<\/main>/);
+});
