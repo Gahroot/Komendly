@@ -16,8 +16,9 @@ image:
   alt: "Illustration of facebook slideshow ads built from shop photos, product details, and a final gold frame."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook slideshow ads"
 secondary_keywords:
   - "slideshow video ads"
