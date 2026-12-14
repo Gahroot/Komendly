@@ -13,7 +13,7 @@ describe("specialist crew", () => {
     for (const s of SPECIALISTS) expect(s.brief.length).toBeGreaterThan(400);
     const motion = SPECIALISTS.find((s) => s.id === "motion")!.brief;
     expect(motion).toContain("Ensure all scene changes are clean");
-    expect(SPECIALISTS.find((s) => s.id === "sound")!.brief).toContain("cues.json");
+    expect(SPECIALISTS.find((s) => s.id === "sound")!.brief).toContain("window.__cues");
   });
   it("puts the request first and the role after it", () => {
     const p = specialistPrompt(SPECIALISTS[0]!, { userText: "make a promo", basePrompt: "make a promo\n\n[Studio note: x]" });

@@ -6,8 +6,12 @@
 /** Said verbatim (the owner asked for this exact sentence). */
 export const CLEAN_SCENES = "Ensure all scene changes are clean.";
 
+export const COLOUR_PRIORITY = "Explicit colours in the request take precedence over the brand, examples and concept. Apply each to the named subject or surface; keep the brand palette elsewhere.";
+export const STORY_DIRECTION = "Plan what the viewer notices first, what changes, and why the last image matters. Compose for this aspect ratio: lead the eye from action to consequence. Show a specific result worth noticing before the final words; don't substitute a logo or a camera move for the payoff. For a mood piece, the change can be a feeling.";
+
 export const LOOK_RULES = [
   "- Their photos and footage keep their real colours: never greyscale, desaturate, sepia or duotone them (a colourful brand shown in grey is the worst failure). The accent is the brand's most vivid colour (a yellow stays yellow); a muddy grey or taupe from their website is not a design colour: use a deep near-black or off-white ground instead.",
+  `- ${COLOUR_PRIORITY}`,
   "- Colour: build the video from the brand's real palette, its tints and shades, and neutrals (white, black, greys, off-whites). Colour that is really in their photos or footage is fine. Don't add foreign accent hues the brand doesn't use (e.g. a violet or navy accent for a teal brand) for text, buttons, rules, glows, light, gradients or the grade. With no palette on file, choose one restrained accent and keep it.",
   "- Layering: bold motion graphics over and around photos are welcome (shapes and lines sweeping, masks, cards, type woven with the subject, words tucked behind a head, a light leak over everything). The one hard limit: decoration must never hide a face or the main subject of a photo or video when it settles, or make words harder to read. Passing across during a move is fine; parking on a face is not.",
   "- Text: designed text is solid and high-contrast (white, near-black or a brand colour that clearly reads on its background, with a scrim over busy photos). Never washed-out grey or see-through text over photos; a fade is only the moment of entering or leaving.",
@@ -16,7 +20,7 @@ export const LOOK_RULES = [
 ];
 
 /** One line for the per-turn prompt (the full rules live in ./studio.md). */
-export const LOOK_RULES_SHORT = `Look rules: the brand's own colours, their tints and neutrals only (no foreign accent hues); decoration never hides a face or the subject when it settles or makes words harder to read; text solid, high-contrast and inside the safe area even mid-animation. ${CLEAN_SCENES}`;
+export const LOOK_RULES_SHORT = `Look rules: ${COLOUR_PRIORITY} Otherwise use the brand's own colours, their tints and neutrals only (no foreign accent hues); decoration never hides a face or the subject when it settles or makes words harder to read; text solid, high-contrast and inside the safe area even mid-animation. ${CLEAN_SCENES}`;
 
 /** The positive motion-design standard (concept, brief, taste). Motion is what the studio is good at: lean into it. */
 /**

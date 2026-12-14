@@ -69,3 +69,81 @@ describe("stoppedMidWork", () => {
     expect(stoppedMidWork("Your video is ready. I made the end card bigger.")).toBe(false);
   });
 });
+
+import { needsReworkWithQa, reviewTier, tasteCheck, TASTE_SYSTEM, EDIT_TASTE_SYSTEM } from '../src/studio/creative';
+import { leanTurnPrompt } from '../src/studio/lean-brief';
+import type { AIProvider } from '../src/providers/types';
+
+describe('creative review of new videos', () => {
+  const strong = { score: 9, templated: false, broken: [], notes: [], requestDone: true, missed: '', motion: 10, transitions: 10, composition: 8, storytelling: 8, artDirection: 8 };
+  it.each(['composition', 'storytelling', 'artDirection'] as const)('does not let movement compensate for weak %s', key => {
+    const draft = { ...strong, [key]: 6, notes: ['4s: let the result fill the frame before the words arrive.'] };
+    expect(needsReworkWithQa(draft, null)).toBe(true);
+    expect(reworkPrompt(draft)).toContain(`REWORK ${key} (6/10)`);
+    expect(reworkPrompt(draft)).toContain('4s: let the result');
+    expect(needsRework(draft, true)).toBe(false);
+    expect(needsRework({...draft, [key]: 7})).toBe(false);
+    expect(reviewTier({...draft, [key]: 7, score: 7}, null)).toBeGreaterThan(reviewTier(draft, null));
+  });
+  it('prefers the on-brief cut to a higher-scoring wrong colour or defective frame', () => {
+    const corrected = reviewTier({...strong, score: 7}, null);
+    expect(corrected).toBeGreaterThan(reviewTier({...strong, requestDone: false, missed:'print is gold instead of green'}, null));
+    expect(corrected).toBeGreaterThan(reviewTier(strong, {hard:['title cropped'], advisory:[]}));
+    expect(corrected).toBe(reviewTier(strong, {hard:[], advisory:['crop?']}));
+  });
+  it('protects requested colours at concept, builder and review without the user intervening', () => {
+    const request = {userText:'Slide a mint green landscape print onto a cream background.', firstTurn:true, attached:[]};
+    const concept = conceptPrompt({...request, brand:{name:'Sample',colors:[{hex:'#c8a34a'}]}});
+    expect(concept).not.toContain('use ONLY these colours');
+    for (const p of [turnPrompt(request), leanTurnPrompt(request), concept, TASTE_SYSTEM]) expect(p).toContain('Explicit colours in the request take precedence');
+    expect(TASTE_SYSTEM).toContain('set requestDone false');
+    expect(EDIT_TASTE_SYSTEM).not.toContain('score three things');
+  });
+  it('requires scores on new designs, retries incomplete reviews and leaves edits and faithful reconstructions alone', async () => {
+    const base = { score: 9, templated: false, broken: [], notes: [], requestDone: true, missed: '' };
+    const inputs = [base, {...strong, storytelling:4}, base, base];
+    const provider = { text: async () => ({json:inputs.shift(), text:'', usage:{}}) } as unknown as AIProvider;
+    const opts = {sheet:{jpeg:Buffer.from('test'),times:[1,2]}, concept:null, userText:'show a demo'};
+    const result = await tasteCheck(provider,opts,[]);
+    expect(result?.storytelling).toBe(4);
+    expect(needsReworkWithQa(result,null)).toBe(true);
+    expect(await tasteCheck(provider,{...opts,latest:'change the title'},[])).toEqual(base);
+    expect(await tasteCheck(provider,{...opts,film:true},[])).toEqual(base);
+    expect(inputs).toHaveLength(0);
+  });
+});
+
+import { sourceFilm } from '../src/studio/source-film';
+import { reviewSnapshot } from '../src/studio/review-snapshot';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+it('distinguishes too much motion from a static slideshow', () => {
+  const busy = {score:8, templated:false, broken:[], notes:['2s: remove the bounce'], requestDone:true, missed:'', motion:3};
+  expect(needsRework(busy)).toBe(true);
+  expect(reworkPrompt(busy)).toContain('remove the bounce');
+  expect(reworkPrompt(busy)).not.toContain('plain slideshow');
+  expect(reworkPrompt({...busy, slideshow:true})).toContain('plain slideshow');
+});
+
+it('compares reconstructions, not ordinary edits or ad remixes, with the uploaded film', () => {
+  const file = { file:'sample.mp4', kind:'video' as const, width:1280, height:720, durationSec:7 };
+  expect(sourceFilm('Rebuild this film', [file])).toBe(file);
+  expect(sourceFilm('Change the title', [file])).toBeNull();
+  expect(sourceFilm('Rebuild this film', [{...file,reference:true}])).toBeNull();
+});
+
+it('rolls back the whole reviewed set and its manifest together', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'review-set-'));
+  try {
+    const dirs = ['wide', 'tall'].map(name => join(dir, name));
+    for (const d of dirs) await mkdir(d);
+    const files = [...dirs.map(d => join(d,'index.html')), join(dir,'deliverables.json')];
+    for (const file of files) await writeFile(file, 'original '+file);
+    const restore = await reviewSnapshot(dir, dirs);
+    for (const file of files) await writeFile(file,'changed');
+    expect(await restore?.()).toBe(true);
+    for (const file of files) expect(await readFile(file,'utf8')).toBe('original '+file);
+  } finally { await rm(dir, {recursive:true,force:true}); }
+});

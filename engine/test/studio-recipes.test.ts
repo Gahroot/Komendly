@@ -52,7 +52,8 @@ describe("studioBrief recipes", () => {
     expect(md).toContain("## Recipe: offer, sale or promo");
     expect(md).toContain("## Make it move");
     expect(md).toContain("Never dry pitched blips");
-    expect(md).toContain("RECORDED sample");
+    expect(md).toContain("window.__cues");
+    expect(md).toContain("do not premix effects");
     expect(md).not.toContain("## Remixing a reference ad");
   });
   it("falls back to the brand without user text, and adds the measuring step for remixes", () => {

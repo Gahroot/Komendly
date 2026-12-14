@@ -52,7 +52,7 @@ describe("remix contract + brief", () => {
     expect(brief).toContain("beat map");
     expect(studioBrief({ brand: null, uploads: [{ ...ref, reference: undefined }], paid: false })).not.toContain("## Remixing a reference ad");
     expect(turnPrompt({ userText: "Remix this ad for my brand: https://a.io", firstTurn: true, attached: [ref] })).toContain("This is a remix");
-    expect(turnPrompt({ userText: "hi", firstTurn: true, attached: [] })).not.toContain("remix");
+    expect(turnPrompt({ userText: "hi", firstTurn: true, attached: [] })).not.toMatch(/\bremix\b/i);
   });
 });
 

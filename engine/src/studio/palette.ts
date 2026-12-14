@@ -115,7 +115,11 @@ export function userColours(text: string): string[] {
 
 /** Pure: the user asked for colours by name ("make it purple"): their call, so the palette check stays out. */
 export function userNamesColours(text: string): boolean {
-  const hue = "(purple|violet|lilac|lavender|pink|magenta|red|crimson|orange|yellow|gold(?:en)?|green|lime|teal|turquoise|cyan|blue|navy|indigo|brown|neon|pastel|rainbow)";
+  // A colour can modify the subject directly, without an instruction like "use green".
+  // Avoid matching a name alone (Mint, Blue Sky), or incidental phrases such as "green control room".
+  if (/\b(?:mint|forest|sage|olive|emerald|seafoam|sky|baby|royal|navy|powder|ice|cobalt|midnight|dusty|blush|hot|rose|burnt|brick|deep|electric|pastel|pale|bright|light|dark)[ -]+(?:green|blue|pink|red|yellow|orange|purple|violet|gold|teal|gray|grey)\b/i.test(text)) return true;
+  const hue = "(purple|violet|lilac|lavender|pink|magenta|red|crimson|orange|yellow|gold(?:en)?|green|lime|teal|turquoise|cyan|blue|navy|indigo|brown|neon|pastel|rainbow|cream|ivory|beige|coral|maroon|burgundy|charcoal)";
+  if (new RegExp(`\\b${hue}[ -]+(?:print|camera|product|bottle|label|packaging|box|button|backdrop|wall|landscape|canvas|shirt|dress|jacket|car|lettering|wordmark|headline|logo|end card)\\b`, "i").test(text)) return true;
   return new RegExp(`\\b(colou?rs?|palette|theme|accents?|background|tones?|shades?|make it|make the \\w+|use|in)\\W+(\\w+\\W+){0,3}${hue}\\b|\\b${hue}\\W+(\\w+\\W+){0,2}(colou?rs?|palette|theme|accents?|background|tones?|shades?|look|vibe|text)\\b`, "i").test(text);
 }
 

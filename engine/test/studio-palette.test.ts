@@ -44,3 +44,16 @@ describe("brand palette check", () => {
     expect(paletteNote([], PERR, "x")).toBeNull();
   });
 });
+
+it('keeps requested subject colours out of automatic brand correction, even without the word colour', () => {
+  const gold = ['#c8a34a'];
+  const request = 'Create a seven-second 16:9 animation for a fictional instant camera called Mint. A little camera pops open, takes a photo and slides a mint green landscape print out onto a cream background. End with Mint and “Keep the moment.” Make it now with original motion graphics.';
+  for (const text of [request, 'a mint green landscape print', 'a sky-blue paper plane', 'a coral bottle', 'on a cream background']) {
+    const palette = videoPalette(gold, text);
+    expect(palette, text).toEqual([]);
+    expect(replaceOffPalette('art: #71e8b8', palette)).toBe('art: #71e8b8');
+  }
+  for (const text of ['An advert for Mint', 'a green control room promo', 'A brief for Blue Sky Media', 'Use Black Friday as the headline', 'use white text on a black background']) {
+    expect(videoPalette(gold, text), text).toEqual(gold);
+  }
+});

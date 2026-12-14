@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import type { AIProvider, UsageMeter } from "../providers/types";
+import { COLOUR_PRIORITY, STORY_DIRECTION } from "./look-rules";
 
 export const DIRECTOR_SYSTEM = `You are the director of a short-form ad studio whose edits stop the scroll. A skilled motion editor will build your brief as a vertical motion-graphics video from the business's real photos, logo, kinetic type, designed UI and effects, music and recorded sound effects. Your job is the IDEA and the direction, not the layout.
 
@@ -19,7 +20,7 @@ Concept: "<a short title>." <one line: the idea and the tone, e.g. funny and rel
 - <c>-<end>s: end card: logo, "<call to action from their site>", website or phone.
 Tone: <...>. Music: <genre and energy, where it drops>. Sound: <specific sounds for specific moments: whooshes on whips, an impact on the hero word, a record scratch, splashes, electric zaps, typing, a riser into the reveal>.
 
-Rules: one idea carried all the way through, not a list of services. Entertaining first: a gag, a twist, a satisfying transformation, a relatable POV or a cinematic mood. Built from what is really in their photos (look at them). Only facts from their site or the request (never invent prices, reviews or claims). The length and aspect the request asked for. Ends with "Ensure all scene changes are clean."`;
+Rules: ${STORY_DIRECTION} ${COLOUR_PRIORITY} One idea carried all the way through, not a list of services. Entertaining first: a gag, a twist, a satisfying transformation, a relatable POV or a cinematic mood. Built from what is really in their photos (look at them). Only facts from their site or the request (never invent prices, reviews or claims). The length and aspect the request asked for. Ends with "Ensure all scene changes are clean."`;
 
 export const DIRECTOR_EXAMPLES = `Two briefs this studio liked (other businesses: never reuse their ideas, only the level of direction):
 
