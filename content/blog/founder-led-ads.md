@@ -16,8 +16,9 @@ image:
   alt: "Illustration of founder led ads with a portrait card, small shop front, and blank frames flowing toward a phone."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "founder led ads"
 secondary_keywords:
   - "founder ads"
