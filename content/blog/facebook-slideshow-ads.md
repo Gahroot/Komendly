@@ -23,17 +23,17 @@ secondary_keywords:
   - "slideshow video ads"
   - "photo slideshow advertisement"
   - "facebook ads from multiple photos"
-answer: "Facebook slideshow ads use still photos to make a short video-style ad.[^1] Start with a photo that sets the scene. Show a key detail next. Then show the benefit and end with one clear next step. Assemble the photos in a video editor, set their pace, and check the whole ad with sound off."
+answer: "To make Facebook slideshow ads from photos, build a short video in a video editor. Start with a photo that shows what you sell. Show a key detail next. Then show how it helps and end with one clear next step. Set each photo's time on screen. Watch the whole ad with sound off before you use it."
 key_takeaways:
   - "Give each photo a job: context, detail, benefit, or next step."
   - "Use the Four-Frame Story to plan your ad before you edit."
   - "Start with plain cuts. Add a short fade where it helps the story."
   - "Treat the sample timing as a draft to test, not a rule."
-  - "Use an animated Komendly ad as a branded opening or closing asset. Assemble the full photo story in a separate editor."
+  - "Use an animated Komendly ad as a branded opening or closing asset. Build the full photo story in a separate editor."
 cta: "motion"
 faq:
   - q: "What is a slideshow ad?"
-    a: "A slideshow ad uses still images to tell a video-style story. Meta describes Facebook slideshow ads as ads that use motion, sound, and text.[^1] Give each image one clear role so the story stays easy to follow."
+    a: "In this guide, a slideshow ad means a short video ad built from still photos. Plan a clear start, a useful detail, a benefit, and a next step. Give each photo one job so the story stays easy to follow."
   - q: "What order should photos appear in a slideshow ad?"
     a: "Try this order: context, detail, benefit, next step. Show what you sell first. Show a useful detail next. Then show why it helps. End with the action you want the viewer to take."
   - q: "How do I make a slideshow ad feel like a story?"
@@ -41,13 +41,8 @@ faq:
   - q: "How long should each photo stay on screen?"
     a: "For a first draft, try two seconds for context, two for detail, three for the benefit, and three for the end card. These are suggested timings. Give a frame more time if its message feels rushed."
   - q: "Can Komendly help me make a photo slideshow advertisement?"
-    a: "Komendly turns a website URL into on-brand static and animated ad creatives through Ozzy. Use an animated creative as a branded opening or closing asset. Follow this guide's separate editor steps to assemble the photos and that asset into a full ad."
+    a: "Komendly turns a website URL into on-brand static and animated ad creatives through Ozzy. Use an animated creative as a branded opening or closing asset. Follow this guide's separate editor steps to build the full ad from your photos and that asset."
 sources:
-  - id: 1
-    title: "Slideshow ads: Create lightweight and affordable video-like ads"
-    publisher: "Meta for Business"
-    url: "https://secure.facebook.com/business/ads/slideshow-ad-format?locale=en_GB"
-    accessed: 2026-12-14
   - id: 2
     title: "How to edit a video in Clipchamp"
     publisher: "Microsoft Support"
@@ -74,12 +69,8 @@ sources:
     url: "https://support.microsoft.com/en-us/clipchamp/exporting-and-saving-a-video-in-clipchamp"
     accessed: 2026-12-14
 claims:
-  - text: "Facebook slideshow ads use still photos to make a video-style ad."
-    source: 1
-  - text: "Meta describes Facebook slideshow ads as ads that use motion, sound, and text."
-    source: 1
-  - text: "Meta advises showing one benefit per image and keeping text in the same place across photos."
-    source: 1
+  - text: "Clipchamp is a video editor."
+    source: 2
   - text: "Clipchamp supports importing images, video files, and audio files."
     source: 2
   - text: "Clipchamp lets users drag media assets from the media library onto the timeline."
@@ -100,15 +91,15 @@ claims:
     source: 6
 ---
 
-Facebook slideshow ads turn still photos into a short video-style ad.[^1] To make one, put your photos in a clear order: context, detail, benefit, next step. Set the pace in a video editor. Add a brief end card. Then watch the full ad with sound off to check that the story makes sense.
+To make Facebook slideshow ads from photos, build a short video in a video editor. Put your photos in a clear order: context, detail, benefit, next step. Set the pace. Add a brief end card. Then watch the full ad with sound off to check that the story makes sense.
 
 Start with photos you own and have permission to use. Pick one offer and one action. The aim is a small story that leads from what you sell to why someone should care.
 
 ## What is a slideshow ad?
 
-A slideshow ad tells its story through a series of still images. Meta describes its slideshow ads as video-like ads that use motion, sound, and text.[^1]
+In this guide, a slideshow ad means a short video ad built from still photos. The steps below focus on making that video file in a separate editor.
 
-For this guide, think of your photos as scenes. Each scene adds a new piece of the pitch. A café might show a lunch box, the food inside, a packed bag, and a pickup message.
+Think of your photos as scenes. Each scene adds a new piece of the pitch. A café might show a lunch box, the food inside, a packed bag, and a pickup message.
 
 The focus here is the order of those scenes. If your goal is to add movement within one product shot, use our guide to [animating product photos for ads](/blog/animate-product-photos-for-ads).
 
@@ -167,7 +158,7 @@ Use this check before you start to edit:
 
 Pick photos that feel like parts of the same story. Use a steady light and color style as your guide. Check that the same item looks like the same item from shot to shot.
 
-Meta advises showing one benefit per image and keeping text in the same place across photos.[^1] Use that as a simple layout rule: one point, one short line, one steady text spot.
+My layout rule for a first draft is one point per photo. Keep text in the same spot where you can. Aim for one point, one short line, and one steady text spot.
 
 If your best close-up leaves no space for words, keep that frame free of text. Put its message on the frame before or after it.
 
@@ -192,7 +183,7 @@ Keep one thread through the whole ad. If you sell a desk lamp, stay with the des
 
 ## How long should each photo stay on screen?
 
-For a first draft, try the timing below. These are suggested edit choices, not Meta limits or proven performance targets.
+For a first draft, try the timing below. These are my suggested edit choices. Use them as a draft, not a rule or a promise of results.
 
 | Story beat | Suggested time | What to check |
 | --- | --- | --- |
@@ -219,33 +210,33 @@ Choose transitions after the photo order works. Watch the sequence with no effec
 
 ## How do I assemble the photos into a video?
 
-Use a separate video editor for this step. The example below uses Microsoft Clipchamp. Its timeline lets you edit image and video assets together.[^3]
+Use a separate video editor for this step. The example below uses Clipchamp. Its timeline lets you edit image and video assets together.[^3]
 
-### Import and arrange your assets
+### How do I import and arrange the photos?
 
 Import your chosen photos and any opening or closing video asset. Clipchamp supports image, video, and audio imports.[^2]
 
 Drag each asset from the media library onto the timeline.[^3] Place them in your planned order: context, detail, benefit, next step. Keep the draft close to your written outline.
 
-### Set each photo's time
+### How do I set each photo's time?
 
 Select an image on the timeline. Drag its trim handles to change how long it stays on screen. Use the timeline timestamps as a guide.[^4]
 
 Apply your draft timing. Then play the whole sequence and adjust it by eye. Give the final ask enough room to read.
 
-### Add short text lines
+### How do I add short text lines?
 
-In Clipchamp, open the text tab. Place a title on the timeline above the asset where you want it to appear.[^2]
+In Clipchamp, open the text tab. Place a title on the timeline above the video asset where you want it to appear.[^2]
 
 Use your story lines as the first draft. Trim each line to the words the photo needs. Check spelling, text size, and the offer itself.
 
-### Add transitions if you need them
+### How do I add transitions?
 
 For a transition in Clipchamp, place the image or video assets next to each other with no gaps. Open the transitions tab and drag a transition between the assets. You can change its length in the property panel.[^5]
 
 Try your chosen fade. Then replay that join and check that both shots remain clear.
 
-### Export and check the file
+### How do I export and check the file?
 
 Select Export and choose a video resolution. Clipchamp exports the finished video as an MP4 file.[^6]
 
@@ -257,11 +248,11 @@ For a deeper mute check, use our guide to [sound-off Facebook video ads](/blog/s
 
 I'm Nolan Grout, Komendly's founder. Komendly turns a website URL into on-brand static and animated ad creatives through Ozzy, its AI ad wizard.
 
-For this workflow, use an animated Komendly creative as a branded opening or closing asset. Pick one that fits the same offer as your photos. Then assemble that asset and your still images in the separate editor.
+For this workflow, use an animated Komendly creative as a branded opening or closing asset. Pick one that fits the same offer as your photos. Then build the full ad from that asset and your still images in the separate editor.
 
-My suggested first draft puts the animated asset at the end. Open with your clearest offer photo. Build the context, detail, and benefit. Then use the branded asset to close the story. Add or check the final action text during assembly.
+My suggested first draft puts the animated asset at the end. Open with your clearest offer photo. Build the context, detail, and benefit. Then use the branded asset to close the story. Add or check the final action text as you edit.
 
-Komendly's ad sizes include 4:5, 1:1, and 9:16. Choose a size that suits your planned ad and check your photo crops as you assemble it.
+Komendly's ad sizes include 4:5, 1:1, and 9:16. Choose a size that suits your planned ad and check your photo crops as you build it.
 
 You can make your first 10 free ads from your website in the [free ad studio](/), with no card required. For paid options, see [pricing](/pricing). Our guide to [making Facebook ads from a website URL](/blog/make-facebook-ads-from-website) covers that starting point.
 
@@ -277,6 +268,6 @@ Run the **Four-Frame Story Check** on the exported file. Give each item a pass o
 - The end card asks for one action.
 - The next page matches that action.
 
-For facebook ads from multiple photos, keep your first test focused. Make a second draft with a different opening photo. Keep the rest of the story the same so you can judge that change.
+For Facebook ads from multiple photos, keep your first test focused. Make a second draft with a different opening photo. Keep the rest of the story the same so you can judge that change.
 
 Save both drafts with clear names. Watch each on your phone once more. Use the version that best explains what you sell, why it helps, and what to do next.
