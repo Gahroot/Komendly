@@ -16,8 +16,9 @@ image:
   alt: "Illustration of water heater replacement ads taking shape from job photo cards and a blank estimate sheet."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "water heater replacement ads"
 secondary_keywords:
   - "water heater advertising"
