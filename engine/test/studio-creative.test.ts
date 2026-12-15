@@ -75,8 +75,8 @@ import { leanTurnPrompt } from '../src/studio/lean-brief';
 import type { AIProvider } from '../src/providers/types';
 
 describe('creative review of new videos', () => {
-  const strong = { score: 9, templated: false, broken: [], notes: [], requestDone: true, missed: '', motion: 10, transitions: 10, composition: 8, storytelling: 8, artDirection: 8 };
-  it.each(['composition', 'storytelling', 'artDirection'] as const)('does not let movement compensate for weak %s', key => {
+  const strong = { score: 9, templated: false, broken: [], notes: [], requestDone: true, missed: '', motion: 10, transitions: 10, composition: 8, viewpoint: 8, action: 8, actionEvidence: '2s: the latch releases and the lid pivots on its hinge.', storytelling: 8, artDirection: 8 };
+  it.each(['composition', 'storytelling', 'artDirection', 'action', 'viewpoint'] as const)('does not let movement compensate for weak %s', key => {
     const draft = { ...strong, [key]: 6, notes: ['4s: let the result fill the frame before the words arrive.'] };
     expect(needsReworkWithQa(draft, null)).toBe(true);
     expect(reworkPrompt(draft)).toContain(`REWORK ${key} (6/10)`);
@@ -146,4 +146,25 @@ it('rolls back the whole reviewed set and its manifest together', async () => {
     expect(await restore?.()).toBe(true);
     for (const file of files) expect(await readFile(file,'utf8')).toBe('original '+file);
   } finally { await rm(dir, {recursive:true,force:true}); }
+});
+
+it('judges continuous action from the actual sequence, not from the planned landing', async () => {
+  const calls: {prompt:string; images: {base64:string}[]}[] = [];
+  const grade = {score:9, templated:false, broken:[], notes:[], requestDone:true, missed:'', composition:8, viewpoint:8, storytelling:8, artDirection:8, motion:8, transitions:8, action:5, actionEvidence:'3s: released object moves with the departing carrier.'};
+  const provider = {text: async (r: typeof calls[number]) => { calls.push(r); return {json:grade, text:'', usage:{}}; }} as unknown as AIProvider;
+  const sequence = {jpeg:Buffer.from('samples'),times:[0,0.125,0.25]};
+  const input = {sheet:{jpeg:Buffer.from('hero'),times:[0,1]}, sequence, concept:'The perfect landing', design:'Beautifully independent motion', userText:'Release the parcel'};
+  const result = await tasteCheck(provider,input,[]);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.prompt).toContain(input.userText);
+  expect(calls[0]!.prompt).not.toContain(input.concept);
+  expect(calls[0]!.prompt).not.toContain(input.design);
+  expect(calls[0]!.prompt).toContain('0, 0.125, 0.25');
+  expect(calls[0]!.images[1]!.base64).toBe(sequence.jpeg.toString('base64'));
+  expect(result?.action).toBe(5);
+  expect(needsReworkWithQa(result,null)).toBe(true);
+  expect(reworkPrompt(result!)).toContain(grade.actionEvidence);
+  await tasteCheck(provider,{...input, latest:'adjust the text',sequence:undefined},[]);
+  expect(calls[1]!.prompt).toContain(input.concept);
+  expect(calls[1]!.prompt).toContain(input.design);
 });

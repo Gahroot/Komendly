@@ -138,14 +138,40 @@ export function progressThrottle(write: (rows: StudioEventRow[]) => void, label:
   };
 }
 
-/** Time the taste rework may use: what's left of the turn minus 6 minutes for render and delivery; 0 = skip (under 4 minutes). */
+/** Every rework needs another look before delivery. */
+const RECHECK_MS = 2 * 60_000;
+
+/** The builder deadline is not a review veto. Only salvage a real changed draft. */
+export function reviewableBuild(result: { ok: boolean; asked: boolean; error?: string }, changed: boolean): boolean {
+  return !result.asked && (result.ok || (changed && (result.error === "round budget used up" || result.error === "agent went silent")));
+}
 /** Render + deliver reserve: ~6 min for the first video, ~3 min for each further one (renders run one after another). */
 export function renderReserveMs(renders = 1): number {
   return (6 + 3 * Math.max(0, Math.min(6, renders) - 1)) * 60_000;
 }
 
+export function reviewBudgetMs(leftMs: number, renders = 1): number {
+  const available = leftMs - renderReserveMs(renders);
+  return available >= 30_000 ? available : 0;
+}
+
+export function freshReworkPrompt(request: string, path: string, concept: boolean, fixes: string): string {
+  return `Read ./studio.md${concept ? " and ./concept.md" : ""} first. The video's composition is ${path || "."}/index.html (already built; keep its structure, words and assets).
+
+User requests in order (later changes override earlier ones; preserve all other constraints):
+${request}
+
+Director notes (apply only where consistent with the user requests):
+${fixes}`;
+}
+
+/** Discovery by mtime is unsafe after rollback: the discarded cut may be newer. */
+export function deliverySelection(restored: string | null, newest: string | null, agentFile: string | null) {
+  return { comp: restored ?? newest, agentRel: restored ? null : agentFile };
+}
+
 export function reworkBudgetMs(leftMs: number, renders = 1): number {
-  const b = leftMs - renderReserveMs(renders);
+  const b = reviewBudgetMs(leftMs, renders) - RECHECK_MS;
   return b >= 4 * 60_000 ? b : 0;
 }
 
@@ -577,7 +603,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // How many user turns came before this one (0 = first message of the session): Ozzy only asks the user in turn 0.
     const priorUserTurns = Math.max(0, (await db.studioMessage.count({ where: { sessionId, role: "user" } })) - 1);
     // Live preview: publish the playable composition as soon as it exists (and again when it changes, throttled).
-    const live = livePublisher({ storage, workspaceId: session.workspaceId, sessionId, messageId: assistantMessageId, project, findComposition: () => changedComposition(project, turnStart), emit: (row) => ev.write([row]), now: Date.now });
+    let restoredComp: string | null = null;
+    const live = livePublisher({ storage, workspaceId: session.workspaceId, sessionId, messageId: assistantMessageId, project, findComposition: async () => restoredComp ?? changedComposition(project, turnStart), emit: (row) => ev.write([row]), now: Date.now });
     liveTimer = setInterval(() => void live.tick(), 3_000);
     const runAgent = (promptPath: string = promptFile, sessionPath: string | null | undefined = resume, budgetMs?: number) => new Promise<{ ok: boolean; error?: string; asked: boolean; usage?: { inputTokens: number; outputTokens: number; cacheRead: number } }>((resolve) => {
       const brainArgs = brain === "mimo" ? ["--provider", "xiaomi", "--model", process.env.STUDIO_MIMO_MODEL || MIMO_DEFAULT_MODEL] : ["--model", model];
@@ -594,6 +621,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4_000)));
       // Silence watchdog: a hung command or a stalled model call. Stop the agent; the turn goes on to deliver what is built.
       let lastLineAt = Date.now();
+      let closeGrace: NodeJS.Timeout | undefined;
       const silence = setInterval(() => {
         if (Date.now() - lastLineAt < agentSilenceLimitMs()) return;
         log("warn", "studio agent silent: stopping it", { sessionId, silentMin: Math.round((Date.now() - lastLineAt) / 60_000), lastTool: lastTool.name, lastArg: lastTool.arg.slice(0, 160) });
@@ -608,7 +636,16 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         if (line.type === "session") sessionFile = line.path;
         else if (line.type === "usage") done.usage = line;
         else if (line.type === "qa") log("info", "studio qa", { sessionId, ...(line as Record<string, unknown>) });
-        else if (line.type === "done") done = { ...done, ok: line.ok, error: line.error, asked: (line as { asked?: boolean }).asked === true };
+        else if (line.type === "done") {
+          // Final protocol message: session and usage were already emitted. A
+          // leftover shell can otherwise keep the pipes open until the deadline.
+          if (budget) clearTimeout(budget);
+          clearInterval(silence);
+          if (done.error !== "round budget used up" && done.error !== "agent went silent") {
+            done = { ...done, ok: line.ok, error: line.error, asked: (line as { asked?: boolean }).asked === true };
+          }
+          closeGrace ??= setTimeout(() => killGroup("SIGKILL"), 5_000);
+        }
         else {
           if (line.type === "tool_end" && (lastTool.name === "screenshot" || /contact-sheet/.test(lastTool.arg))) void scanPreviews().catch(() => undefined);
           if (line.type === "tool") { lastTool = { name: line.name, arg: line.arg }; tm.toolStart(line.name, line.arg); }
@@ -624,6 +661,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       // An optional round (the taste rework) gets its own budget so it can't eat the time the delivery needs.
       const budget = budgetMs ? setTimeout(() => { done = { ...done, ok: false, error: "round budget used up" }; kill(); }, budgetMs) : null;
       child.on("close", (code) => {
+        clearTimeout(closeGrace);
         if (budget) clearTimeout(budget);
         clearInterval(silence);
         turnAbort.signal.removeEventListener("abort", kill);
@@ -638,8 +676,12 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // the composition it has so far is delivered instead of the whole turn timing out with nothing.
     // A new video that the director reviews keeps 15 minutes for the review and one rework (prod 4 Dec: a 19.6-min build left no time,
     // so a 4/10 "slideshow" went out unreviewed). Revisions keep 5.
-    const reviewReserve = !editTurn && (concept !== null || !!testimonial || promoStarter || ownConcept) ? REVIEW_RESERVE_MS : 5 * 60_000;
-    const buildBudget = Math.max(60_000, studioTurnTimeoutMs() - reviewReserve - (Date.now() - started));
+    const editReview = editTurn && process.env.STUDIO_EDIT_TASTE !== "0";
+    const reviewEnabled = process.env.STUDIO_TASTE !== "0" && (!editTurn || editReview);
+    const reviewReserve = reviewEnabled ? (editTurn ? renderReserveMs() + RECHECK_MS : REVIEW_RESERVE_MS) : 5 * 60_000;
+    const buildDeadline = started + studioTurnTimeoutMs() - reviewReserve;
+    const remainingBuild = () => Math.max(0, buildDeadline - Date.now());
+    const buildBudget = Math.max(60_000, remainingBuild());
     // Benchmark arms (off unless STUDIO_PIPELINE is set): "specialists" = a crew of focused agents, one after the other, each with a
     // fresh context on the same project; "playbook" = one agent given the same roles as an ordered playbook. See specialists.ts.
     const crewMode = !editTurn && !testimonial && !resume ? pipelineMode() : "single";
@@ -649,7 +691,6 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       result = await runAgent(promptFile, resume, buildBudget);
     } else if (crewMode === "specialists") {
       const base = await readFile(promptFile, "utf8");
-      const crewStart = Date.now();
       const used = { inputTokens: 0, outputTokens: 0, cacheRead: 0 };
       result = { ok: true, asked: false };
       for (const [i, member] of SPECIALISTS.entries()) {
@@ -657,9 +698,10 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         mapper.setPhase(member.id === "finish" ? "reviewing" : "building", member.label);
         const file = join(root, `crew-${member.id}.txt`);
         await writeFile(file, specialistPrompt(member, { userText: userMsg.content, basePrompt: base }));
-        const left = Math.max(60_000, buildBudget - (Date.now() - crewStart));
-        // each member may use its share of what's left, the later ones keep a floor so sound and the finish always get time
-        const share = Math.round(left / Math.max(1, SPECIALISTS.length - i) * (i === 0 ? 0.6 : 1.4));
+        const left = remainingBuild();
+        if (!left) break;
+        // each member may use its share of what's left, never borrow from the review
+        const share = Math.max(1, Math.round(left / Math.max(1, SPECIALISTS.length - i) * (i === 0 ? 0.6 : 1.4)));
         const t0 = Date.now();
         const r = await runAgent(file, null, Math.min(left, share));
         log("info", "studio crew member done", { sessionId, member: member.id, ok: r.ok, asked: r.asked, ms: Date.now() - t0, error: r.error?.slice(0, 160) });
@@ -680,46 +722,49 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         if (fallback && fallback !== model) { log("error", "studio model refused by the Codex login, using the fallback", { sessionId, model, fallback }); model = fallback; }
         log("warn", "studio agent died at launch, starting it again", { sessionId, error: (result.error ?? "").slice(0, 200), ms: Date.now() - t0 });
         await waitForTaskRoom({ signal: turnAbort.signal, maxMs: 3 * 60_000 });
-        if (!turnAbort.signal.aborted) result = await runAgent(promptFile, resume, Math.max(60_000, buildBudget - (Date.now() - t0)));
+        if (!turnAbort.signal.aborted && remainingBuild()) result = await runAgent(promptFile, resume, Math.max(1, remainingBuild()));
       }
     }
-    let outOfTime = false;
-    if (!result.ok && (result.error === "round budget used up" || result.error === "agent went silent") && !turnAbort.signal.aborted && (await changedComposition(project, turnStart))) {
-      log("warn", "studio build ran long: delivering the composition so far", { sessionId, why: result.error });
-      result = { ok: true, asked: false, ...(result.usage ? { usage: result.usage } : {}) };
-      outOfTime = true;
-    }
     // Codex hit its plan limit mid-turn: put the session back as it was and run the same turn once on MiMo.
-    if (!result.ok && !result.asked && brain === "codex" && mimo && !turnAbort.signal.aborted && isCodexLimitError(result.error)) {
+    if (!result.ok && !result.asked && brain === "codex" && mimo && remainingBuild() > 0 && !turnAbort.signal.aborted && isCodexLimitError(result.error)) {
       log("warn", "studio turn: Codex limit, retrying on MiMo", { sessionId, error: (result.error ?? "").slice(0, 200) });
       await adoptBack();
       if (resume && resumeSnapshot) await writeFile(resume, resumeSnapshot);
       await useMimo();
-      result = await runAgent();
+      result = await runAgent(promptFile, resume, Math.max(1, remainingBuild()));
     }
     // The agent sometimes ends its turn with a progress note ("I'm checking the photos so...") and no video, or crashes
     // right after starting the canvas (only placeholder content): send it back once.
     const startedComp = await changedComposition(project, turnStart);
     const onlyPlaceholder = startedComp ? placeholderComposition(await readFile(join(startedComp, "index.html"), "utf8").catch(() => "")) : false;
-    if (!result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile && process.env.STUDIO_CONTINUE !== "0"
+    if (!result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile && remainingBuild() > 0 && process.env.STUDIO_CONTINUE !== "0"
       && ((result.ok && stoppedMidWork(mapper.finalText()) && !startedComp) || onlyPlaceholder)) {
       log("warn", "studio agent stopped mid-work, continuing", { sessionId, text: mapper.finalText().slice(-200) });
       const contFile = join(root, "continue.txt");
       await writeFile(contFile, "[Automatic] You stopped before the video was built. Keep going now: finish the whole composition, check it with stills as studio.md says, then reply to the user in one or two plain lines. Don't stop to report progress.");
-      const again = await runAgent(contFile, sessionFile);
-      if (again.ok || again.asked) result = again;
+      const again = await runAgent(contFile, sessionFile, Math.max(1, remainingBuild()));
+      if (again.ok || again.asked || onlyPlaceholder) result = again;
     }
-    // Taste check: the director looks at 10 frames of the finished composition against the concept; one rework round.
+    // This also covers fallback and continuation rounds. Never treat a placeholder
+    // that survived a deadline as a finished draft.
+    const changed = !result.ok && !turnAbort.signal.aborted ? await changedComposition(project, turnStart) : null;
+    const built = !!changed && !placeholderComposition(await readFile(join(changed, "index.html"), "utf8").catch(() => ""));
+    if (!result.ok && reviewableBuild(result, built)) {
+      log("warn", "studio build ran long: checking the composition so far", { sessionId, why: result.error });
+      result = { ok: true, asked: false, ...(result.usage ? { usage: result.usage } : {}) };
+    }
+    // Taste check: inspect the composition against the user's request, not just the plan.
     // Revisions get it too (STUDIO_EDIT_TASTE=0 off): did the requested change land, is anything broken. They rework only for that.
-    const editReview = editTurn && process.env.STUDIO_EDIT_TASTE !== "0";
     if (editReview) concept = await readFile(join(project, "concept.md"), "utf8").catch(() => null);
-    if ((concept || editReview || testimonial || promoStarter || ownConcept) && result.ok && !outOfTime && !result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile && process.env.STUDIO_TASTE !== "0") {
+    // The budget ends the build, not the turn. Neither a resumable session nor
+    // a written concept is needed to inspect the actual draft.
+    if (reviewEnabled && reviewableBuild(result, built) && mapper.questions.length === 0 && !turnAbort.signal.aborted) {
       tm.phase("taste");
       // Director loop: review -> rework, up to STUDIO_TASTE_ROUNDS times for a new video (revisions: once), keeping
       // the best on-brief version before comparing scores. STUDIO_TASTE_BAR is the score that ends the loop (default 7).
       const rounds = editReview ? 1 : Math.max(1, Math.min(4, Number(process.env.STUDIO_TASTE_ROUNDS) || 2));
       const bar = Number(process.env.STUDIO_TASTE_BAR) || 7;
-      const comparison = film ? await filmSheet(join(project, "uploads", film.file), film.durationSec, turnAbort.signal).catch(() => null) : null;
+      let comparison: Buffer | null = null;
       let best: { tier: number; score: number; restore: () => Promise<boolean>; path: string } | null = null;
       // Shrink guard (testimonial turns): the agent once rewrote ./deliverables.json to fewer videos than were asked
       // for; requested ones it declared earlier and whose folders still exist are put back.
@@ -739,6 +784,15 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       const design = editReview ? null : await readFile(join(project, "design.md"), "utf8").catch(() => null);
       for (let round = 0; round <= rounds && !turnAbort.signal.aborted; round++) {
         const declaredNow = await guardDeliverables();
+        const renders = Math.max(1, declaredNow.length);
+        const reviewMs = reviewBudgetMs(studioTurnTimeoutMs() - (Date.now() - started), renders);
+        if (!reviewMs) {
+          log("warn", "studio review skipped: preserving render time", { sessionId, round, renders });
+          if (best && await best.restore()) restoredComp = best.path;
+          break;
+        }
+        const reviewSignal = AbortSignal.any([turnAbort.signal, AbortSignal.timeout(reviewMs)]);
+        if (film && !comparison) comparison = await filmSheet(join(project, "uploads", film.file), film.durationSec, reviewSignal).catch(() => null);
         // New videos: review the hero deliverable (the framed tall cut of a testimonial set), not whichever folder was
         // saved last; revisions review what changed.
         const hero = editReview ? null : heroComposition(declaredNow);
@@ -748,23 +802,23 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         const dur = Number(/data-duration="([\d.]+)"/.exec(html)?.[1] ?? 0);
         // The sheet and the frame check each start Chrome: wait for task room first (prod 4 Dec: at 1000/1000 tasks both failed and the
         // director review came back empty, so the round ran unreviewed).
-        { const w = await waitForTaskRoom({ signal: turnAbort.signal, maxMs: 4 * 60_000 }); if (w.waitedMs > 1000) log("warn", "studio review waited for task room", { sessionId, round, ...w }); }
+        { const w = await waitForTaskRoom({ signal: reviewSignal, maxMs: 4 * 60_000 }); if (w.waitedMs > 1000) log("warn", "studio review waited for task room", { sessionId, round, ...w }); }
         if (!compPath || !(dur > 0)) log("warn", "studio review: no composition to review", { sessionId, round, compPath: compPath ? relative(project, compPath) : null, dur });
-        const sheetOnce = () => compositionSheet(compPath!, dur, turnAbort.signal, (why) => log("warn", "studio review sheet failed", { sessionId, round, why })).catch((e) => { log("warn", "studio review sheet failed", { sessionId, round, why: errMsg(e).slice(0, 300) }); return null; });
+        const sheetOnce = () => compositionSheet(compPath!, dur, reviewSignal, (why) => log("warn", "studio review sheet failed", { sessionId, round, why })).catch((e) => { log("warn", "studio review sheet failed", { sessionId, round, why: errMsg(e).slice(0, 300) }); return null; });
         // One retry after waiting for room: under load the snapshot browser fails to start and the round went unreviewed.
-        let sheet = compPath && dur > 0 ? await sheetOnce() : null;
-        if (!sheet && compPath && dur > 0 && !turnAbort.signal.aborted) { await waitForTaskRoom({ signal: turnAbort.signal, maxMs: 2 * 60_000 }); sheet = await sheetOnce(); }
+        let sheet = !reviewSignal.aborted && compPath && dur > 0 ? await sheetOnce() : null;
+        if (!sheet && compPath && dur > 0 && !reviewSignal.aborted) { await waitForTaskRoom({ signal: reviewSignal, maxMs: 2 * 60_000 }); if (!reviewSignal.aborted) sheet = await sheetOnce(); }
         const exemplar = film ? comparison : editReview ? null : await loadExemplar(((lean || refs) ? leanExemplar({ testimonial: Boolean(testimonial), promo: promoStarter }) : null) ?? exemplarFor({ testimonial: Boolean(testimonial), width: Number(/data-width="(\d+)"/.exec(html)?.[1] ?? 0), height: Number(/data-height="(\d+)"/.exec(html)?.[1] ?? 0) }));
         // Deterministic frame QA on every declared composition (or the one built): cut-off text, covered words, messy
         // scene changes, blown-up/badly cropped pictures. Also check a final candidate before ranking it against an earlier version.
-        const renders = Math.max(1, declaredNow.length);
         const checkFrames: boolean = round < rounds || best !== null;
         const qaDirs: string[] = checkFrames ? [...new Set(declaredNow.flatMap((d) => (d.composition ? [d.composition] : [])))].map((c) => join(project, c)) : [];
         if (checkFrames && !qaDirs.length && compPath) qaDirs.push(compPath);
         const qaRuns: { label: string; qa: FrameQa }[] = [];
+        let sequence: FrameQa["sequence"];
         for (const dir of qaDirs.slice(0, 6)) {
-          if (turnAbort.signal.aborted) break;
-          const qa = await frameQaSafe(dir, { projectDir: project, signal: turnAbort.signal, timeoutMs: 90_000, ...(promoStarter ? { motionBar: PROMO_MOTION } : {}) });
+          if (reviewSignal.aborted) break;
+          const qa = await frameQaSafe(dir, { projectDir: project, sequence: dir === compPath && !film && !editReview, signal: reviewSignal, timeoutMs: 90_000, ...(promoStarter ? { motionBar: PROMO_MOTION } : {}) });
           if (qa) {
             // Photo promos: deliberate punch-ins and big pushes crop and enlarge by design (pro edits live on them); crop/upscale
             // notes there only made the agent shrink every move (prod 3 Dec: 1.8x punch-ins cut to 1.12x, motion 0.18 -> 0.096).
@@ -774,6 +828,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
             const cues = await compositionCues(dir, project).catch(() => null);
             const sf = cues ? soundFinding(bigEvents(qa), cues.cues, cues.hasSfxTrack, qa.cues ?? []) : null;
             if (sf) qa.findings.push(sf);
+            if (dir === compPath) sequence = qa.sequence;
             qaRuns.push({ label: relative(project, dir), qa });
           }
           else log("warn", "studio frame qa skipped", { sessionId, round, comp: relative(project, dir) });
@@ -782,7 +837,15 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         // The director can't see motion in 10 stills: give it the measured motion of each checked composition.
         const motion = qaRuns.flatMap((r) => { const m = motionSummary(r.qa.motion ?? null); return m ? [qaRuns.length > 1 ? `[${r.label}] ${m}` : m] : []; }).join("\n") || null;
         if (qaRuns.length) log("info", "studio motion", { sessionId, round, comps: qaRuns.map((r) => ({ comp: r.label, median: r.qa.motion?.median ?? null, moving: r.qa.motion?.movingShare ?? null, still: r.qa.motion?.still ?? null })) });
-        const review = sheet ? await tasteCheck(ctx.provider, { sheet, film: Boolean(film), concept: concept ?? direction, userText: convo.join("\n\n") || userMsg.content, ...(editReview ? { latest: userMsg.content } : {}), motion, design, exemplar, candidates: (qaAll?.candidates ?? []).map((c, i) => ({ jpeg: c.jpeg, note: candidateNotes(qaAll!.candidates)[i]! })) }, ctx.usage, turnAbort.signal, (e) => log("warn", "studio director review failed", { sessionId, round, error: errMsg(e).slice(0, 300) })) : null;
+        const review = sheet && !reviewSignal.aborted ? await tasteCheck(ctx.provider, { sheet, sequence, film: Boolean(film), concept: concept ?? direction, userText: convo.join("\n\n") || userMsg.content, ...(editReview ? { latest: userMsg.content } : {}), motion, design, exemplar, candidates: (qaAll?.candidates ?? []).map((c, i) => ({ jpeg: c.jpeg, note: candidateNotes(qaAll!.candidates)[i]! })) }, ctx.usage, reviewSignal, (e) => log("warn", "studio director review failed", { sessionId, round, error: errMsg(e).slice(0, 300) })) : null;
+        if (!review) {
+          log("warn", "studio creative review unavailable", { sessionId, round, sheet: Boolean(sheet) });
+          if (best && round > 0 && !turnAbort.signal.aborted && await best.restore()) {
+            restoredComp = best.path;
+            log("info", "studio taste: restored checked version after missing review", { sessionId, round });
+            break;
+          }
+        }
         // Brand palette: foreign accent hues in the composition become one more note for the same rework round (new videos).
         const reviewed = withPaletteNote(review, !editReview && palette.length && compPath ? paletteNote(offPalette(await compositionStyles(compPath), palette), palette, "The video") : null);
         // Testimonial turns: every requested variant and ratio must be declared; a missing one is an unfinished request.
@@ -792,11 +855,12 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
           ? { ...(reviewed ?? { score: 7, templated: false, broken: [], notes: [] }), requestDone: false, missed: [missedLine, reviewed?.requestDone === false ? reviewed.missed : ""].filter(Boolean).join(" ") }
           : reviewed;
         // Hard frame-QA findings (and layering the director says blocks) force the rework; advisories only ride along.
-        const qaNotes: QaNotes | null = qaAll ? qaRework(qaAll, taste?.blocks ?? [], { edit: editReview }) : null;
+        const qaNotes: QaNotes | null = qaAll ? qaRework(qaAll, taste?.blocks ?? [], { edit: editReview, notSlideshow: !promoStarter && qaRuns.length === 1 && !!sequence && review?.slideshow === false }) : null;
         const restore = html && compPath ? await reviewSnapshot(project, [compPath, ...qaDirs]) : null;
-        if (taste && restore && compPath) {
+        if (review && taste && restore && compPath) {
           const tier = reviewTier(taste, qaNotes, editReview || Boolean(film));
           if (best && best.path === compPath && (tier < best.tier || (tier === best.tier && taste.score < best.score)) && await best.restore()) {
+            restoredComp = best.path;
             // The last rework made it worse: put the better version back and stop.
             log("info", "studio taste: kept the earlier version", { sessionId, round, score: taste.score, best: best.score });
             break;
@@ -804,7 +868,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
           best = { tier, score: taste.score, restore, path: compPath };
         }
         const rework = needsReworkWithQa(taste, qaNotes, editReview || Boolean(film), bar);
-        log("info", "studio taste", { sessionId, round, edit: editReview, score: taste?.score ?? null, composition: taste?.composition ?? null, storytelling: taste?.storytelling ?? null, artDirection: taste?.artDirection ?? null, motion: taste?.motion ?? null, transitions: taste?.transitions ?? null, slideshow: taste?.slideshow ?? null, templated: taste?.templated ?? null, broken: taste?.broken.length ?? null, requestDone: taste?.requestDone ?? null, qaHard: qaNotes?.hard.length ?? null, qaAdvisory: qaNotes?.advisory.length ?? null, candidates: qaAll?.candidates.length ?? 0, blocks: taste?.blocks ?? [], remove: taste?.remove?.length ?? 0, exemplar: Boolean(exemplar), hero, rework });
+        log("info", "studio taste", { sessionId, round, edit: editReview, score: taste?.score ?? null, composition: taste?.composition ?? null, storytelling: taste?.storytelling ?? null, artDirection: taste?.artDirection ?? null, viewpoint: review?.viewpoint ?? null, action: review?.action ?? null, actionFrames: sequence?.times.length ?? 0, motion: taste?.motion ?? null, transitions: taste?.transitions ?? null, slideshow: taste?.slideshow ?? null, templated: taste?.templated ?? null, broken: taste?.broken.length ?? null, requestDone: taste?.requestDone ?? null, qaHard: qaNotes?.hard.length ?? null, qaAdvisory: qaNotes?.advisory.length ?? null, candidates: qaAll?.candidates.length ?? 0, blocks: taste?.blocks ?? [], remove: taste?.remove?.length ?? 0, exemplar: Boolean(exemplar), hero, rework });
         if (qaNotes?.hard.length) log("info", "studio frame qa", { sessionId, round, hard: qaNotes.hard.slice(0, 4) });
         if (round === rounds || (!taste && !qaNotes?.hard.length) || !rework || !compPath) break;
         // The rework must leave time to render and deliver every declared video; a run that is cut short puts the checked composition back.
@@ -814,21 +878,22 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         const reworkFile = join(root, `rework-${round}.txt`);
         const notes = qaNotes ?? undefined;
         const fixPrompt = editReview || film ? editReworkPrompt(taste, notes) : reworkPrompt(taste, notes, { concept: Boolean(concept), design: Boolean(design) });
-        await writeFile(reworkFile, fixPrompt);
+        const freshPrompt = freshReworkPrompt(requestText, relative(project, compPath), Boolean(concept), fixPrompt);
+        await writeFile(reworkFile, sessionFile ? fixPrompt : freshPrompt);
         let again = await runAgent(reworkFile, sessionFile, reworkBudget);
         // A long build session can outgrow the model's request limit ("Bad Request"): redo the rework in a fresh session.
         if (!again.ok && !turnAbort.signal.aborted && /bad request|context|too long|maximum|too large/i.test(again.error ?? "")) {
           log("warn", "studio rework: fresh session", { sessionId, error: (again.error ?? "").slice(0, 120) });
           await restore?.();
           const fresh = join(root, `rework-fresh-${round}.txt`);
-          await writeFile(fresh, `Read ./studio.md${concept ? " and ./concept.md" : ""} first. The video's composition is ${relative(project, compPath)}/index.html (already built; keep its structure, words and assets).\n\n${fixPrompt}`);
+          await writeFile(fresh, freshPrompt);
           const left = reworkBudgetMs(studioTurnTimeoutMs() - (Date.now() - started), renders);
           if (left > 0) again = await runAgent(fresh, null, left);
         }
         if (again.ok) result = again;
         else {
           log("warn", "studio rework failed", { sessionId, error: (again.error ?? "").slice(0, 200) });
-          if (!turnAbort.signal.aborted) await restore?.();
+          if (!turnAbort.signal.aborted && await restore?.()) restoredComp = compPath;
           break;
         }
       }
@@ -975,9 +1040,10 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       if (!delivered && lastError) throw lastError;
       renderFailed = !delivered && !reason && !turnAbort.signal.aborted;
     } else if (!reason && !asked) {
-      const agentRel = pickDelivered(before, afterVideos);
+      const { comp, agentRel } = deliverySelection(restoredComp,
+        restoredComp ? null : (await changedComposition(project, turnStart)) ?? (rerender ? await changedComposition(project, STAGED_MTIME * 1000 + 1) : null),
+        pickDelivered(before, afterVideos));
       const agentMtime = agentRel ? (before.get(agentRel) === undefined ? (await stat(join(project, agentRel)).catch(() => null))?.mtimeMs ?? 0 : 0) : 0;
-      const comp = (await changedComposition(project, turnStart)) ?? (rerender ? await changedComposition(project, STAGED_MTIME * 1000 + 1) : null);
       const compMtime = comp ? (await stat(join(comp, "index.html")).catch(() => null))?.mtimeMs ?? 0 : 0;
       let source: string | null = null;
       // The engine owns the final render; an agent MP4 wins only as a footage-only edit newer than any composition.

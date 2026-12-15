@@ -111,10 +111,12 @@ describe("emptyBeats", () => {
 // @ts-expect-error plain .mjs helper shared with the agent child process
 import { activity as motionActivity, pixelFixParts as fixParts } from "../src/modules/ezmotion/agent/pixel-qa.mjs";
 describe("activity", () => {
-  it("share of steps that visibly move; low activity is a defect", () => {
+  it("counts moving steps but does not force idle motion between actions", () => {
     expect(motionActivity([0.1, 0, 0.05, 0.001])).toBe(0.5);
     const m = { still: [], held: null, hook: { dead: false, weak: false }, pacing: { metronomic: false }, activity: 0.5 };
-    expect(fixParts({ motion: m }).defects.join(" ")).toMatch(/Visible motion in only 50%/);
+    expect(fixParts({ motion: m }).defects).toEqual([]);
+    expect(fixParts({ motion: m }).advice.join(" ")).toContain("deliberate holds");
+    expect(fixParts({ motion: { ...m, hook: { dead: true } } }).defects.length).toBeGreaterThan(0);
     expect(fixParts({ motion: { ...m, activity: 0.9 } }).defects.length).toBe(0);
   });
 });

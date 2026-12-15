@@ -112,7 +112,7 @@ try {
         const pixel = px?.defects ?? [];
         const music = process.env.STUDIO_MUSIC_CHECK !== "0" && !wantsSilence(prompt) && html !== null && !hasAudio(html);
         const prices = html !== null ? missingPrices(prompt, html) : [];
-        const problems = blank.length > 0 || sparse.length > 0 || empty.length > 0 || layout.length > 0 || unreadable.length > 0 || music || missing.length > 0 || prices.length > 0 || pixel.length > 0;
+        const problems = blank.length > 0 || empty.length > 0 || layout.length > 0 || unreadable.length > 0 || music || missing.length > 0 || prices.length > 0 || pixel.length > 0;
         const fix = problems && round < rounds;
         out({ type: "qa", round, checked: html !== null, blank, sparse, empty, layout: layout.length, unreadable: unreadable.length, musicMissing: music, missing: missing.length, prices: prices.length, pixel: px ? { ...px.numbers, defects: pixel.length, advice: px.advice.length, ms: px.ms } : null, fix, shippedWithProblems: problems && !fix });
         if (!fix) break;

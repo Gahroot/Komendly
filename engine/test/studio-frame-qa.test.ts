@@ -88,8 +88,8 @@ describe("frame QA: pure rules", () => {
     expect(p).toContain("Consider (frame check): soft crop");
     expect(TASTE_SYSTEM).toMatch(/cut off at a frame edge/);
     expect(candidatePrompt(["1. at 1s: ribbon"])).toContain("blocks");
-    expect(reworkBudgetMs(20 * 60_000, 1)).toBe(14 * 60_000);
-    expect(reworkBudgetMs(20 * 60_000, 4)).toBe(5 * 60_000);
+    expect(reworkBudgetMs(20 * 60_000, 1)).toBe(12 * 60_000);
+    expect(reworkBudgetMs(21 * 60_000, 4)).toBe(4 * 60_000);
     expect(reworkBudgetMs(20 * 60_000, 6)).toBe(0);
   });
 });
@@ -236,3 +236,41 @@ describe.skipIf(!browserOk)('default sound clock',()=>{
     expect(await compositionCues(dir)).toEqual({hasSfxTrack:true,cues:[1.25]});
   });
 });
+
+it.skipIf(!browserOk)("shows the reviewer a brief event between normal samples without changing the 4 fps motion signal", async () => {
+  const dir = await comp("brief-event", `<div id="event" class="abs" style="inset:0;background:#fff;opacity:0"></div>`,
+    `tl.set('#event',{opacity:1},0.1).set('#event',{opacity:0},0.2);`, "", 1);
+  const qa = await frameQa(dir, { sequence: true });
+  expect(qa?.sequence?.times).toEqual([0,0.125,0.25,0.375,0.5,0.625,0.75,0.875]);
+  expect(qa?.motion?.step).toBe(0.25);
+  const row = await sharp(qa!.sequence!.jpeg).resize(8, 1, {fit:"fill"}).greyscale().raw().toBuffer();
+  expect(row[1]).toBeGreaterThan(170);
+  expect(row[0]).toBeLessThan(90);
+  expect(row[2]).toBeLessThan(90);
+}, 30000);
+
+it.skipIf(!browserOk)("checks lettering after an inset mask opens, not while parked behind it", async () => {
+  const body = `<div id="mask" class="abs" style="top:500px;left:80px;width:900px;height:180px;overflow:hidden;clip-path:inset(100% 0 0)"><h1 id="title">Photo</h1></div>`;
+  const open = `tl.to('#mask',{clipPath:'inset(0% 0 0)',duration:.2},1.5);`;
+  const good = await frameQa(await comp("hidden",body,open + `tl.fromTo('#title',{y:90},{y:0,duration:.2},1.5);`));
+  expect(good).not.toBeNull();
+  expect(layoutHard(good)).toEqual([]);
+  const bad = await frameQa(await comp("cropped",body,open + `tl.set('#title',{y:90},0);`));
+  expect(layoutHard(bad).find(f => f.kind === "text-cut")?.times[0]).toBeGreaterThan(1.5);
+},30000);
+
+it('repairs the action instead of asking for more movement when the director rules out a slideshow', () => {
+  const low = {kind:'motion-low' as const, level:'hard' as const, target:'whole video', times:[], what:'low change', fix:'move'};
+  const freeze = {...low, kind:'motion-still' as const, what:'frozen', times:[2,5]};
+  const qa = {findings:[low,freeze], candidates:[]};
+  expect(qaRework(qa).hard).toHaveLength(2);
+  const notes = qaRework(qa,[],{notSlideshow:true});
+  expect(notes.hard).toEqual([expect.stringContaining('frozen')]);
+  expect(notes.advisory).toEqual([]);
+});
+
+it.skipIf(!browserOk)('keeps checking visible type inside a downscaled pixel inset', async () => {
+  const body = `<div class="abs" style="top:500px;left:80px;width:900px;height:300px;transform-origin:top left;transform:scale(.4);clip-path:inset(140px 0 0 0)"><div style="margin-top:150px;width:240px;overflow:hidden"><h1>Photograph</h1></div></div>`;
+  const result = await frameQa(await comp('scaled-mask', body));
+  expect(layoutHard(result).some(f => f.kind === 'text-cut')).toBe(true);
+}, 30000);

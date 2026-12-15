@@ -25,7 +25,21 @@ export interface QaFinding { kind: QaKind; level: QaLevel; target: string; times
 export interface QaCandidate { finding: QaFinding; at: number; jpeg: Buffer }
 /** A sound moment the composition declares itself (window.__cues, e.g. the promo carrier's whips and slams). */
 export interface PlannedCue { t: number; sfx: string; name?: string }
-export interface FrameQa { width: number; height: number; duration: number; samples: number; boundaries: number[]; findings: QaFinding[]; candidates: QaCandidate[]; motion?: MotionStats | null; cues?: PlannedCue[]; ms: number }
+/** Small, chronological samples for the director, independent of 4 fps motion stats. */
+export interface ActionSequence { jpeg: Buffer; times: number[] }
+
+export async function actionSequence(tiles: { jpeg: Buffer; t: number }[]): Promise<ActionSequence | null> {
+  if (tiles.length < 2) return null;
+  const { width, height } = await sharp(tiles[0]!.jpeg).metadata();
+  const cols = Math.min(tiles.length, width >= height ? 8 : 10);
+  const jpeg = await sharp({ create: { width: width * cols, height: height * Math.ceil(tiles.length / cols), channels: 3, background: "black" } })
+    .composite(tiles.map(({ jpeg: input }, i) => ({ input, left: i % cols * width, top: Math.floor(i / cols) * height })))
+    .jpeg({ quality: 88 }).toBuffer();
+  return { jpeg, times: tiles.map(tile => tile.t) };
+}
+
+export interface FrameQa {
+  sequence?: ActionSequence; width: number; height: number; duration: number; samples: number; boundaries: number[]; findings: QaFinding[]; candidates: QaCandidate[]; motion?: MotionStats | null; cues?: PlannedCue[]; ms: number }
 
 type Rect = [number, number, number, number]; // left, top, right, bottom
 /** `cp`: the clip-path/mask chain of the element and its ancestors (a changing one = a wipe or mask reveal in progress). */
@@ -252,7 +266,7 @@ export const PROMO_MOTION = { medianLow: 0.16, medianHard: 0.11 };
 export function motionFindings(m: MotionStats | null, bar: { medianLow: number; medianHard: number } = MOTION): QaFinding[] {
   if (!m) return [];
   const out: QaFinding[] = [];
-  const fix = "give it a designed motion idea: kinetic type (word-by-word or letter slams, masked reveals, scale/blur/stagger), a motion-graphic element in the brand colours (shapes and lines that draw or sweep, a UI or product card, a counter, an icon drawing on, a map pin, a before/after wipe) or a real camera move on the photo (fast push-in, parallax layers, split or masked reveal), so a new visual beat lands every 0.6-1.2 s; a slow fade or zoom alone doesn't count";
+  const fix = "if this is not a deliberate hold, show the subject acting or its result; for still-photo montages use purposeful reframing";
   for (const [a, b] of m.still) {
     const hard = b - a >= MOTION.hardRun - 1e-6;
     out.push({ kind: "motion-still", level: hard ? "hard" : "advisory", target: "the whole frame", times: [a, b], what: `${(b - a).toFixed(1)} s where nothing moves except a slow fade, zoom or drift`, fix });
@@ -260,7 +274,7 @@ export function motionFindings(m: MotionStats | null, bar: { medianLow: number; 
   const flat = m.median < bar.medianLow;
   if (flat) {
     const hard = bar === MOTION ? m.median < MOTION.medianHard && m.movingShare < 0.5 : m.median < bar.medianHard;
-    out.push({ kind: "motion-low", level: hard ? "hard" : "advisory", target: "the whole video", times: [], what: `the video barely moves (median visual change ${m.median} per ${m.step}s step, moving ${Math.round(m.movingShare * 100)}% of the time): it reads as a slideshow`, fix: `${fix}; and replace crossfades with designed transitions (whip, slide, mask wipe, zoom-through, match cut)` });
+    out.push({ kind: "motion-low", level: hard ? "hard" : "advisory", target: "the whole video", times: [], what: `limited pixel change (median ${m.median} per ${m.step}s step, moving ${Math.round(m.movingShare * 100)}% of the time)`, fix });
   }
   return out;
 }
@@ -268,7 +282,7 @@ export function motionFindings(m: MotionStats | null, bar: { medianLow: number; 
 /** One line for the director: how much the video moves (null when not measured). */
 export function motionSummary(m: MotionStats | null): string | null {
   if (!m) return null;
-  return `Measured motion (frame check, a sample every ${m.step}s): median visual change ${m.median} per step (measured on pro edits: a still product/photo edit with whips, punch-ins and speed ramps 0.15-0.5, a calm explainer 0.02-0.09, a slideshow 0.01 or less), moving ${Math.round(m.movingShare * 100)}% of the time${m.still.length ? `; still stretches (only a slow fade/zoom/drift): ${m.still.map(([a, b]) => `${a}-${b}s`).join(", ")}` : "; no still stretches"}.`;
+  return `Measured motion (frame check, a sample every ${m.step}s): median visual change ${m.median} per step (area changed, not quality or legibility of action), moving ${Math.round(m.movingShare * 100)}% of the time${m.still.length ? `; still stretches (only a slow fade/zoom/drift): ${m.still.map(([a, b]) => `${a}-${b}s`).join(", ")}` : "; no still stretches"}.`;
 }
 
 /** One line per finding, as the rework notes read it. */
@@ -277,13 +291,16 @@ export function findingLine(f: QaFinding): string {
 }
 
 /** Pure: rework notes from frame QA plus the judge's verdict on the layering candidates (`blocks` = 1-based numbers). */
-export function qaRework(qa: Pick<FrameQa, "findings" | "candidates"> | null, blocks: number[] = [], o: { edit?: boolean } = {}): { hard: string[]; advisory: string[] } {
+export function qaRework(qa: Pick<FrameQa, "findings" | "candidates"> | null, blocks: number[] = [], o: { edit?: boolean; notSlideshow?: boolean } = {}): { hard: string[]; advisory: string[] } {
   if (!qa) return { hard: [], advisory: [] };
   const blocking = new Set(blocks.map((b) => qa.candidates[b - 1]?.finding).filter(Boolean));
   // A revision keeps the look the user chose: motion findings only ride along there.
   const soft = (f: QaFinding) => Boolean(o.edit && f.kind.startsWith("motion-"));
-  const hard = qa.findings.filter((f) => (f.level === "hard" && !soft(f)) || blocking.has(f));
-  const advisory = qa.findings.filter((f) => f.level === "advisory" || (f.level === "hard" && soft(f)));
+  // A weak handoff is a reason to repair the trajectory, not a slideshow.
+  // Suppress only the aggregate pixel heuristic, never a specific frozen span.
+  const findings = qa.findings.filter(f => !(o.notSlideshow && f.kind === "motion-low"));
+  const hard = findings.filter((f) => (f.level === "hard" && !soft(f)) || blocking.has(f));
+  const advisory = findings.filter((f) => f.level === "advisory" || (f.level === "hard" && soft(f)));
   return { hard: hard.slice(0, 8).map(findingLine), advisory: advisory.slice(0, 5).map(findingLine) };
 }
 
@@ -545,6 +562,16 @@ const PAGE_JS = String.raw`(() => {
       let ink = null;
       for (const n of nodes) { rg.selectNodeContents(n); for (const q of rg.getClientRects()) { if (!q.width || !q.height) continue; const p = q.height * 0.15; const b = [q.left, q.top + p, q.right, q.bottom - p]; ink = ink ? [Math.min(ink[0], b[0]), Math.min(ink[1], b[1]), Math.max(ink[2], b[2]), Math.max(ink[3], b[3])] : b; } }
       if (!ink) continue;
+      // An inset mask can park lettering inside the frame for several seconds
+      // before revealing it. Test overflow only once it can actually be seen.
+      let masked = false;
+      for (let a = el; a && a !== document.body; a = a.parentElement) {
+        if (!getComputedStyle(a).clipPath.startsWith('inset(')) continue;
+        // clip-path is defined in local CSS pixels, not the transformed viewport.
+        // Only a fully closed inset is certain to hide all descendants.
+        if (a.offsetWidth && a.offsetHeight && !area(clipInset(a, [0, 0, a.offsetWidth, a.offsetHeight]))) { masked = true; break; }
+      }
+      if (masked) continue;
       const vis = area(inter(ink, F)) / Math.max(1, area(ink));
       if (vis <= 0.02) continue;
       const er = el.getBoundingClientRect();
@@ -634,7 +661,7 @@ const PAGE_JS = String.raw`(() => {
 })();`;
 
 /** Frame QA of a composition folder (index.html). Null when it can't be measured (no browser, no runtime, broken page). */
-export async function frameQa(compDir: string, opts: { projectDir?: string; signal?: AbortSignal; timeoutMs?: number; step?: number; maxCandidates?: number; /** only load it and read its cue list */ cuesOnly?: boolean; /** stricter motion bar (PROMO_MOTION for photo promos) */ motionBar?: { medianLow: number; medianHard: number } } = {}): Promise<FrameQa | null> {
+export async function frameQa(compDir: string, opts: { projectDir?: string; signal?: AbortSignal; timeoutMs?: number; step?: number; sequence?: boolean; maxCandidates?: number; /** only load it and read its cue list */ cuesOnly?: boolean; /** stricter motion bar (PROMO_MOTION for photo promos) */ motionBar?: { medianLow: number; medianHard: number } } = {}): Promise<FrameQa | null> {
   const t0 = Date.now();
   const html = await readFile(join(compDir, "index.html"), "utf8").catch(() => null);
   const runtimeFile = hyperframesRuntime();
@@ -697,13 +724,29 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
     // Rule 7: a small RGB thumbnail of every dense sample (plus how much of the frame is playing footage).
     const gw = Math.max(8, Math.round(width / MOTION.cell)), gh = Math.max(8, Math.round(height / MOTION.cell));
     const frames: MotionFrame[] = [];
+    // Double the sampling rate for short gestures. Reuse existing shots on longer cuts.
+    const tiles: { jpeg: Buffer; t: number }[] = [];
+    const stride = Math.max(1, Math.ceil(duration / step / 64));
+    const addTile = async (t: number, shot: Buffer | null) => {
+      if (!shot || tiles.length >= 64) return;
+      const jpeg = await sharp(shot).resize(240, 240, { fit: "inside" }).jpeg().toBuffer().catch(() => null);
+      if (jpeg) tiles.push({ jpeg, t: Math.round(t * 1000) / 1000 });
+    };
     for (let t = 0; t < duration - 0.05; t += step) {
       dense.push(await collect(t, true));
       const shot = await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => null);
       const px = shot ? await sharp(shot).removeAlpha().resize(gw, gh, { fit: "fill" }).raw().toBuffer().catch(() => null) : null;
       const footage = await page.evaluate(() => (window as unknown as { __fqaFootage(): number }).__fqaFootage()).catch(() => 0);
       if (px) frames.push({ t: r2(t), px: new Uint8Array(px), ch: 3, footage: footage >= MOTION.footage });
+      if (opts.sequence && (dense.length - 1) % stride === 0) {
+        await addTile(t, shot);
+        if (duration <= 32 * step && t + step / 2 < duration - 0.02) {
+          await seek(t + step / 2);
+          await addTile(t + step / 2, await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => null));
+        }
+      }
     }
+    const sequence = await actionSequence(tiles).catch(() => null);
     const motion = frames.length === dense.length ? motionStats(frames, duration) : null;
     // Sound moments the composition lists itself (window.__cues or a #CUES JSON block), for the sound check.
     const cues = await readCues(page);
@@ -745,7 +788,7 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
       await page.evaluate(() => (window as unknown as { __fqaUnoutline(): void }).__fqaUnoutline());
       candidates.push({ finding: f, at: best.t, jpeg });
     }
-    return { width, height, duration, samples: dense.length + extra.length, boundaries: firsts.map(r2), findings, candidates, motion, cues, ms: Date.now() - t0 };
+    return { ...(sequence ? { sequence } : {}), width, height, duration, samples: dense.length + extra.length, boundaries: firsts.map(r2), findings, candidates, motion, cues, ms: Date.now() - t0 };
   } catch (e) {
     if (process.env.STUDIO_DEBUG) console.error("frame-qa", e);
     return null;
