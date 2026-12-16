@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PUBLIC_OFFER } from "../ads/public-offer";
+import { AUTOPILOT_SELLING, PUBLIC_OFFER } from "../ads/public-offer";
 import { alertMail, checkDb, checkOfferApi, checkPage, checkSitemap, checkStripeCoupon, checkStripePrice, newProblems, PAGE_SPECS, type DbFacts } from "../funnel-checks";
 
 const spec = (p: string) => PAGE_SPECS.find((s) => s.path === p)!;
@@ -7,7 +7,10 @@ const okFacts: DbFacts = { finishedPacks24h: 5, finishedPacksNoReadyAds24h: 0, p
 
 describe("funnel checks", () => {
   it("page: status, text and price", () => {
-    const body = `<h1>Quotes</h1> ${PUBLIC_OFFER.heroPrice} ${PUBLIC_OFFER.heroRegularPrice}`;
+    const body = `<h1>Ozzy Ad Department</h1> You approve and post. ${PUBLIC_OFFER.diyPrice} ${PUBLIC_OFFER.diyFirstMonth}` +
+      (AUTOPILOT_SELLING ? ` Growth Autopilot ${PUBLIC_OFFER.heroPrice} ${PUBLIC_OFFER.heroRegularPrice}` : "");
+    expect(checkPage(spec("/pricing"), { status: 200, body: body.replace("You approve and post", "Quotes") })[0].ok).toBe(false);
+    expect(checkPage(spec("/pricing"), { status: 200, body: `<script>${body}</script>` })[0].ok).toBe(false);
     expect(checkPage(spec("/pricing"), { status: 200, body }).every((r) => r.ok)).toBe(true);
     expect(checkPage(spec("/pricing"), { status: 500, body })[0].ok).toBe(false);
     expect(checkPage(spec("/pricing"), { status: 200, body: "<h1>Quotes</h1>" })[0].detail).toMatch(/missing price/);
@@ -65,4 +68,10 @@ describe("copy-lint allowances", () => {
     expect(lint("Not happy? One click, full refund.")).toBe(true);
     expect(lint("Ads in one click")).toBe(false);
   });
+});
+
+it("does not confuse a nomination opt-out with an outcome claim", () => {
+  const lint = (body: string) => checkPage({ path: "/nominate", statuses: [200] }, {status:200, body})[1]?.ok;
+  expect(lint("One email with a one-click opt-out.")).toBe(true);
+  expect(lint("One email with a one-click opt-out. One-click results!")).toBe(false);
 });

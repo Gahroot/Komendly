@@ -1,5 +1,5 @@
 // Pure funnel-check logic (no Next/Prisma/network): shared by scripts/funnel-smoke.ts and /api/cron/funnel-monitor.
-import { PUBLIC_OFFER } from "./ads/public-offer";
+import { AUTOPILOT_SELLING, PUBLIC_OFFER } from "./ads/public-offer";
 import { UNLOCK_PACK, AUTOPILOT_PRICE_CENTS, AUTOPILOT_LAUNCH_OFF_CENTS } from "./ads/billing-config";
 
 export interface CheckResult { name: string; ok: boolean; detail: string }
@@ -21,7 +21,9 @@ export const PAGE_SPECS: PageSpec[] = [
   { path: "/free-ads", statuses: [200], text: [/free/i, /\b10\b/] },
   { path: "/free-ads/roofers", statuses: [200], text: [/roof/i] },
   { path: "/free-ads/plumbers", statuses: [200], text: [/plumb/i] },
-  { path: "/pricing", statuses: [200], text: [/quotes/i], prices: [PUBLIC_OFFER.heroPrice, PUBLIC_OFFER.heroRegularPrice] },
+  { path: "/pricing", statuses: [200],
+    text: [/Ozzy Ad Department/i, /you approve and post/i, ...(AUTOPILOT_SELLING ? [/Growth Autopilot/i] : [])],
+    prices: [PUBLIC_OFFER.diyPrice, PUBLIC_OFFER.diyFirstMonth, ...(AUTOPILOT_SELLING ? [PUBLIC_OFFER.heroPrice, PUBLIC_OFFER.heroRegularPrice] : [])] },
   { path: "/ads/team", statuses: [200, 307, 302], location: /\/ads\/login/ },
   { path: "/developers/api", statuses: [200], text: [/api/i] },
   { path: "/for/agencies", statuses: [200], text: [/client/i] },
@@ -52,12 +54,15 @@ export function checkPage(spec: PageSpec, r: Fetched | { error: string }): Check
     else out.push({ name, ok: true, detail: `redirect ${r.location ?? ""}` });
     return out;
   }
-  const missing = (spec.text ?? []).filter((re) => !re.test(r.body)).map(String);
-  const missingPrices = (spec.prices ?? []).filter((p) => !r.body.includes(p));
+  const visible = spec.path === "/pricing" ? r.body.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") : r.body;
+  const missing = (spec.text ?? []).filter((re) => !re.test(visible)).map(String);
+  const missingPrices = (spec.prices ?? []).filter((p) => !visible.includes(p));
   const bad = [...missing.map((m) => `missing text ${m}`), ...missingPrices.map((p) => `missing price ${p} (public-offer)`)];
   out.push({ name, ok: bad.length === 0, detail: bad.length ? bad.join("; ") : `200, ${r.body.length} bytes` });
   const text = r.body.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
-  const scanned = ALLOWED_PHRASES.reduce((t, re) => t.replace(re, " "), text);
+  // Nomination only: consent instructions, never a product result.
+  const promises = spec.path === "/nominate" ? text.replace(/with a one-click opt-out\./gi, " ") : text;
+  const scanned = ALLOWED_PHRASES.reduce((t, re) => t.replace(re, " "), promises);
   const hits = BANNED_PROMISES.map((re) => scanned.match(re)?.[0]).filter((x): x is string => !!x);
   out.push({ name: `copy-lint ${spec.path}`, ok: hits.length === 0, detail: hits.length ? `banned phrase: ${hits.join(" | ")}` : "clean" });
   return out;
