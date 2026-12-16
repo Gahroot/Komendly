@@ -56,7 +56,11 @@ const TEAM_ADS: NavItem = { label: "Marketing team", href: "/ads/team", icon: Us
 
 /** The app list for this customer: Running ads appears on any paid plan, and Marketing team appears for Growth Autopilot plans. */
 export function appsFor(adsOnly: boolean, runningAds: boolean, runningBadge = 0, teamAds = false): NavItem[] {
-  const base = adsOnly ? ADS_APPS : APPS;
+  const base = (adsOnly ? ADS_APPS : APPS).map((item) =>
+    teamAds && item.href === "/ads/app" && item.also
+      ? { ...item, also: item.also.filter((p) => p !== "/ads/team") }
+      : item,
+  );
   if (!runningAds && !teamAds) return base;
   const at = base.findIndex((i) => i.href === (adsOnly ? "/dashboard/library" : "/ads/app")) + 1;
   // The count is things waiting for the owner (asks to OK + new leads); more than 9 reads "9+".

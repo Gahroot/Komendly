@@ -253,6 +253,38 @@ describe("team ops: budget", () => {
     expect(m.state).toBe("paused");
     expect(w.meta.statusCalls("ACTIVE")).toEqual([]);
   });
+
+  it("editing ZIPs or email while externally paused never silently reactivates Meta; only explicit owner_resumed does", async () => {
+    const pausedAt = new Date("2026-11-21T00:00:00Z");
+    const editedAt = new Date("2026-11-22T01:00:00Z");
+    let resumedAt: Date | null = null;
+    const m = live({
+      state: "paused",
+      stateReason: "You paused the campaign in Ads Manager, so the team stopped changing it. Resume on your team page when you want the team back.",
+      authorizedAt: editedAt,
+    });
+    const w = world(m);
+    w.store.lastActionAt = async (_ws, kind) => (kind === "owner_paused" ? pausedAt : kind === "owner_resumed" ? resumedAt : null);
+    w.meta.campaigns.set("2001", { status: "PAUSED", spend: 100, spend_cap: 60000 });
+    await w.tick();
+    expect(m.state).toBe("paused");
+    expect(w.meta.statusCalls("ACTIVE")).toEqual([]);
+
+    resumedAt = new Date("2026-11-22T02:00:00Z");
+    await w.tick();
+    expect(m.state).toBe("live");
+    expect(m.stateReason).toBeNull();
+    expect(w.meta.statusCalls("ACTIVE")).toEqual(["2001"]);
+  });
+
+  it("stopMandate replaces stale resuming stateReason even when m.state is already paused", async () => {
+    const m = live({ state: "paused", stateReason: "Turning your ads back on. This takes a few minutes." });
+    const w = world(m, { kill: true });
+    w.meta.campaigns.set("2001", { status: "PAUSED", spend: 100, spend_cap: 60000 });
+    await w.tick();
+    expect(m.state).toBe("paused");
+    expect(m.stateReason).toContain("safety check");
+  });
 });
 
 describe("team ops: analyst", () => {

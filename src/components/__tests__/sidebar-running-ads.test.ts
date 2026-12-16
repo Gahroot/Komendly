@@ -15,5 +15,7 @@ describe("sidebar: Running ads", () => {
     expect(appsFor(true, true, 0, true).map((i) => i.label)).toEqual(["Home", "My ads", "Marketing team", "Running ads", "Ozzy Studio"]);
     expect(appsFor(false, true, 0, true).map((i) => i.label)).toEqual(["Home", "Ozzy Studio", "Ad Packs", "Marketing team", "Running ads", "Testimonials", "Library"]);
     expect(appsFor(true, true, 0, true).find((i) => i.label === "Marketing team")?.href).toBe("/ads/team");
+    expect(appsFor(true, true, 0, true).find((i) => i.label === "Home")?.also).not.toContain("/ads/team");
+    expect(appsFor(true, true, 0, false).find((i) => i.label === "Home")?.also).toContain("/ads/team");
   });
 });

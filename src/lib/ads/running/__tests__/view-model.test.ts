@@ -44,4 +44,9 @@ describe("cardAction", () => {
     expect(cardAction(camp({ state: "ended" }), o)).toBeNull();
     expect(cardAction(camp({ state: "unknown" }), o)).toEqual({ kind: "pause" });
   });
+  it("routes paused Growth Autopilot campaigns to Marketing team instead of DIY resume", () => {
+    expect(cardAction(camp({ state: "paused", teamManaged: true }), o)).toEqual({ kind: "team" });
+    expect(cardAction(camp({ state: "paused_by_limit", teamManaged: true }), { canResume: false, limitReached: true })).toEqual({ kind: "team" });
+    expect(cardAction(camp({ state: "running", teamManaged: true }), o)).toEqual({ kind: "pause" });
+  });
 });

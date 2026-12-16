@@ -54,6 +54,19 @@ export const TEAM_EVENTS = {
   launched: "team_launched", firstLead: "team_first_lead", paused: "team_paused",
 } as const;
 
+/** Shared engine/web stateReason texts for pause/resume disambiguation. */
+export const TEAM_OWNER_PAUSED_REASON = "You paused the campaign in Ads Manager, so the team stopped changing it. Resume on your team page when you want the team back.";
+export const TEAM_RESUMING_REASON = "Turning your ads back on. This takes a few minutes.";
+export const TEAM_LIMIT_BELOW_SPEND_REASON = "Your new monthly limit is below what's already been spent this month, so the team paused your ads until the 1st.";
+
+export function currencySymbol(currency = "USD"): string {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: currency || "USD", currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value ?? currency;
+  } catch {
+    return currency || "$";
+  }
+}
+
 export function formatMoney(minor: number, currency = "USD"): string {
   const v = minor / 100;
   try {

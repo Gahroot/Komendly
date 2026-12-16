@@ -267,10 +267,16 @@ function AuthorizeStep({ status, form, limitMinor, zips, onBack, refresh }: { st
   const text = useMemo(() => serverText ?? authorizationText({ monthlyLimitMinor: limitMinor, currency, adAccountName: status.meta.adAccountName ?? "your ad account", businessName: status.businessName }), [serverText, limitMinor, currency, status.meta.adAccountName, status.businessName]);
   const hire = async () => {
     setBusy(true); setError(null);
-    const r = await teamFetch("/api/ads/team/authorize", { method: "POST", body: JSON.stringify({ ...budgetBody(form), agreed: true, authorizationText: text }) });
-    if (r.ok) { toast.success("You hired the team!"); await refresh(); return; }
-    if (typeof r.data.authorizationText === "string") { setServerText(r.data.authorizationText); setAgreed(false); }
-    setError(r.error); setBusy(false);
+    try {
+      const r = await teamFetch("/api/ads/team/authorize", { method: "POST", body: JSON.stringify({ ...budgetBody(form), agreed: true, authorizationText: text }) });
+      if (r.ok) { await refresh(); toast.success("You hired the team!"); return; }
+      if (typeof r.data.authorizationText === "string") { setServerText(r.data.authorizationText); setAgreed(false); }
+      setError(r.error);
+    } catch {
+      setError("We couldn't refresh your team page just now. Reload to see if it saved.");
+    } finally {
+      setBusy(false);
+    }
   };
   const daily = dailyBudgetMinor(limitMinor);
   return (

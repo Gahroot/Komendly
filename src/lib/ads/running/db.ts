@@ -107,10 +107,25 @@ export async function approvedPausedAdIds(workspaceId: string): Promise<Set<stri
   return out;
 }
 
+/** Campaigns currently operated autonomously by Growth Autopilot (`MarketingMandate` / active `MarketingDelegation`). */
+export async function teamManagedCampaignIds(workspaceId: string): Promise<Set<string>> {
+  const [mandate, delegations] = await Promise.all([
+    prisma.marketingMandate.findUnique({ where: { workspaceId }, select: { campaignId: true } }),
+    prisma.marketingDelegation.findMany({ where: { workspaceId, status: { in: ["active", "revoking"] } }, select: { metaCampaignId: true } }),
+  ]);
+  const ids = new Set<string>();
+  if (mandate?.campaignId) ids.add(mandate.campaignId);
+  for (const d of delegations) if (d.metaCampaignId) ids.add(d.metaCampaignId);
+  return ids;
+}
+
 export const defaultEnforceDeps: EnforceDeps = {
   killed: async () => (await prisma.adsFeatureFlag.count({ where: { key: LIMITS_KILL_FLAG, enabled: true } })) > 0,
   limit: loadLimit,
-  campaigns: (workspaceId) => loadOurCampaigns(workspaceId),
+  campaigns: async (workspaceId) => {
+    const [all, managed] = await Promise.all([loadOurCampaigns(workspaceId), teamManagedCampaignIds(workspaceId)]);
+    return all.filter((c) => !managed.has(c.campaignId));
+  },
   last: loadLastActions,
   pausedAds: approvedPausedAdIds,
   graph: graphFor,

@@ -12,7 +12,7 @@ import { isMetaAuthError, setStatus } from "@/lib/ads/meta/core/team-graph";
 import { fromMinorUnits } from "@/lib/ads/meta/publish-options";
 import { AdsHttpError } from "@/lib/ads/workspace";
 import type { CampaignState, RunningCampaign, RunningView } from "./contracts";
-import { approvedPausedAdIds, defaultEnforceDeps, graphFor, loadLastActions, loadLimit, loadOurCampaigns, recordAction } from "./db";
+import { approvedPausedAdIds, defaultEnforceDeps, graphFor, loadLastActions, loadLimit, loadOurCampaigns, recordAction, teamManagedCampaignIds } from "./db";
 import { enforceWorkspaceLimit } from "./enforce";
 import { LIMIT_EVENT, daysLeftInMonth, defaultLimitMinor, limitStatus, moneyMinor, monthKey, suggestedMonthlyLimitMajor, validateLimitMajor } from "./limit";
 import { readAccountCurrency, readRunningSnapshot, type RunningSnapshot } from "./meta-read";
@@ -28,11 +28,13 @@ export async function loadRunningView(ws: AdsWorkspace, now: Date = new Date()):
   if (access === "disabled") throw new AdsHttpError(404, "not_found", "Not found.");
   if (access === "upgrade") return { access: "upgrade" };
 
-  const [conn, ours, limit, canResume] = await Promise.all([
+  const [conn, ours, limit, canResume, managed, mandate] = await Promise.all([
     prisma.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { id: true } }),
     loadOurCampaigns(ws.id),
     loadLimit(ws.id),
     metaActivateEnabled(ws),
+    teamManagedCampaignIds(ws.id),
+    prisma.marketingMandate.findUnique({ where: { workspaceId: ws.id }, select: { campaignId: true, monthlyLimitMinor: true, currency: true } }),
   ]);
   const last = await loadLastActions(ws.id, ours.map((c) => c.campaignId));
 
@@ -48,7 +50,7 @@ export async function loadRunningView(ws: AdsWorkspace, now: Date = new Date()):
     }
   }
 
-  const currency = snap?.currency ?? limit?.currency ?? "USD";
+  const currency = snap?.currency ?? limit?.currency ?? mandate?.currency ?? "USD";
   const campaigns: RunningCampaign[] = ours.map((c) => {
     const s = snap?.statuses.get(c.campaignId);
     const m = snap?.month.get(c.campaignId);
@@ -58,14 +60,17 @@ export async function loadRunningView(ws: AdsWorkspace, now: Date = new Date()):
       campaignId: c.campaignId, name: s?.name ?? "Your campaign", state, ads: c.rows.length, adSets: c.adSets, dailyBudgetMinor: c.budgetMinor,
       spentMinor: snap ? (m?.spendMinor ?? 0) : null, sales: m?.sales ?? 0, salesValueMinor: m?.salesValueMinor ?? 0, leads: m?.leads ?? 0,
       adsManagerUrl: c.adAccountId ? adsManagerUrl(c.adAccountId, c.campaignId) : null, headline: c.headline,
+      ...(managed.has(c.campaignId) ? { teamManaged: true } : {}),
     };
   });
   const totals = campaigns.reduce((t, c) => ({ spentMinor: t.spentMinor + (c.spentMinor ?? 0), sales: t.sales + c.sales, salesValueMinor: t.salesValueMinor + c.salesValueMinor, leads: t.leads + c.leads }), { spentMinor: 0, sales: 0, salesValueMinor: 0, leads: 0 });
   const status = limit && snap ? limitStatus(limit.monthlyLimitMinor, snap.spentMinor) : null;
   const newest = ours[0];
+  const hasTeamCampaign = campaigns.some((c) => c.teamManaged);
   return {
     access: "ok", connected: !!conn, reconnect, currency, monthLabel: monthLabel(now), daysLeft: daysLeftInMonth(now),
     limit: limit ? { monthlyLimitMinor: limit.monthlyLimitMinor, restartNextMonth: limit.restartNextMonth, spentMinor: snap ? snap.spentMinor : null, pct: status?.pct ?? 0, remainingMinor: status?.remainingMinor ?? limit.monthlyLimitMinor, level: status?.level ?? "ok" } : null,
+    ...(hasTeamCampaign && mandate ? { teamLimit: { monthlyLimitMinor: mandate.monthlyLimitMinor, currency: mandate.currency } } : {}),
     suggestedLimitMajor: newest ? suggestedMonthlyLimitMajor(fromMinorUnits(newest.budgetMinor ?? 500, currency), newest.adSets || 1) : 150,
     totals, campaigns, readError, canResume,
     headline: headlineFor({ campaigns, totals, currency, monthLabel: monthLabel(now), readError: !!readError }),
@@ -79,6 +84,7 @@ export async function pauseCampaigns(a: RunningAccess, which: string[] | "all"):
   const ids = which === "all" ? ours.map((c) => c.campaignId) : which;
   if (!ids.length || ids.some((id) => !ours.some((c) => c.campaignId === id))) throw new AdsHttpError(404, "not_found", "We didn't create that campaign.");
   const graph = await graphFor(a.workspace.id).catch((e) => { throw needsReconnect(e) ? new AdsHttpError(409, "meta_expired", "Your Facebook connection needs to be renewed. Reconnect, then try again.") : e; });
+  const mandate = await prisma.marketingMandate.findUnique({ where: { workspaceId: a.workspace.id }, select: { id: true, campaignId: true, status: true } });
   let names = new Map<string, string>();
   try { names = new Map([...(await readRunningSnapshot(graph, ours.filter((c) => ids.includes(c.campaignId)))).statuses].map(([id, s]) => [id, s.name])); } catch { /* names are a nicety */ }
   const out = { paused: [] as string[], failed: [] as string[] };
@@ -86,6 +92,9 @@ export async function pauseCampaigns(a: RunningAccess, which: string[] | "all"):
     try {
       await setStatus(graph, id, "PAUSED");
       out.paused.push(id);
+      if (mandate && mandate.campaignId === id && mandate.status === "active") {
+        await prisma.marketingMandate.update({ where: { id: mandate.id }, data: { status: "paused", state: "paused", stateReason: "You paused your ads." } });
+      }
       await recordAction(a.workspace.id, { kind: "owner_paused", campaignId: id, summary: `You paused “${names.get(id) ?? "your campaign"}”.`, evidence: { via: "running_page", by: a.userId } });
     } catch (e) {
       if (needsReconnect(e)) throw new AdsHttpError(409, "meta_expired", "Your Facebook connection needs to be renewed. Reconnect, then try again.");
@@ -126,6 +135,9 @@ export async function prepareToSpend(a: RunningAccess, now: Date = new Date()) {
 
 /** Turn a paused campaign back on: needs a monthly limit, room under it, and the meta_activate flag (this spends money again). */
 export async function resumeCampaign(a: RunningAccess, campaignId: string, now: Date = new Date()): Promise<void> {
+  if ((await teamManagedCampaignIds(a.workspace.id)).has(campaignId)) {
+    throw new AdsHttpError(409, "team_managed", "Turn this campaign back on from Marketing team so your spend authorization stays updated.");
+  }
   const prep = await prepareToSpend(a, now);
   const camp = prep.ours.find((c) => c.campaignId === campaignId);
   const targets = camp ? activationTargets(camp.rows, campaignId) : null;
