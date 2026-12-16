@@ -101,7 +101,7 @@ type Ws = { id: string; name: string; ownerId: string; adsPlan: string; subscrip
 async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Date, mode: { dry: boolean; remake: boolean; allowDraft: boolean }, ws: Ws, user: { id: string; email: string; name: string | null }): Promise<{ plan: WorkspacePlan; drafted: boolean }> {
   const db = d.db;
   const since = (days: number) => new Date(now.getTime() - days * DAY);
-  const who = { OR: [{ workspaceId: ws.id }, { userId: user.id }] };
+  const who = { workspaceId: ws.id };
 
   // ---- 1. Always-full delivery ----
   const runs = await db.adRun.findMany({
@@ -163,7 +163,9 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
   const readyAds = runs.flatMap((r) => r.ads.filter((a) => a.status === "ready" && o(a.visualBrief).locked !== true).map((a) => ({ ...a, runId: r.id })));
   const readySincePaid = readyAds.filter((a) => !paidAt || a.createdAt >= paidAt).length;
   const deliveryShort = fullness.reduce((n, f) => n + f.short.static + f.short.motion, 0);
+  const verifiedService = await recentService(db, ws.id, paidAt, now);
   const health = healthScore({
+    verifiedService,
     now, paidAt, renewsAt: ws.currentPeriodEnd, priceStepAtRenewal: Boolean(plan && Number.isFinite(firstAmount) && firstAmount < plan.priceCents),
     lastActiveAt, logins30d: sessions30.length, readySincePaid, keptSincePaid: kept.filter(after(paidAt)).length, kept14d: evIn(KEPT_NAMES, 14),
     coachUses30d: evIn(["coach_upload"], 30), studioUses30d: evIn(["studio_message_sent", "studio_upload", "studio_remix_started"], 30), bonusViews30d: evIn(["bonus_viewed"], 30),
@@ -174,8 +176,8 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
     unsubscribed: Boolean(unsub), deliveryShort,
   });
   const lastHealth = await db.adsEvent.findFirst({ where: { workspaceId: ws.id, name: SS_HEALTH_EVENT }, orderBy: { createdAt: "desc" }, select: { createdAt: true, props: true } });
-  if (!lastHealth || utcDay(lastHealth.createdAt) !== utcDay(now) || o(lastHealth.props).band !== health.band) {
-    await db.adsEvent.create({ data: { name: SS_HEALTH_EVENT, workspaceId: ws.id, userId: user.id, props: { score: health.score, band: health.band, reasons: health.reasons, positives: health.positives, lastActiveAt: lastActiveAt?.toISOString() ?? null } as unknown as Prisma.InputJsonValue } });
+  if (!lastHealth || utcDay(lastHealth.createdAt) !== utcDay(now) || o(lastHealth.props).band !== health.band || Boolean(o(lastHealth.props).verifiedService) !== verifiedService) {
+    await db.adsEvent.create({ data: { name: SS_HEALTH_EVENT, workspaceId: ws.id, userId: user.id, props: { verifiedService, score: health.score, band: health.band, reasons: health.reasons, positives: health.positives, lastActiveAt: lastActiveAt?.toISOString() ?? null } as unknown as Prisma.InputJsonValue } });
   }
 
   // ---- 3. Touch ----
@@ -186,6 +188,7 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
   const sentTouches = touchRows.filter((t) => o(t.props).sent === true).map((t) => ({ key: String(o(t.props).key), kind: o(t.props).kind as TouchKind, at: t.createdAt }));
   const mails = [...sentMail.map((m) => ({ at: m.createdAt, kind: String(o(m.props).kind ?? m.name) })), ...opsSent.map((m) => ({ at: m.createdAt, kind: "ops_reply" }))];
   const decision = decideTouch({
+    verifiedService,
     now, paidAt, renewsAt: ws.currentPeriodEnd, readySincePaid, keptSincePaid: kept.filter(after(paidAt)).length, lastActiveAt,
     weekly: weeklyRun && weeklyFinished ? { runId: weeklyRun.id, finishedAt: weeklyFinished, ready: weeklyRun.ads.filter((a) => a.status === "ready" && o(a.qcReport).replacedBy === undefined).length, promised: weeklyRun.staticCount + weeklyRun.motionCount, emailed: sentMail.some((m) => o(m.props).kind === "weekly_drop" && m.createdAt >= weeklyFinished) } : null,
     niche: detectNiche(nicheText), unsubscribed: Boolean(unsub), testUser: false, repliedAt: replies[0]?.createdAt ?? null, mails, touches: sentTouches, quietUntil: quietUntil(env),
@@ -206,7 +209,7 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
       .map((r) => ({ at: r.createdAt, pct: Number(o(r.props).pct ?? 0), moment: o(r.props).moment as BoostDecision["moment"] })),
   ];
   const weeklyShortFinal = fullness.some((f) => runs.find((r) => r.id === f.runId)?.kind === "weekly" && f.remake.length === 0 && f.exhausted.length > 0);
-  const boost = decideBoost({ now, monthlyCredits: plan?.monthlyCredits ?? 0, band: health.band, balance: ws.creditBalance, keptSincePaid: kept.filter(after(paidAt)).length, periodStart: grant?.createdAt ?? paidAt ?? now, renewsAt: ws.currentPeriodEnd, lastActiveAt, weeklyShortFinal, boosts });
+  const boost = decideBoost({ now, monthlyCredits: plan?.monthlyCredits ?? 0, band: health.band, balance: ws.creditBalance, keptSincePaid: kept.filter(after(paidAt)).length, periodStart: grant?.createdAt ?? paidAt ?? now, renewsAt: ws.currentPeriodEnd, lastActiveAt: verifiedService ? null : lastActiveAt, weeklyShortFinal, boosts });
   if (boost.boost && !boostRows.some((b) => o(b.props).key === boost.boost?.key && o(b.props).dry === mode.dry)) {
     const b = { ...boost.boost, expiresAt: boost.boost.expiresAt.toISOString() };
     await db.adsEvent.create({ data: { name: SS_BOOST_EVENT, workspaceId: ws.id, userId: user.id, props: { ...b, dry: mode.dry, requested: !mode.dry } } });
@@ -292,4 +295,21 @@ export function startSubscriberSuccessLoop(d: SubSuccessDeps): () => void {
   const first = setTimeout(() => void tick(), 180_000);
   const timer = setInterval(() => void tick(), SS_TICK_MS);
   return () => { clearTimeout(first); clearInterval(timer); };
+}
+
+/** Payment must follow a live, acknowledged reply on that exact workspace and inquiry. */
+export async function recentService(db: Db, workspaceId: string, paidAt: Date | null, now: Date) {
+  const since = new Date(Math.max(now.getTime() - 30 * DAY, paidAt?.getTime() ?? 0));
+  const payments = await db.growthPayment.findMany({
+    where: {
+      workspaceId, mode: "live", link: "reference", status: "paid", refundedMinor: 0, amountMinor: { gt: 0 },
+      occurredAt: { gte: since, lte: now },
+      opportunity: { workspaceId, mode: "live", mergedIntoId: null, outcome: "won", outcomeEvidence: "provider", outcomeLink: "reference" },
+    },
+    select: { occurredAt: true, opportunity: { select: { attempts: {
+      where: { workspaceId, mode: "live", state: { in: ["sent", "confirmed"] }, providerRef: { not: null }, sentAt: { gte: since, lte: now } },
+      select: { sentAt: true, providerRef: true },
+    } } } },
+  });
+  return payments.some(p => p.opportunity?.attempts.some(a => a.providerRef?.trim() && a.sentAt && a.sentAt < p.occurredAt));
 }

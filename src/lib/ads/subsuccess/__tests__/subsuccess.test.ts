@@ -57,6 +57,14 @@ describe("healthScore", () => {
     coachUses30d: 0, studioUses30d: 0, bonusViews30d: 0, emailClicks30d: 2, replies30d: 0, billingViews7d: 0, cancelIntent30d: 0, paymentFailed30d: 0, pastDue: false,
     unsubscribed: false, deliveryShort: 1,
   };
+  it("credits linked service without a login and flags high activity without service", () => {
+    const quiet = { ...base, deliveryShort: 0, lastActiveAt: null, logins30d: 0, paidAt: ago(25), renewsAt: ahead(5), verifiedService: true };
+    expect(healthScore(quiet).band).toBe("healthy");
+    expect(healthScore({ ...quiet, pastDue: true }).band).not.toBe("healthy");
+    const busy = { ...quiet, verifiedService: false, lastActiveAt: ago(0), logins30d: 50, replies30d: 4, studioUses30d: 2, renewsAt: ahead(15) };
+    expect(healthScore(busy).band).toBe("watch");
+    expect(healthScore(busy).reasons.map(x => x.code)).toContain("no_recent_value");
+  });
   it("explains every lost point", () => {
     const h = healthScore(base);
     expect(h.reasons.map((r) => r.code)).toEqual(["nothing_kept", "delivery_short", "quiet_3d", "no_extras"]);
@@ -90,6 +98,11 @@ describe("decideTouch", () => {
     now, paidAt: ago(3), renewsAt: ahead(27), readySincePaid: 22, keptSincePaid: 0, lastActiveAt: ago(3), weekly: null, niche: "insurance_health",
     unsubscribed: false, testUser: false, repliedAt: null, mails: [{ at: ago(3), kind: "founder_note" }], touches: [], quietUntil: new Date("2026-12-02T00:00:00Z"),
   };
+  it("does not chase inactive owners receiving verified service", () => {
+    const quiet = { ...base, paidAt: ago(22), lastActiveAt: ago(20), niche: null, verifiedService: true };
+    expect(decideTouch(quiet).candidates).toEqual([]);
+    expect(decideTouch({ ...quiet, renewsAt: ahead(5) }).touch?.kind).toBe("renewal_recap");
+  });
   it("picks the start-here touch when nothing was downloaded", () => {
     const d = decideTouch(base);
     expect(d.touch?.kind).toBe("start_here");

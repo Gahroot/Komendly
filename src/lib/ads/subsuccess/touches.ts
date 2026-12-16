@@ -14,6 +14,7 @@ export interface TouchState {
   renewsAt: Date | null;
   readySincePaid: number;
   keptSincePaid: number;
+  verifiedService?: boolean;
   lastActiveAt: Date | null;
   /** Latest finished weekly drop. */
   weekly: { runId: string; finishedAt: Date; ready: number; promised: number; emailed: boolean } | null;
@@ -45,13 +46,13 @@ export function touchCandidates(s: TouchState): TouchCandidate[] {
   if (s.weekly && !s.weekly.emailed && s.weekly.ready > 0 && t - s.weekly.finishedAt.getTime() <= 3 * DAY) {
     add({ kind: "weekly_ready", key: `weekly:${s.weekly.runId}`, reason: `Weekly drop finished with ${s.weekly.ready} of ${s.weekly.promised} ads and no "ready" email went out.` });
   }
-  if (sincePaid !== null && sincePaid >= 1 && s.keptSincePaid === 0 && s.readySincePaid >= 3) {
+  if (!s.verifiedService && sincePaid !== null && sincePaid >= 1 && s.keptSincePaid === 0 && s.readySincePaid >= 3) {
     add({ kind: "start_here", key: `start:${s.paidAt?.toISOString().slice(0, 10)}`, reason: `${s.readySincePaid} ads ready since paying, none downloaded yet: point to the 3 best to start with.` });
   }
   if (s.niche && sincePaid !== null && sincePaid >= 2) add({ kind: "niche_help", key: `niche:${s.niche}`, reason: `Regulated niche (${s.niche}): wording that keeps ads within Meta's personal-attributes rule.` });
   const quiet = s.lastActiveAt ? (t - s.lastActiveAt.getTime()) / DAY : null;
   const lastCheckin = Math.max(0, ...s.touches.filter((x) => x.kind === "quiet_checkin").map((x) => x.at.getTime()));
-  if (quiet !== null && quiet >= 7 && t - lastCheckin >= TOUCH_CAPS.quietCheckinGapDays * DAY) {
+  if (!s.verifiedService && quiet !== null && quiet >= 7 && t - lastCheckin >= TOUCH_CAPS.quietCheckinGapDays * DAY) {
     add({ kind: "quiet_checkin", key: `quiet:${s.now.toISOString().slice(0, 10)}`, reason: `No activity for ${Math.floor(quiet)} days: short check-in.` });
   }
   return out;
