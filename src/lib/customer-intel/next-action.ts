@@ -21,6 +21,10 @@ export interface CustomerState {
   daysSinceLastPack?: number | null;
   /** Newest pack's id when it is finished (completed/partial). Links go to this pack; without it they fall back to /ads/app. */
   finishedRunId?: string | null;
+  /** Newest pack's id when it failed: lets retry_pack link straight to the failed run's retry/describe screen. */
+  failedRunId?: string | null;
+  /** Pre-known website URL when no run exists yet (e.g. an agency client brand without a first pack). */
+  startUrl?: string | null;
   /** Something shows the person actually posted: an ad went live from Komendly, or they answered the check-in "I posted them". */
   posted?: boolean;
   /** Workspace plan includes Growth Autopilot (done-for-you AI Marketing Team). */
@@ -64,8 +68,11 @@ export function homeNextStep(s: CustomerState): NextAction | null {
 /** Priority order matters: the first rule that fits wins, so there is exactly one step. */
 export function nextBestAction(s: CustomerState): NextAction {
   const run = s.runStatus ?? null;
-  if (!run) return A("make_first_pack", "Make your first ad pack", "Paste your website and Ozzy writes the ads from it.", "Make my ads", "/ads/start");
-  if (run === "failed") return A("retry_pack", "That pack didn't finish", "Nothing was lost. Try again with the same website; if it fails twice, write to us and we'll fix it.", "Try again", "/ads/start");
+  if (!run) {
+    const href = s.startUrl ? `/ads/start?${new URLSearchParams({ url: s.startUrl, goal: "auto" }).toString()}` : "/ads/app#studio-url";
+    return A("make_first_pack", "Make your first ad pack", "Paste your website and Ozzy writes the ads from it.", "Make my ads", href);
+  }
+  if (run === "failed") return A("retry_pack", "That pack didn't finish", "Nothing was lost. Try again with the same website; if it fails twice, write to us and we'll fix it.", "Try again", s.failedRunId ? `/ads/runs/${s.failedRunId}` : "/ads/app#studio-url");
   if (["extracting", "awaiting_confirm", "queued", "generating"].includes(run)) {
     return run === "awaiting_confirm"
       ? A("confirm_pack", "Check your business details", "Make sure the offer and area are right, then confirm. Ozzy starts as soon as you do.", "Review and confirm", "/ads/app")

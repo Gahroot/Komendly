@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { OzzyLazy } from "@/components/ozzy/OzzyLazy";
 import { ozzy } from "@/components/ozzy/store";
 import { readPendingRun } from "@/lib/ads/run-client";
+import { adsStartHref } from "@/lib/ads/start-run";
 
 type State = "checking" | "ok" | "expired" | "invalid";
 
@@ -24,7 +25,7 @@ export function VerifyEmailConfirm({ signedIn }: { signedIn: boolean }) {
   const [state, setState] = useState<State>(token ? "checking" : "invalid");
   const [sending, setSending] = useState(false);
   // Read on the client only (the button renders after the async confirm, so no hydration mismatch).
-  const [hasPending] = useState(() => typeof window !== "undefined" && Boolean(readPendingRun()));
+  const [pendingRun] = useState(() => (typeof window !== "undefined" ? readPendingRun() : null));
   const router = useRouter();
   const sent = useRef(false);
 
@@ -54,13 +55,14 @@ export function VerifyEmailConfirm({ signedIn }: { signedIn: boolean }) {
     const res = await fetch("/api/auth/verify-email", { method: "POST" }).catch(() => null);
     const data = (await res?.json().catch(() => ({}))) as { error?: string; alreadyVerified?: boolean } | undefined;
     setSending(false);
-    if (res?.status === 401) return router.push(`/ads/login?next=${encodeURIComponent("/ads/app")}`);
-    if (data?.alreadyVerified) return router.push(readPendingRun() ? "/ads/start" : "/ads/app");
+    const currentPending = readPendingRun();
+    if (res?.status === 401) return router.push(`/ads/login?next=${encodeURIComponent(currentPending ? adsStartHref(currentPending) : "/ads/app")}`);
+    if (data?.alreadyVerified) return router.push(currentPending ? adsStartHref(currentPending) : "/ads/app");
     if (res?.ok) toast.success("Sent! Check your inbox (and spam, just in case).");
     else toast.error(data?.error ?? "Couldn't send the email. Try again.");
   }
 
-  const continueHref = hasPending ? "/ads/start" : "/ads/app";
+  const continueHref = pendingRun ? adsStartHref(pendingRun) : "/ads/app";
   // Opened in another browser (e.g. from the Facebook in-app browser): confirmed, but this browser isn't signed in.
   const loginHref = `/ads/login?verified=1&next=${encodeURIComponent(continueHref)}`;
   const copy = state === "ok" && !signedIn

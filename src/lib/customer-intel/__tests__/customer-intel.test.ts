@@ -93,6 +93,9 @@ describe("next best action", () => {
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true, adsLive: true, credits: 1, dropCost: 15 }).id).toBe("top_up");
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true, adsLive: true, credits: 99, dropCost: 15, daysSinceLastPack: 8 }).id).toBe("fresh_drop");
     expect(nextBestAction({ paid: true, runStatus: "failed" }).id).toBe("retry_pack");
+    expect(nextBestAction({ paid: false, runStatus: null }).href).toBe("/ads/app#studio-url");
+    expect(nextBestAction({ paid: true, runStatus: "failed", failedRunId: "run_fail" }).href).toBe("/ads/runs/run_fail");
+    expect(nextBestAction({ paid: true, runStatus: "failed" }).href).toBe("/ads/app#studio-url");
     expect(nextBestAction({ paid: true, runStatus: "completed", changesRequested: true }).id).toBe("apply_changes");
   });
   it("links go to the newest pack or /ads/team, never the home page or the billing page", () => {
@@ -140,9 +143,11 @@ describe("next best action", () => {
 describe("agency rules", () => {
   const row = (id: string, over: Partial<ClientRow> = {}): ClientRow => ({ brandId: id, name: id, domain: `${id}.test`, latestRun: { id: `r${id}`, status: "completed", createdAt: "2026-11-16T00:00:00Z", readyAds: 5, creditsCharged: 15 }, approval: "none", creditsUsed30d: 15, adsLive: false, metaConnected: false, ...over });
   it("flags clients due for a drop and skips busy ones", () => {
-    const rows = clientRows([row("a"), row("b", { latestRun: { id: "x", status: "generating", createdAt: "2026-11-10T00:00:00Z", readyAds: 0, creditsCharged: 0 } }), row("c", { latestRun: null }), row("d", { latestRun: { id: "y", status: "completed", createdAt: "2026-11-25T00:00:00Z", readyAds: 5, creditsCharged: 15 } })], now, { credits: 500, dropCost: 15 });
+    const rows = clientRows([row("a"), row("b", { latestRun: { id: "x", status: "generating", createdAt: "2026-11-10T00:00:00Z", readyAds: 0, creditsCharged: 0 } }), row("c", { latestRun: null }), row("d", { latestRun: { id: "y", status: "completed", createdAt: "2026-11-25T00:00:00Z", readyAds: 5, creditsCharged: 15 } }), row("e", { latestRun: { id: "r_fail", status: "failed", createdAt: "2026-11-25T00:00:00Z", readyAds: 0, creditsCharged: 0 } })], now, { credits: 500, dropCost: 15 });
     expect(dueForDrop(rows)).toEqual(["a", "c"]);
     expect(rows[2].next.id).toBe("make_first_pack");
+    expect(rows[2].next.href).toBe("/ads/start?url=https%3A%2F%2Fc.test&goal=auto");
+    expect(rows[4].next).toMatchObject({ id: "retry_pack", href: "/ads/runs/r_fail" });
   });
   it("bulk plan dedupes, ignores foreign ids, caps and checks the pool", () => {
     const valid = new Set(["a", "b", "c"]);
