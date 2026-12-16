@@ -131,7 +131,15 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
 
   if (hidden) return null;
 
-  const connect = () => window.open("/api/ads/meta/connect", "komendly-meta", "width=600,height=760");
+  const connect = () => {
+    const next = `${window.location.pathname}${window.location.search}`;
+    const q = new URLSearchParams({ next });
+    const w = window.open(`/api/ads/meta/connect?${q.toString()}`, "komendly-meta", "width=600,height=760");
+    if (!w || w.closed) {
+      q.set("flow", "redirect");
+      window.location.assign(`/api/ads/meta/connect?${q.toString()}`);
+    }
+  };
   const disconnect = async () => {
     await fetch("/api/ads/meta/disconnect", { method: "POST" });
     setAdAccountId(""); setPageId("");

@@ -51,7 +51,7 @@ export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus
 
       {m.state === "needs_reconnect" && (
         <OwnerCard text={m.stateReason ?? "Meta is disconnected."}>
-          <Button className="spellbar__cta" onClick={openMetaConnect}>Reconnect Meta</Button>
+          <Button className="spellbar__cta" onClick={() => openMetaConnect("/ads/team")}>Reconnect Meta</Button>
         </OwnerCard>
       )}
       {m.state === "blocked" && (

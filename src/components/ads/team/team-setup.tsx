@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +14,18 @@ import { cn } from "@/lib/utils";
 import { BudgetFields, budgetBody, type BudgetForm } from "./budget-fields";
 import { OzzyImg } from "./team-bits";
 import { openMetaConnect, teamFetch } from "./team-app";
+
+export function singleMetaSelection(p: {
+  adAccounts: Array<{ id: string }>;
+  pages: Array<{ id: string }>;
+  adAccountId: string;
+  pageId: string;
+}): { adAccountId?: string; pageId?: string } {
+  const out: { adAccountId?: string; pageId?: string } = {};
+  if (!p.adAccountId && p.adAccounts.length === 1) out.adAccountId = p.adAccounts[0]!.id;
+  if (!p.pageId && p.pages.length === 1) out.pageId = p.pages[0]!.id;
+  return out;
+}
 
 type Step = 1 | 2 | 3;
 const STEPS: Array<{ n: Step; label: string }> = [{ n: 1, label: "Connect Meta" }, { n: 2, label: "Area & budget" }, { n: 3, label: "Hire the team" }];
@@ -75,9 +87,19 @@ export function TeamSetup({ status, refresh, loading }: { status: TeamStatus; re
 
 function ConnectStep({ status, refresh, loading, ready, onNext }: { status: TeamStatus; refresh: () => Promise<void>; loading: boolean; ready: boolean; onNext: () => void }) {
   const { meta } = status;
-  const [adAccountId, setAdAccountId] = useState(meta.selection?.adAccountId ?? "");
-  const [pageId, setPageId] = useState(meta.selection?.pageId ?? "");
+  const [adAccountPick, setAdAccountPick] = useState(meta.selection?.adAccountId ?? "");
+  const [pagePick, setPagePick] = useState(meta.selection?.pageId ?? "");
   const [saving, setSaving] = useState(false);
+  const autoSaved = useRef("");
+  const accs = meta.connected && meta.accounts && !("error" in meta.accounts) ? meta.accounts : null;
+  const baseAdAccountId = adAccountPick || meta.selection?.adAccountId || "";
+  const basePageId = pagePick || meta.selection?.pageId || "";
+  const singlePick = accs
+    ? singleMetaSelection({ adAccounts: accs.adAccounts, pages: accs.pages, adAccountId: baseAdAccountId, pageId: basePageId })
+    : {};
+  const adAccountId = baseAdAccountId || singlePick.adAccountId || "";
+  const pageId = basePageId || singlePick.pageId || "";
+
   const save = async (acc: string, page: string) => {
     if (!acc || !page) return;
     setSaving(true);
@@ -87,10 +109,23 @@ function ConnectStep({ status, refresh, loading, ready, onNext }: { status: Team
     setSaving(false);
   };
   const disconnect = async () => {
+    autoSaved.current = "";
     await teamFetch("/api/ads/meta/disconnect", { method: "POST" });
-    setAdAccountId(""); setPageId("");
+    setAdAccountPick(""); setPagePick("");
     await refresh();
   };
+
+  useEffect(() => {
+    if (!meta.connected || !accs || !adAccountId || !pageId) return;
+    if (adAccountId === meta.selection?.adAccountId && pageId === meta.selection?.pageId) return;
+    const key = `${adAccountId}:${pageId}`;
+    if (autoSaved.current === key) return;
+    autoSaved.current = key;
+    void teamFetch("/api/ads/meta/selection", { method: "POST", body: JSON.stringify({ adAccountId, pageId }) }).then(async (r) => {
+      if (!r.ok) toast.error(r.error);
+      await refresh();
+    });
+  }, [meta.connected, accs, meta.selection?.adAccountId, meta.selection?.pageId, adAccountId, pageId, refresh]);
 
   return (
     <Card>
@@ -123,7 +158,7 @@ function ConnectStep({ status, refresh, loading, ready, onNext }: { status: Team
               <li>· Nothing runs until you hire the team in step 3.</li>
               <li>· Disconnecting later pauses your ads first.</li>
             </ul>
-            <Button className="spellbar__cta" onClick={openMetaConnect}>Connect Meta</Button>
+            <Button className="spellbar__cta" onClick={() => openMetaConnect("/ads/team")}>Connect Meta</Button>
             <p className="text-xs text-muted-foreground">A Meta window opens. When you&apos;re done there, this page moves on by itself.</p>
             {meta.partner.offered && <FoundingSetup status={status} refresh={refresh} />}
           </>
@@ -144,7 +179,7 @@ function ConnectStep({ status, refresh, loading, ready, onNext }: { status: Team
         ) : (
           <>
             <MetaAccountPicker adAccounts={meta.accounts.adAccounts} pages={meta.accounts.pages} adAccountId={adAccountId} pageId={pageId}
-              onAdAccount={(id) => { setAdAccountId(id); void save(id, pageId); }} onPage={(id) => { setPageId(id); void save(adAccountId, id); }} />
+              onAdAccount={(id) => { setAdAccountPick(id); void save(id, pageId); }} onPage={(id) => { setPagePick(id); void save(adAccountId, id); }} />
             <ReadinessList status={status} adAccountId={adAccountId} />
             {meta.accounts.adAccounts.length === 0 && (
               <div className="space-y-1 rounded-md bg-muted/50 px-3 py-2 text-muted-foreground">

@@ -20,6 +20,15 @@ describe("middleware: auth pages and endpoints are public", () => {
       expect(res.headers.get("location"), path).toBeNull();
     }
   });
+  it("lets Meta OAuth connect/callback reach their route handlers while keeping other Meta endpoints behind middleware auth", async () => {
+    for (const path of ["/api/ads/meta/connect?next=%2Fads%2Fteam", "/api/ads/meta/callback"]) {
+      const res = await get(path);
+      expect(res.status, path).not.toBe(401);
+      expect(res.headers.get("location"), path).toBeNull();
+    }
+    expect((await get("/api/ads/meta/status?runId=r1")).status).toBe(401);
+    expect((await get("/api/ads/meta/selection", "POST")).status).toBe(401);
+  });
   it("still protects the rest of the ads API", async () => {
     expect((await get("/api/ads/runs", "POST")).status).toBe(401);
   });

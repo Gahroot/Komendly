@@ -120,6 +120,8 @@ const publicPrefixes = [
   "/api/integrations/calcom/webhook/", // Cal.com bookings: per-workspace X-Cal-Signature-256 HMAC checked in-route
   "/api/integrations/quickbooks/", // QuickBooks Online: OAuth authorize/callback (signed state + cookie nonce, session checked in-route), intuit-signature webhook
   "/api/integrations/jobber/", // Jobber app: OAuth authorize/callback (signed state + PKCE), HMAC-verified webhook, link (checks the session itself)
+  "/api/ads/meta/connect",     // Meta OAuth connect + callback: checks requireUser()/getCookieUser() in-route so browser popups get HTML error/sign-in pages
+  "/api/ads/meta/callback",
   "/api/newsletter/",     // Ozzy's Ad Report: public double opt-in sign-up (rate-limited, sys_newsletter) + signed confirm/unsubscribe links
   "/api/ad-watch/",        // Competitor ad watch: public double opt-in sign-up (rate-limited, sys_ad_watch) + signed confirm/unsubscribe links
   "/api/hub/",             // Creative hubs: public forms, votes, challenge, signed opt-out, capability images (flags creative_*; rate-limited)

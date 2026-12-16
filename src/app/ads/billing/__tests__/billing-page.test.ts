@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   creditLedger: { findMany: vi.fn(async (_a?: unknown): Promise<unknown[]> => []), findFirst: vi.fn(async () => null) },
-  adRun: { findMany: vi.fn(async (): Promise<unknown[]> => []), findFirst: vi.fn(async () => null) },
+  adRun: { findMany: vi.fn(async (): Promise<unknown[]> => []), findFirst: vi.fn(async (): Promise<unknown> => null) },
   adsEvent: { findFirst: vi.fn(async () => null), findMany: vi.fn(async (): Promise<unknown[]> => []) },
   ad: { findFirst: vi.fn(async () => null) },
 }));
@@ -172,6 +172,22 @@ describe("/ads/billing Growth Autopilot on yearly view", () => {
       expect(t).toContain("Monthly only.");
     } finally {
       delete process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID;
+    }
+  });
+  it("does not repeat Growth Autopilot at $297 when the $97 first-month offer is already open", async () => {
+    state.spots = 3;
+    process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID = "price_autopilot";
+    process.env.STRIPE_ADS_AUTOPILOT_LAUNCH_COUPON_ID = "coup_autopilot";
+    db.adRun.findFirst.mockResolvedValue({ completedAt: new Date(NOW.getTime() - 3_600_000), id: "run_free" });
+    try {
+      const h = await render();
+      const t = text(h);
+      expect(t).toContain("$97 today, then $297/month");
+      expect(t).not.toContain("Choose Growth Autopilot");
+    } finally {
+      delete process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID;
+      delete process.env.STRIPE_ADS_AUTOPILOT_LAUNCH_COUPON_ID;
+      db.adRun.findFirst.mockResolvedValue(null);
     }
   });
 });

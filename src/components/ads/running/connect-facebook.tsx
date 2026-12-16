@@ -42,8 +42,9 @@ export function ConnectFacebook({ onConnected, label = "Reconnect Facebook", com
 
   const start = () => {
     done.current = false; setWhy(null);
-    const w = window.open("/api/ads/meta/connect", "komendly-meta", POPUP);
-    if (!w) { setPhase("failed"); setWhy("Your browser blocked the Facebook window. Allow pop-ups for komendly.com, then try again."); return; }
+    const next = encodeURIComponent("/ads/running");
+    const w = window.open(`/api/ads/meta/connect?next=${next}`, "komendly-meta", POPUP);
+    if (!w || w.closed) { window.location.assign(`/api/ads/meta/connect?next=${next}&flow=redirect`); return; }
     win.current = w;
     setPhase("waiting");
   };

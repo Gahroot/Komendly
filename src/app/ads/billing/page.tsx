@@ -142,7 +142,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const otherOffers = paid ? [] : launchOffers.filter((o) => o.offer.plan !== deptPlan.key);
   // The Studio launch card only for the Studio deep link (?offer=studio_launch): it is then the one recommended plan.
   const studioCard = launchOpen && Boolean(growth) && Boolean(ws.studioOfferReadyAt) && offer === STUDIO_LAUNCH_OFFER.key && !yearly;
-  const otherPlans = ADS_PLANS.filter((p) => !p.hiddenForNewBuyers && p.key !== deptPlan.key && !(p.key === "autopilot" && (!AUTOPILOT_ON_SALE || autopilotFull)));
+  const otherPlans = ADS_PLANS.filter((p) => !p.hiddenForNewBuyers && p.key !== deptPlan.key && !otherOffers.some((o) => o.offer.plan === p.key) && !(p.key === "autopilot" && (!AUTOPILOT_ON_SALE || autopilotFull)));
   const nextAdsLabel = "Make your next ads";
 
   return (
