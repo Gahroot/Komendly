@@ -5,7 +5,7 @@ import type { Browser } from "playwright";
 import type { EngineConfig } from "./config";
 import type { Db } from "./db";
 import { errMsg, log } from "./log";
-import { ProviderUnavailableError } from "./providers/errors";
+import { ProviderUnavailableError, transientReason } from "./providers/errors";
 import type { AIProvider, UsageMeter } from "./providers/types";
 import { JobAbortedError } from "./jobs/abort";
 import { cappedTypes, DEFAULT_FAIRNESS, overCap, startLaneLimits } from "./queue/fairness";
@@ -110,8 +110,14 @@ export interface RunnerDeps {
 }
 
 export function isTransient(e: unknown): boolean {
-  const parts: string[] = [];
   let cur: unknown = e;
+  for (let i = 0; i < 4 && cur; i++) {
+    if (cur instanceof PermanentJobError || cur instanceof ProviderUnavailableError || cur instanceof JobAbortedError) return false;
+    cur = cur instanceof Error ? (cur as { cause?: unknown }).cause : undefined;
+  }
+  if (transientReason(e)) return true;
+  const parts: string[] = [];
+  cur = e;
   for (let i = 0; i < 4 && cur; i++) {
     if (cur instanceof Error) {
       parts.push(cur.message, (cur as { code?: string }).code ?? "");
@@ -128,6 +134,17 @@ export function isTransient(e: unknown): boolean {
 export function isResourceExhaustion(e: unknown): boolean {
   const m = e instanceof Error ? `${e.message} ${(e as { code?: string }).code ?? ""}` : String(e);
   return /Resource temporarily unavailable|pthread_create|EAGAIN|ENOMEM|EMFILE|Cannot allocate memory|Chrome could not (start|launch)|Failed to launch the browser|browser\.newPage: Target page, context or browser has been closed|spawn .* (EAGAIN|ENOMEM)/i.test(m);
+}
+
+export type FailureKind = "release" | "overload" | "transient" | "permanent" | "fail";
+
+/** Classifies a job failure, checking resource exhaustion before network transient matching so "filter network: EAGAIN" uses overload backoff. */
+export function classifyFailure(e: unknown, stopped = false): FailureKind {
+  if (e instanceof ProviderUnavailableError || e instanceof JobAbortedError || stopped) return "release";
+  if (e instanceof PermanentJobError) return "permanent";
+  if (isResourceExhaustion(e)) return "overload";
+  if (isTransient(e)) return "transient";
+  return "fail";
 }
 
 /** Wall-clock limit per job type (env ENGINE_JOB_TIMEOUT_MS_<TYPE> overrides). Motion renders normally take 12-16 min. */
@@ -294,7 +311,11 @@ export class Runner {
       let claimed: ClaimedJob[] = [];
       if (free > 0) {
         // Studio turns beyond the handler's concurrency would sit in its in-process queue with their job timer running: leave them in the DB queue.
-        const caps = { render_motion: Math.max(1, this.d.config.maxMotion ?? 3), studio_turn: Math.max(1, Number(process.env.STUDIO_MAX_CONCURRENT) || 3) };
+        const caps = {
+          render_motion: Math.max(1, this.d.config.maxMotion ?? 3),
+          studio_turn: Math.max(1, Number(process.env.STUDIO_MAX_CONCURRENT) || 3),
+          review_quote_video: Math.max(1, Number(process.env.ENGINE_MAX_REVIEW_VIDEO) || 2),
+        };
         const activeList = [...this.activeTypes.values()];
         const level = await this.taskBudgetLevel();
         const types = claimableTypes(cappedTypes(this.providerOk ? [...AI_TYPES, ...NON_AI_TYPES] : NON_AI_TYPES, activeList, caps), level);
@@ -387,7 +408,8 @@ export class Runner {
       const e: unknown = timedOut ?? caught;
       const msg = errMsg(e);
       if (timedOut) log("error", "job timed out", { id: job.id, type: job.type });
-      if (e instanceof ProviderUnavailableError || e instanceof JobAbortedError || (this.stopping && this.abort.signal.aborted)) {
+      const kind = classifyFailure(e, this.stopping && this.abort.signal.aborted);
+      if (kind === "release") {
         if (e instanceof ProviderUnavailableError) {
           this.providerOk = false;
           this.providerMsg = msg;
@@ -396,21 +418,10 @@ export class Runner {
         log("warn", "job released", { id: job.id, type: job.type, reason: msg });
         return;
       }
-      // Transient network errors (provider/bucket "fetch failed", resets): retry soon without
-      // spending an attempt or counting as a QC/render failure, up to 5 times per job.
-      const transient = Number(job.payload.transientRetries ?? 0);
-      if (isTransient(e) && transient < 5) {
-        await this.d.db.adJob
-          .update({ where: { id: job.id }, data: { payload: { ...job.payload, transientRetries: transient + 1 } as object } })
-          .catch(() => undefined);
-        await releaseJob(this.d.db, job.id, 5_000 * 2 ** transient, `transient: ${msg}`).catch(() => undefined);
-        log("warn", "job transient retry", { id: job.id, type: job.type, n: transient + 1, error: msg });
-        return;
-      }
       // Overload (no threads/memory, Chrome won't launch): back off longer and retry without spending an
-      // attempt, up to 6 times per job. These killed paying-quality renders under load before.
+      // attempt, up to 6 times per job. Checked before transient so "filter network: EAGAIN" takes overload backoff.
       const resource = Number(job.payload.resourceRetries ?? 0);
-      if (isResourceExhaustion(e) && resource < 6) {
+      if (kind === "overload" && resource < 6) {
         await this.d.db.adJob
           .update({ where: { id: job.id }, data: { payload: { ...job.payload, resourceRetries: resource + 1 } as object } })
           .catch(() => undefined);
@@ -418,8 +429,18 @@ export class Runner {
         log("warn", "job overload retry", { id: job.id, type: job.type, n: resource + 1, error: msg });
         return;
       }
+      // Transient provider/network errors (overloaded/429/5xx, resets): retry soon without spending an attempt, up to 5 times.
+      const transient = Number(job.payload.transientRetries ?? 0);
+      if (kind === "transient" && transient < 5) {
+        await this.d.db.adJob
+          .update({ where: { id: job.id }, data: { payload: { ...job.payload, transientRetries: transient + 1 } as object } })
+          .catch(() => undefined);
+        await releaseJob(this.d.db, job.id, 5_000 * 2 ** transient, `transient: ${msg}`).catch(() => undefined);
+        log("warn", "job transient retry", { id: job.id, type: job.type, n: transient + 1, error: msg });
+        return;
+      }
       this.stats.failed++;
-      const permanent = e instanceof PermanentJobError;
+      const permanent = kind === "permanent";
       const status = await failJob(
         this.d.db,
         permanent ? { ...job, attempts: job.maxAttempts } : job,

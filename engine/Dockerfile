@@ -194,7 +194,7 @@ ENV HYPERFRAMES_FFMPEG_PATH=/app/engine/scripts/ffmpeg-capped.sh \
     HYPERFRAMES_FFPROBE_PATH=/usr/bin/ffprobe
 
 EXPOSE 4100
-# tini is PID 1: it forwards SIGTERM to node and reaps orphaned Chrome/renderer processes. Without it node was
-# PID 1, zombies piled up until the container hit its process limit (spawn EAGAIN, Chrome won't launch, DB lost).
-ENTRYPOINT ["/usr/bin/tini", "-g", "--"]
+# tini forwards SIGTERM to node and (-s) registers as a child subreaper so it still reaps orphaned Chrome/ffmpeg
+# grandchildren when the container runtime runs tini as PID 2 instead of PID 1 (without -s, zombies piled up / tini warned).
+ENTRYPOINT ["/usr/bin/tini", "-s", "-g", "--"]
 CMD ["node", "--import", "tsx", "src/main.ts"]
