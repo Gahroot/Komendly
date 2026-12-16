@@ -36,7 +36,11 @@ describe("scorecard periods", () => {
     expect(m.paid_cac_cents).toMatchObject({ value: null, confidence: "insufficient" });
     expect(m.gross_margin_pct!.confidence).not.toBe("measured"); // infra constant unset
     expect(periodMetrics(period({ generationCostCents: null }), 0).gross_margin_pct!.value).toBeNull();
-    expect(periodMetrics(period(), 0).paid_spend_cents!.confidence).toBe("estimated");
+    expect(m.paid_spend_cents!.value).toBeNull();
+    expect(m.labor_minutes!.value).toBeNull();
+    const shared = periodMetrics(period({ paidFirstPurchases: 1, metaSpendRows: 2, metaSpendCents: 3000 }), 0);
+    expect(shared.paid_cac_cents!.value).toBeNull();
+    expect(shared.paid_spend_cents!.value).toBeNull();
   });
 });
 

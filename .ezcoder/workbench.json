@@ -26,6 +26,55 @@
       },
       "auth": "none"
     },
+    "ops.simulateDay": {
+      "kind": "query",
+      "description": "Evaluate synthetic receipts using the scorecard's confirmed-work rules.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "interventions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "receipts": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "props": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "name",
+                "props"
+              ]
+            }
+          }
+        },
+        "required": [
+          "day",
+          "interventions",
+          "receipts"
+        ]
+      },
+      "auth": "none"
+    },
     "references.discovery": {
       "kind": "query",
       "description": "Browse link-only official launches and portfolios.",

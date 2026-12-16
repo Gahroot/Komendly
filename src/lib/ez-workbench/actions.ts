@@ -16,6 +16,12 @@ import { referenceId } from "@/lib/reference-library/contracts";
 import { studioResearchInput } from "@/lib/studio/research";
 import { runStudioResearch } from "@/lib/studio/research-server";
 
+import { completedWork } from "@/lib/ops/self/execution";
+import { unattendedFrom } from "@/lib/ops/self/scorecard";
+
+// Pure simulation: supplied receipts only; never expose owner data via a test adapter.
+const simulatedDay = z.object({ day: z.iso.date(), interventions: z.number().int().nonnegative(), receipts: z.array(z.object({ name: z.string(), props: z.record(z.string(), z.unknown()) })).max(100) });
+
 const studioRequest = z.object({ sessionId: referenceId, research: studioResearchInput });
 
 const schema = (x: z.ZodType): JSONSchema => z.toJSONSchema(x, { io: "input" }) as unknown as JSONSchema;
@@ -26,6 +32,13 @@ const credentials = z.object({ email: z.email(), password: z.string().min(1).max
 export const workbench = createWorkbench({
   app: "komendly",
   actions: [
+    action({ name: "ops.simulateDay", kind: "query", auth: "none", description: "Evaluate synthetic receipts using the scorecard's confirmed-work rules.",
+      input: { parse: simulatedDay.parse, jsonSchema: schema(simulatedDay) },
+      run: async ({ day, interventions, receipts }) => {
+        const actions = completedWork(receipts.map(r => ({ ...r, createdAt: new Date(day) }))).get(day) ?? 0;
+        return { actions, result: unattendedFrom([{day, actions, interventions, exceptional: interventions}]) };
+      },
+    }),
     action({ name: "auth.login", kind: "command", auth: "none", description: "Sign in through Komendly’s existing dashboard login.",
       input: { parse: credentials.parse, jsonSchema: schema(credentials) },
       run: async (input, ctx) => {

@@ -60,7 +60,7 @@ export interface Scorecard {
   metrics: Record<string, Labeled>; comparison: ComparedMetric[];
   retention: Array<{ days: 30 | 60 | 90; eligible: number; retained: number; notYetElapsed: number; rate: Labeled }>;
   unattended: { windowDays: number; operatingCycles: number; unattendedCycles: number; noExceptionCycles: number; attendedCycles: number; idleDays: number; currentStreak: number; claim: string };
-  paidAcquisition: { spendCents: number; spendLabel: Confidence; signups: number; purchases: number; capCentsPerDay: number; mandateStatus: string; note: string };
+  paidAcquisition: { spendCents: number | null; spendLabel: Confidence; signups: number; purchases: number; capCentsPerDay: number; mandateStatus: string; note: string };
   first10: { verified: number; target: number; excluded: number };
   scoreboardWeek: ScorecardInput["scoreboardWeek"];
   ledger: { total: number; measuring: number; due: number; measured: number; improved: number; worse: number; flat: number; insufficient: number; notExecuted: number };
@@ -89,21 +89,20 @@ export function completedDays(now: Date, n: number): string[] {
 
 // ---------- metrics ----------
 export function periodMetrics(p: PeriodFacts, infraMonthlyCents: number): Record<string, Labeled> {
-  const spendLabeled = p.metaSpendRows > 0
-    ? lab(p.metaSpendCents, p.metaSpendRows, "estimated", "Meta ad_spend rows for the whole ad account; includes any non-Komendly campaigns on it")
-    : lab(0, 0, "estimated", "no ad_spend row this period; spend authority is $0 so zero is expected, but it was not confirmed with Meta");
+  // Account-wide spend cannot be attributed to Komendly. A cap is not a receipt.
+  const spendLabeled = lab(null, p.metaSpendRows, "insufficient", p.metaSpendRows ? "Account totals only; Komendly campaign spend not isolated" : "No provider spend evidence");
   const net = p.grossRevenueCents - p.refundCents;
   const infra = infraMonthlyCents > 0 ? Math.round((infraMonthlyCents * 7) / 30) : null;
   const cogsKnown = p.generationCostCents !== null;
   const margin = net > 0 && cogsKnown ? Math.round(((net - (p.generationCostCents ?? 0) - (infra ?? 0)) / net) * 1000) / 10 : null;
-  const cac = p.paidFirstPurchases > 0 ? Math.round(p.metaSpendCents / p.paidFirstPurchases) : null;
+
   return {
     signups: count(p.signups),
     paid_signups: count(p.paidSignups, "first touch from Meta (fbclid / meta utm)"),
     first_purchases: count(p.firstPurchases),
     paid_first_purchases: count(p.paidFirstPurchases),
     paid_spend_cents: spendLabeled,
-    paid_cac_cents: cac === null ? lab(null, 0, "insufficient", "no paid first purchase this period") : lab(cac, p.paidFirstPurchases, confidenceFor(p.paidFirstPurchases, p.metaSpendRows === 0), "spend / paid first purchases; excludes the founder's time"),
+    paid_cac_cents: lab(null, p.paidFirstPurchases, "insufficient", "Requires attributed acquisition spend and paid first purchases"),
     gross_revenue_cents: count(p.grossRevenueCents, "Stripe-backed purchased/renewed events, internal and test accounts removed"),
     recurring_revenue_cents: count(p.recurringRevenueCents),
     refund_cents: count(p.refundCents),
@@ -112,7 +111,7 @@ export function periodMetrics(p: PeriodFacts, infraMonthlyCents: number): Record
     gross_margin_pct: margin === null ? lab(null, p.paymentCount, "insufficient", net > 0 ? "generation cost unknown" : "no net revenue this period") : lab(margin, p.paymentCount, confidenceFor(p.paymentCount, infra === null || !cogsKnown), `(net revenue - AI generation cost${infra === null ? "" : " - prorated infra"}) / net revenue${infra === null ? "; INFRA_MONTHLY_CENTS is not set so infrastructure is counted as 0 (margin overstated)" : ""}`),
     interventions: count(p.interventions.total, "only interventions that were logged"),
     interventions_exceptional: count(p.interventions.exceptional),
-    labor_minutes: lab(p.interventions.minutes, p.interventions.total, "estimated", p.interventions.total === 0 ? "no logged intervention (off-app work is invisible unless logged)" : `${p.interventions.minutesDefaulted} of ${p.interventions.total} entries used a default (${DEFAULT_MINUTES.routine}/${DEFAULT_MINUTES.exceptional} min routine/exceptional)`),
+    labor_minutes: lab(p.interventions.total ? p.interventions.minutes : null, p.interventions.total, "estimated", p.interventions.total === 0 ? "no logged intervention (off-app work is invisible unless logged)" : `${p.interventions.minutesDefaulted} of ${p.interventions.total} entries used a default (${DEFAULT_MINUTES.routine}/${DEFAULT_MINUTES.exceptional} min routine/exceptional)`),
   };
 }
 
@@ -145,7 +144,7 @@ export function unattendedFrom(days: readonly DayFacts[]): Scorecard["unattended
   let streak = 0;
   for (let i = op.length - 1; i >= 0 && op[i]!.interventions === 0; i--) streak++;
   const n = un.length;
-  const claim = n === 0 ? "no unattended cycle yet" : n < MIN_CYCLES_FOR_CLAIM ? `${n} unattended cycle(s): not yet a claim (need ${MIN_CYCLES_FOR_CLAIM}+ real operating cycles)` : `${n} unattended cycles over ${days.length} days (logged interventions only)`;
+  const claim = "Corrected count (confirmed dispatch and optimizer changes only; off-platform labor unknown): " + (n === 0 ? "no unattended cycle yet" : n < MIN_CYCLES_FOR_CLAIM ? `${n} unattended cycle(s): not yet a claim (need ${MIN_CYCLES_FOR_CLAIM}+ real operating cycles)` : `${n} unattended cycles over ${days.length} days (logged interventions only)`);
   return { windowDays: days.length, operatingCycles: op.length, unattendedCycles: n, noExceptionCycles: op.filter((d) => d.exceptional === 0).length, attendedCycles: op.length - n, idleDays: days.length - op.length, currentStreak: streak, claim };
 }
 
@@ -174,27 +173,27 @@ export function buildScorecard(i: ScorecardInput): Scorecard {
     const put = (metric: (typeof GROWTH_METRICS)[number], value: number) => { currentMetrics[metric] = { metric, value, n: value, confidence: "measured", at: nowIso }; };
     put("signups_30d", e.signups30d); put("free_packs_finished_30d", e.freePacks30d); put("unlocks_total", e.unlocksTotal); put("paying_customers", e.payingCustomers); if (e.replies30d !== null) put("replies_30d", e.replies30d); put("net_revenue_cents_30d", e.netRevenueCents30d);
   }
-  const spend = cur.paid_spend_cents ?? lab(0, 0, "estimated");
+  const spend = cur.paid_spend_cents ?? lab(null, 0);
   const day = nowIso.slice(0, 10);
   const lines: string[] = [];
   if (last) {
     const g = (k: string) => cur[k]!;
     lines.push(`Completed week ${last.label}: ${g("signups").value} sign-ups (${g("paid_signups").value} paid-acquired), ${g("first_purchases").value} first purchases, ${usd(g("net_revenue_cents").value)} net revenue (${usd(g("recurring_revenue_cents").value)} recurring, ${usd(g("refund_cents").value)} refunded).`);
     lines.push(`Paid acquisition: ${usd(spend.value)} spent${tag(spend)}, CAC ${usd(g("paid_cac_cents").value)}${tag(g("paid_cac_cents"))}; gross margin ${g("gross_margin_pct").value === null ? "n/a" : `${g("gross_margin_pct").value}%`}${tag(g("gross_margin_pct"))}.`);
-    lines.push(`Labor: ${g("interventions").value} logged intervention(s) (${g("interventions_exceptional").value} exceptional), ~${g("labor_minutes").value} min (estimated).`);
+    lines.push(`Labor: ${g("interventions").value} logged intervention(s) (${g("interventions_exceptional").value} exceptional), ${g("labor_minutes").value === null ? "time unknown" : `~${g("labor_minutes").value} min (estimated)`}.`);
   } else lines.push("No completed period yet: nothing to compare.");
   lines.push(`Unattended cycles (last ${unattended.windowDays} days): ${unattended.unattendedCycles}/${unattended.operatingCycles} operating cycles; ${unattended.claim}.`);
   lines.push(`Retention: ${retention.map((r) => `d${r.days} ${r.rate.value === null ? "n/a (not elapsed)" : `${r.rate.value}% (${r.rate.confidence})`}`).join(", ")}.`);
   lines.push(`First 10 independent payers: ${i.first10.verified}/${i.first10.target} verified.`);
-  lines.push(`Growth ledger: ${ledger.total} autonomous action(s), ${ledger.measured} with an outcome (${ledger.improved} improved, ${ledger.worse} worse, ${ledger.flat} flat, ${ledger.insufficient} insufficient, ${ledger.notExecuted} not executed).`);
+  lines.push(`Growth ledger: ${ledger.total} entries including proposals, ${ledger.measured} with an outcome (${ledger.improved} improved, ${ledger.worse} worse, ${ledger.flat} flat, ${ledger.insufficient} insufficient, ${ledger.notExecuted} not executed).`);
   lines.push(`Own-ads authority: ${i.selfAds.cap.enabled ? `up to ${usd(i.selfAds.cap.dailyCapCents)}/day (founder-set)` : "closed ($0)"}.`);
   const briefLine = last
-    ? `Komendly scorecard (week ${last.label}): ${cur.signups!.value} sign-ups, ${cur.first_purchases!.value} first purchases, ${usd(cur.net_revenue_cents!.value)} net; ${cur.interventions!.value} logged interventions; unattended cycles ${unattended.unattendedCycles}/${unattended.operatingCycles}${unattended.unattendedCycles < MIN_CYCLES_FOR_CLAIM ? " (not yet a claim)" : ""}.`
+    ? `Komendly scorecard (week ${last.label}): ${cur.signups!.value} sign-ups, ${cur.first_purchases!.value} first purchases, ${usd(cur.net_revenue_cents!.value)} net; ${cur.interventions!.value} logged interventions; corrected unattended cycles (logged labor only) ${unattended.unattendedCycles}/${unattended.operatingCycles}${unattended.unattendedCycles < MIN_CYCLES_FOR_CLAIM ? " (not yet a claim)" : ""}.`
     : "Komendly scorecard: no completed period yet.";
   return {
     business: "komendly", day, generatedAt: nowIso, period: last ? { label: last.label, start: last.start, end: last.end } : null, previousPeriod: prev?.label ?? null,
     metrics: cur, comparison, retention, unattended,
-    paidAcquisition: { spendCents: spend.value ?? 0, spendLabel: spend.confidence, signups: last?.paidSignups ?? 0, purchases: last?.paidFirstPurchases ?? 0, capCentsPerDay: i.selfAds.cap.dailyCapCents, mandateStatus: i.selfAds.mandate?.status ?? "none", note: i.selfAds.cap.reasons[0] ?? "" },
+    paidAcquisition: { spendCents: spend.value, spendLabel: spend.confidence, signups: last?.paidSignups ?? 0, purchases: last?.paidFirstPurchases ?? 0, capCentsPerDay: i.selfAds.cap.dailyCapCents, mandateStatus: i.selfAds.mandate?.status ?? "none", note: i.selfAds.cap.reasons[0] ?? "" },
     first10: i.first10, scoreboardWeek: i.scoreboardWeek, ledger, currentMetrics, revenueSnapshotDay: i.revenueSnapshotDay, stage: i.stageLabel, constraints: i.constraints.slice(0, 3), briefLine, lines,
   };
 }

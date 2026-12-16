@@ -2,6 +2,7 @@
 // economics loader (internal/test accounts and test-mode Stripe money already removed), the exec scoreboard counts and the
 // existing event tables: no parallel data store. Every read fails soft; an unreadable source becomes null/insufficient, never a guess.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { completedWork } from "./execution";
 import { channelOfTouch, loadEconomicsInput, netRefunds, type EconomicsInput } from "../../revenue/economics";
 import { loadScoreboardCounts } from "../../exec/scoreboard-counts";
 import { foldSelfMandate, effectiveSelfAdCap, SELF_MANDATE_EVENT } from "../../exec/komendly-self";
@@ -23,21 +24,20 @@ export interface LoadExtras {
 export async function loadScorecardInput(db: Db, now: Date, x: LoadExtras): Promise<ScorecardInput> {
   const weeks = completedWeeks(now, 2);
   const dayList = completedDays(now, 28);
-  const earliest = new Date(Math.min(new Date(weeks[0]!.start).getTime(), new Date(`${dayList[0]}T00:00:00Z`).getTime()));
+  const earliest = new Date(Math.min(now.getTime() - 30 * DAY, new Date(weeks[0]!.start).getTime(), new Date(`${dayList[0]}T00:00:00Z`).getTime()));
   const eco: EconomicsInput | null = await soft(() => loadEconomicsInput(db, now, 90, x.env ?? process.env), null);
   const real = new Set<string>([...(eco?.signups ?? []).map((s) => s.workspaceId), ...(eco?.payments ?? []).map((p) => p.workspaceId)]);
   const channelOfWs = new Map((eco?.signups ?? []).map((s) => [s.workspaceId, channelOfTouch(s.touch)] as const));
   const firstPayAt = new Map<string, number>();
   for (const p of [...(eco?.payments ?? [])].sort((a, b) => a.at.getTime() - b.at.getTime())) if (!firstPayAt.has(p.workspaceId)) firstPayAt.set(p.workspaceId, p.at.getTime());
 
-  const [refundRows, runRows, spendRows, ivRows, actionRows, dispatchRows, optRows, churnRows, snap, baselineRow, mandateRows, counts, replies] = await Promise.all([
-    soft<any[]>(() => db.adsRefund.findMany({ where: { createdAt: { gte: earliest } }, select: { id: true, workspaceId: true, stripeRefundId: true, amountCents: true, createdAt: true } }), []),
+  const [refundRows, runRows, spendRows, ivRows, workRows, churnRows, snap, baselineRow, mandateRows, counts, replies] = await Promise.all([
+    db.adsRefund.findMany({ where: { createdAt: { gte: earliest } }, select: { id: true, workspaceId: true, stripeRefundId: true, amountCents: true, createdAt: true } }) as Promise<any[]>,
     soft<any[] | null>(() => db.adRun.findMany({ where: { createdAt: { gte: earliest } }, select: { workspaceId: true, costMicros: true, createdAt: true } }), null),
     soft<any[]>(() => db.adsEvent.findMany({ where: { name: "ad_spend", createdAt: { gte: new Date(earliest.getTime() - 3 * DAY) } }, select: { props: true } }), []),
-    soft<any[]>(() => db.adsEvent.findMany({ where: { name: "owner_intervention", createdAt: { gte: earliest } }, select: { props: true, createdAt: true }, take: 5000 }), []),
-    soft<any[]>(() => db.adsEvent.findMany({ where: { name: "growth_action", createdAt: { gte: earliest } }, select: { createdAt: true }, take: 5000 }), []),
-    soft<any[]>(() => db.adsEvent.findMany({ where: { name: "exec_dispatch", createdAt: { gte: earliest } }, select: { props: true, createdAt: true }, take: 5000 }), []),
-    soft<any[]>(() => db.adsEvent.findMany({ where: { name: "optimizer_action", createdAt: { gte: earliest } }, select: { props: true, createdAt: true }, take: 2000 }), []),
+    // Never turn missing or truncated history into zero human work. Fail the run and alert via the cron heartbeat.
+    db.adsEvent.findMany({ where: { name: "owner_intervention", createdAt: { gte: earliest, lt: now } }, select: { props: true, createdAt: true } }) as Promise<any[]>,
+    db.adsEvent.findMany({ where: { name: { in: ["exec_dispatch", "optimizer_action"] }, createdAt: { gte: earliest, lt: now } }, select: { name: true, props: true, createdAt: true } }) as Promise<Parameters<typeof completedWork>[0]>,
     soft<any[]>(() => db.adsEvent.findMany({ where: { name: "churned", workspaceId: { not: null } }, select: { workspaceId: true, createdAt: true } }), []),
     soft<any>(() => db.adsEvent.findFirst({ where: { name: "revenue_snapshot" }, orderBy: { createdAt: "desc" }, select: { props: true } }), null),
     soft<any>(() => db.adsEvent.findFirst({ where: { name: BASELINE_EVENT }, orderBy: { createdAt: "desc" }, select: { props: true } }), null),
@@ -46,6 +46,7 @@ export async function loadScorecardInput(db: Db, now: Date, x: LoadExtras): Prom
     soft(async () => { const w = { name: "email_replied", createdAt: { gte: new Date(now.getTime() - 30 * DAY) } }; const [a, b] = await Promise.all([db.adsEvent.count({ where: w }), db.adsEvent.count({ where: { ...w, props: { path: ["auto"], equals: true } } })]); return Math.max(0, a - b); }, null as number | null),
   ]);
 
+  if (!eco) throw new Error("Economics unavailable: cannot publish a scorecard");
   const inRange = (t: Date | number, w: { start: string; end: string }) => { const ms = typeof t === "number" ? t : t.getTime(); return ms >= new Date(w.start).getTime() && ms < new Date(w.end).getTime(); };
   const periods: PeriodFacts[] = weeks.map((w) => {
     const sigs = (eco?.signups ?? []).filter((s) => inRange(s.at, w));
@@ -67,9 +68,9 @@ export async function loadScorecardInput(db: Db, now: Date, x: LoadExtras): Prom
   });
 
   const bucket = (rows: any[], pred: (r: any) => boolean = () => true) => { const m = new Map<string, number>(); for (const r of rows) if (pred(r)) { const d = new Date(r.createdAt).toISOString().slice(0, 10); m.set(d, (m.get(d) ?? 0) + 1); } return m; };
-  const act = [bucket(actionRows), bucket(dispatchRows, (r) => ["executed", "queued"].includes(String(obj(r.props).status))), bucket(optRows, (r) => obj(r.props).ok !== false)];
+  const act = completedWork(workRows);
   const ivAll = bucket(ivRows), ivExc = bucket(ivRows, (r) => obj(r.props).class !== "routine");
-  const days: DayFacts[] = dayList.map((d) => ({ day: d, actions: act.reduce((t, m) => t + (m.get(d) ?? 0), 0), interventions: ivAll.get(d) ?? 0, exceptional: ivExc.get(d) ?? 0 }));
+  const days: DayFacts[] = dayList.map((d) => ({ day: d, actions: act.get(d) ?? 0, interventions: ivAll.get(d) ?? 0, exceptional: ivExc.get(d) ?? 0 }));
 
   const churnAt = new Map<string, string>();
   for (const c of [...churnRows].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())) if (!churnAt.has(c.workspaceId)) churnAt.set(c.workspaceId, new Date(c.createdAt).toISOString());

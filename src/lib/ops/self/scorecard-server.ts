@@ -4,8 +4,7 @@
 import { prisma } from "@/lib/prisma";
 import { loadFirst10Progress } from "@/lib/exec/first10";
 import { settleGrowthActions } from "@/lib/exec/growth-action";
-import { foldObjectives } from "@/lib/exec/objectives";
-import { EXEC_EVENTS } from "@/lib/exec/governance";
+import { completedWork } from "./execution";
 import { EXP_EVENTS } from "@/lib/revenue/experiments";
 import { loadScoreboard } from "@/lib/ads/scoreboard-queries";
 import { loadScorecardInput } from "./scorecard-load";
@@ -41,8 +40,12 @@ export async function runScorecard(now = new Date(), opts: { apply: boolean } = 
   const { settled } = await settleGrowthActions(db, now, (m) => scorecard.currentMetrics[m] ?? null, async (row) => {
     if (!row.refKey) return false;
     if (row.refKey.startsWith("obj-")) {
-      const st = foldObjectives(await prisma.adsEvent.findMany({ where: { name: { in: [EXEC_EVENTS.objective, EXEC_EVENTS.objectiveStatus] } }, orderBy: { createdAt: "asc" }, take: 2000 })).get(row.refKey);
-      return !!st && !["proposed", "abandoned"].includes(st.status);
+      // Approval, progress and a queued checkpoint do not prove that the experiment ran.
+      const receipts = await prisma.adsEvent.findMany({ where: {
+        name: "exec_dispatch", createdAt: { gte: new Date(row.recordedAt), lte: now },
+        AND: [{ props: { path: ["objectiveId"], equals: row.refKey } }, { props: { path: ["type"], equals: "start_experiment" } }],
+      }, select: { name: true, props: true, createdAt: true } });
+      return completedWork(receipts).size > 0;
     }
     return !!(await prisma.adsEvent.findFirst({ where: { name: EXP_EVENTS.defined, props: { path: ["def", "key"], equals: row.refKey } }, select: { id: true } }));
   });
