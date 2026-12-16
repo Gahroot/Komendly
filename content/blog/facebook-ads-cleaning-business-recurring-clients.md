@@ -16,8 +16,9 @@ image:
   alt: "Illustration of house cleaning Facebook ads shown as cards on repeat paths toward a neat home beside cleaning tools."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads for cleaning business"
 secondary_keywords:
   - "house cleaning facebook ads"
