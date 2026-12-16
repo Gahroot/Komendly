@@ -35,6 +35,12 @@ describe("home next-step card", () => {
     expect(h).toContain('href="/ads/runs/run1#launch-guide"');
     expect(h).not.toMatch(/Time for fresh ads|unlimited|guarantee|one-click|minute/i);
   });
+  it("Growth Autopilot (hasTeam): directs owner to /ads/team rather than DIY posting instructions", () => {
+    const h = renderToStaticMarkup(createElement(HomeNextStepCard, { action: homeNextStep({ ...state, downloaded: true, hasTeam: true })! }));
+    expect(h).toContain("Connect Meta so Ozzy&#x27;s team can launch");
+    expect(h).toContain('href="/ads/team"');
+    expect(h).not.toContain("launch-guide");
+  });
   it("is wired on the home page without the sys_simplicity flag, and the box is prefilled for returning customers only", () => {
     const page = read("src/app/ads/app/page.tsx");
     expect(page).toContain("HomeNextStepCard");

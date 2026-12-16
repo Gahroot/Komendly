@@ -127,11 +127,14 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const unlockNext = checkout === "success" && bought === UNLOCK_PACK.key && !paid && !ws.suspendedAt && returnState === "paid" && purchases.unlockedPack;
   const autoKey = autoCheckoutPlan({ plan: pickedPlan, paid, checkout, suspended: Boolean(ws.suspendedAt), configured });
   const autoPlan = autoKey ? getPlan(autoKey) : null;
-  const autoReady = autoPlan && (yearly ? annualPriceIdFor(autoPlan) : priceIdFor(autoPlan)) ? autoPlan : null;
+  const planYearly = Boolean(yearly && autoPlan?.annualPriceEnv);
+  const autoReady = autoPlan && (planYearly ? annualPriceIdFor(autoPlan) : priceIdFor(autoPlan)) ? autoPlan : null;
   // A plan picked on a pricing page opens the $97 first-month checkout when this workspace's first-month offer is open (never for yearly).
-  const autoRequest = autoReady ? autoCheckoutRequest({ planKey: autoReady.key, yearly, offers: launchOffers }) : null;
+  const autoRequest = autoReady ? autoCheckoutRequest({ planKey: autoReady.key, yearly: planYearly, offers: launchOffers }) : null;
+  const pickedOtherPlan = pickedPlan ? getPlan(pickedPlan) : null;
 
   const canManage = Boolean(ws.stripeCustomerId) && configured && (paid || Boolean(ws.stripeSubscriptionId));
+  const switchNotice = Boolean(paid && pickedOtherPlan && pickedOtherPlan.key !== ws.adsPlan && canManage);
   // Cancel-save: monthly Ad Department / Agency subscribers are offered Starter before the portal (the route re-checks the interval).
   const saveOffer = cancelSaveOffer(ws, "month");
   const deptPlan = getPlan(LAUNCH_QUARTER.plan)!;
@@ -139,7 +142,7 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const otherOffers = paid ? [] : launchOffers.filter((o) => o.offer.plan !== deptPlan.key);
   // The Studio launch card only for the Studio deep link (?offer=studio_launch): it is then the one recommended plan.
   const studioCard = launchOpen && Boolean(growth) && Boolean(ws.studioOfferReadyAt) && offer === STUDIO_LAUNCH_OFFER.key && !yearly;
-  const otherPlans = ADS_PLANS.filter((p) => !p.hiddenForNewBuyers && p.key !== deptPlan.key && !(yearly && !p.annualPriceEnv) && !(p.key === "autopilot" && (!AUTOPILOT_ON_SALE || autopilotFull)));
+  const otherPlans = ADS_PLANS.filter((p) => !p.hiddenForNewBuyers && p.key !== deptPlan.key && !(p.key === "autopilot" && (!AUTOPILOT_ON_SALE || autopilotFull)));
   const nextAdsLabel = "Make your next ads";
 
   return (
@@ -152,6 +155,9 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
           <p className="text-muted-foreground">Your plan, your credits and how to pay.</p>
         </div>
 
+        {switchNotice && pickedOtherPlan && (
+          <Notice tone="muted">You already have a plan on this workspace. Use Manage subscription below to switch to {planDisplayName(pickedOtherPlan)}.</Notice>
+        )}
         {autoReady && autoRequest && <AutoCheckout request={autoRequest} planName={planDisplayName(autoReady)} firstMonth={autoRequest.kind === "offer" ? formatCents(offerFirstPaymentCents(LAUNCH_QUARTER)) : undefined} />}
         {(checkout === "success" || checkout === "canceled") && <CheckoutReturnTracker outcome={checkout} pixel={checkout === "success" ? await loadCheckoutPixel(session_id, ws.id) : null} />}
         {returnState && joined && joinedHref && (
@@ -250,20 +256,24 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
             {otherOffers.map((o) => <LaunchOfferSlot key={o.offer.key} item={o} now={now} />)}
             <div className="space-y-3">
               <h3 className="text-sm font-medium text-muted-foreground">Other plans</h3>
-              {otherPlans.map((p) => (
-                <Card key={p.key}>
-                  <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0 space-y-1">
-                      <p className="flex flex-wrap items-baseline gap-x-2"><span className="font-display text-lg font-medium">{planDisplayName(p)}</span><span className="font-semibold tabular-nums">{formatCents(yearly ? annualPriceCents(p) : p.priceCents)}</span><span className="text-sm text-muted-foreground">{yearly ? "/ year" : "/ month"}</span></p>
-                      <p className="text-sm text-muted-foreground">{planOneLine(p)}{yearly ? ` You save ${formatCents(p.priceCents * (ANNUAL_MONTHS - ANNUAL_MONTHS_PAID))}.` : ""}</p>
-                      <p className="text-xs text-muted-foreground">{checkoutTerms(p, { yearly })}</p>
-                    </div>
-                    <div className="shrink-0 sm:w-48">
-                      <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: p.key, interval: yearly ? "year" : "month" }} label={yearly ? `Choose ${p.name} yearly` : `Choose ${p.name}`} variant="outline" disabled={!configured || !(yearly ? annualPriceIdFor(p) : priceIdFor(p)) || Boolean(ws.suspendedAt)} />
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+              {otherPlans.map((p) => {
+                const pYearly = yearly && Boolean(p.annualPriceEnv);
+                const monthlyOnlyNote = yearly && !p.annualPriceEnv ? " Monthly only." : "";
+                return (
+                  <Card key={p.key}>
+                    <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 space-y-1">
+                        <p className="flex flex-wrap items-baseline gap-x-2"><span className="font-display text-lg font-medium">{planDisplayName(p)}</span><span className="font-semibold tabular-nums">{formatCents(pYearly ? annualPriceCents(p) : p.priceCents)}</span><span className="text-sm text-muted-foreground">{pYearly ? "/ year" : "/ month"}</span></p>
+                        <p className="text-sm text-muted-foreground">{planOneLine(p)}{pYearly ? ` You save ${formatCents(p.priceCents * (ANNUAL_MONTHS - ANNUAL_MONTHS_PAID))}.` : monthlyOnlyNote}</p>
+                        <p className="text-xs text-muted-foreground">{checkoutTerms(p, { yearly: pYearly })}</p>
+                      </div>
+                      <div className="shrink-0 sm:w-48">
+                        <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "plan", key: p.key, interval: pYearly ? "year" : "month" }} label={pYearly ? `Choose ${p.name} yearly` : `Choose ${p.name}`} variant="outline" disabled={!configured || !(pYearly ? annualPriceIdFor(p) : priceIdFor(p)) || Boolean(ws.suspendedAt)} />
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
             </div>
             <p className="flex items-start justify-center gap-2 text-center text-xs text-muted-foreground"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />Secure payment by Stripe. We never store your card. {NO_GUARANTEE_LINE}</p>
           </section>

@@ -171,7 +171,7 @@ export async function authorizeTeam(a: TeamAccess, body: unknown, d: Partial<Tea
   const ws = a.workspace;
   if (isMetaLeadReviewWorkspace(ws.id)) throw new AdsHttpError(403, "review_no_ads", "This workspace only tests lead delivery and cannot run ads.");
   if (a.role !== "owner") throw new AdsHttpError(403, "owner_only", "Only the account owner can hire the team.");
-  if (!hasTeam(ws)) throw new AdsHttpError(402, "needs_plan", "Hiring the team needs an active Growth Autopilot or Agency plan.");
+  if (!hasTeam(ws)) throw new AdsHttpError(402, "needs_plan", "Hiring the team needs an active Growth Autopilot plan.");
   const existing = await db.marketingMandate.findUnique({ where: { workspaceId: ws.id }, select: { status: true } });
   if (existing?.status === "active") throw new AdsHttpError(409, "already_hired", "Your team is already working. Change your budget or ZIP codes below.");
   const parsed = parseMandateInput(body);
@@ -226,7 +226,7 @@ export async function changeTeam(a: TeamAccess, body: unknown, d: Partial<TeamDe
   const plan = planOwnerChange(m, body, { monthToDateMinor: mtd._sum.spendMinor ?? 0 });
   if (!plan.ok) throw new AdsHttpError(plan.status, plan.code, plan.error);
   if (plan.noop) return mandateView(m);
-  if (plan.update.status === "active" && !hasTeam(ws)) throw new AdsHttpError(402, "needs_plan", "Turning ads back on needs an active Growth Autopilot or Agency plan.");
+  if (plan.update.status === "active" && !hasTeam(ws)) throw new AdsHttpError(402, "needs_plan", "Turning ads back on needs an active Growth Autopilot plan.");
   const now = deps.now();
   const data: Record<string, unknown> = { ...plan.update };
   if (plan.reauthorize) {

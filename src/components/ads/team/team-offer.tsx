@@ -37,7 +37,7 @@ export function TeamOffer({ priceLabel, todayLabel, regularPriceLabel, spotsFull
         <div className="space-y-2">
           <p className="font-mono text-xs uppercase tracking-widest text-[var(--studio-gold)]">{AUTOPILOT_DISPLAY_NAME} · {AUTOPILOT_PLAN_NAME}</p>
           <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">A steady flow of customers asking for quotes, without you running Facebook ads.</h1>
-          <p className="max-w-2xl text-muted-foreground">We make your ads from your own website, put them on Facebook and Instagram with you, pause the ones that waste money every day and email every new lead to you within minutes. You set one budget; spend never goes over it.</p>
+          <p className="max-w-2xl text-muted-foreground">We make your ads from your own website, launch and run them in your own Facebook and Instagram account, pause the ones that waste money every day and email every new lead to you within minutes. You set one budget; spend never goes over it.</p>
         </div>
       </section>
 

@@ -10,7 +10,7 @@ describe("public offer facts", () => {
     expect(PUBLIC_OFFER.heroPrice).toBe(`$${AUTOPILOT_PRICE_CENTS / 100}`);
     expect(PUBLIC_OFFER.heroRegularPrice).toBe(`$${AUTOPILOT_REGULAR_PRICE_CENTS / 100}`);
     expect(HERO_PRICE_LINE).toBe("Ozzy's AI Marketing Team (Growth Autopilot): $297/month founding price, locked for as long as you stay subscribed (regular price $497/month)");
-    expect(FOUNDING_SPOTS_LINE).toBe("Founding spots: 10 businesses. We set up your Meta connection with you when you join.");
+    expect(FOUNDING_SPOTS_LINE).toBe("Founding spots: 10 businesses. Connect your Meta account in a minute when you join.");
   });
   it("sells Ozzy Ad Department as the do-it-yourself plan with its first-month price", () => {
     expect(DIY_PLAN.key).toBe("ad_department");
@@ -28,10 +28,11 @@ describe("public offer facts", () => {
     expect(checkoutTerms(DIY_PLAN, { firstPaymentCents: 9700 })).toBe("$97 today, then $197/month, renews monthly. Cancel anytime online. Ad spend is paid to Meta separately.");
     expect(checkoutTerms(DIY_PLAN, { yearly: true })).toBe("$1,970/year, renews yearly. Cancel anytime online. Ad spend is paid to Meta separately.");
   });
-  it("never promises results, never claims self-serve Meta connect, keeps ad spend separate", () => {
+  it("never promises results, describes direct self-serve Meta connect, and keeps ad spend separate", () => {
     const copy = [HERO_OUTCOME, HERO_INCLUDES, ...HERO_TEAM.map((t) => t.does)].join(" ");
     expect(copy).not.toMatch(/guarantee|\bROI\b|\d+\s*(leads|customers|sales)/i);
-    expect([...OWNER_STEPS, ...HERO_PLAN.highlights].join(" ")).not.toMatch(/one[- ]click connect|couple of clicks|connect meta once/i);
+    expect([...OWNER_STEPS, ...HERO_PLAN.highlights].join(" ")).not.toMatch(/we set up your Meta connection with you/i);
+    expect(OWNER_STEPS[0]).toMatch(/connect your Facebook and Instagram \(Meta\) account/i);
     expect(AD_SPEND_LINE).toMatch(/directly to Meta/);
     expect(HERO_TEAM.map((t) => t.role)).toEqual(["Ozzy, your point of contact", "Learns your business", "Makes your ads", "Puts them live, inside your limit", "Google search ads too", "Pauses what wastes money", "Sends you the leads"]);
   });

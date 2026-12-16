@@ -11,4 +11,9 @@ describe("sidebar: Running ads", () => {
     expect(appsFor(false, false).some((i) => i.label === "Running ads")).toBe(false);
   });
   it("points at /ads/running", () => expect(appsFor(true, true).find((i) => i.label === "Running ads")?.href).toBe("/ads/running"));
+  it("shows Marketing team (/ads/team) before Running ads when teamAds is true", () => {
+    expect(appsFor(true, true, 0, true).map((i) => i.label)).toEqual(["Home", "My ads", "Marketing team", "Running ads", "Ozzy Studio"]);
+    expect(appsFor(false, true, 0, true).map((i) => i.label)).toEqual(["Home", "Ozzy Studio", "Ad Packs", "Marketing team", "Running ads", "Testimonials", "Library"]);
+    expect(appsFor(true, true, 0, true).find((i) => i.label === "Marketing team")?.href).toBe("/ads/team");
+  });
 });

@@ -96,7 +96,7 @@ export const AUTOPILOT_FOUNDING_SPOTS = 10;
 /** Public name of the autopilot plan ("Ozzy's AI Marketing Team"); AUTOPILOT_PLAN_NAME is the plan's short name. */
 export const AUTOPILOT_DISPLAY_NAME = "Ozzy's AI Marketing Team";
 export const AUTOPILOT_PLAN_NAME = "Growth Autopilot";
-export const AUTOPILOT_FOUNDING_LINE = `Founding spots: ${AUTOPILOT_FOUNDING_SPOTS} businesses. We set up your Meta connection with you when you join.`;
+export const AUTOPILOT_FOUNDING_LINE = `Founding spots: ${AUTOPILOT_FOUNDING_SPOTS} businesses. Connect your Meta account in a minute when you join.`;
 export const AUTOPILOT_PRICE_LOCK = "Founding price, locked for as long as you stay subscribed.";
 export const AUTOPILOT_FULL_MESSAGE = "The founding spots are full. Write to nolan@komendly.com to join the waitlist.";
 

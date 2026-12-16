@@ -49,7 +49,7 @@ async function activeMandate(db: Db, a: TeamAccess) {
   const m = await db.marketingMandate.findUnique({ where: { workspaceId: a.workspace.id } });
   if (!m) throw new AdsHttpError(404, "not_hired", "Hire the team first, then you can hand it an existing campaign.");
   if (m.status !== "active") throw new AdsHttpError(409, "not_active", "Your team is paused or stopped. Turn it back on before delegating a campaign.");
-  if (!hasTeam(a.workspace)) throw new AdsHttpError(402, "needs_plan", "Delegating a campaign needs an active Growth Autopilot or Agency plan.");
+  if (!hasTeam(a.workspace)) throw new AdsHttpError(402, "needs_plan", "Delegating a campaign needs an active Growth Autopilot plan.");
   return m;
 }
 

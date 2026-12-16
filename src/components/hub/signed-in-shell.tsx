@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { getCurrentUser } from "@/lib/auth";
+import { hasTeam } from "@/lib/ads/billing-config";
 import { getOrCreateWorkspace, isPaidWorkspace } from "@/lib/ads/workspace";
 import { isLegacyTestimonialPlan, isPaidOzzyPlan, walletView } from "@/lib/hub/summary";
 import { billingHomeHref } from "@/lib/ads/plan-checkout";
@@ -20,12 +21,13 @@ export async function SignedInShell({ children }: { children: ReactNode }) {
     const adsOnly = isAdsOnly(await getCustomerKind(user, ws));
     const billingHref = billingHomeHref({ paidOzzyPlan: isPaidOzzyPlan(ws), legacyTestimonialPlan: isLegacyTestimonialPlan(user), testimonialMinutes: user.bonusMinutes });
     const runningAds = isPaidWorkspace(ws);
+    const teamAds = hasTeam(ws);
     const counts = runningAds ? await loadShellCounts(ws.id) : null;
-    return { wallet: walletView(user, ws), billingHref, adsOnly, runningAds, runningBadge: counts ? counts.approvals + counts.newLeads : 0 };
+    return { wallet: walletView(user, ws), billingHref, adsOnly, runningAds, teamAds, runningBadge: counts ? counts.approvals + counts.newLeads : 0 };
   })().catch(() => null);
   if (!shell) return <>{children}</>;
   return (
-    <HubShell scroll="page" wallet={shell.wallet} billingHref={shell.billingHref} adsOnly={shell.adsOnly} runningAds={shell.runningAds} runningBadge={shell.runningBadge} homeHref={shell.adsOnly ? ADS_HOME : "/dashboard"}>
+    <HubShell scroll="page" wallet={shell.wallet} billingHref={shell.billingHref} adsOnly={shell.adsOnly} runningAds={shell.runningAds} runningBadge={shell.runningBadge} teamAds={shell.teamAds} homeHref={shell.adsOnly ? ADS_HOME : "/dashboard"}>
       {children}
     </HubShell>
   );

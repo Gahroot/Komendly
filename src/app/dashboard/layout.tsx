@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { hasTeam } from "@/lib/ads/billing-config";
 import { getOrCreateWorkspace, isPaidWorkspace } from "@/lib/ads/workspace";
 import { isLegacyTestimonialPlan, isPaidOzzyPlan, walletView } from "@/lib/hub/summary";
 import { billingHomeHref } from "@/lib/ads/plan-checkout";
@@ -25,11 +26,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // Ads customers get a shorter menu (no testimonial or agent pages); anyone unsure keeps the full one.
   const adsOnly = isAdsOnly(await getCustomerKind(user, ws));
   const runningAds = isPaidWorkspace(ws);
+  const teamAds = hasTeam(ws);
   const counts = runningAds ? await loadShellCounts(ws.id) : null;
   return (
     <StudioRoot className={`${fraunces.variable} studio-app relative isolate min-h-screen`}>
       <StudioBackdrop />
-      <ShopifyBillingScope><HubShell wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} runningAds={runningAds} runningBadge={counts ? counts.approvals + counts.newLeads : 0} homeHref={adsOnly ? ADS_HOME : "/dashboard"}>{children}</HubShell></ShopifyBillingScope>
+      <ShopifyBillingScope><HubShell wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} runningAds={runningAds} runningBadge={counts ? counts.approvals + counts.newLeads : 0} teamAds={teamAds} homeHref={adsOnly ? ADS_HOME : "/dashboard"}>{children}</HubShell></ShopifyBillingScope>
     </StudioRoot>
   );
 }
