@@ -13,6 +13,9 @@ import { FIRST_VIDEO_OFFER, formatUsd, isLegacyTestimonialSubscriber, VIDEO_PACK
 import { OzzyPerch } from "@/components/testimonials/ozzy-perch";
 import { trackOnce } from "@/lib/analytics/track";
 import { CREDIT_PRICE_PER_MINUTE_USD } from "@/lib/pricing-plans";
+import { getPlan } from "@/lib/ads/billing-config";
+import { formatCents } from "@/lib/ads/billing-format";
+import { TESTIMONIALS_PER_MONTH, testimonialMonthlyPlans, testimonialPlansLabel } from "@/lib/hub/money-model";
 import { cn } from "@/lib/utils";
 
 interface BillingUser {
@@ -168,28 +171,37 @@ function BillingContent() {
             Buy {minutesToBuy} video{minutesToBuy === 1 ? "" : "s"} · ${minutesToBuy * CREDIT_PRICE_PER_MINUTE_USD}
           </button>
         </section>
-      ) : (
-        <section aria-labelledby="plans-h" className="space-y-6">
-          <div className={`${panel} flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between`}>
-            <div>
-              <h2 id="plans-h" className="font-display text-2xl font-medium">Testimonials every month: Ozzy Scale and Agency</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Scale includes 1 testimonial video a month, Agency 3, plus Ozzy credits for Ad Packs and Ozzy Studio. Plan testimonials don&apos;t roll over.</p>
-            </div>
-            <Link href="/ads/billing" data-pricing-plan="see_ozzy_plans" className="spellbar__cta inline-flex h-11 shrink-0 items-center justify-center rounded-xl px-5 text-sm font-semibold">See Ozzy plans</Link>
-          </div>
-          {!showOffer ? (
+      ) : (() => {
+        const livePlans = testimonialMonthlyPlans()
+          .map((k) => ({ tier: getPlan(k), videos: TESTIMONIALS_PER_MONTH[k] }))
+          .filter((x): x is { tier: NonNullable<ReturnType<typeof getPlan>>; videos: number } => Boolean(x.tier));
+        return (
+          <section aria-labelledby="plans-h" className="space-y-6">
             <div className={`${panel} flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between`}>
               <div>
-                <h3 className="font-display text-xl font-medium">Not ready for monthly?</h3>
-                <p className="mt-1 text-sm text-muted-foreground">{VIDEO_PACK_OFFER.name}: {videosLabel(VIDEO_PACK_OFFER.minutes)}, up to 60s each, {formatUsd(VIDEO_PACK_OFFER.priceCents)} once.</p>
+                <h2 id="plans-h" className="font-display text-2xl font-medium">Testimonials every month: Ozzy {testimonialPlansLabel()}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {livePlans.map((m) => `${m.tier.name} includes ${videosLabel(m.videos)} a month (${formatCents(m.tier.priceCents)}/month)`).join(", ")}, plus Ad Packs and Ozzy Studio. Plan testimonials don&apos;t roll over.
+                </p>
               </div>
-              <button type="button" data-pricing-plan={VIDEO_PACK_OFFER.key} onClick={() => void post("pack", "/api/stripe/credits", { offer: VIDEO_PACK_OFFER.key })} disabled={busy === "pack"} className="spell-chip inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 text-sm font-medium">
-                {busy === "pack" ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}Get the pack
-              </button>
+              <Link href="/ads/billing" data-pricing-plan="see_ozzy_plans" className="spellbar__cta inline-flex h-11 shrink-0 items-center justify-center rounded-xl px-5 text-sm font-semibold">
+                {livePlans.length === 1 ? `See Ozzy ${livePlans[0]!.tier.name}` : "See Ozzy plans"}
+              </Link>
             </div>
-          ) : null}
-        </section>
-      )}
+            {!showOffer ? (
+              <div className={`${panel} flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between`}>
+                <div>
+                  <h3 className="font-display text-xl font-medium">Not ready for monthly?</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">{VIDEO_PACK_OFFER.name}: {videosLabel(VIDEO_PACK_OFFER.minutes)}, up to 60s each, {formatUsd(VIDEO_PACK_OFFER.priceCents)} once.</p>
+                </div>
+                <button type="button" data-pricing-plan={VIDEO_PACK_OFFER.key} onClick={() => void post("pack", "/api/stripe/credits", { offer: VIDEO_PACK_OFFER.key })} disabled={busy === "pack"} className="spell-chip inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 text-sm font-medium">
+                  {busy === "pack" ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}Get the pack
+                </button>
+              </div>
+            ) : null}
+          </section>
+        );
+      })()}
     </div>
   );
 }

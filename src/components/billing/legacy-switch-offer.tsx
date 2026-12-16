@@ -4,13 +4,13 @@
 // plan at its period end (ads billing webhook), so there is never a double charge for the same month.
 import { useState } from "react";
 import { ArrowRight, Loader2 } from "lucide-react";
-import { ADS_PLANS, type AdsPlanKey } from "@/lib/ads/billing-config";
+import { ADS_PLANS, isPlanForSale, type AdsPlanKey } from "@/lib/ads/billing-config";
 import { formatCents } from "@/lib/ads/billing-format";
 import { planAppsSummary } from "@/lib/hub/money-model";
 
-/** Closest Ozzy plan by price: legacy Starter ($197) -> Scale ($229); Pro / Enterprise -> Agency. */
+/** Closest for-sale Ozzy plan that includes testimonials (Scale when open, else Agency). */
 export function legacySwitchTarget(legacyPlan: string): AdsPlanKey {
-  return legacyPlan === "starter" ? "scale" : "agency";
+  return legacyPlan === "starter" && isPlanForSale("scale") ? "scale" : "agency";
 }
 
 export function LegacySwitchOffer({ legacyPlan, videosPerMonth }: { legacyPlan: string; videosPerMonth: number }) {

@@ -12,6 +12,7 @@ import { findOfferUser, startFirstVideoCheckout } from "@/lib/first-video-server
 import { recordCheckoutSession } from "@/lib/growth/checkout-recovery-server";
 import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 import { isReferenceLibraryStripeObject } from "@/lib/reference-library/billing-stripe";
+import { testimonialPlansLabel } from "@/lib/hub/money-model";
 
 const OFFER_ERRORS = {
   has_subscription: "You already have a plan, so the first-video offer doesn't apply. Top up minutes from Billing instead.",
@@ -78,9 +79,12 @@ export async function POST(request: NextRequest) {
     }
     const shopifyBilled = await refuseIfShopifyBilled({ userId: user.id });
     if (shopifyBilled) return shopifyBilled;
-    // Testimonial monthly plans are grandfathered: new subscriptions go to Ozzy plans (Scale/Agency include testimonials).
+    // Testimonial monthly plans are grandfathered: new subscriptions go to live Ozzy plans that include testimonials or one-off packs.
     if (!isLegacyTestimonialSubscriber(user)) {
-      return NextResponse.json({ error: "Testimonial videos are now included in the Ozzy Scale and Agency plans.", code: "legacy_only", url: "/pricing" }, { status: 409 });
+      return NextResponse.json(
+        { error: `Monthly testimonial plans have moved. Get video testimonials with a one-off pack or Ozzy ${testimonialPlansLabel()}.`, code: "legacy_only", url: "/pricing#testimonial-packs" },
+        { status: 409 },
+      );
     }
 
     // Create or retrieve Stripe customer

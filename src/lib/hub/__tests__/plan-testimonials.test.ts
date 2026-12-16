@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { isPlanForSale } from "@/lib/ads/billing-config";
 import { evaluateEntitlement } from "@/lib/testimonial/contracts";
 import { expiringPlanMinutes, grantPlanTestimonials, planTestimonialsFor, type PlanTestimonialDb } from "../plan-testimonials";
-import { isStudioLaunchOfferOpen, planAppsSummary, STUDIO_LAUNCH_OFFER, TESTIMONIALS_PER_MONTH } from "../money-model";
+import { isStudioLaunchOfferOpen, planAppsSummary, STUDIO_LAUNCH_OFFER, testimonialMonthlyPlans, testimonialPlansLabel, TESTIMONIALS_PER_MONTH } from "../money-model";
 
 interface Row { userId: string; stripePaymentId: string; minutes: number; createdAt: Date }
 
@@ -58,7 +59,11 @@ describe("money model", () => {
     expect(TESTIMONIALS_PER_MONTH).toEqual({ starter: 0, ad_department: 0, autopilot: 0, growth: 0, scale: 1, agency: 3 });
     expect(planAppsSummary("ad_department").join(" ")).toMatch(/20x Starter usage for ads and Studio videos/);
     expect(planTestimonialsFor("agency", true)).toBe(36);
-    expect(planAppsSummary("growth").join(" ")).toMatch(/Scale and Agency only/);
+    const expectedNote = isPlanForSale("scale") ? /Scale and Agency only/ : /Agency only/;
+    expect(testimonialPlansLabel()).toBe(isPlanForSale("scale") ? "Scale and Agency" : "Agency");
+    expect(testimonialMonthlyPlans()).toEqual(isPlanForSale("scale") ? ["scale", "agency"] : ["agency"]);
+    expect(planAppsSummary("starter").join(" ")).toMatch(expectedNote);
+    expect(planAppsSummary("growth").join(" ")).toMatch(expectedNote);
   });
   it("studio launch window is 72h from the first free video", () => {
     const t = new Date("2026-11-10T00:00:00Z");

@@ -106,7 +106,7 @@ export default function TestimonialsPage() {
 
       {/* Plans upsell */}
       <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6" aria-labelledby="plans-title">
-        <SectionHeading id="plans-title" eyebrow="Making lots?" title="Monthly plans" description="For a steady stream of videos. Cancel any time." />
+        <SectionHeading id="plans-title" eyebrow="Need more videos?" title="Packs and monthly plans" description="Buy videos once as you need them, or get monthly testimonials plus Ad Packs and Ozzy Studio with Agency." />
         <div className="mt-8"><PlansUpsell /></div>
       </section>
 
