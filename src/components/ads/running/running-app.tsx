@@ -14,6 +14,7 @@ import type { RunningCampaign, RunningView } from "@/lib/ads/running/contracts";
 import { limitLine, paceLine } from "@/lib/ads/running/limit";
 import { STATE_LABEL } from "@/lib/ads/running/state";
 import { budgetLine, campaignLine, cardAction, numberTiles } from "@/lib/ads/running/view-model";
+import { SUPPORT_MAILTO } from "@/lib/support";
 import { api } from "./api";
 import { useReconnected, useRunningShell } from "./running-shell";
 
@@ -83,6 +84,9 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
     return r.ok && r.data.ok ? { ok: true as const, text: "Paused again." } : { ok: false as const, error: r.ok ? "We couldn't pause it. Try again." : r.error };
   };
 
+  const allTeamManaged = v.campaigns.length > 0 && v.campaigns.every((c) => c.teamManaged);
+  const teamIds = new Set(v.campaigns.filter((c) => c.teamManaged).map((c) => c.campaignId));
+
   const pause = (campaignId: string | "all") => run(`pause:${campaignId}`, async () => {
     const ids = campaignId === "all" ? v.campaigns.filter((c) => cardAction(c, { canResume: v.canResume, limitReached })?.kind === "pause").map((c) => c.campaignId) : [campaignId];
     const r = await call("/api/ads/running/pause", campaignId === "all" ? { all: true } : { campaignId });
@@ -90,9 +94,10 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
     if (!r.data.ok) return { ok: false, error: "We couldn't pause everything. Try again, or pause it in Ads Manager." };
     const failed = new Set(r.data.failed ?? []);
     const done = ids.filter((id) => !failed.has(id));
+    const undoable = done.filter((id) => !teamIds.has(id));
     toast({
       message: campaignId === "all" ? "Your ads are paused. Facebook can take a few minutes to stop them." : `Paused “${nameOf(campaignId)}”. Facebook can take a few minutes to stop it.`,
-      undo: v.canResume && done.length ? () => turnOn(done) : undefined,
+      undo: v.canResume && undoable.length ? () => turnOn(undoable) : undefined,
     });
     return { ok: true };
   });
@@ -127,7 +132,21 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
         </dl>
       )}
 
-      {v.campaigns.length > 0 && <LimitCard v={v} onSaved={reload} />}
+      {v.campaigns.length > 0 && (
+        allTeamManaged && v.teamLimit
+          ? (
+            <section aria-labelledby="limit-h" className="space-y-3 rounded-2xl border border-border bg-card/50 p-4 sm:p-5">
+              <h2 id="limit-h" className="font-display text-xl font-medium">Monthly limit</h2>
+              <p className="text-[15px]">
+                Growth Autopilot keeps your ad spend under <strong className="font-semibold tabular-nums">{money(v.teamLimit.monthlyLimitMinor, v.teamLimit.currency)} a month</strong>.
+              </p>
+              <Button asChild variant="outline" className="min-h-11">
+                <Link href="/ads/team">Manage limit in Marketing team</Link>
+              </Button>
+            </section>
+          )
+          : <LimitCard v={v} onSaved={reload} />
+      )}
 
       {v.campaigns.length === 0 ? (
         <EmptyState icon={Megaphone} title="Your ads aren't on yet." description="Pick the ads you like from your pack and tap Publish to Meta. Ozzy puts them on Facebook and Instagram, and you can pause them here any time."
@@ -167,6 +186,11 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
                         {busy === `resume:${c.campaignId}` ? <Loader2 className="animate-spin" /> : <Play />} Turn back on
                       </Button>
                     )}
+                    {action?.kind === "team" && (
+                      <Button asChild className="min-h-11">
+                        <Link href="/ads/team"><Play /> Resume in Marketing team</Link>
+                      </Button>
+                    )}
                     {c.adsManagerUrl && (
                       <a href={c.adsManagerUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">
                         Open in Ads Manager <ExternalLink className="size-3.5" aria-hidden />
@@ -184,7 +208,7 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
 
       <p className="text-xs text-muted-foreground">
         Numbers come straight from Facebook and can run a day behind. They count what Facebook credits to your ads. Komendly can&apos;t promise any sales or leads.
-        Need help? <Link href="/ads/app/help" className="underline underline-offset-4">Ask us</Link>.
+        Need help? <a href={SUPPORT_MAILTO} className="underline underline-offset-4">Ask us</a>.
       </p>
     </div>
   );

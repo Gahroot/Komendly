@@ -17,7 +17,7 @@ import type { FetchLike, MetaMedia, StoredMetaToken, UploadedMedia } from "../..
 import { subscribePageToLeadgen } from "../../../src/lib/ads/leads/alert";
 import {
   budgetGuard, campaignSpendCap, currencyProblem, dailyBudgetMinor, dayKey, decideOptimizations, monthKey, specialAdCategory, splitDailyBudget, stopVerdict,
-  TARGET_ACTIVE_ADS, TEAM_EVENTS, TEAM_KILL_FLAG, TEAM_PAUSE_JOB, TEAM_SYSTEM_KEY, formatMoney,
+  TARGET_ACTIVE_ADS, TEAM_EVENTS, TEAM_KILL_FLAG, TEAM_LIMIT_BELOW_SPEND_REASON, TEAM_OWNER_PAUSED_REASON, TEAM_PAUSE_JOB, TEAM_SYSTEM_KEY, formatMoney,
   type AdStats, type MandateState, type StopCode, type TeamActionKind, type TeamRole,
 } from "../../../src/lib/ads/team/contracts";
 import { runDelegations, stopDelegations, type DelegationEnv, type DelegationStore } from "./team-delegation";
@@ -38,7 +38,7 @@ export { TEAM_PAUSE_JOB };
 const SYSTEM = TEAM_SYSTEM_KEY;
 const FEED_RATIOS = ["4:5", "1:1"] as const;
 const VIDEO_URL_TTL_SECONDS = 3600;
-export const OWNER_PAUSED_REASON = "You paused the campaign in Ads Manager, so the team stopped changing it. Resume on your team page when you want the team back.";
+export const OWNER_PAUSED_REASON = TEAM_OWNER_PAUSED_REASON;
 export const NO_ADS_REASON = "Creative Studio is making your first ads. The team launches as soon as they're ready.";
 export const UNVERIFIED_REASON = "The team couldn't verify your ad spend with Meta just now, so it paused your ads to be safe. They turn back on by themselves as soon as Meta answers. Meta's spend cap still protects your budget.";
 const RECONNECT_REASON = "Meta asked us to reconnect. Reconnect Meta on your team page so the team can keep working. Meta's spend cap still protects your budget.";
@@ -99,7 +99,7 @@ const PAUSE_REASONS: Record<string, string> = {
   suspended: "Your account is on hold, so the team paused your ads.",
   subscription_ended: "Your team subscription ended, so the team paused your ads.",
   refund: "Your payment was refunded, so the team paused your ads.",
-  limit_below_spend: "Your new monthly limit is below what's already been spent this month, so the team paused your ads until the 1st.",
+  limit_below_spend: TEAM_LIMIT_BELOW_SPEND_REASON,
 };
 
 async function notifyOwner(d: TeamDeps, m: TeamMandate, state: MandateState, reason: string): Promise<void> {
@@ -269,6 +269,8 @@ async function stopMandate(c: Ctx, v: { state: MandateState; reason: string; cod
       await c.setState(state, reason, { role: "launch", kind: state === "needs_reconnect" ? "needs_reconnect" : "service_paused", metaObjectId: m.campaignId });
       if (m.campaignId) await c.d.store.event(TEAM_EVENTS.paused, m.workspaceId, null, { campaignId: m.campaignId, state, by: "engine" });
     }
+  } else if (m.stateReason !== reason) {
+    await c.patch({ stateReason: reason });
   }
   if (graph && state !== "needs_reconnect") await stopDelegationsFor(c, graph, v.code).catch((e) => { if (isMetaAuthError(e)) throw e; failure ??= e; });
   if (failure) throw failure;
@@ -480,7 +482,7 @@ async function operate(c: Ctx, graph: GraphClient): Promise<void> {
   const mtd = Math.max(0, camp.lifetimeSpendMinor - before);
   c.komendly = { mtdMinor: mtd, known: spendKnown };
 
-  // Owner paused/deleted it in Ads Manager: don't fight (§7).
+  // Owner paused/deleted it in Ads Manager: don't fight (§7). Only explicit resume/re-hire actions (never ZIP/email edits) unlock it.
   const ownerOff = camp.status === "DELETED" || camp.status === "ARCHIVED" || (camp.status === "PAUSED" && m.state === "live");
   if (ownerOff) {
     await c.setState("paused", OWNER_PAUSED_REASON, { role: "director", kind: "owner_paused", metaObjectId: campaignId, evidence: { metaStatus: camp.status } });
@@ -488,8 +490,17 @@ async function operate(c: Ctx, graph: GraphClient): Promise<void> {
   }
   if (m.stateReason === OWNER_PAUSED_REASON && m.state === "paused") {
     const pausedAt = await d.store.lastActionAt(m.workspaceId, "owner_paused");
-    const reauthorized = !!pausedAt && m.authorizedAt > pausedAt;
-    if (camp.status !== "ACTIVE" && !reauthorized) return; // still the owner's call
+    const [resumedAt, rehiredAt] = pausedAt
+      ? await Promise.all([
+          d.store.lastActionAt(m.workspaceId, "owner_resumed"),
+          d.store.lastActionAt(m.workspaceId, "authorized"),
+        ])
+      : [null, null];
+    const ownerResumed = Boolean(
+      pausedAt &&
+      ((resumedAt && resumedAt > pausedAt) || (rehiredAt && rehiredAt > pausedAt)),
+    );
+    if (camp.status !== "ACTIVE" && !ownerResumed) return; // still the owner's call
   }
 
   if (!spendKnown) {

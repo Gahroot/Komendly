@@ -1,6 +1,7 @@
 // Owner-facing rules + view model for Ozzy's team page (prd.md R1, R4, R7, A9). Pure and client-safe.
 import {
-  CAP_GUARD_RATIO, TEAM_ROLES, formatMoney, monthKey, parseMandateInput, projectMonthSpend,
+  CAP_GUARD_RATIO, TEAM_LIMIT_BELOW_SPEND_REASON, TEAM_OWNER_PAUSED_REASON, TEAM_RESUMING_REASON,
+  TEAM_ROLES, formatMoney, monthKey, parseMandateInput, projectMonthSpend,
   type LabeledNumber, type MandateInput, type TeamRole,
 } from "./contracts";
 import type { Readiness } from "../meta/readiness";
@@ -142,13 +143,35 @@ export function teamNumbers(o: {
   };
 }
 
+/** True when the owner paused externally (Ads Manager) or hit a limit-below-spend pause while status stayed active. */
+export function canOwnerResume(m: Pick<MandateView, "status" | "state" | "stateReason">): boolean {
+  if (m.status !== "active") return true;
+  if (m.state !== "paused" && m.state !== "stopped") return false;
+  return m.stateReason === TEAM_OWNER_PAUSED_REASON || m.stateReason === TEAM_LIMIT_BELOW_SPEND_REASON;
+}
+
+export type TeamControlMode = "running" | "resuming" | "paused_resumable" | "paused_hold" | "stopped";
+
+/** What controls and visual state /ads/team should show for the mandate. */
+export function teamControlMode(m: Pick<MandateView, "status" | "state" | "stateReason">): TeamControlMode {
+  if (m.status === "stopped") return m.state === "stopped" ? "stopped" : "paused_hold";
+  if (m.status === "paused") return canOwnerResume(m) ? "paused_resumable" : "paused_hold";
+  if (m.state === "paused" || m.state === "stopped") {
+    if (!m.stateReason || m.stateReason === TEAM_RESUMING_REASON) return "resuming";
+    return canOwnerResume(m) ? "paused_resumable" : "paused_hold";
+  }
+  return "running";
+}
+
 /** Ozzy's one-line status for the owner, from the stored mandate (status = owner intent, state = what the engine did). */
 export function statusLine(m: Pick<MandateView, "status" | "state" | "stateReason" | "launchedAt"> | null, hired: boolean): string {
   if (!hired) return "Hire the team and Ozzy takes it from here.";
   if (!m) return "Three short steps and the team gets to work.";
   if (m.status === "paused" && m.state !== "paused") return "Pausing your ads now. This takes a few minutes.";
   if (m.status === "stopped" && m.state !== "stopped") return "Stopping your ads now. This takes a few minutes.";
-  if (m.status === "active" && (m.state === "paused" || m.state === "stopped")) return "Turning your ads back on. This takes a few minutes.";
+  if (m.status === "active" && (m.state === "paused" || m.state === "stopped")) {
+    return m.stateReason && m.stateReason !== TEAM_RESUMING_REASON ? m.stateReason : TEAM_RESUMING_REASON;
+  }
   switch (m.state) {
     case "pending": return "You're all set. The team is building your lead form and campaign; you'll see each step here as it happens.";
     case "live": return m.stateReason ?? "Your ads are running. The team checks them every day.";
@@ -162,14 +185,17 @@ export function statusLine(m: Pick<MandateView, "status" | "state" | "stateReaso
 }
 
 // ---------- owner changes (PATCH) ----------
-export interface CurrentMandate { status: string; monthlyLimitMinor: number; currency: string; zips: string[]; leadEmail: string; privacyUrl: string | null }
+export interface CurrentMandate {
+  status: string; state?: string; stateReason?: string | null;
+  monthlyLimitMinor: number; currency: string; zips: string[]; leadEmail: string; privacyUrl: string | null;
+}
 export type OwnerChange =
   | { ok: false; status: number; code: string; error: string }
   | { ok: true; noop: true }
   | {
       ok: true;
       noop?: false;
-      update: Partial<Pick<CurrentMandate, "status" | "monthlyLimitMinor" | "zips" | "leadEmail" | "privacyUrl">>;
+      update: Partial<Pick<CurrentMandate, "status" | "stateReason" | "monthlyLimitMinor" | "zips" | "leadEmail" | "privacyUrl">>;
       /** New values to agree to: the server re-stores the authorization text with them. */
       reauthorize: MandateInput | null;
       actions: Array<{ kind: "owner_paused" | "owner_resumed" | "limit_changed"; summary: string }>;
@@ -191,7 +217,8 @@ export function planOwnerChange(cur: CurrentMandate, body: unknown, ctx: { month
     return { ok: true, update: { status: "paused" }, reauthorize: null, actions: [{ kind: "owner_paused", summary: "You paused your ads." }], pauseReason: "owner_paused" };
   }
   if (action !== "resume" && action !== "update") return { ok: false, status: 400, code: "invalid", error: "Unknown action." };
-  if (action === "resume" && cur.status === "active") return { ok: false, status: 409, code: "already_active", error: "Your ads are already on." };
+  const enginePaused = cur.status === "active" && (cur.state === "paused" || cur.state === "stopped") && cur.stateReason !== TEAM_RESUMING_REASON;
+  if (action === "resume" && cur.status === "active" && !enginePaused) return { ok: false, status: 409, code: "already_active", error: "Your ads are already on." };
   const merged: Record<string, unknown> = {
     monthlyLimit: cur.monthlyLimitMinor / 100, zips: cur.zips, leadEmail: cur.leadEmail, privacyUrl: cur.privacyUrl ?? "", agreed: b.agreed,
   };
@@ -199,6 +226,9 @@ export function planOwnerChange(cur: CurrentMandate, body: unknown, ctx: { month
   const parsed = parseMandateInput(merged);
   if (!parsed.ok) return { ok: false, status: 400, code: "invalid", error: parsed.error };
   const v = parsed.value;
+  if (action === "resume" && ctx.monthToDateMinor >= v.monthlyLimitMinor * CAP_GUARD_RATIO) {
+    return { ok: false, status: 409, code: "limit_reached", error: "Your spend this month already reached your monthly limit. Raise your limit to turn your ads back on." };
+  }
   const actions: Array<{ kind: "owner_paused" | "owner_resumed" | "limit_changed"; summary: string }> = [];
   const update: Partial<CurrentMandate> = {};
   const money = (m: number) => formatMoney(m, cur.currency);
@@ -217,12 +247,16 @@ export function planOwnerChange(cur: CurrentMandate, body: unknown, ctx: { month
   if (v.privacyUrl !== cur.privacyUrl) update.privacyUrl = v.privacyUrl;
   if (action === "resume") {
     update.status = "active";
+    update.stateReason = TEAM_RESUMING_REASON;
     actions.push({ kind: "owner_resumed", summary: `You turned your ads back on, with a limit of ${money(v.monthlyLimitMinor)} a month.` });
   } else if (!Object.keys(update).length) {
     return { ok: true, noop: true };
   }
   const runningAfter = (update.status ?? cur.status) === "active";
   const belowSpend = runningAfter && v.monthlyLimitMinor < cur.monthlyLimitMinor && ctx.monthToDateMinor >= v.monthlyLimitMinor * CAP_GUARD_RATIO;
+  if (action === "update" && cur.status === "active" && cur.state === "paused" && cur.stateReason === TEAM_LIMIT_BELOW_SPEND_REASON && v.monthlyLimitMinor > cur.monthlyLimitMinor && !belowSpend && ctx.monthToDateMinor < v.monthlyLimitMinor * CAP_GUARD_RATIO) {
+    update.stateReason = TEAM_RESUMING_REASON;
+  }
   return { ok: true, update, reauthorize: v, actions, pauseReason: belowSpend ? "limit_below_spend" : null };
 }
 

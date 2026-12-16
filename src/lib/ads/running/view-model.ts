@@ -36,10 +36,11 @@ export function budgetLine(c: RunningCampaign, currency: string): string | null 
 }
 
 /** What the one button on a campaign card does, and whether it is allowed. */
-export function cardAction(c: RunningCampaign, o: { canResume: boolean; limitReached: boolean }): { kind: "pause" } | { kind: "resume"; disabledReason: string | null } | null {
+export function cardAction(c: RunningCampaign, o: { canResume: boolean; limitReached: boolean }): { kind: "pause" } | { kind: "resume"; disabledReason: string | null } | { kind: "team" } | null {
   switch (c.state) {
     case "running": case "starting": case "in_review": case "problem": case "unknown": return { kind: "pause" }; // unknown: we could not read it, but stopping spend must still be one tap away
     case "paused": case "paused_by_limit":
+      if (c.teamManaged) return { kind: "team" };
       if (!o.canResume) return null;
       return { kind: "resume", disabledReason: o.limitReached ? "Raise your monthly limit to turn this back on." : null };
     default: return null;

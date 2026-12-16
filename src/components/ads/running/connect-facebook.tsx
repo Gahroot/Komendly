@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Facebook, Loader2, ShieldAlert } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ const POPUP = "width=600,height=760";
  * while the Facebook window is open. Failed: what went wrong and Try again. On success the opener hears "komendly:meta" and calls onConnected.
  */
 export function ConnectFacebook({ onConnected, label = "Reconnect Facebook", compact = false }: { onConnected: () => void; label?: string; compact?: boolean }) {
+  const pathname = usePathname();
   const [phase, setPhase] = useState<Phase>("idle");
   const [why, setWhy] = useState<string | null>(null);
   const win = useRef<Window | null>(null);
@@ -42,7 +44,8 @@ export function ConnectFacebook({ onConnected, label = "Reconnect Facebook", com
 
   const start = () => {
     done.current = false; setWhy(null);
-    const next = encodeURIComponent("/ads/running");
+    const target = pathname?.startsWith("/ads/running") ? pathname : "/ads/running";
+    const next = encodeURIComponent(target);
     const w = window.open(`/api/ads/meta/connect?next=${next}`, "komendly-meta", POPUP);
     if (!w || w.closed) { window.location.assign(`/api/ads/meta/connect?next=${next}&flow=redirect`); return; }
     win.current = w;

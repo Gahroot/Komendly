@@ -6,7 +6,7 @@ vi.mock("@/lib/ads/events", () => ({ trackAdsEvent: vi.fn() }));
 vi.mock("@/lib/ads/meta/connection", () => ({ publisherForWorkspace: vi.fn() }));
 
 import type { AdsWorkspace, PrismaClient, User } from "@prisma/client";
-import { authorizationText, TEAM_PAUSE_JOB, TEAM_TERMS_VERSION } from "../contracts";
+import { authorizationText, TEAM_OWNER_PAUSED_REASON, TEAM_PAUSE_JOB, TEAM_RESUMING_REASON, TEAM_TERMS_VERSION } from "../contracts";
 import { authorizeTeam, changeTeam, deleteLead, type TeamAccess, type TeamDeps } from "../server";
 import { stopTeamFor } from "../stop";
 import { adAccountNameFromText, hiresTeam, planOwnerChange, statusLine, teamNumbers } from "../rules";
@@ -125,6 +125,18 @@ describe("owner changes (PATCH)", () => {
     expect(up).toMatchObject({ ok: true, pauseReason: null });
     expect(planOwnerChange(cur, { action: "update", agreed: true, zips: "94110 94114" }, { monthToDateMinor: 0 })).toMatchObject({ ok: true, update: { zips: ["94110", "94114"] } });
     expect(planOwnerChange(cur, { action: "update", agreed: true }, { monthToDateMinor: 0 })).toEqual({ ok: true, noop: true });
+  });
+  it("resumes an externally paused active mandate and leaves its pause reason untouched on ZIP edits", async () => {
+    const ext = fakeDb({
+      mandate: activeMandate({ status: "active", state: "paused", stateReason: TEAM_OWNER_PAUSED_REASON }),
+    });
+    const unchanged = await changeTeam(access(), { action: "update", agreed: true, zips: "94110 94114" }, deps(ext.db));
+    expect(unchanged.stateReason).toBe(TEAM_OWNER_PAUSED_REASON);
+    expect(ext.calls.action.at(-1)).toMatchObject({ kind: "limit_changed" });
+
+    const resumed = await changeTeam(access(), { action: "resume", agreed: true }, deps(ext.db));
+    expect(resumed.stateReason).toBe(TEAM_RESUMING_REASON);
+    expect(ext.calls.action.at(-1)).toMatchObject({ kind: "owner_resumed" });
   });
   it("reads the agreed account name back from the stored text", () => {
     expect(adAccountNameFromText(activeMandate().authorizationText)).toBe("Joe Ads");

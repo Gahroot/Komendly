@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { authorizationText, formatMoney, parseMandateInput, type LabeledNumber } from "@/lib/ads/team/contracts";
-import { adAccountNameFromText, type TeamStatus } from "@/lib/ads/team/rules";
+import { adAccountNameFromText, teamControlMode, type TeamStatus } from "@/lib/ads/team/rules";
 import { cn } from "@/lib/utils";
 import { BudgetFields, budgetBody, type BudgetForm } from "./budget-fields";
 import { CertaintyTag, OzzyImg, ROLE_OZZY, when } from "./team-bits";
@@ -22,7 +22,9 @@ export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus
   const money = (x: number) => formatMoney(x, cur);
   const [editing, setEditing] = useState<null | "update" | "resume">(null);
   const [busy, setBusy] = useState(false);
-  const running = m.status === "active";
+  const mode = teamControlMode(m);
+  const running = mode === "running" || mode === "resuming";
+  const showPause = running || mode === "paused_hold";
 
   const pause = async () => {
     setBusy(true);
@@ -35,14 +37,14 @@ export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus
     <div className="space-y-6">
       <section className="studio-rise flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
-          <OzzyImg src={NEEDS_YOU.has(m.state) ? "/brand/ozzy-classic-confused.png" : m.state === "live" ? "/brand/ozzy-joyful-happy.png" : "/brand/ozzy-classic-happy.png"} size={88} />
+          <OzzyImg src={NEEDS_YOU.has(m.state) || mode === "paused_hold" ? "/brand/ozzy-classic-confused.png" : m.state === "live" ? "/brand/ozzy-joyful-happy.png" : "/brand/ozzy-classic-happy.png"} size={88} />
           <div className="space-y-1">
             <p className="font-mono text-xs uppercase tracking-widest text-[var(--studio-gold)]">Ozzy, Marketing Director</p>
             <p role="status" className="font-display text-xl leading-snug sm:text-2xl">{status.statusLine}</p>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          {running
+          {showPause
             ? <Button variant="outline" onClick={() => void pause()} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Pause />} Pause my ads</Button>
             : status.isOwner && <Button className="spellbar__cta" onClick={() => setEditing("resume")}><Play /> Resume</Button>}
           {status.isOwner && <Button variant="ghost" onClick={() => setEditing(editing === "update" ? null : "update")}>Edit budget & ZIPs</Button>}

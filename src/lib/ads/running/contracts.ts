@@ -21,6 +21,8 @@ export interface RunningCampaign {
   adsManagerUrl: string | null;
   /** The newest Komendly ad headline in the campaign, so a card says more than a date. */
   headline: string | null;
+  /** True when Growth Autopilot (/ads/team) operates this campaign autonomously. */
+  teamManaged?: boolean;
 }
 
 export interface RunningLimit {
@@ -49,6 +51,8 @@ export type RunningView =
       daysLeft: number;
       /** Null until the owner sets one (every new publish records one). */
       limit: RunningLimit | null;
+      /** Growth Autopilot's authorized monthly cap when the workspace has a team-managed campaign. */
+      teamLimit?: { monthlyLimitMinor: number; currency: string };
       /** A limit to prefill when none is set yet. */
       suggestedLimitMajor: number;
       totals: RunningTotals;

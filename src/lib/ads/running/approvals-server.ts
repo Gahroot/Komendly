@@ -7,7 +7,7 @@ import { metaAccess, metaActivateEnabled, requireMetaAccess } from "@/lib/ads/me
 import { activateViaGraph } from "@/lib/ads/meta/core/graph-publisher";
 import { setStatus } from "@/lib/ads/meta/core/team-graph";
 import { AdsHttpError } from "@/lib/ads/workspace";
-import { graphFor, recordAction } from "./db";
+import { graphFor, recordAction, teamManagedCampaignIds } from "./db";
 import {
   DEFAULT_NOTE, PROPOSALS_KILL_FLAG, approvedPauses, PROPOSAL_COOLDOWN_DAYS, PROPOSAL_DECIDED_EVENT, PROPOSAL_EVENT, PROPOSAL_TTL_DAYS, WHAT_HAPPENS, askLine, askedRecently, latestDecisions,
   numbersFor, parseProposalProps, pendingProposals, proposePauses, reasonFor, titleFor, type AdStat, type ProposalEventRow, type ProposalProps,
@@ -160,10 +160,14 @@ export async function proposeForWorkspace(ws: AdsWorkspace, now: Date = new Date
   const res: ProposeResult = { workspaceId: ws.id, created: 0 };
   if ((await metaAccess(ws)) !== "ok") return { ...res, skipped: "no_access" };
   if (!(await prisma.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { id: true } }))) return { ...res, skipped: "not_connected" };
-  const rows = await prisma.metaPublish.findMany({
-    where: { status: "published", metaAdId: { not: null }, campaignId: { not: null }, ad: { workspaceId: ws.id } },
-    select: { metaAdId: true, campaignId: true, adAccountId: true, createdAt: true, adId: true, ad: { select: { headline: true } } },
-  });
+  const [allRows, managed] = await Promise.all([
+    prisma.metaPublish.findMany({
+      where: { status: "published", metaAdId: { not: null }, campaignId: { not: null }, ad: { workspaceId: ws.id } },
+      select: { metaAdId: true, campaignId: true, adAccountId: true, createdAt: true, adId: true, ad: { select: { headline: true } } },
+    }),
+    teamManagedCampaignIds(ws.id),
+  ]);
+  const rows = allRows.filter((r) => !r.campaignId || !managed.has(r.campaignId));
   if (!rows.length) return { ...res, skipped: "no_ads" };
   let graph;
   try { graph = await graphFor(ws.id); } catch { return { ...res, skipped: "needs_reconnect" }; }

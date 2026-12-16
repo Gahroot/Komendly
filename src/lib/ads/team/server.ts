@@ -16,7 +16,7 @@ import { AdsHttpError, getOrCreateWorkspace, requireBoundWorkspace, requireUser 
 import { boundWorkspaceId } from "@/lib/agent-keys/binding";
 import { resolveAuthRequests } from "@/lib/growth-workspace/decisions-server";
 import {
-  TEAM_EVENTS, TEAM_ROLES, TEAM_TERMS_VERSION, authorizationText, formatMoney, monthKey, parseMandateInput, type TeamRole,
+  TEAM_EVENTS, TEAM_RESUMING_REASON, TEAM_ROLES, TEAM_TERMS_VERSION, authorizationText, formatMoney, monthKey, parseMandateInput, type TeamRole,
 } from "./contracts";
 import { enqueueTeamPause } from "./stop";
 import {
@@ -204,7 +204,11 @@ export async function authorizeTeam(a: TeamAccess, body: unknown, d: Partial<Tea
     status: "active", monthlyLimitMinor: v.monthlyLimitMinor, currency, zips: v.zips, leadEmail: v.leadEmail, privacyUrl: v.privacyUrl,
     adAccountId: conn.adAccountId, pageId: conn.pageId, authorizedAt: now, authorizedByUserId: a.user.id, authorizationText: text, termsVersion: TEAM_TERMS_VERSION,
   };
-  const m = await db.marketingMandate.upsert({ where: { workspaceId: ws.id }, create: { workspaceId: ws.id, ...fields, state: "pending" }, update: fields });
+  const m = await db.marketingMandate.upsert({
+    where: { workspaceId: ws.id },
+    create: { workspaceId: ws.id, ...fields, state: "pending" },
+    update: existing ? { ...fields, stateReason: TEAM_RESUMING_REASON } : fields,
+  });
   await db.marketingAction.create({ data: { workspaceId: ws.id, role: "director", kind: "authorized", summary: `You hired the team with a limit of ${formatMoney(v.monthlyLimitMinor, currency)} a month in ${v.zips.length} ZIP code${v.zips.length === 1 ? "" : "s"}.` } });
   await deps.track(TEAM_EVENTS.authorized, { workspaceId: ws.id, userId: a.user.id, props: { monthlyLimitMinor: v.monthlyLimitMinor, currency, zips: v.zips.length, termsVersion: TEAM_TERMS_VERSION, rehire: !!existing } });
   await resolveAuthRequests(ws.id, a.user.id, "approved", { kinds: ["spend_limit", "resume"] }, db);
