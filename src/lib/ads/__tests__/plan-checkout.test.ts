@@ -70,8 +70,9 @@ describe("billing launch-offer slot", () => {
     expect(billingLaunchOffers({ ...base, department: { open: false, expiresAt: null } }).map((o) => o.offer.key)).toEqual(["autopilot_launch"]);
     expect(billingLaunchOffers({ ...base, buyable: (o) => o.key !== "launch_department" }).map((o) => o.offer.key)).toEqual(["autopilot_launch"]);
   });
-  it("never shows the Growth Autopilot first month while it is paused (the default switch)", () => {
-    expect(billingLaunchOffers({ ...base, autopilotOnSale: undefined }).map((o) => o.offer.key)).toEqual(["launch_department"]);
+  it("includes Growth Autopilot first month by default (switch is on) and hides it when paused", () => {
+    expect(billingLaunchOffers({ ...base, autopilotOnSale: undefined }).map((o) => o.offer.key)).toEqual(["launch_department", "autopilot_launch"]);
+    expect(billingLaunchOffers({ ...base, autopilotOnSale: false }).map((o) => o.offer.key)).toEqual(["launch_department"]);
     expect(billingLaunchOffers({ ...base, autopilotOnSale: false, department: { open: false, expiresAt: null } })).toEqual([]);
   });
 });

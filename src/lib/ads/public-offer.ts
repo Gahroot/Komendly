@@ -143,7 +143,7 @@ export const LADDER_HEADING = "Pick how much you hand to Ozzy";
 export const OFFER_LADDER: readonly LadderTier[] = [
   { key: "starter", name: "Starter", doer: "You make it", priceLabel: `${usd(getPlan("starter")!.priceCents)}/month`, oneLine: "Tools: you make the ads and videos, Ozzy's tools do the heavy lifting.", status: "for_sale" },
   { key: "ad_department", name: DIY_PLAN.displayName ?? DIY_PLAN.name, doer: "Ozzy makes it, you approve", priceLabel: `${usd(DIY_PLAN.priceCents)}/month`, oneLine: "Ozzy makes fresh ads and a plan every week and coaches you; you approve and post them.", status: "for_sale" },
-  { key: "autopilot", name: HERO_PLAN.name, doer: "Ozzy does it, inside your limits", priceLabel: `${usd(AUTOPILOT_REGULAR_PRICE_CENTS)}/month`, oneLine: "Ozzy launches and runs your ads inside the budget and rules you set, and reports back.", status: AUTOPILOT_ON_SALE ? "for_sale" : "waitlist" },
+  { key: "autopilot", name: HERO_PLAN.name, doer: "Ozzy does it, inside your limits", priceLabel: `${usd(AUTOPILOT_ON_SALE ? HERO_PLAN.priceCents : AUTOPILOT_REGULAR_PRICE_CENTS)}/month`, oneLine: "Ozzy launches and runs your ads inside the budget and rules you set, and reports back.", status: AUTOPILOT_ON_SALE ? "for_sale" : "waitlist" },
   { key: "agency", name: "Agency", doer: "You, for many clients", priceLabel: `${usd(getPlan("agency")!.priceCents)}/month`, oneLine: AGENCY_ONE_LINE, status: "for_sale" },
 ];
 

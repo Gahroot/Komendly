@@ -1,6 +1,7 @@
-// Growth Autopilot (done for you) is paused for new buyers (founder, 1 Dec 2026). No email, AI facts pack or automated
-// message may offer it; they point to Ozzy Ad Department (the customer posts the ads) or the $9 unlock instead.
-import { describe, expect, it } from "vitest";
+// Growth Autopilot paused fallback (simulated via ADS_AUTOPILOT_ON_SALE_TEST=0): no email, AI facts pack or automated
+// message may offer it when the switch is off; they point to Ozzy Ad Department or the $9 unlock instead.
+import { describe, expect, it, vi } from "vitest";
+vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "0"; });
 import { AUTOPILOT_ON_SALE } from "@/lib/ads/billing-config";
 import { ANSWER_FACTS } from "@/lib/ads/auto-reply";
 import { COPY_SYSTEM, OFFER_PROMISE, ALLOWED_PRICES } from "@/lib/ads/lifecycle/copy";

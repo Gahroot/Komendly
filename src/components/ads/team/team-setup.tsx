@@ -113,8 +113,8 @@ function ConnectStep({ status, refresh, loading, ready, onNext }: { status: Team
           <FoundingSetup status={status} refresh={refresh} />
         ) : meta.access === "disabled" ? (
           <p role="status" className="rounded-lg border border-border bg-muted/50 px-3 py-2">
-            Meta is still reviewing Komendly&apos;s access, so connecting is switched on one account at a time for now. Write to{" "}
-            <a className="text-primary underline-offset-4 hover:underline" href="mailto:nolan@komendly.com">nolan@komendly.com</a> and we&apos;ll switch it on for you.
+            Meta connecting is paused for maintenance right now. Write to{" "}
+            <a className="text-primary underline-offset-4 hover:underline" href="mailto:nolan@komendly.com">nolan@komendly.com</a> and we&apos;ll help you get connected.
           </p>
         ) : !meta.connected ? (
           <>

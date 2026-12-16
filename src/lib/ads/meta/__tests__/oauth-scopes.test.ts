@@ -7,15 +7,16 @@ const scopeOf = (url: string) => new URL(url).searchParams.get("scope");
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Graph OAuth scopes", () => {
-  it("asks for exactly the submitted scopes when META_EXTRA_SCOPES is unset", () => {
+  it("asks for all approved Graph scopes when META_EXTRA_SCOPES is unset", () => {
     vi.stubEnv("META_EXTRA_SCOPES", "");
     expect(scopeOf(graphAuthorizeUrl(cfg, "st", "verifier"))).toBe(GRAPH_SCOPES.join(","));
-    expect(GRAPH_SCOPES).toEqual(["ads_management", "business_management", "pages_show_list", "pages_read_engagement", "pages_manage_ads"]);
+    expect(GRAPH_SCOPES).toEqual(["ads_management", "business_management", "pages_show_list", "pages_read_engagement", "pages_manage_ads", "leads_retrieval", "pages_manage_metadata"]);
+    expect(GRAPH_SCOPES).not.toContain("ads_read");
   });
 
   it("appends META_EXTRA_SCOPES (read at call time), trimmed and deduped", () => {
     vi.stubEnv("META_EXTRA_SCOPES", " ads_read, leads_retrieval ,pages_manage_metadata,ads_management,,bad scope!");
-    expect(scopeOf(graphAuthorizeUrl(cfg, "st", "verifier"))).toBe([...GRAPH_SCOPES, "ads_read", "leads_retrieval", "pages_manage_metadata"].join(","));
+    expect(scopeOf(graphAuthorizeUrl(cfg, "st", "verifier"))).toBe([...GRAPH_SCOPES, "ads_read"].join(","));
   });
 
   it("uses the Login for Business config instead of scopes when a config id is set", () => {
@@ -25,12 +26,11 @@ describe("Graph OAuth scopes", () => {
     expect(u.searchParams.get("scope")).toBeNull();
   });
 
-  it("a workspace with the review flag also asks for leads_retrieval and pages_manage_metadata, and never ads_read", () => {
+  it("dedupes REVIEW_SCOPES cleanly and never asks for ads_read", () => {
     vi.stubEnv("META_EXTRA_SCOPES", "");
     const s = scopeOf(graphAuthorizeUrl(cfg, "st", "verifier", REVIEW_SCOPES))!.split(",");
-    expect(s).toEqual([...GRAPH_SCOPES, "leads_retrieval", "pages_manage_metadata"]);
+    expect(s).toEqual(GRAPH_SCOPES);
     expect(s).not.toContain("ads_read");
-    expect(scopeOf(graphAuthorizeUrl(cfg, "st", "verifier"))).toBe(GRAPH_SCOPES.join(",")); // everyone else is unchanged
   });
 
   it("pure helpers take an env", () => {

@@ -1,7 +1,8 @@
-// Growth Autopilot paused for new buyers (AUTOPILOT_ON_SALE false, no test override): the checkout route refuses the
+// Growth Autopilot paused fallback (simulated via ADS_AUTOPILOT_ON_SALE_TEST=0): the checkout route refuses the
 // autopilot plan, its $97 first month and its BFCM annual price with a clear message, and never calls Stripe.
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "0"; });
 
 const db = vi.hoisted(() => ({
   adRun: { findFirst: vi.fn() },

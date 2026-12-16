@@ -24,6 +24,7 @@ export const DEPT_STACK_LABELS: readonly string[] = AD_DEPARTMENT_STACK.map((i) 
 /** One plain line for a plan in a compact "other plans" list: what the owner gets, with no credit counts or multiples. */
 export function planOneLine(p: Pick<AdsPlanTier, "key" | "monthlyCredits" | "highlights">): string {
   if (p.key === "starter") return `About ${p.monthlyCredits} ads or ${p.monthlyCredits / 5} Studio videos a month, all sizes. Edit any ad.`;
+  if (p.key === "autopilot") return "Done for you: Ozzy launches and runs your Facebook and Instagram lead ads inside your monthly limit, pauses what wastes money, and emails you every lead.";
   if (p.key === "agency") return `For marketers with client brands: much more room than ${AD_DEPARTMENT_DISPLAY_NAME}, plus ${TESTIMONIALS_PER_MONTH.agency} testimonial videos a month. You approve and post; it does not run ads for you.`;
   return p.highlights[0] ?? "";
 }

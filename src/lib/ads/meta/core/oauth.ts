@@ -3,8 +3,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { DEFAULT_GRAPH_VERSION } from "./graph-publisher";
 import { MetaApiError, type FetchLike, type StoredMetaToken } from "./types";
 
-// Graph mode never reads insights, so no ads_read (App Review rejects unused permissions).
-export const GRAPH_SCOPES = ["ads_management", "business_management", "pages_show_list", "pages_read_engagement", "pages_manage_ads"];
+// Graph mode never asks for ads_read (ads_management already reads insights; App Review rejects unused permissions).
+// Includes both approved App Review sets: core paid publishing + lead retrieval and page webhook subscription.
+export const GRAPH_SCOPES = ["ads_management", "business_management", "pages_show_list", "pages_read_engagement", "pages_manage_ads", "leads_retrieval", "pages_manage_metadata"];
 export const MCP_SCOPES = ["ads_management", "ads_read", "business_management", "pages_show_list", "pages_manage_ads", "ads_mcp_management"];
 
 /**

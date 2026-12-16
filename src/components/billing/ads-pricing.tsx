@@ -1,12 +1,11 @@
 // /ads/pricing: ONE decision, price first. A short heading, the Ozzy Ad Department price card with its one primary button
-// and the real guarantee, a plain "What you get", "All plans" as a compact secondary list (Starter, Agency, one-time packs,
-// monthly/yearly toggle), then ONE FAQ with cancel/refund first. Server component. The $97 first month is shown only when
-// THIS viewer can really buy it (FirstMonthView, from firstMonthForViewer); otherwise just the real $197/month price.
-// Growth Autopilot (done for you) is paused for new buyers (AUTOPILOT_ON_SALE): it appears ONLY in <OfferLadder> as a
-// waitlist tier with its $497 reference price, never as a buy button (docs/product/offer-hormozi-2026-12.md).
+// and the real guarantee, a plain "What you get", "All plans" as a compact secondary list (Starter, Growth Autopilot when
+// on sale, Agency, one-time packs, monthly/yearly toggle), then ONE FAQ with cancel/refund first. Server component.
+// The $97 first month is shown only when THIS viewer can really buy it (FirstMonthView, from firstMonthForViewer);
+// otherwise just the real $197/month price.
 import Link from "next/link";
 import { Check, Lock, ShieldCheck } from "lucide-react";
-import { ADS_GUARANTEE, ADS_GUARANTEE_WHY, ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, getPlan, LAUNCH_QUARTER, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
+import { ADS_GUARANTEE, ADS_GUARANTEE_WHY, ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, AUTOPILOT_ON_SALE, getPlan, LAUNCH_QUARTER, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
 import { formatCents } from "@/lib/ads/billing-format";
 import { BFCM_DEADLINE_LINE } from "@/lib/ads/bfcm";
 import { ProofCard } from "@/components/proof/proof-card";
@@ -75,6 +74,7 @@ function PlanRow({ name, price, note, sub, href, plan, interval, cta }: { name: 
 export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, onPlan = false, cyber }: AdsPricingProps) {
   const open = firstMonth.state === "open" && !onPlan;
   const starter = getPlan("starter")!;
+  const autopilot = AUTOPILOT_ON_SALE ? getPlan("autopilot") : undefined;
   const agency = getPlan("agency")!;
   const save = (monthlyCents: number) => formatCents(monthlyCents * (ANNUAL_MONTHS - ANNUAL_MONTHS_PAID));
   const toggle = "rounded-lg px-4 py-2 text-sm font-medium transition-colors";
@@ -148,6 +148,15 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
             sub={`${planOneLine(starter)}${yearly ? ` You save ${save(starter.priceCents)}.` : ""}`}
             href={planHref(starter.key, yearly)} plan="starter" interval={yearly ? "year" : "month"} cta={yearly ? "Choose Starter yearly" : "Choose Starter"}
           />
+          {autopilot && !yearly ? (
+            <PlanRow
+              name={autopilot.name}
+              price={formatCents(autopilot.priceCents)}
+              note="/ month"
+              sub={planOneLine(autopilot)}
+              href={planHref(autopilot.key, false)} plan="autopilot" interval="month" cta="Choose Growth Autopilot"
+            />
+          ) : null}
           <PlanRow
             name={agency.name}
             price={yearly ? formatCents(annualPriceCents(agency)) : formatCents(agency.priceCents)}

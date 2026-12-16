@@ -13,19 +13,19 @@ afterEach(() => {
 });
 
 describe("WeeklyDropCard for someone without Ozzy Ad Department", () => {
-  it("renders nothing while Autopilot is not on sale (no purchase link to a paused plan)", async () => {
+  it("shows the teaser with one link and no 'Turn on' wording while Autopilot is on sale", async () => {
     const { AUTOPILOT_ON_SALE } = await import("@/lib/ads/billing-config");
-    expect(AUTOPILOT_ON_SALE).toBe(false);
-    const { WeeklyDropCard } = await import("../weekly-drop-card");
-    expect(await WeeklyDropCard({ workspace: ws })).toBeNull();
-  });
-  it("when it is on sale again, shows the teaser with one link and no 'Turn on' wording", async () => {
-    vi.doMock("@/lib/ads/billing-config", async (orig) => ({ ...(await orig<typeof import("@/lib/ads/billing-config")>()), AUTOPILOT_ON_SALE: true }));
-    vi.resetModules();
+    expect(AUTOPILOT_ON_SALE).toBe(true);
     const { WeeklyDropCard } = await import("../weekly-drop-card");
     const out = renderToStaticMarkup(await WeeklyDropCard({ workspace: ws }) as React.ReactElement);
     expect(out).toContain("Ozzy Autopilot");
     expect(out).toContain("See what&#x27;s included");
     expect(out).not.toContain("Turn on Autopilot");
+  });
+  it("renders nothing when Autopilot is paused (no purchase link to a paused plan)", async () => {
+    vi.doMock("@/lib/ads/billing-config", async (orig) => ({ ...(await orig<typeof import("@/lib/ads/billing-config")>()), AUTOPILOT_ON_SALE: false }));
+    vi.resetModules();
+    const { WeeklyDropCard } = await import("../weekly-drop-card");
+    expect(await WeeklyDropCard({ workspace: ws })).toBeNull();
   });
 });

@@ -82,24 +82,24 @@ describe("next best action", () => {
     expect(nextBestAction({ paid: false, runStatus: "generating" }).id).toBe("wait_pack");
     expect(nextBestAction({ paid: false, runStatus: "completed", readyAds: 10 }).id).toBe("download_first");
     expect(nextBestAction({ paid: false, runStatus: "completed", downloaded: true }).id).toBe("unlock_more");
-    // Growth Autopilot paused (AUTOPILOT_ON_SALE false): no Meta connection = do-it-yourself, so "post them yourself", never "connect Meta".
-    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true }).id).toBe("post_ads");
-    // A week on, downloaded but nothing says they posted: the guide first, never "Time for fresh ads".
+    // Growth Autopilot on sale (AUTOPILOT_ON_SALE true): paid + downloaded with no Meta connection nudges to connect Meta (/ads/team).
+    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true }).id).toBe("connect_meta");
+    // A week on, downloaded but nothing says they posted: still connect_meta until posted or Meta connected.
     const stale = { paid: true, runStatus: "completed", readyAds: 5, downloaded: true, credits: 99, dropCost: 15, daysSinceLastPack: 8, finishedRunId: "run1" } as const;
-    expect(nextBestAction(stale)).toMatchObject({ id: "post_ads", href: "/ads/runs/run1#launch-guide" });
-    expect(nextBestAction({ ...stale, posted: true })).toMatchObject({ id: "fresh_drop", title: "Posted your last ads? Make this week's" });
-    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5 }).body).not.toMatch(/straight to Meta/);
+    expect(nextBestAction(stale)).toMatchObject({ id: "connect_meta", href: "/ads/team" });
+    expect(nextBestAction({ ...stale, metaConnected: true, adsLive: true })).toMatchObject({ id: "fresh_drop" });
+    expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5 }).body).toMatch(/straight to Meta/);
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true }).id).toBe("go_live");
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true, adsLive: true, credits: 1, dropCost: 15 }).id).toBe("top_up");
     expect(nextBestAction({ paid: true, runStatus: "completed", downloaded: true, metaConnected: true, adsLive: true, credits: 99, dropCost: 15, daysSinceLastPack: 8 }).id).toBe("fresh_drop");
     expect(nextBestAction({ paid: true, runStatus: "failed" }).id).toBe("retry_pack");
     expect(nextBestAction({ paid: true, runStatus: "completed", changesRequested: true }).id).toBe("apply_changes");
   });
-  it("links go to the newest pack, never the home page or the billing page", () => {
+  it("links go to the newest pack or /ads/team, never the home page or the billing page", () => {
     const run = { finishedRunId: "run1", runStatus: "completed", readyAds: 5 } as const;
     expect(nextBestAction({ paid: false, ...run }).href).toBe("/ads/runs/run1#pack-ads");
     expect(nextBestAction({ paid: true, ...run }).href).toBe("/ads/runs/run1#pack-ads");
-    expect(nextBestAction({ paid: true, ...run, downloaded: true }).href).toBe("/ads/runs/run1#launch-guide");
+    expect(nextBestAction({ paid: true, ...run, downloaded: true }).href).toBe("/ads/team");
     expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true }).href).not.toMatch(/billing/);
   });
   it("home card: one step for a finished pack, no flag", () => {

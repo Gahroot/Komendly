@@ -1,6 +1,7 @@
-// Growth Autopilot (done for you) is paused for new buyers (1 Dec 2026): the hot follow-up offers the free pack and
+// Growth Autopilot paused fallback (simulated via ADS_AUTOPILOT_ON_SALE_TEST=0): the hot follow-up offers the free pack and
 // Ozzy Ad Department (they post the ads themselves), never done for you, and still passes the shared copy guard.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "0"; });
 import { buildHotFollowup, checkHotFollowup, HOT_FOLLOWUP_TEMPLATE, OFFER_PRICES, type HotCopyContext } from "../src/hot-followup";
 import { AUTOPILOT_SELLING, DIY_PRICE_LINE, PUBLIC_OFFER } from "../../src/lib/ads/public-offer";
 import { bodyWordCount, COPY_STYLE_GUIDE } from "../../src/lib/ads/outbound/copy";

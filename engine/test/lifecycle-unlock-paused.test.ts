@@ -1,6 +1,7 @@
-// Growth Autopilot (done for you) is paused for new buyers (1 Dec 2026): even with LIFECYCLE_AUTOPILOT_FIRST_MONTH=1 and
-// an open window, the $9 unlock emails pitch only Ozzy Ad Department and record autopilotOffered false.
-import { describe, expect, it } from "vitest";
+// Growth Autopilot paused fallback (simulated via ADS_AUTOPILOT_ON_SALE_TEST=0): even with LIFECYCLE_AUTOPILOT_FIRST_MONTH=1
+// and an open window, the $9 unlock emails pitch only Ozzy Ad Department and record autopilotOffered false.
+import { describe, expect, it, vi } from "vitest";
+vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "0"; });
 import { sendLifecycleEmail, type LifecycleDeps } from "../src/lifecycle/send";
 import type { OutMail } from "../src/lifecycle/mail";
 import type { LifecycleCandidate } from "../../src/lib/ads/lifecycle/select";

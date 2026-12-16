@@ -72,13 +72,11 @@ export const AGENCY_USAGE_MULTIPLE = 50;
 /** Founding offer: Growth and Scale are hidden from new buyers while it runs. */
 export const FOUNDING_OFFER_ACTIVE = true;
 /**
- * THE switch for Growth Autopilot (done for you). Founder decision 1 Dec 2026: paused for new buyers; every public
- * page, checkout, email and AI fact leads with Ozzy Ad Department (do it yourself) instead. Not deleted: set this to
- * true to sell it again (once the software runs it with no human step). Existing Autopilot subscribers are unaffected.
- * ADS_AUTOPILOT_ON_SALE_TEST=1 exists ONLY so the on-sale code paths keep their tests (set it with vi.hoisted before
- * imports); never set it on Vercel or Railway (client bundles would still see false).
+ * THE switch for Growth Autopilot (done for you). Reopened 16 Dec 2026 after Meta App Review approval: every public
+ * page, checkout, email and AI fact can now sell Growth Autopilot again. Set ADS_AUTOPILOT_ON_SALE_TEST=0 ONLY in
+ * unit tests that exercise the paused fallback paths (with vi.hoisted before imports).
  */
-export const AUTOPILOT_ON_SALE: boolean = false || (typeof process !== "undefined" && process.env?.ADS_AUTOPILOT_ON_SALE_TEST === "1");
+export const AUTOPILOT_ON_SALE: boolean = !(typeof process !== "undefined" && process.env?.ADS_AUTOPILOT_ON_SALE_TEST === "0");
 /** One plain line on what the hero plan's usage means (no credit count). */
 export const PLAN_USAGE_NOTE = `${AD_DEPARTMENT_USAGE_MULTIPLE}x the usage of Starter: far more ads and Studio videos than most businesses ever make.`;
 /** Ozzy Ad Department terms. "Founding" is reserved for the 10 Growth Autopilot spots, so it never appears here. */

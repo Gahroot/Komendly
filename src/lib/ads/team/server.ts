@@ -111,8 +111,8 @@ export async function loadTeamStatus(a: TeamAccess, d: Partial<TeamDeps> = {}): 
     businessNameFor(db, ws),
     db.adsEvent.count({ where: { workspaceId: ws.id, name: "partner_access_requested" } }),
   ]);
-  // Founding setup is offered until Meta App Review is approved (META_APP_REVIEW_APPROVED=1 hides it).
-  const partner = { offered: process.env.META_APP_REVIEW_APPROVED !== "1", businessId: partnerBusinessId(), viaPartner: !!conn?.viaPartner, requested: partnerRequests > 0 };
+  // Meta App Review is approved: direct self-serve Meta connect is the default (set META_APP_REVIEW_APPROVED=0 only to re-enable founding partner setup).
+  const partner = { offered: process.env.META_APP_REVIEW_APPROVED === "0", businessId: partnerBusinessId(), viaPartner: !!conn?.viaPartner, requested: partnerRequests > 0 };
 
   const meta: TeamMetaView = { access, connected: !!conn, selection: conn ? { adAccountId: conn.adAccountId, pageId: conn.pageId } : null, accounts: null, adAccountName: null, pageName: null, currency: mandate?.currency ?? "USD", readiness: null, partner };
   if (conn && access === "ok") {

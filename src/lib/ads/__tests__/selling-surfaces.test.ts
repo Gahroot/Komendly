@@ -86,10 +86,10 @@ describe("RF-013 download modal per offer state", () => {
     const base = { autopilotLead: false, lockedAds: 4, unlockAvailable: true, launchOpen: true, autopilotLaunch: true };
     expect(modalOfferState(base)).toBe("unlock");
     expect(modalOfferState({ ...base, lockedAds: 0 })).toBe("launch");
-    // Growth Autopilot paused (AUTOPILOT_ON_SALE false): its two modal states never show.
-    expect(modalOfferState({ ...base, lockedAds: 0, launchOpen: false })).toBe("none");
+    // Growth Autopilot on sale (AUTOPILOT_ON_SALE true): shows autopilot_launch when open, and autopilotLead gets autopilot directly.
+    expect(modalOfferState({ ...base, lockedAds: 0, launchOpen: false })).toBe("autopilot_launch");
     expect(modalOfferState({ ...base, lockedAds: 0, launchOpen: false, autopilotLaunch: false })).toBe("none");
-    expect(modalOfferState({ ...base, autopilotLead: true })).toBe("unlock");
+    expect(modalOfferState({ ...base, autopilotLead: true })).toBe("autopilot");
   });
   it("a shown modal blocks only its own state", async () => {
     vi.stubGlobal("window", { sessionStorage: store(), localStorage: store() });

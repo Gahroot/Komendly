@@ -1,5 +1,7 @@
-// Growth Autopilot (done for you) is paused for new buyers (founder, 1 Dec 2026). One switch: AUTOPILOT_ON_SALE.
-import { describe, expect, it } from "vitest";
+// Growth Autopilot paused fallback: when AUTOPILOT_ON_SALE is switched off (simulated via ADS_AUTOPILOT_ON_SALE_TEST=0),
+// nothing can sell Autopilot and public pages fall back to Ozzy Ad Department.
+import { describe, expect, it, vi } from "vitest";
+vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "0"; });
 import { AUTOPILOT_ON_SALE, isPlanForSale, PLANS_FOR_SALE } from "../billing-config";
 import { autopilotLaunchState } from "../autopilot-launch";
 import { AUTOPILOT_SELLING, LEAD_PLAN } from "../public-offer";

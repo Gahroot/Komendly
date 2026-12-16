@@ -9,10 +9,10 @@ One sentence a buyer can repeat (`OFFER_LADDER`, `src/lib/ads/public-offer.ts`; 
 |---|---|---|---|
 | Starter | $49 | **You make it** with Ozzy's tools | for sale |
 | Ozzy Ad Department | $197 ($97 first month) | **Ozzy makes it, you approve and post** | for sale |
-| Growth Autopilot | $497 reference | **Ozzy does it inside your limits** | **waitlist, not buyable** |
+| Growth Autopilot | $297 founding ($497 reference) | **Ozzy does it inside your limits** | **for sale (reopened 16 Dec 2026)** |
 | Agency | $497 | **You, for many clients** (capacity) | for sale |
 
-**Autopilot decision: stays paused, shown as a waitlist anchor.** Evidence: `AUTOPILOT_ON_SALE` is false (`billing-config.ts`); the code is built, but Meta App Review for `ads_read` / `leads_retrieval` is not filed, so Ozzy cannot read results or leads for a buyer. Selling it would be an unsupported promise. Hormozi's anchor (Money Models): a visible higher price makes the $197 tier read as the sensible middle. The $497 shows as a reference price, with "not open yet, here's why". The "Join the waitlist" button writes one `autopilot_waitlist` AdsEvent per user (`POST /api/ads/autopilot-waitlist`, replay-guarded by an atomic rateLimit claim plus a findFirst); it sends nothing. No scarcity numbers, no founding-spot count while paused. Reopen: flip `AUTOPILOT_ON_SALE`; every page already switches on `AUTOPILOT_SELLING`.
+**Autopilot decision: reopened 16 Dec 2026 after Meta App Review approval.** `AUTOPILOT_ON_SALE` is now `true` (`billing-config.ts`), `leads_retrieval` and `pages_manage_metadata` are in `GRAPH_SCOPES` (`src/lib/ads/meta/core/oauth.ts`), and direct self-serve Meta connect is the default (`src/lib/ads/team/server.ts`). Every surface switches on `AUTOPILOT_SELLING`.
 
 **Entitlement decision: `hasTeam()` is Growth Autopilot only.** `TEAM_PLAN_KEYS` was `["autopilot","agency"]`, so Agency subscribers got the autonomous team although no Agency copy ever promised it, and it was a back door to the paused product. Agency is now defined as capacity (Ad Department features, client brands, 50x usage), and the Agency card says "You approve and post; Agency does not run ads for you" (`AGENCY_ONE_LINE`). No Agency subscriber exists, so no one loses access. Tests pin it (`billing-config.test.ts`, `team/server.test.ts`, `home-model.test.ts`, `offer-ladder.test.ts`). To give Agency the team later, change `TEAM_PLAN_KEYS` and the Agency copy in one commit.
 
