@@ -31,6 +31,7 @@ export async function loadCustomerState(ws: AdsWorkspace, now = new Date()): Pro
     approvalPending: Boolean(link) && !action, changesRequested: action === "changes",
     metaConnected: Boolean(meta), adsLive,
     finishedRunId: run && ["completed", "partial"].includes(run.status) ? run.id : null, posted: adsLive || saidPosted,
+    failedRunId: run?.status === "failed" ? run.id : null,
     credits: ws.creditBalance, dropCost: dropCost(), daysSinceLastPack: run ? Math.floor((now.getTime() - run.createdAt.getTime()) / 86_400_000) : null,
   };
 }

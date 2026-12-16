@@ -10,6 +10,7 @@ const HELP_EMAIL = "hello@getkomendly.com";
 /** Blocks where the owner may simply be on the wrong account (or have an old one): they get ways out, not just "See plans". */
 const WRONG_ACCOUNT_CODES: readonly string[] = ["trial_used", "device_used", "domain_used", "ip_used"];
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { clearPendingRun } from "@/lib/ads/run-client";
 
 const TITLES: Record<string, string> = {
   trial_used: "You've used your free trial",
@@ -27,6 +28,7 @@ export function StartRunUpsell({ code, message }: { code: string; message: strin
   const wrongAccount = WRONG_ACCOUNT_CODES.includes(code);
   async function otherAccount() {
     setLeaving(true);
+    clearPendingRun();
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     window.location.href = "/ads/login";
   }
@@ -45,14 +47,14 @@ export function StartRunUpsell({ code, message }: { code: string; message: strin
         </ul>
       </CardContent>
       <CardFooter className="flex flex-col gap-2 sm:flex-row">
-        <Button asChild className="w-full sm:flex-1"><Link href="/ads/billing">{code === "insufficient_credits" ? "Get more credits" : "See plans"}</Link></Button>
-        <Button asChild variant="outline" className="w-full sm:flex-1"><Link href="/ads/app">Back to home</Link></Button>
+        <Button asChild className="w-full sm:flex-1"><Link href="/ads/billing" onClick={() => clearPendingRun()}>{code === "insufficient_credits" ? "Get more credits" : "See plans"}</Link></Button>
+        <Button asChild variant="outline" className="w-full sm:flex-1"><Link href="/ads/app" onClick={() => clearPendingRun()}>Back to home</Link></Button>
       </CardFooter>
       {wrongAccount && (
         <CardFooter className="flex flex-col gap-1 border-t pt-4 text-sm sm:flex-row sm:flex-wrap">
           <p className="w-full text-muted-foreground">Used a different email before? Or think this is a mistake?</p>
           <Button type="button" variant="outline" className="h-11 w-full sm:w-auto" disabled={leaving} onClick={() => void otherAccount()}>{leaving ? "Signing out…" : "Sign in to a different account"}</Button>
-          <Button asChild variant="ghost" className="h-11 w-full sm:w-auto"><Link href="/ads/forgot-password">Forgot password</Link></Button>
+          <Button asChild variant="ghost" className="h-11 w-full sm:w-auto"><Link href="/ads/forgot-password" onClick={() => clearPendingRun()}>Forgot password</Link></Button>
           <Button asChild variant="ghost" className="h-11 w-full sm:w-auto"><a href={`mailto:${HELP_EMAIL}?subject=${encodeURIComponent("My free ads")}`}>Write to us</a></Button>
         </CardFooter>
       )}

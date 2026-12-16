@@ -12,7 +12,7 @@ import { AdsApiError, postJson } from "@/lib/ads/run-client";
  * The second way forward when a website couldn't be read: one sentence about what the business sells starts a new pack
  * (the same /api/ads/runs), which goes to the usual "check what Ozzy found" screen. Nothing is used up before she confirms there.
  */
-export function RunDescribeForm({ url }: { url: string; runId?: string }) {
+export function RunDescribeForm({ url, runId }: { url: string; runId?: string }) {
   const router = useRouter();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +32,7 @@ export function RunDescribeForm({ url }: { url: string; runId?: string }) {
     } catch (err) {
       setBusy(false);
       if (err instanceof AdsApiError && err.status === 401) {
-        router.push("/ads/login");
+        router.push(runId ? `/ads/login?next=${encodeURIComponent(`/ads/runs/${runId}`)}` : "/ads/login");
         return;
       }
       setError(err instanceof AdsApiError ? err.message : "Something went wrong. Please try again.");
