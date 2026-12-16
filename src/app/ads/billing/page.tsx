@@ -135,8 +135,8 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
 
   const canManage = Boolean(ws.stripeCustomerId) && configured && (paid || Boolean(ws.stripeSubscriptionId));
   const switchNotice = Boolean(paid && pickedOtherPlan && pickedOtherPlan.key !== ws.adsPlan && canManage);
-  // Cancel-save: monthly Ad Department / Agency subscribers are offered Starter before the portal (the route re-checks the interval).
-  const saveOffer = cancelSaveOffer(ws, "month");
+  // Cancel-save: monthly Ad Department / Agency subscribers (not annual, not already ending) are offered Starter before the portal.
+  const saveOffer = cancelSaveOffer(ws, card.endingSoon ? null : (live?.interval ?? "month"));
   const deptPlan = getPlan(LAUNCH_QUARTER.plan)!;
   const deptOffer = yearly || paid ? undefined : launchOffers.find((o) => o.offer.plan === deptPlan.key);
   const otherOffers = paid ? [] : launchOffers.filter((o) => o.offer.plan !== deptPlan.key);

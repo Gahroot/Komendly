@@ -67,8 +67,42 @@ export default function SettingsPage() {
 
   // Testimonial fields only for people who really have a testimonial plan or bought testimonial videos; an ads-only customer never sees "Plan: None".
   const testimonialPlan = ["starter", "pro", "enterprise"].includes(user?.plan ?? "");
-  const showTestimonials = (user?.subscriptionStatus === "active" && testimonialPlan) || (user?.bonusMinutes ?? 0) > 0;
-  const billingHref = billingHomeHref({ paidOzzyPlan: Boolean(ads?.isPaid), legacyTestimonialPlan: showTestimonials && testimonialPlan, testimonialMinutes: user?.bonusMinutes ?? 0 });
+  const legacyActive = user?.subscriptionStatus === "active" && testimonialPlan;
+  const ozzyMonthly =
+    user?.ozzyPlan?.active && user.ozzyPlan.testimonialsPerMonth > 0
+      ? { name: user.ozzyPlan.name, videos: user.ozzyPlan.testimonialsPerMonth, status: user.ozzyPlan.subscriptionStatus }
+      : ads?.isPaid && (ads.plan === "agency" || ads.plan === "scale")
+        ? { name: ads.plan === "agency" ? "Agency" : "Scale", videos: ads.plan === "agency" ? 3 : 1, status: "active" }
+        : null;
+  const tp = user?.testimonialPurchases;
+  const packName = tp
+    ? tp.hasLaunchKit && tp.hasVideoPack
+      ? "Video packs"
+      : tp.hasVideoPack
+        ? "5-video pack"
+        : tp.hasLaunchKit
+          ? FIRST_VIDEO_OFFER.name
+          : tp.oneTimeCount > 0 || (user?.bonusMinutes ?? 0) > 0
+            ? "Extra videos"
+            : null
+    : (user?.bonusMinutes ?? 0) > 0
+      ? FIRST_VIDEO_OFFER.name
+      : null;
+  const showTestimonials = legacyActive || Boolean(ozzyMonthly) || (Boolean(packName) && (user?.bonusMinutes ?? 0) > 0);
+  const testimonialPlanLabel = legacyActive
+    ? (user!.plan[0]?.toUpperCase() ?? "") + user!.plan.slice(1)
+    : ozzyMonthly
+      ? `Ozzy ${ozzyMonthly.name} (${ozzyMonthly.videos}/mo)`
+      : (packName ?? FIRST_VIDEO_OFFER.name);
+  const testimonialStatusLabel = legacyActive
+    ? "Active"
+    : ozzyMonthly
+      ? ozzyMonthly.status === "past_due"
+        ? "Payment due"
+        : "Active"
+      : "One-time purchase";
+  const testimonialStatusActive = legacyActive || (Boolean(ozzyMonthly) && ozzyMonthly?.status !== "past_due");
+  const billingHref = billingHomeHref({ paidOzzyPlan: Boolean(ads?.isPaid), legacyTestimonialPlan: legacyActive, testimonialMinutes: user?.bonusMinutes ?? 0 });
 
   if (userLoading) {
     return <PageSkeleton layout="list" count={2} className="max-w-3xl" />;
@@ -169,14 +203,14 @@ export default function SettingsPage() {
             <>
               <div className="flex justify-between items-center gap-4">
                 <span className="text-muted-foreground">Testimonial videos plan</span>
-                <span className="text-foreground font-semibold capitalize text-right">
-                  {user?.subscriptionStatus === "active" && testimonialPlan ? user.plan : FIRST_VIDEO_OFFER.name}
+                <span className="text-foreground font-semibold text-right">
+                  {testimonialPlanLabel}
                 </span>
               </div>
               <div className="flex justify-between items-center gap-4">
                 <span className="text-muted-foreground">Testimonial videos status</span>
-                <span className={`font-semibold ${user?.subscriptionStatus === "active" ? "text-[var(--success)]" : "text-muted-foreground"}`}>
-                  {user?.subscriptionStatus === "active" && testimonialPlan ? "Active" : "One-time purchase"}
+                <span className={`font-semibold ${testimonialStatusActive ? "text-[var(--success)]" : "text-muted-foreground"}`}>
+                  {testimonialStatusLabel}
                 </span>
               </div>
             </>

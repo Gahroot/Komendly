@@ -29,6 +29,23 @@ interface BillingUser {
   bonusMinutes: number;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  ozzyPlan?: {
+    key: string;
+    name: string;
+    active: boolean;
+    subscriptionStatus: string;
+    testimonialsPerMonth: number;
+    currentPeriodEnd: string | null;
+  } | null;
+  testimonialPurchases?: {
+    totalCount: number;
+    oneTimeCount: number;
+    oneTimeMinutes: number;
+    planGrantCount: number;
+    planGrantMinutes: number;
+    hasLaunchKit: boolean;
+    hasVideoPack: boolean;
+  } | null;
 }
 
 const PACKS = [1, 3, 5, 10] as const;
@@ -51,7 +68,14 @@ function BillingContent() {
       .finally(() => setLoading(false));
   }, []);
 
-  const subscribed = user?.subscriptionStatus === "active" || user?.subscriptionStatus === "trialing";
+  const hasLegacySub = user?.subscriptionStatus === "active" || user?.subscriptionStatus === "trialing";
+  const ozzyPlan = user?.ozzyPlan ?? null;
+  const ozzyHasPlan = Boolean(ozzyPlan?.active && ozzyPlan.testimonialsPerMonth > 0);
+  const ozzyTestimonialActive = Boolean(
+    ozzyHasPlan &&
+      (ozzyPlan?.subscriptionStatus === "active" || ozzyPlan?.subscriptionStatus === "trialing"),
+  );
+  const subscribed = hasLegacySub || ozzyTestimonialActive;
   const showOffer = !offerHidden && offerLikelyEligible(user);
   useEffect(() => {
     if (showOffer) trackOnce("testi_offer_view_billing", "offer_view", { product: "testimonials", placement: "billing" });
@@ -93,8 +117,30 @@ function BillingContent() {
 
   const remaining = user ? Math.max(0, user.minutesLimit - user.minutesUsed) : 0;
   const used = user?.minutesLimit ? Math.min(100, (user.minutesUsed / user.minutesLimit) * 100) : 0;
-  const periodEnd = user?.currentPeriodEnd ? new Date(user.currentPeriodEnd).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : null;
-  const planName = !user ? "None" : subscribed ? user.plan[0]?.toUpperCase() + user.plan.slice(1) : user.bonusMinutes > 0 ? `${FIRST_VIDEO_OFFER.name} (one-time)` : "No plan yet";
+  const rawPeriodEnd = ozzyTestimonialActive && !hasLegacySub ? (ozzyPlan?.currentPeriodEnd ?? user?.currentPeriodEnd ?? null) : (user?.currentPeriodEnd ?? null);
+  const periodEnd = rawPeriodEnd ? new Date(rawPeriodEnd).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : null;
+  const oneTimeName = user?.testimonialPurchases
+    ? (user.testimonialPurchases.hasLaunchKit && user.testimonialPurchases.hasVideoPack
+        ? "Video packs"
+        : user.testimonialPurchases.hasVideoPack
+          ? VIDEO_PACK_OFFER.name
+          : user.testimonialPurchases.hasLaunchKit
+            ? FIRST_VIDEO_OFFER.name
+            : user.testimonialPurchases.oneTimeCount > 0 || user.bonusMinutes > 0
+              ? "Extra videos"
+              : null)
+    : user?.bonusMinutes && user.bonusMinutes > 0
+      ? FIRST_VIDEO_OFFER.name
+      : null;
+  const planName = !user
+    ? "None"
+    : hasLegacySub
+      ? user.plan[0]?.toUpperCase() + user.plan.slice(1)
+      : ozzyHasPlan
+        ? `Ozzy ${ozzyPlan!.name}`
+        : oneTimeName
+          ? `${oneTimeName} (one-time)`
+          : "No plan yet";
 
   return (
     <div className="space-y-10">
@@ -121,19 +167,26 @@ function BillingContent() {
             <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Plan</dt><dd className="font-medium">{planName}</dd></div>
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">Status</dt>
-              <dd className={cn("flex items-center gap-1 font-medium", subscribed ? "text-[var(--success)]" : "text-muted-foreground")}>
+              <dd className={cn("flex items-center gap-1 font-medium", subscribed ? "text-[var(--success)]" : ozzyHasPlan ? "text-[oklch(0.8_0.14_80)]" : "text-muted-foreground")}>
                 {subscribed ? <Check aria-hidden className="size-4" /> : null}
-                {subscribed ? "Active" : "No subscription"}
+                {subscribed ? "Active" : ozzyHasPlan ? "Payment due" : "No subscription"}
               </dd>
             </div>
-            {periodEnd ? <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{user?.cancelAtPeriodEnd ? "Ends on" : "Renews on"}</dt><dd>{periodEnd}</dd></div> : null}
+            {periodEnd ? <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{hasLegacySub && user?.cancelAtPeriodEnd ? "Ends on" : "Renews on"}</dt><dd>{periodEnd}</dd></div> : null}
           </dl>
-          {user?.cancelAtPeriodEnd ? <p className="mt-4 rounded-xl border border-[oklch(0.8_0.14_80/0.4)] bg-[oklch(0.8_0.14_80/0.1)] p-3 text-sm">Your plan ends on {periodEnd}. You can resubscribe any time.</p> : null}
-          {subscribed || user?.stripeSubscriptionId ? (
+          {hasLegacySub && user?.cancelAtPeriodEnd ? <p className="mt-4 rounded-xl border border-[oklch(0.8_0.14_80/0.4)] bg-[oklch(0.8_0.14_80/0.1)] p-3 text-sm">Your plan ends on {periodEnd}. You can resubscribe any time.</p> : null}
+          {ozzyHasPlan && !ozzyTestimonialActive && !hasLegacySub ? <p className="mt-4 rounded-xl border border-[oklch(0.8_0.14_80/0.4)] bg-[oklch(0.8_0.14_80/0.1)] p-3 text-sm">Your Ozzy {ozzyPlan!.name} subscription payment is past due. Update your payment method in Ozzy billing to use top-ups.</p> : null}
+          {hasLegacySub || user?.stripeSubscriptionId ? (
             <button type="button" onClick={() => void post("portal", "/api/stripe/portal", {})} disabled={busy === "portal"} className="spell-chip mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium">
               {busy === "portal" ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <ExternalLink aria-hidden className="size-4" />}
               Manage subscription
             </button>
+          ) : null}
+          {ozzyHasPlan ? (
+            <Link href="/ads/billing" className="spell-chip mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium">
+              <ExternalLink aria-hidden className="size-4" />
+              Manage Ozzy {ozzyPlan!.name}
+            </Link>
           ) : null}
         </section>
 
@@ -146,7 +199,13 @@ function BillingContent() {
           <div className="mt-4 h-2 overflow-hidden rounded-full bg-[oklch(1_0_0/0.08)]" role="img" aria-label={`${user?.minutesUsed ?? 0} of ${user?.minutesLimit ?? 0} minutes used`}>
             <div className="h-full bg-[var(--studio-gold)]" style={{ width: `${used}%` }} />
           </div>
-          <p className="mt-2 text-xs tabular-nums text-muted-foreground">{user?.minutesUsed ?? 0} of {user?.minutesLimit ?? 0} used · {user?.bonusMinutes ?? 0} extra from packs (never expire)</p>
+          <p className="mt-2 text-xs tabular-nums text-muted-foreground">
+            {ozzyHasPlan && !hasLegacySub
+              ? (user?.testimonialPurchases?.oneTimeMinutes ?? 0) > 0
+                ? `${user?.minutesUsed ?? 0} of ${user?.minutesLimit ?? 0} used · ${ozzyPlan!.testimonialsPerMonth}/mo with Ozzy ${ozzyPlan!.name} + ${user!.testimonialPurchases!.oneTimeMinutes} from packs`
+                : `${user?.minutesUsed ?? 0} of ${user?.minutesLimit ?? 0} used · ${ozzyPlan!.testimonialsPerMonth}/mo included with Ozzy ${ozzyPlan!.name} (don't roll over)`
+              : `${user?.minutesUsed ?? 0} of ${user?.minutesLimit ?? 0} used · ${user?.bonusMinutes ?? 0} extra from packs (never expire)`}
+          </p>
         </section>
       </div>
 
@@ -172,6 +231,7 @@ function BillingContent() {
           </button>
         </section>
       ) : (() => {
+        if (ozzyHasPlan) return null;
         const livePlans = testimonialMonthlyPlans()
           .map((k) => ({ tier: getPlan(k), videos: TESTIMONIALS_PER_MONTH[k] }))
           .filter((x): x is { tier: NonNullable<ReturnType<typeof getPlan>>; videos: number } => Boolean(x.tier));

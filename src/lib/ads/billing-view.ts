@@ -13,6 +13,8 @@ export interface LiveSubscription {
   cancelAtPeriodEnd: boolean;
   /** When access ends if it is cancelled (period end, or the scheduled cancel date). */
   endsAt: Date | null;
+  /** Live Stripe price billing cadence ("month" | "year"), when known from subscription items. */
+  interval?: "month" | "year" | null;
 }
 
 /** What a workspace has bought outside a plan, from its credit ledger. */
