@@ -79,7 +79,7 @@ export function VerifyEmailConfirm({ signedIn }: { signedIn: boolean }) {
         <p className="mt-3 text-muted-foreground">{copy.text}</p>
         {state === "ok" && (
           <Link href={signedIn ? continueHref : loginHref} className="spellbar__cta mt-7 inline-flex h-12 w-full items-center justify-center rounded-2xl font-semibold">
-            {!signedIn ? "Sign in to get my ads" : hasPending ? "Start my ads" : "Continue to my ads"}
+            {!signedIn ? "Sign in to get my ads" : pendingRun ? "Start my ads" : "Continue to my ads"}
           </Link>
         )}
         {state === "expired" && (
