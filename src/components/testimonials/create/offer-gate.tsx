@@ -24,6 +24,21 @@ export interface OfferUserLike {
   subscriptionStatus: string;
   stripeSubscriptionId?: string | null;
   bonusMinutes: number;
+  ozzyPlan?: {
+    key: string;
+    name: string;
+    active: boolean;
+    subscriptionStatus?: string;
+    testimonialsPerMonth: number;
+  } | null;
+  testimonialPurchases?: {
+    totalCount: number;
+    oneTimeCount: number;
+  } | null;
+}
+
+function hasActiveOzzyMonthlyTestimonials(u: OfferUserLike | null | undefined): boolean {
+  return Boolean(u?.ozzyPlan?.active && u.ozzyPlan.testimonialsPerMonth > 0);
 }
 
 function liveMonthlyPlans() {
@@ -35,11 +50,13 @@ function liveMonthlyPlans() {
 /** Client-side guess at offer eligibility; the server enforces it (409 hides the card). */
 export function offerLikelyEligible(u: OfferUserLike | null): boolean {
   if (!u) return false;
+  if (hasActiveOzzyMonthlyTestimonials(u)) return false;
+  const purchaseCount = u.testimonialPurchases != null ? (u.testimonialPurchases.totalCount > 0 ? 1 : 0) : u.bonusMinutes > 0 ? 1 : 0;
   return checkFirstVideoEligibility({
     plan: u.plan,
     subscriptionStatus: u.subscriptionStatus,
     stripeSubscriptionId: u.stripeSubscriptionId ?? null,
-    purchaseCount: u.bonusMinutes > 0 ? 1 : 0,
+    purchaseCount,
   }).eligible;
 }
 
@@ -121,9 +138,9 @@ export function OutOfMinutes({ user, placement, onBeforeCheckout }: { user: (Off
       ) : (
         <div className="rounded-2xl border border-border bg-[oklch(0.2_0.07_295/0.6)] p-6">
           <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--studio-gold)]">Out of videos</p>
-          <h3 className="font-display mt-1 text-2xl font-medium">{legacy ? "Need more videos this month?" : "Keep making review videos"}</h3>
+          <h3 className="font-display mt-1 text-2xl font-medium">{legacy || hasActiveOzzyMonthlyTestimonials(user) ? "Need more videos this month?" : "Keep making review videos"}</h3>
           <p className="mt-2 text-sm text-muted-foreground">
-            {VIDEO_PACK_OFFER.name}: {videosLabel(VIDEO_PACK_OFFER.minutes)}, up to 60s each, for {formatUsd(VIDEO_PACK_OFFER.priceCents)} once ({perVideoUsd(VIDEO_PACK_OFFER.priceCents, VIDEO_PACK_OFFER.minutes)} a video). No subscription.
+            {VIDEO_PACK_OFFER.name}: {videosLabel(VIDEO_PACK_OFFER.minutes)}, up to 60s each, for {formatUsd(VIDEO_PACK_OFFER.priceCents)} once ({perVideoUsd(VIDEO_PACK_OFFER.priceCents, VIDEO_PACK_OFFER.minutes)} a video). {legacy || hasActiveOzzyMonthlyTestimonials(user) ? "Pack videos never expire." : "No subscription."}
           </p>
           <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
             <button type="button" disabled={loading !== null} onClick={() => void buyPack()} className="spellbar__cta inline-flex h-11 items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-70">
@@ -133,12 +150,21 @@ export function OutOfMinutes({ user, placement, onBeforeCheckout }: { user: (Off
               <Link href="/dashboard/billing" onClick={onBeforeCheckout} className="inline-flex h-11 items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
                 Buy single minutes or manage plan
               </Link>
+            ) : hasActiveOzzyMonthlyTestimonials(user) ? (
+              <>
+                <Link href="/dashboard/billing" onClick={onBeforeCheckout} className="inline-flex h-11 items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                  Buy extra single videos
+                </Link>
+                <Link href="/ads/billing" onClick={onBeforeCheckout} className="inline-flex h-11 items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline sm:ml-auto">
+                  Manage Ozzy {user!.ozzyPlan!.name}
+                </Link>
+              </>
             ) : leadMonthly ? (
               <Link href="/ads/billing" onClick={onBeforeCheckout} className="inline-flex h-11 items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
                 Need monthly videos? Ozzy {leadMonthly.tier.name} ({videosLabel(leadMonthly.videos)}/mo, {formatCents(leadMonthly.tier.priceCents)}/mo)
               </Link>
             ) : null}
-            {!legacy ? (
+            {!legacy && !hasActiveOzzyMonthlyTestimonials(user) ? (
               <Link href="/dashboard/billing" onClick={onBeforeCheckout} className="inline-flex h-11 items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline sm:ml-auto">
                 Billing &amp; packs
               </Link>
@@ -156,10 +182,11 @@ export function LaunchUpsell({ user, placement }: { user: (OfferUserLike & { id?
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const subscribed = user?.subscriptionStatus === "active" || user?.subscriptionStatus === "trialing";
+  const ozzyMonthly = hasActiveOzzyMonthlyTestimonials(user);
   const legacy = Boolean(
     user && isLegacyTestimonialSubscriber({ plan: user.plan, subscriptionStatus: user.subscriptionStatus, stripeSubscriptionId: user.stripeSubscriptionId ?? null }),
   );
-  const show = !!user?.id && !!user.email && !subscribed && !legacy && user.bonusMinutes > 0;
+  const show = !!user?.id && !!user.email && !subscribed && !ozzyMonthly && !legacy && user.bonusMinutes > 0;
   const leadMonthly = liveMonthlyPlans()[0] ?? null;
 
   useEffect(() => {

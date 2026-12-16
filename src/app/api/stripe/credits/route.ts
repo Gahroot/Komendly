@@ -90,8 +90,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    // User must have an active subscription to buy credits
-    if (user.subscriptionStatus !== "active") {
+    // User must have an active testimonial-capable subscription (legacy or Ozzy Scale/Agency) to buy single-minute top-ups
+    const canBuyTopups =
+      user.subscriptionStatus === "active" ||
+      user.subscriptionStatus === "trialing" ||
+      (await (await import("@/lib/hub/testimonial-billing-server")).hasOzzyTestimonialPlan(user.id));
+
+    if (!canBuyTopups) {
       return NextResponse.json(
         { error: "You must have an active subscription to purchase additional minutes" },
         { status: 403 }

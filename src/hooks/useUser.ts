@@ -2,6 +2,8 @@ import useSWR from "swr";
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 
+import type { UserOzzyPlan, UserTestimonialPurchases } from "@/lib/hub/testimonial-billing";
+
 export interface User {
   id: string;
   email: string;
@@ -12,6 +14,8 @@ export interface User {
   minutesLimit: number;
   bonusMinutes: number;
   stripeSubscriptionId?: string | null;
+  ozzyPlan?: UserOzzyPlan | null;
+  testimonialPurchases?: UserTestimonialPurchases | null;
   isAdmin: boolean;
   createdAt: string;
 }

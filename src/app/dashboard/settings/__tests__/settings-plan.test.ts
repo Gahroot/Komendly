@@ -51,4 +51,38 @@ describe("settings for a testimonial customer", () => {
     expect(text(h)).toContain("Testimonial videos plan");
     expect(h).toContain('href="/dashboard/billing"');
   });
+
+  it("shows Ozzy Agency (3/mo) Active and never Launch Kit / One-time purchase for Agency subscribers", () => {
+    hooks.user = {
+      ...hooks.user,
+      plan: "pending",
+      subscriptionStatus: "incomplete",
+      bonusMinutes: 3,
+      ozzyPlan: { key: "agency", name: "Agency", active: true, subscriptionStatus: "active", testimonialsPerMonth: 3, currentPeriodEnd: null },
+      testimonialPurchases: { totalCount: 1, oneTimeCount: 0, oneTimeMinutes: 0, planGrantCount: 1, planGrantMinutes: 3, hasLaunchKit: false, hasVideoPack: false },
+    };
+    hooks.ads = { data: { isPaid: true, plan: "agency", balance: 1200, status: "active" }, error: undefined };
+    const h = html();
+    const t = text(h);
+    expect(t).toContain("Ozzy Agency (3/mo)");
+    expect(t).not.toContain("Launch Kit");
+    expect(t).not.toContain("One-time purchase");
+    expect(h).toContain('href="/ads/billing"');
+  });
+
+  it("shows 5-video pack (not Launch Kit) for 5-video pack buyers", () => {
+    hooks.user = {
+      ...hooks.user,
+      plan: "pending",
+      subscriptionStatus: "incomplete",
+      bonusMinutes: 5,
+      ozzyPlan: null,
+      testimonialPurchases: { totalCount: 1, oneTimeCount: 1, oneTimeMinutes: 5, planGrantCount: 0, planGrantMinutes: 0, hasLaunchKit: false, hasVideoPack: true },
+    };
+    hooks.ads = { data: { isPaid: false, plan: "trial", balance: 10, status: "none" }, error: undefined };
+    const t = text(html());
+    expect(t).toContain("5-video pack");
+    expect(t).toContain("One-time purchase");
+    expect(t).not.toContain("Launch Kit");
+  });
 });

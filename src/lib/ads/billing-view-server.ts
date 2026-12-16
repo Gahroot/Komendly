@@ -20,12 +20,19 @@ export async function loadPurchaseState(workspaceId: string, now: Date = new Dat
 
 const LIVE_TIMEOUT_MS = 2500;
 
-/** Pure: the cancel facts of a Stripe subscription (period end is on the item in current API versions, on the subscription in older ones). */
+/** Pure: the cancel facts and billing interval of a Stripe subscription (period end is on the item in current API versions, on the subscription in older ones). */
 export function liveSubscriptionOf(sub: Pick<Stripe.Subscription, "cancel_at_period_end" | "cancel_at" | "items"> & { current_period_end?: number }): LiveSubscription {
-  const periodEnd = sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end ?? null;
+  const firstItem = sub.items?.data?.[0];
+  const periodEnd = firstItem?.current_period_end ?? sub.current_period_end ?? null;
   const unix = sub.cancel_at ?? periodEnd;
   const cancelAtPeriodEnd = Boolean(sub.cancel_at_period_end || sub.cancel_at);
-  return { cancelAtPeriodEnd, endsAt: unix ? new Date(unix * 1000) : null };
+  const rawInterval = firstItem?.price?.recurring?.interval;
+  const interval: "month" | "year" | undefined = rawInterval === "year" ? "year" : rawInterval === "month" ? "month" : undefined;
+  return {
+    cancelAtPeriodEnd,
+    endsAt: unix ? new Date(unix * 1000) : null,
+    ...(interval ? { interval } : {}),
+  };
 }
 
 /**

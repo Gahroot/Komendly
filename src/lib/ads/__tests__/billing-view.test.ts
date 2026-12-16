@@ -87,12 +87,21 @@ describe("paymentRows", () => {
 });
 
 describe("liveSubscriptionOf", () => {
-  const item = (end: number) => ({ data: [{ current_period_end: end }] }) as never;
+  const item = (end: number, interval?: "month" | "year") =>
+    ({ data: [{ current_period_end: end, ...(interval ? { price: { recurring: { interval } } } : {}) }] }) as never;
   it("cancel_at_period_end with the item period end", () => {
     expect(liveSubscriptionOf({ cancel_at_period_end: true, cancel_at: null, items: item(1_800_000_000) })).toEqual({ cancelAtPeriodEnd: true, endsAt: new Date(1_800_000_000_000) });
   });
   it("a scheduled cancel date counts too; a running plan does not", () => {
     expect(liveSubscriptionOf({ cancel_at_period_end: false, cancel_at: 1_800_000_500, items: item(1_800_000_000) }).cancelAtPeriodEnd).toBe(true);
     expect(liveSubscriptionOf({ cancel_at_period_end: false, cancel_at: null, items: item(1_800_000_000) }).cancelAtPeriodEnd).toBe(false);
+  });
+  it("extracts monthly and annual recurring intervals from Stripe price", () => {
+    expect(liveSubscriptionOf({ cancel_at_period_end: false, cancel_at: null, items: item(1_800_000_000, "year") })).toEqual({
+      cancelAtPeriodEnd: false,
+      endsAt: new Date(1_800_000_000_000),
+      interval: "year",
+    });
+    expect(liveSubscriptionOf({ cancel_at_period_end: false, cancel_at: null, items: item(1_800_000_000, "month") }).interval).toBe("month");
   });
 });

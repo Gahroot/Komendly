@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getSessionToken, validateSession } from "@/lib/auth";
 import { authLogger, createRequestTimer, generateRequestId, logError } from "@/lib/logger";
 
+import { loadTestimonialBillingContext } from "@/lib/hub/testimonial-billing-server";
+
 export async function GET() {
   const requestId = generateRequestId();
   const timer = createRequestTimer();
@@ -32,8 +34,9 @@ export async function GET() {
       );
     }
 
-    // Return user data (excluding passwordHash)
+    // Return user data (excluding passwordHash) plus Ozzy plan & testimonial purchase classification
     const { passwordHash: _passwordHash, ...userData } = result.user;
+    const billingContext = await loadTestimonialBillingContext(result.user.id);
 
     log.debug(
       { userId: result.user.id, durationMs: timer.getDuration() },
@@ -41,7 +44,10 @@ export async function GET() {
     );
 
     return NextResponse.json({
-      user: userData,
+      user: {
+        ...userData,
+        ...billingContext,
+      },
     });
   } catch (error) {
     logError(log, error, "Get user error", { durationMs: timer.getDuration() });
