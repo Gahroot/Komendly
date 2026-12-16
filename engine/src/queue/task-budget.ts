@@ -79,14 +79,19 @@ export async function waitForTaskRoom(o: { signal?: AbortSignal; maxMs?: number;
 /** A process seen in /proc: pid, parent pid, start age in seconds, command line. */
 export interface ProcRow { pid: number; ppid: number; pgid?: number; ageSec: number; cmd: string }
 
+export function subreaperPids(rows: readonly ProcRow[], selfPpid = process.ppid): number[] {
+  const tini = selfPpid > 1 && rows.some((r) => r.pid === selfPpid && /(?:^|\/)tini(?:\s|$)/.test(r.cmd));
+  return tini ? [1, selfPpid] : [1];
+}
+
 /**
- * Pure: headless Chrome browsers left behind by a killed agent or render (reparented to the container's init, pid 1) that have
- * been orphaned for a while. Our own browsers have a live node parent. Prod 4 Dec: an orphan held ~100 tasks of the 1000 budget.
+ * Pure: headless Chrome browsers left behind by a killed agent or render (reparented to container init pid 1, or tini
+ * running as subreaper at pid 2) that have been orphaned for a while. Our own browsers have a live node parent.
  */
-export function orphanBrowsers(rows: readonly ProcRow[], minAgeSec = 120): number[] {
+export function orphanBrowsers(rows: readonly ProcRow[], minAgeSec = 120, reaperPids: readonly number[] = [1]): number[] {
   const alive = new Set(rows.map((r) => r.pid));
   // A browser whose process group leader (the agent or render that started it) still runs is in use, even if it was reparented.
-  return rows.filter((r) => r.ppid === 1 && r.ageSec >= minAgeSec && /headless|chrom(e|ium)/i.test(r.cmd) && !/--type=/.test(r.cmd)
+  return rows.filter((r) => reaperPids.includes(r.ppid) && r.ageSec >= minAgeSec && /headless|chrom(e|ium)/i.test(r.cmd) && !/--type=/.test(r.cmd)
     && !(r.pgid !== undefined && r.pgid !== r.pid && alive.has(r.pgid))).map((r) => r.pid);
 }
 
@@ -107,7 +112,7 @@ export async function reapOrphanBrowsers(minAgeSec = 120): Promise<number> {
     rows.push({ pid: Number(d), ppid, pgid, ageSec: uptime - start / hz, cmd });
   }
   let n = 0;
-  for (const pid of orphanBrowsers(rows, minAgeSec)) {
+  for (const pid of orphanBrowsers(rows, minAgeSec, subreaperPids(rows))) {
     try { process.kill(pid, "SIGKILL"); n++; } catch { /* gone */ }
   }
   return n;

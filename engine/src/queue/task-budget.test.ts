@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetLevel, heartbeatStale, LIVENESS_MS, claimableTypes, CRITICAL_EXIT_MS, isHeavyType, nextCriticalSince, orphanBrowsers, parseTaskBudget, shouldExit, waitForTaskRoom } from "./task-budget";
+import { budgetLevel, heartbeatStale, LIVENESS_MS, claimableTypes, CRITICAL_EXIT_MS, isHeavyType, nextCriticalSince, orphanBrowsers, parseTaskBudget, shouldExit, subreaperPids, waitForTaskRoom } from "./task-budget";
 
 describe("task budget", () => {
   it("parses cgroup files; unlimited or missing is no budget", () => {
@@ -58,6 +58,19 @@ describe("orphanBrowsers", () => {
     // reparented, but its run (process group leader 20) is still alive: in use
     expect(orphanBrowsers([...rows, { pid: 20, ppid: 7, ageSec: 900, cmd: "node run-studio-agent.mjs" }, { pid: 21, ppid: 1, pgid: 20, ageSec: 900, cmd: "/opt/headless-shell" }])).toEqual([10]);
     expect(orphanBrowsers([{ pid: 21, ppid: 1, pgid: 20, ageSec: 900, cmd: "/opt/headless-shell" }])).toEqual([21]);
+  });
+  it("recognizes orphans reparented to tini running as subreaper (pid 2 on Railway), without matching non-tini parent shells", () => {
+    const tiniRows = [
+      { pid: 2, ppid: 1, ageSec: 3600, cmd: "/usr/bin/tini -s -g -- node --import tsx src/main.ts" },
+      { pid: 3, ppid: 2, ageSec: 3600, cmd: "node --import tsx src/main.ts" },
+      { pid: 40, ppid: 2, ageSec: 600, cmd: "/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell --headless" },
+      { pid: 41, ppid: 3, ageSec: 600, cmd: "/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell --headless" },
+    ];
+    const reapers = subreaperPids(tiniRows, 3); // pid 3 is node, not tini
+    expect(reapers).toEqual([1]);
+    expect(subreaperPids(tiniRows, 2)).toEqual([1, 2]);
+    expect(orphanBrowsers(tiniRows, 120, subreaperPids(tiniRows, 2))).toEqual([40]);
+    expect(subreaperPids([{ pid: 99, ppid: 1, ageSec: 3600, cmd: "/bin/bash" }], 99)).toEqual([1]);
   });
 });
 
