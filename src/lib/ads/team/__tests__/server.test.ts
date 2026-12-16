@@ -64,6 +64,9 @@ describe("authorize gating", () => {
     await expect(authorizeTeam(access({ role: "member" }), body, deps(fakeDb().db))).rejects.toMatchObject({ code: "owner_only" });
     await expect(authorizeTeam(access({ workspace: ws({ adsPlan: "starter" }) }), body, deps(fakeDb().db))).rejects.toMatchObject({ code: "needs_plan" });
     await expect(authorizeTeam(access({ workspace: ws({ adsPlan: "ad_department" }) }), body, deps(fakeDb().db))).rejects.toMatchObject({ code: "needs_plan" });
+    const agencyErr = await authorizeTeam(access({ workspace: ws({ adsPlan: "agency" }) }), body, deps(fakeDb().db)).catch((e) => e);
+    expect(agencyErr).toMatchObject({ code: "needs_plan" });
+    expect((agencyErr as Error).message).not.toMatch(/Agency/i);
     await expect(authorizeTeam(access({ workspace: ws({ suspendedAt: new Date() }) }), body, deps(fakeDb().db))).rejects.toMatchObject({ code: "needs_plan" });
     await expect(authorizeTeam(access(), body, deps(fakeDb({ conn: null }).db))).rejects.toMatchObject({ code: "meta_not_connected" });
     await expect(authorizeTeam(access(), body, deps(fakeDb({ conn: { adAccountId: "act_1", pageId: null } }).db))).rejects.toMatchObject({ code: "meta_selection" });

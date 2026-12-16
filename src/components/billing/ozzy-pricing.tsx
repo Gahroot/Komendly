@@ -47,8 +47,8 @@ const APPS = [
 const DFY_STACK = [
   { icon: Sparkles, title: "What you get", body: "A team that makes your ads and runs them in your own Meta account. It checks them every day and sends you every lead." },
   { icon: ShieldCheck, title: "Why you can trust it", body: "You see 10 free ads from your website before you pay. Spend stays inside your monthly limit. Pause any time." },
-  { icon: Clock, title: "How fast", body: "Free ads in a few minutes. When you join, we set up your Meta connection with you. Once you set your limit, the team launches your ads. No more clicks from you." },
-  { icon: Wand2, title: "How much effort", body: "Set up Meta with us once. Set a monthly limit. Read the weekly report and call your leads. No ad jargon to learn." },
+  { icon: Clock, title: "How fast", body: "Free ads in a few minutes. Connect your Meta account on your team page, set your limit, and the team launches your ads." },
+  { icon: Wand2, title: "How much effort", body: "Connect Meta once. Set a monthly limit. Read the weekly report and call your leads. No ad jargon to learn." },
 ] as const;
 
 const DIY_STACK = [
@@ -64,7 +64,7 @@ const DFY_FAQ_LEAD = [
   { q: "What does Ozzy's team do?", a: "Every week it makes fresh ads from your website. It launches them as Facebook and Instagram lead ads in your own Meta account. It checks results every day and pauses ads that waste money. It emails you each new lead within minutes and sends you a plain-English report. Your dashboard shows everything it did." },
   { q: "Who pays for the ads?", a: `${AD_SPEND_LINE} The ${PUBLIC_OFFER.heroPrice}/month pays for the team only. Lower your limit or pause your ads any time.` },
   { q: "How many leads will I get?", a: `${NO_GUARANTEE_LINE} You see every lead and every dollar spent, so you can judge it yourself.` },
-  { q: "What do I need to do?", a: "When you join, we set up your Facebook and Instagram (Meta) connection with you. Then you set a monthly ad budget limit, read the weekly report and call your leads." },
+  { q: "What do I need to do?", a: "Connect your Facebook and Instagram (Meta) account right on your team page, then set a monthly ad budget limit, read the weekly report and call your leads." },
   { q: "What is a founding spot?", a: `${FOUNDING_SPOTS_LINE} Founding members pay ${PUBLIC_OFFER.heroPrice}/month instead of the regular ${PUBLIC_OFFER.heroRegularPrice}/month. The price stays locked while they stay subscribed. When the spots are gone, there's a waitlist.` },
   { q: "How is Ozzy Ad Department different?", a: `${PUBLIC_OFFER.diyName} is the do-it-yourself plan: ${DIY_INCLUDES}. ${PUBLIC_OFFER.heroPlanName} is done for you: Ozzy's team also launches and runs your Facebook and Instagram lead ads.` },
   { q: "Who is it not for (yet)?", a: "Businesses whose ads Meta treats as a special category (housing, loans and credit, jobs, politics). You can still get free ads and make your own. The team won't run those campaigns." },

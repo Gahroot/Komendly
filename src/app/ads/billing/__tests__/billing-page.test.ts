@@ -10,7 +10,7 @@ const db = vi.hoisted(() => ({
   adsEvent: { findFirst: vi.fn(async () => null), findMany: vi.fn(async (): Promise<unknown[]> => []) },
   ad: { findFirst: vi.fn(async () => null) },
 }));
-const state = vi.hoisted(() => ({ ws: {} as Record<string, unknown>, sync: "skipped" as string, stripe: null as unknown }));
+const state = vi.hoisted(() => ({ ws: {} as Record<string, unknown>, sync: "skipped" as string, stripe: null as unknown, spots: 0 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => ({ id: "u1", email: "a@b.co" }) }));
@@ -19,7 +19,7 @@ vi.mock("@/lib/ads/billing-sync", () => ({ syncAdsCheckout: async () => state.sy
 vi.mock("@/lib/ads/referrals", () => ({ expiringCredits: async () => [], ensureReferralCode: async () => "REF1" }));
 vi.mock("@/lib/ads/subsuccess/boost-server", () => ({ activeBoosts: async () => [] }));
 vi.mock("@/lib/ads/self-refund", () => ({ getSelfRefundEligibility: async () => ({ ok: false, reason: "no_payment" }) }));
-vi.mock("@/lib/ads/founding-spots", () => ({ foundingSpotsLeft: async () => 0 }));
+vi.mock("@/lib/ads/founding-spots", () => ({ foundingSpotsLeft: async () => state.spots }));
 vi.mock("@/lib/ads/checkout-pixel", () => ({ loadCheckoutPixel: async () => null }));
 vi.mock("@/lib/ads/events", () => ({ trackAdsEvent: vi.fn() }));
 vi.mock("@/lib/ads/billing-stripe", () => ({ isBillingConfigured: () => true, getAdsStripe: () => state.stripe, appUrl: () => "https://x.test" }));
@@ -61,6 +61,7 @@ beforeEach(() => {
   state.ws = { ...baseWs };
   state.sync = "skipped";
   state.stripe = null;
+  state.spots = 0;
   db.creditLedger.findMany.mockImplementation(async () => []);
   db.adsEvent.findMany.mockImplementation(async () => []);
   db.adRun.findMany.mockResolvedValue([]);
@@ -148,6 +149,30 @@ describe("/ads/billing for a paying customer", () => {
     const t = text(await render());
     expect(t).toContain("Ozzy Ad Coach tells you which ads to keep and which to drop");
     expect(t).not.toMatch(/20x|Starter usage/i);
+  });
+  it("arriving with ?plan=autopilot while already subscribed explains switching via Manage subscription without auto-checkout", async () => {
+    process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID = "price_autopilot";
+    try {
+      const t = text(await render({ plan: "autopilot" }));
+      expect(t).toContain("You already have a plan on this workspace. Use Manage subscription below to switch to Ozzy's AI Marketing Team.");
+    } finally {
+      delete process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID;
+    }
+  });
+});
+
+describe("/ads/billing Growth Autopilot on yearly view", () => {
+  it("keeps Growth Autopilot visible and monthly-only when ?billing=year and STRIPE_ADS_AUTOPILOT_PRICE_ID is configured", async () => {
+    state.spots = 3;
+    process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID = "price_autopilot";
+    try {
+      const t = text(await render({ billing: "year" }));
+      expect(t).toContain("Ozzy's AI Marketing Team");
+      expect(t).toContain("$297 / month");
+      expect(t).toContain("Monthly only.");
+    } finally {
+      delete process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID;
+    }
   });
 });
 

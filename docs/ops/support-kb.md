@@ -12,15 +12,15 @@ The rest of the pack unlocks with any plan or a one-time $9 "Unlock this pack". 
 
 ## Charges and billing (`billing`)
 
-Ozzy's AI Marketing Team (Growth Autopilot): $297/month founding price, locked for as long as you stay subscribed (regular price $497/month). Do-it-yourself: Ozzy Ad Department is $197/month. Ad spend is paid by you directly to Meta, never through Komendly, and never goes over the monthly limit you set. Your receipts are emailed by Stripe and listed under Billing in your account.
+Ozzy's AI Marketing Team (Growth Autopilot): $297/month founding price, locked for as long as you stay subscribed (regular price $497/month). Do-it-yourself: Ozzy Ad Department is $197/month. You pay your ad spend directly to Meta, not through Komendly. It stays inside the monthly limit you set. Your receipts are emailed by Stripe and listed under Billing in your account.
 
 ## Refunds (`refund`)
 
-There is a 30-day refund guarantee on your first payment: you can use "Refund my first payment" under Billing, or reply and say why it did not work for you. We can't promise a number of leads or sales: that depends on your offer, your area and your market.
+There is a 30-day refund guarantee on your first payment: you can use "Refund my first payment" under Billing, or reply and say why it did not work for you. We can't promise a number of leads or sales. That depends on your products, offer and market.
 
 ## Connecting Meta (`meta_setup`)
 
-For the done-for-you plan we set up your Meta connection with you: you give partner access to your Page and ad account from Meta Business Settings, and we never see your password. If you are stuck on a step, reply with a screenshot of where you are and we will walk you through it. Ad spend always stays in your own Meta account.
+For Growth Autopilot (done-for-you), you connect your Facebook Page and ad account directly on your team page via Meta sign-in — we never see your password, and ad spend always stays in your own Meta account. If you are stuck on a step, reply with a screenshot of where you are and we will walk you through it.
 
 ## Cancelling (`cancel`)
 
@@ -32,5 +32,5 @@ You can cancel any time under Billing in your account; the plan then stays activ
 
 ## Results and leads (`results`)
 
-We can't promise a number of leads or sales: that depends on your offer, your area and your market. What we do guarantee is the work: fresh ads made from your website, and for the done-for-you plan, ads launched and watched for you.
+We can't promise a number of leads or sales. That depends on your products, offer and market. What we do guarantee is the work: fresh ads made from your website, and for the done-for-you plan, ads launched and watched for you.
 

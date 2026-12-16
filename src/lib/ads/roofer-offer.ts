@@ -49,7 +49,7 @@ export function autopilotOfferCopy(spotsLeft: number | null = null) {
     intro: "We run your Facebook and Instagram ads so you don't have to. Founding offer, roofing companies only.",
     features: [
       "Worried you can't run ads? We run them, in your own Meta ad account. You own the account and every lead.",
-      "Worried Facebook is complicated? We set up the connection with you when you join.",
+      "Worried Facebook is complicated? Authorize Meta right on your team page in a minute.",
       "Worried about wasting money? Ads that waste money get paused daily, and spend never goes over the monthly limit you set. You pay Meta directly.",
       "Worried the ads look generic? Every ad is made from your own website, logo and colors, and you've already seen them.",
       "Worried about missed calls? Each new lead is emailed to you within minutes, and fresh ads are added every week.",

@@ -47,7 +47,7 @@ export const ACCOUNT_LINKS = {
   team: { href: "/ads/team", label: "Your marketing team" },
 } as const satisfies Record<string, AdsNavLink>;
 
-/** Growth Autopilot is paused for new buyers, so its page is not in the nav; people who already have a team keep a way in (account menu only). */
+/** Growth Autopilot subscribers get a direct link to their team page in the sidebar and account menu. */
 export function showTeamLink(plan: string | undefined): boolean {
   return Boolean(plan) && (TEAM_PLAN_KEYS as readonly string[]).includes(plan as string);
 }

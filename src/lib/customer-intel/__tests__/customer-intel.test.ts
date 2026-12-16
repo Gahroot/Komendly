@@ -102,12 +102,25 @@ describe("next best action", () => {
     expect(nextBestAction({ paid: true, ...run, downloaded: true }).href).toBe("/ads/team");
     expect(nextBestAction({ paid: true, runStatus: "completed", readyAds: 5, downloaded: true }).href).not.toMatch(/billing/);
   });
+  it("explicit DIY vs Growth Autopilot routing: DIY buyers never hit /ads/team paywall; Autopilot buyers go through /ads/team -> /ads/running", () => {
+    const run = { finishedRunId: "run1", runStatus: "completed", readyAds: 5, paid: true, downloaded: true } as const;
+    expect(nextBestAction({ ...run, hasTeam: false })).toMatchObject({ id: "post_ads", href: "/ads/runs/run1#launch-guide" });
+    expect(nextBestAction({ ...run, hasTeam: false, metaConnected: true })).toMatchObject({ id: "go_live", href: "/ads/runs/run1#publish-meta" });
+    expect(nextBestAction({ ...run, hasTeam: false, metaConnected: true, adsLive: true })).toMatchObject({ id: "review_results", href: "/ads/running" });
+    expect(nextBestAction({ ...run, hasTeam: true })).toMatchObject({ id: "connect_meta", href: "/ads/team" });
+    expect(nextBestAction({ ...run, hasTeam: true, metaConnected: true })).toMatchObject({ id: "go_live", href: "/ads/team" });
+  });
   it("home card: one step for a finished pack, no flag", () => {
     const run = { finishedRunId: "run1", runStatus: "completed", readyAds: 5, paid: true } as const;
     expect(homeNextStep({ paid: true, runStatus: "generating" })).toBeNull();
     expect(homeNextStep({ paid: true, runStatus: "completed", readyAds: 5 })).toBeNull();
     expect(homeNextStep({ ...run })).toMatchObject({ id: "choose_ads", cta: "Choose your ads", href: "/ads/runs/run1#pack-ads" });
     expect(homeNextStep({ ...run, downloaded: true })).toMatchObject({ id: "post_ads", title: "Post them: here's how", href: "/ads/runs/run1#launch-guide" });
+    // Growth Autopilot (hasTeam): guides through /ads/team and /ads/running, never manual posting instructions.
+    expect(homeNextStep({ ...run, hasTeam: true, downloaded: true })).toMatchObject({ id: "connect_meta", href: "/ads/team" });
+    expect(homeNextStep({ ...run, hasTeam: true, metaConnected: true })).toMatchObject({ id: "go_live", href: "/ads/team" });
+    expect(homeNextStep({ ...run, hasTeam: true, metaConnected: true, teamAuthorized: true })).toMatchObject({ id: "team_status", href: "/ads/team" });
+    expect(homeNextStep({ ...run, hasTeam: true, metaConnected: true, teamAuthorized: true, adsLive: true })).toMatchObject({ id: "see_running", href: "/ads/running" });
     // A week later, downloaded, nothing says posted: still the guide.
     expect(homeNextStep({ ...run, downloaded: true, daysSinceLastPack: 9 })).toMatchObject({ id: "post_ads", href: "/ads/runs/run1#launch-guide" });
     expect(homeNextStep({ ...run, downloaded: true, daysSinceLastPack: 9, posted: true })).toMatchObject({ id: "fresh_drop", title: "Posted your last ads? Make this week's" });

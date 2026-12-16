@@ -148,12 +148,12 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
             sub={`${planOneLine(starter)}${yearly ? ` You save ${save(starter.priceCents)}.` : ""}`}
             href={planHref(starter.key, yearly)} plan="starter" interval={yearly ? "year" : "month"} cta={yearly ? "Choose Starter yearly" : "Choose Starter"}
           />
-          {autopilot && !yearly ? (
+          {autopilot ? (
             <PlanRow
               name={autopilot.name}
               price={formatCents(autopilot.priceCents)}
               note="/ month"
-              sub={planOneLine(autopilot)}
+              sub={`${planOneLine(autopilot)}${yearly ? " Monthly only." : ""}`}
               href={planHref(autopilot.key, false)} plan="autopilot" interval="month" cta="Choose Growth Autopilot"
             />
           ) : null}

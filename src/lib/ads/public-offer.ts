@@ -49,7 +49,7 @@ export const FREE_PACK_LINE = `${FREE_TRIAL_ADS} free ads from your website, no 
 export const UNLOCK_LINE = `The rest of the pack unlocks with any plan or a one-time ${PUBLIC_OFFER.unlockPrice} "${UNLOCK_PACK.name}"`;
 /** "Ozzy's AI Marketing Team (Growth Autopilot): $297/month founding price, locked ... (regular price $497/month)". */
 export const HERO_PRICE_LINE = `${PUBLIC_OFFER.heroName} (${PUBLIC_OFFER.heroPlanName}): ${PUBLIC_OFFER.heroPrice}/month founding price, locked for as long as you stay subscribed (regular price ${PUBLIC_OFFER.heroRegularPrice}/month)`;
-/** "Founding spots: 10 businesses. We set up your Meta connection with you when you join." */
+/** "Founding spots: 10 businesses. Connect your Meta account in a minute when you join." */
 export const FOUNDING_SPOTS_LINE = AUTOPILOT_FOUNDING_LINE;
 /** What the hero plan includes, in plain words (lower-case phrase, used mid-sentence). */
 export const HERO_INCLUDES = "fresh ads every week that we launch and run for you as Facebook and Instagram lead ads in your own Meta account. Daily checks pause ads that waste money. You get every lead by email within minutes and a plain-English report each week";
@@ -80,15 +80,15 @@ export const HERO_TEAM: readonly { role: string; does: string }[] = [
   { role: "Ozzy, your point of contact", does: "Sends you a plain-English report every week. Tells you when he needs you, like when Meta needs reconnecting." },
   { role: "Learns your business", does: "Reads your website to learn what you sell, who you serve and the questions to ask new customers." },
   { role: "Makes your ads", does: "Writes and designs fresh ads every week from your own website, logo and colors." },
-  { role: "Puts them live, inside your limit", does: "Sets up and turns on your Facebook and Instagram lead ads with you. Keeps spend inside your monthly limit." },
+  { role: "Puts them live, inside your limit", does: "Launches your Facebook and Instagram lead ads in your connected Meta account and keeps spend inside your monthly limit." },
   { role: "Google search ads too", does: "Writes your Google search ads from your website and sets them up in your own Google Ads account, paused until you press start. Google bills your card directly." },
   { role: "Pauses what wastes money", does: "Checks results every day, pauses ads that waste money and keeps the ones that work." },
   { role: "Sends you the leads", does: "Emails you each new inquiry within minutes, so you can call them back fast." },
 ];
 
-/** What the owner does (prd.md §3). Meta is connected with us when they join: no self-serve claim. */
+/** What the owner does (prd.md §3). Direct Meta OAuth connect once approved. */
 export const OWNER_STEPS: readonly string[] = [
-  "Join, and we set up your Facebook and Instagram (Meta) connection with you",
+  "Join and connect your Facebook and Instagram (Meta) account in a minute",
   "Set a monthly ad budget limit",
   "Read the weekly report",
   "Call your leads",

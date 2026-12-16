@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Home, Sparkles, Megaphone, Video, Library, Gift, CreditCard, Settings, KeyRound, LogOut, type LucideIcon } from "lucide-react";
+import { Activity, Home, Sparkles, Megaphone, Video, Library, Gift, CreditCard, Settings, KeyRound, LogOut, Users, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUser } from "@/hooks/useUser";
 import { BrandMark } from "@/components/brand-mark";
@@ -51,15 +51,18 @@ function accountItems(billingHref: string, adsOnly = false): NavItem[] {
 
 /** Paid customers: where their published ads are, what they spent and brought, and the pause button (/ads/running). Goes after "My ads". */
 const RUNNING_ADS: NavItem = { label: "Running ads", href: "/ads/running", icon: Activity };
+/** Growth Autopilot customers: their AI Marketing Team setup, monthly limit and weekly team report (/ads/team). */
+const TEAM_ADS: NavItem = { label: "Marketing team", href: "/ads/team", icon: Users };
 
-/** The app list for this customer: Running ads only appears on a paid plan (everyone else has nothing published to look at). */
-export function appsFor(adsOnly: boolean, runningAds: boolean, runningBadge = 0): NavItem[] {
+/** The app list for this customer: Running ads appears on any paid plan, and Marketing team appears for Growth Autopilot plans. */
+export function appsFor(adsOnly: boolean, runningAds: boolean, runningBadge = 0, teamAds = false): NavItem[] {
   const base = adsOnly ? ADS_APPS : APPS;
-  if (!runningAds) return base;
+  if (!runningAds && !teamAds) return base;
   const at = base.findIndex((i) => i.href === (adsOnly ? "/dashboard/library" : "/ads/app")) + 1;
   // The count is things waiting for the owner (asks to OK + new leads); more than 9 reads "9+".
-  const item: NavItem = runningBadge > 0 ? { ...RUNNING_ADS, badge: runningBadge > 9 ? "9+" : String(runningBadge) } : RUNNING_ADS;
-  return [...base.slice(0, at), item, ...base.slice(at)];
+  const running: NavItem = runningBadge > 0 ? { ...RUNNING_ADS, badge: runningBadge > 9 ? "9+" : String(runningBadge) } : RUNNING_ADS;
+  const extra: NavItem[] = [...(teamAds ? [TEAM_ADS] : []), ...(runningAds ? [running] : [])];
+  return [...base.slice(0, at), ...extra, ...base.slice(at)];
 }
 
 function isActive(pathname: string, item: NavItem): boolean {
@@ -91,7 +94,7 @@ function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: stri
 }
 
 /** The Ozzy app switcher: one nav for every app, one wallet in the footer. `homeHref` is where the logo goes (ads customers: /ads/app). */
-export function Sidebar({ wallet, billingHref = "/ads/billing", adsOnly = false, runningAds = false, runningBadge = 0, homeHref = "/dashboard", onNavigate }: { wallet?: SidebarWallet; billingHref?: string; adsOnly?: boolean; runningAds?: boolean; runningBadge?: number; homeHref?: string; onNavigate?: () => void }) {
+export function Sidebar({ wallet, billingHref = "/ads/billing", adsOnly = false, runningAds = false, runningBadge = 0, teamAds = false, homeHref = "/dashboard", onNavigate }: { wallet?: SidebarWallet; billingHref?: string; adsOnly?: boolean; runningAds?: boolean; runningBadge?: number; teamAds?: boolean; homeHref?: string; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { user, logout } = useUser();
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
@@ -107,7 +110,7 @@ export function Sidebar({ wallet, billingHref = "/ads/billing", adsOnly = false,
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-3" aria-label="Apps">
         <div className="space-y-1">
-          {appsFor(adsOnly, runningAds, runningBadge).map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
+          {appsFor(adsOnly, runningAds, runningBadge, teamAds).map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
         </div>
         <div className="space-y-1">
           <p className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Account</p>

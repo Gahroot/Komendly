@@ -116,9 +116,12 @@ describe("createDelegation", () => {
     await expect(createDelegation(access(), { ...body, dailyBudgetCeiling: 500 }, deps(f.db))).rejects.toMatchObject({ code: "ceiling_too_high" });
     expect(f.rows).toHaveLength(0);
   });
-  it("needs a hired, active team, an agreement, and unchanged consent text", async () => {
+  it("needs a hired, active team, Growth Autopilot plan, an agreement, and unchanged consent text", async () => {
     await expect(createDelegation(access(), body, deps(fakeDb({ mandate: null }).db))).rejects.toMatchObject({ code: "not_hired" });
     await expect(createDelegation(access(), body, deps(fakeDb({ mandate: { status: "paused", monthlyLimitMinor: 60000, currency: "USD", adAccountId: "act_1", authorizationText: "" } }).db))).rejects.toMatchObject({ code: "not_active" });
+    const agErr = await createDelegation({ user, workspace: { ...ws, adsPlan: "agency" } as AdsWorkspace, role: "owner" }, body, deps(fakeDb().db)).catch((e) => e);
+    expect(agErr).toMatchObject({ status: 402, code: "needs_plan" });
+    expect((agErr as Error).message).not.toMatch(/Agency/i);
     const f = fakeDb();
     await expect(createDelegation(access(), { ...body, agreed: false }, deps(f.db))).rejects.toMatchObject({ status: 400 });
     await expect(createDelegation(access(), { ...body, consentText: "something else" }, deps(f.db))).rejects.toMatchObject({ code: "text_changed" });

@@ -19,7 +19,7 @@ export function clientRows(rows: ClientRow[], now: Date, ctx: { credits: number;
   return rows.map((r) => {
     const ageDays = r.latestRun ? Math.floor((now.getTime() - new Date(r.latestRun.createdAt).getTime()) / 86_400_000) : null;
     const next = nextBestAction({
-      paid: true, runStatus: r.latestRun?.status ?? null, readyAds: r.latestRun?.readyAds ?? 0, downloaded: true,
+      paid: true, hasTeam: false, runStatus: r.latestRun?.status ?? null, readyAds: r.latestRun?.readyAds ?? 0, downloaded: true,
       approvalPending: r.approval === "waiting", changesRequested: r.approval === "changes", metaConnected: r.metaConnected, adsLive: r.adsLive,
       credits: ctx.credits, dropCost: ctx.dropCost, daysSinceLastPack: ageDays,
       finishedRunId: r.latestRun && ["completed", "partial"].includes(r.latestRun.status) ? r.latestRun.id : null,

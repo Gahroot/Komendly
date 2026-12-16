@@ -121,6 +121,14 @@ describe("AdsPricing: All plans toggle and the Cyber Week yearly price", () => {
     expect(h).toContain('href="/ads/billing?plan=starter&amp;billing=year"');
     expect(h).toContain('aria-pressed="true"');
   });
+  it("yearly keeps Growth Autopilot visible as monthly-only (no annual price exists)", () => {
+    const h = html({ yearly: true });
+    const t = text(h);
+    expect(t).toContain("Growth Autopilot");
+    expect(t).toContain("$297 / month");
+    expect(t).toContain("Monthly only.");
+    expect(h).toContain('href="/ads/billing?plan=autopilot"');
+  });
   it("Cyber Week yearly shows the sale price, the saving base and the real deadline, not the regular yearly price", () => {
     const t = text(html({ yearly: true, cyber: { price: "$1,497", twelveMonthly: "$2,364", href: "/ads/bfcm" } }));
     expect(t).toContain("$1,497");

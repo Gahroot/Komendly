@@ -198,7 +198,7 @@ export default function FreeAdsRoofersPage() {
         {AUTOPILOT_SELLING ? <section className="mx-auto max-w-3xl px-4 pb-14 sm:px-6" aria-labelledby="next-title">
           <p className="text-sm font-semibold uppercase tracking-[0.1em] text-[var(--studio-gold)]">After your free ads</p>
           <h2 id="next-title" className="font-display mt-2 text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Want us to run these ads and send you the leads?</h2>
-          <p className="mt-2 text-lg text-foreground/90">We run them on Facebook and Instagram. We set it up with you, step by step. We pause the ads that waste money. You see this founding offer for roofing companies once your ads are ready. Nothing to decide today.</p>
+          <p className="mt-2 text-lg text-foreground/90">We run them on Facebook and Instagram in your own account. Connect Meta once, set your limit, and we handle the rest — pausing the ads that waste money. You see this founding offer for roofing companies once your ads are ready. Nothing to decide today.</p>
           <div className="mt-6 rounded-2xl border border-[var(--studio-gold)]/50 bg-white/[0.04] p-5 sm:p-6">
             <ul className="space-y-3">
               {offer.features.map((f) => (

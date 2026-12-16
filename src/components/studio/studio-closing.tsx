@@ -14,7 +14,7 @@ export function StudioClosing() {
             {AUTOPILOT_SELLING ? (
               <>
                 <h2 id="closing-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">See your free ads first. Then hire the team.</h2>
-                <p className="text-muted-foreground">Free: {PUBLIC_OFFER.freeAds} ads from your website, no card. Like them? We put them live on Facebook and Instagram with you. We email you the leads within minutes. You set one budget and read one email a week.</p>
+                <p className="text-muted-foreground">Free: {PUBLIC_OFFER.freeAds} ads from your website, no card. Like them? We put them live in your own Facebook and Instagram account. We email you the leads within minutes. You set one budget and read one email a week.</p>
                 <p className="text-sm text-muted-foreground">{PUBLIC_OFFER.heroPlanName}: {PUBLIC_OFFER.heroPrice}/month founding price (regular {PUBLIC_OFFER.heroRegularPrice}). The price stays locked while you stay subscribed. It renews monthly. Cancel anytime online. You pay ad spend to Meta separately. {FOUNDING_SPOTS_LINE}</p>
                 <p className="text-sm text-muted-foreground">Rather post them yourself? {PUBLIC_OFFER.diyName} gives you fresh ads every week and a coach. Pay {PUBLIC_OFFER.diyFirstMonth} the first month if you start within {PUBLIC_OFFER.launchWindowHours} hours of your free ads. Then it&apos;s {PUBLIC_OFFER.diyPrice}/month.</p>
               </>

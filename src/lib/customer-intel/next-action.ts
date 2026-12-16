@@ -23,14 +23,18 @@ export interface CustomerState {
   finishedRunId?: string | null;
   /** Something shows the person actually posted: an ad went live from Komendly, or they answered the check-in "I posted them". */
   posted?: boolean;
+  /** Workspace plan includes Growth Autopilot (done-for-you AI Marketing Team). */
+  hasTeam?: boolean;
+  /** Owner already authorized an active MarketingMandate on /ads/team. */
+  teamAuthorized?: boolean;
 }
 
 export interface NextAction { id: string; title: string; body: string; cta: string; href: string }
 
 const A = (id: string, title: string, body: string, cta: string, href: string): NextAction => ({ id, title, body, cta, href });
 
-/** A spot on the newest finished pack: "#pack-ads" = the ads to choose from, "#launch-guide" = how to post them (the page opens the guide there). */
-function packLink(s: CustomerState, hash: "pack-ads" | "launch-guide"): string {
+/** A spot on the newest finished pack: "#pack-ads" = the ads to choose from, "#launch-guide" = how to post them, "#publish-meta" = self-serve Meta dialog. */
+function packLink(s: CustomerState, hash: "pack-ads" | "launch-guide" | "publish-meta"): string {
   return s.finishedRunId ? `/ads/runs/${s.finishedRunId}#${hash}` : "/ads/app";
 }
 
@@ -46,6 +50,12 @@ function freshOrGuide(s: CustomerState): NextAction {
 /** The one card at the top of the signed-in home: for a finished newest pack only, no feature flag. Null = nothing to say (no pack, or Ozzy is still working). */
 export function homeNextStep(s: CustomerState): NextAction | null {
   if (!s.finishedRunId || (s.readyAds ?? 0) < 1) return null;
+  if (s.hasTeam) {
+    if (!s.metaConnected) return A("connect_meta", "Connect Meta so Ozzy's team can launch", "Authorize your Meta ad account and Page on your team page. Nothing spends until you set a monthly limit.", "Connect Meta", "/ads/team");
+    if (!s.teamAuthorized && !s.adsLive) return A("go_live", "Set your monthly limit to launch", "Pick the most you want to spend in a month and your service area. The team launches your campaign from there.", "Set up team", "/ads/team");
+    if (s.adsLive) return A("see_running", "See how your ads are doing", "Check spend, leads, and any pause recommendations from Ozzy.", "Running ads", "/ads/running");
+    return A("team_status", "Your team is getting your ads live", "Check setup progress, monthly limit, and target areas any time on your team page.", "Open team page", "/ads/team");
+  }
   if (!s.downloaded) return A("choose_ads", "Your ads are ready", "Pick the ones you like and download them. They're yours to use.", "Choose your ads", packLink(s, "pack-ads"));
   if ((s.daysSinceLastPack ?? 0) >= 7 && s.posted) return freshOrGuide(s);
   return A("post_ads", "Post them: here's how", "You've downloaded your ads. The guide shows how to post them on Facebook and Instagram, one step at a time.", "Show me how", packLink(s, "launch-guide"));
@@ -68,15 +78,22 @@ export function nextBestAction(s: CustomerState): NextAction {
       ? A("unlock_more", "Want ads like these every week?", "Pick a plan and Ozzy makes a fresh set each Monday, ready for Meta.", "See plans", "/ads/pricing")
       : A("download_first", "Download the ads you like", "Pick your favourites and download them. They're yours to use.", "Choose my ads", packLink(s, "pack-ads"));
   }
-  const metaSteps = AUTOPILOT_ON_SALE || !!s.metaConnected;
-  if (!s.downloaded && (s.readyAds ?? 0) > 0 && !s.adsLive) return A("use_ads", "Pick the ads you'll use", metaSteps ? "Download your favourites, or send them straight to Meta." : "Download your favourites and post them on Facebook and Instagram.", "Choose my ads", packLink(s, "pack-ads"));
-  if (!metaSteps) {
+  const teamPath = s.hasTeam === false ? false : AUTOPILOT_ON_SALE || !!s.metaConnected;
+  if (!s.downloaded && (s.readyAds ?? 0) > 0 && !s.adsLive) return A("use_ads", "Pick the ads you'll use", teamPath || !!s.metaConnected ? "Download your favourites, or send them straight to Meta." : "Download your favourites and post them on Facebook and Instagram.", "Choose my ads", packLink(s, "pack-ads"));
+  if (s.hasTeam === false) {
+    if (s.metaConnected && !s.adsLive) return A("go_live", "Put your finished ads in Meta", "Pick the ads you want and set a daily budget. Nothing spends until you confirm.", "Publish to Meta", packLink(s, "publish-meta"));
+    if (s.dropCost != null && s.credits != null && s.credits < s.dropCost) return A("top_up", "You're low on credits for next week's ads", "Top up so the Monday drop isn't skipped.", "See credits", "/ads/billing");
+    if ((s.daysSinceLastPack ?? 0) >= 7) return freshOrGuide(s);
+    if (s.adsLive) return A("review_results", "Check how your ads are doing", "See what Meta measured this week and which ads to keep.", "See running ads", "/ads/running");
+    return A("post_ads", "Post this week's ads", "Download your favourites and post them on Facebook and Instagram. The guide walks you through it.", "Open the guide", packLink(s, "launch-guide"));
+  }
+  if (!teamPath) {
     if (s.dropCost != null && s.credits != null && s.credits < s.dropCost) return A("top_up", "You're low on credits for next week's ads", "Top up so the Monday drop isn't skipped.", "See credits", "/ads/billing");
     if ((s.daysSinceLastPack ?? 0) >= 7) return freshOrGuide(s);
     return A("post_ads", "Post this week's ads", "Download your favourites and post them on Facebook and Instagram. The guide walks you through it.", "Open the guide", packLink(s, "launch-guide"));
   }
-  if (!s.metaConnected) return A("connect_meta", "Connect Meta to put your ads live", "One secure connection and Ozzy can set them up for you to approve. You stay in control of spend.", "Connect Meta", "/ads/team");
-  if (!s.adsLive) return A("go_live", "Choose your budget and go live", "Pick a daily budget you're comfortable with. You approve it before anything spends.", "Set it up", "/ads/team");
+  if (!s.metaConnected) return A("connect_meta", "Connect Meta to put your ads live", "Authorize your Meta ad account and Page on your team page. Nothing spends until you set a monthly limit.", "Connect Meta", "/ads/team");
+  if (!s.adsLive) return A("go_live", "Choose your budget and go live", "Set a monthly limit you're comfortable with on your team page before anything spends.", "Set it up", "/ads/team");
   if (s.dropCost != null && s.credits != null && s.credits < s.dropCost) return A("top_up", "You're low on credits for next week's ads", "Top up so the Monday drop isn't skipped.", "See credits", "/ads/billing");
   if ((s.daysSinceLastPack ?? 0) >= 7) return freshOrGuide(s);
   return A("review_results", "Check how your ads are doing", "See what Meta measured this week and which ads to keep.", "See results", "/ads/team");

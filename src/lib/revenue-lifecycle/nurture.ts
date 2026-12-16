@@ -181,7 +181,7 @@ const ON_SALE_OBJECTION_COPY: ObjectionCopy = {
   }),
   meta_setup: () => ({
     subject: "what about the Meta setup?",
-    paragraphs: ["Setup is the part most owners worry about. We set up your Meta connection with you, step by step, so you don't have to work it out alone.", "You'll need a Facebook account that can manage your business Page. If you don't have an ad account yet, we help you create one."],
+    paragraphs: ["Setup is the part most owners worry about. You connect your Facebook Page and ad account right from your team page in a minute — no Ads Manager maze to figure out.", "You'll need a Facebook login that manages your business Page and an ad account. Once authorized, your team handles the rest."],
     question: "Do you already have a Facebook business Page and an ad account?",
   }),
 };
