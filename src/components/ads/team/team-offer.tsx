@@ -25,7 +25,7 @@ export interface TeamOfferProps {
   launch?: boolean;
 }
 
-const WHAT_YOU_DO = ["Connect Meta with us when you join (Facebook and Instagram): we set it up together.", "Set a monthly ad budget limit.", "Read one email a week and call the leads we send you."];
+const WHAT_YOU_DO = ["Connect your Facebook and Instagram (Meta) account in a minute when you join.", "Set a monthly ad budget limit.", "Read one email a week and call the leads we send you."];
 
 export function TeamOffer({ priceLabel, todayLabel, regularPriceLabel, spotsFull, checkout, switchInPortal, blockedReason, launch = false }: TeamOfferProps) {
   // The $97 month is sold only when the server opened it AND the button sends the launch offer.

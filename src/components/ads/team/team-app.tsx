@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { TeamStatus } from "@/lib/ads/team/rules";
 import { TeamSetup } from "./team-setup";
 import { TeamDashboard } from "./team-dashboard";
@@ -16,14 +16,27 @@ export async function teamFetch<T = unknown>(url: string, init?: RequestInit): P
   }
 }
 
-/** Opens the Meta connect popup (same flow as Publish to Meta); the callback page posts "komendly:meta" back. */
-export function openMetaConnect() {
-  window.open("/api/ads/meta/connect", "komendly-meta", "width=600,height=760");
+export function metaConnectUrl(next = "/ads/team", flow: "popup" | "redirect" = "popup"): string {
+  const q = new URLSearchParams({ next });
+  if (flow === "redirect") q.set("flow", "redirect");
+  return `/api/ads/meta/connect?${q.toString()}`;
+}
+
+export function shouldRefreshTeamOnFocus(status: { meta: { connected: boolean }; mandate: { state?: string } | null } | null): boolean {
+  if (!status) return false;
+  return !status.meta.connected || status.mandate?.state === "needs_reconnect";
+}
+
+/** Opens the Meta connect popup (falls back to same-tab navigation if a browser blocks popups); the callback posts "komendly:meta" back. */
+export function openMetaConnect(next = "/ads/team") {
+  const w = window.open(metaConnectUrl(next, "popup"), "komendly-meta", "width=600,height=760");
+  if (!w || w.closed) window.location.assign(metaConnectUrl(next, "redirect"));
 }
 
 export function TeamApp({ initial }: { initial: TeamStatus }) {
   const [status, setStatus] = useState(initial);
   const [loading, setLoading] = useState(false);
+  const lastFocusRefresh = useRef(0);
   const refresh = useCallback(async () => {
     setLoading(true);
     const r = await teamFetch<TeamStatus>("/api/ads/team", { cache: "no-store" });
@@ -37,6 +50,23 @@ export function TeamApp({ initial }: { initial: TeamStatus }) {
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
   }, [refresh]);
+  const waitMeta = shouldRefreshTeamOnFocus(status);
+  useEffect(() => {
+    if (!waitMeta) return;
+    const maybeRefresh = () => {
+      if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastFocusRefresh.current < 1500) return;
+      lastFocusRefresh.current = now;
+      void refresh();
+    };
+    window.addEventListener("focus", maybeRefresh);
+    document.addEventListener("visibilitychange", maybeRefresh);
+    return () => {
+      window.removeEventListener("focus", maybeRefresh);
+      document.removeEventListener("visibilitychange", maybeRefresh);
+    };
+  }, [waitMeta, refresh]);
   // While the team is setting up or changing state, check back every 30s so new steps appear without a reload.
   const m = status.mandate;
   const off = m && (m.state === "paused" || m.state === "stopped");
