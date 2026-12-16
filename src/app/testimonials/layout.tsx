@@ -1,9 +1,24 @@
 import type { Metadata } from "next";
-import { FIRST_VIDEO_OFFER } from "@/lib/first-video-offer";
-import { PLAN_CONFIG } from "@/lib/stripe-config";
+import { getPlan } from "@/lib/ads/billing-config";
+import { FIRST_VIDEO_OFFER, VIDEO_PACK_OFFER } from "@/lib/first-video-offer";
+import { TESTIMONIALS_PER_MONTH, testimonialMonthlyPlans } from "@/lib/hub/money-model";
 const KIT = FIRST_VIDEO_OFFER.priceCents / 100;
+const PACK = VIDEO_PACK_OFFER.priceCents / 100;
 const KIT_LINE = `Start with the ${FIRST_VIDEO_OFFER.name}: ${FIRST_VIDEO_OFFER.minutes} videos for $${KIT}, one time.`;
-const FROM = PLAN_CONFIG.starter.monthlyPrice;
+const LIVE_MONTHLY = testimonialMonthlyPlans()
+  .map((k) => ({ tier: getPlan(k), videos: TESTIMONIALS_PER_MONTH[k] }))
+  .filter((x): x is { tier: NonNullable<ReturnType<typeof getPlan>>; videos: number } => Boolean(x.tier));
+const TESTIMONIAL_OFFERS = [
+  { "@type": "Offer", name: FIRST_VIDEO_OFFER.name, price: String(KIT), priceCurrency: "USD", description: `One-time: ${FIRST_VIDEO_OFFER.minutes} videos, up to 60s each` },
+  { "@type": "Offer", name: VIDEO_PACK_OFFER.name, price: String(PACK), priceCurrency: "USD", description: `One-time: ${VIDEO_PACK_OFFER.minutes} videos, up to 60s each` },
+  ...LIVE_MONTHLY.map((m) => ({
+    "@type": "Offer",
+    name: `Ozzy ${m.tier.name}`,
+    price: String(m.tier.priceCents / 100),
+    priceCurrency: "USD",
+    description: `${m.videos} testimonial videos per month plus Ad Packs and Ozzy Studio`,
+  })),
+];
 import { TestiStudio } from "@/components/testimonials/testi-studio";
 import { TESTIMONIAL_FAQ } from "@/components/testimonials/faq-data";
 
@@ -98,12 +113,9 @@ const jsonLd = {
         "@type": "AggregateOffer",
         priceCurrency: "USD",
         lowPrice: String(KIT),
-        highPrice: String(PLAN_CONFIG.enterprise.monthlyPrice),
-        offerCount: "4",
-        offers: [
-          { "@type": "Offer", name: FIRST_VIDEO_OFFER.name, price: String(KIT), priceCurrency: "USD", description: `One-time: ${FIRST_VIDEO_OFFER.minutes} videos, up to 60s each` },
-          ...Object.values(PLAN_CONFIG).map((p) => ({ "@type": "Offer", name: p.name, price: String(p.monthlyPrice), priceCurrency: "USD", description: `${p.minutesPerMonth} videos per month` })),
-        ],
+        highPrice: String(Math.max(PACK, ...LIVE_MONTHLY.map((m) => m.tier.priceCents / 100))),
+        offerCount: String(TESTIMONIAL_OFFERS.length),
+        offers: TESTIMONIAL_OFFERS,
       },
       featureList: [
         "Turn Google reviews into video testimonials",

@@ -10,10 +10,25 @@
 // Plans/prices are the EXISTING Stripe ads plans (no new subscription prices). Existing testimonial
 // subscribers (User.plan starter/pro/enterprise) are grandfathered: shown as "Legacy testimonials plan" in the hub,
 // with a one-click switch offer to an Ozzy plan.
-import { ADS_GUARANTEE, ADS_PLANS, type AdsPlanKey, planUsageLine } from "../ads/billing-config";
+import { ADS_GUARANTEE, ADS_PLANS, isPlanForSale, type AdsPlanKey, planUsageLine } from "../ads/billing-config";
 
 /** Testimonial videos (1 video = up to 60s = 1 testimonial minute) included per month by plan. */
 export const TESTIMONIALS_PER_MONTH: Record<AdsPlanKey, number> = { starter: 0, ad_department: 0, autopilot: 0, growth: 0, scale: 1, agency: 3 };
+
+/** Monthly Ozzy plans currently for sale that include AI testimonial videos (derived from billing-config). */
+export function testimonialMonthlyPlans(): AdsPlanKey[] {
+  return (Object.keys(TESTIMONIALS_PER_MONTH) as AdsPlanKey[]).filter(
+    (k) => TESTIMONIALS_PER_MONTH[k] > 0 && isPlanForSale(k),
+  );
+}
+
+/** Plain display names of live monthly plans that include testimonials (never names hidden plans to new buyers). */
+export function testimonialPlansLabel(): string {
+  const names = testimonialMonthlyPlans().map((k) => ADS_PLANS.find((p) => p.key === k)?.name ?? k);
+  if (names.length === 0) return "Agency";
+  if (names.length === 1) return names[0]!;
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
 
 /** Attraction offers (free, no card). */
 export const ATTRACTION = {
@@ -52,18 +67,19 @@ export function planAppsSummary(key: AdsPlanKey): string[] {
   const p = ADS_PLANS.find((x) => x.key === key);
   if (!p) return [];
   const t = TESTIMONIALS_PER_MONTH[key];
+  const plansNote = `AI testimonial videos: ${testimonialPlansLabel()} only`;
   if (p.usageMultiple) {
     return [
       planUsageLine(p),
       "Ozzy Autopilot: fresh ads + a new video every Monday (5 static + 1 animated + a 15s video)",
       "Ozzy Ad Coach: he tells you what's working and makes more of it",
-      t > 0 ? `${t} AI testimonial videos / month` : "AI testimonial videos: Agency only",
+      t > 0 ? `${t} AI testimonial videos / month` : plansNote,
     ];
   }
   return [
     `${p.monthlyCredits} Ozzy credits / month for Ad Packs and Ozzy Studio`,
     `About ${Math.floor(p.monthlyCredits / 5)} Studio videos or ${p.monthlyCredits} static ads`,
-    t > 0 ? `${t} AI testimonial video${t === 1 ? "" : "s"} / month` : "AI testimonial videos: Scale and Agency only",
+    t > 0 ? `${t} AI testimonial video${t === 1 ? "" : "s"} / month` : plansNote,
     "All sizes (4:5, 1:1, 9:16) and animated ads",
   ];
 }
