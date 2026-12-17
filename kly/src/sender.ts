@@ -1,6 +1,7 @@
 // Kly sender: paced, warmed-up, plain-text cold email through the owner's Google Workspace mailboxes (SMTP),
 // never Resend. Sends only with OUTBOUND_ENABLED=1 and the kill switch on (checked by the loop) and mailboxes set.
 // Dry run (OUTBOUND_DRY_RUN=1 or the dry-run script) writes each would-be email to a folder and changes no lead.
+import { inMonthlyTest, monthlyFit, monthlyMail, reserveMonthly } from './monthly-fit';
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -369,6 +370,7 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
   const taken = new Set<string>();
   const ready: Array<{ lead: LeadRow; step: 1 | 2 }> = [];
   for (const l of candidates) {
+    if (inMonthlyTest(l.systemData)) continue; // one shot, even after an ambiguous SMTP result
     if (!isSendableCheck(l.emailCheck)) continue; // belt and braces on top of the query filter
     const step = nextStep(l, now, followUpDays * 86_400_000);
     if (!step || step > maxSteps || !inBusinessHours(now, l.timezone)) continue;
@@ -413,11 +415,20 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
   // Claim the lead for this mailbox (sticky: the follow-up comes from the same person) and pin its arms.
   const claimed = await db.outboundLead.updateMany({ where: { id: lead.id, step: lead.step, OR: [{ mailboxId: null }, { mailboxId }] }, data: { mailboxId, armIds: lead.system ? lead.armIds : arms.armIds, status: step === 1 ? "queued" : lead.status } });
   if (claimed.count !== 1) return "lead taken";
-  const c = await composeFor(db, deps.provider, cfg, lead, step, m.name, arms);
+  let c = await composeFor(db, deps.provider, cfg, lead, step, m.name, arms);
   await addCost(db, lead.id, c.costMicros, now);
   if (c.error) {
     await db.outboundLead.update({ where: { id: lead.id }, data: { error: `copy: ${c.error}` } });
     return `refused: ${c.error}`;
+  }
+  let monthly = false;
+  if (step === 1 && monthlyFit(lead, now)) {
+    const experiment = monthlyMail(c.ctx);
+    if (experiment) {
+      const status = await reserveMonthly(db,lead,mailboxId,now);
+      if (status === 'skip') return 'held: monthly contact guard';
+      if (status === 'reserved') { monthly = true; c = experiment; }
+    }
   }
   const messageId = `<${randomUUID()}@${m.address.split("@")[1] ?? "getkomendly.com"}>`;
   const prev = step === 2 ? await db.outboundSend.findFirst({ where: { leadId: lead.id, step: 1, kind: "sequence" }, select: { messageId: true } }) : null;
@@ -441,9 +452,9 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
   }
   deps.authFails?.delete(mailboxId);
   // Growth-system emails use fixed copy: they don't count toward the copy experiments.
-  const sendArms = lead.system ? [] : step === 1 ? [arms.used.subject, arms.used.body, arms.used.format] : [arms.used.followup, arms.used.format];
+  const sendArms = monthly || lead.system ? [] : step === 1 ? [arms.used.subject, arms.used.body, arms.used.format] : [arms.used.followup, arms.used.format];
   await db.$transaction([
-    db.outboundSend.create({ data: { leadId: lead.id, mailboxId, step, messageId, toEmail: lead.email, subject: c.subject, body: c.text, copySource: c.source, sentAt: now, kind: "sequence", armIds: sendArms.filter((x): x is string => Boolean(x)) } }),
+    db.outboundSend.create({ data: { leadId: lead.id, mailboxId, step, messageId, toEmail: lead.email, subject: c.subject, body: c.text, copySource: monthly ? "monthly-fit-dec26" : c.source, sentAt: now, kind: "sequence", armIds: sendArms.filter((x): x is string => Boolean(x)) } }),
     db.outboundLead.update({ where: { id: lead.id }, data: { step, status: lead.status === "clicked" ? "clicked" : "sent", lastSentAt: now, error: null } }),
     db.outboundMailbox.update({ where: { id: mailboxId }, data: { lastSentAt: now, sentTotal: { increment: 1 } } }),
     // First cold send starts the 5 -> 10 -> 15 cold ramp (policy.ts coldRampLimit).
@@ -451,7 +462,7 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
   ]);
   await extendAssets(db, lead.adId, now);
   if (isKlySystem(lead.system)) await systemEvent(db, SYSTEM_EVENTS.sent, lead.system, { leadId: lead.id, step });
-  if (deps.probeSecret) {
+  if (!monthly && deps.probeSecret) {
     const to = await maybeProbe(db, { from: m, boxes: all, mail: { subject: c.subject, text: c.text, html: c.html, headers }, format: c.html ? "html" : "plain", secret: deps.probeSecret, send: deps.transport ?? smtpTransport, rng: deps.rng, now }).catch((e: unknown) => (log("warn", "kly probe failed", { mailbox: m.address, error: errMsg(e).slice(0, 200) }), null));
     if (to) log("info", "kly probe", { from: m.address, to });
   }

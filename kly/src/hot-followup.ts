@@ -8,6 +8,7 @@
 // to suppressed / replied / unsubscribed / bounced / complained / signed-up / paying leads, never while the governor is
 // tripped (the loop only calls this while cold sending is live, and passes the governor's verdict), plain text with the
 // standard footer.
+import { inMonthlyTest } from "./monthly-fit";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { checkOutboundEmail, cleanBusinessName, hasBannedClaim, NOLAN_SIGNOFF, renderTemplate, unsubscribeHeaders, unsubscribeLink, claimLink, type OutboundCopyContext, type OutboundEmail } from "../../src/lib/ads/outbound/copy";
@@ -254,10 +255,11 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
   if (!humanAt.size) return res;
 
   // 2. The leads behind those gifts (the DB narrows; hotSkipReason re-checks every rule).
-  const leads = await db.outboundLead.findMany({
+  const candidatesFromGifts = await db.outboundLead.findMany({
     where: { giftId: { in: [...humanAt.keys()] }, clickedAt: { not: null }, purgedAt: null, repliedAt: null, signedUpAt: null, paidAt: null, userId: null, system: null, email: { not: "" }, status: { notIn: ["replied", "signed_up", "paid", "bounced", "unsubscribed", "complained", "failed"] } },
     take: MAX_LEADS,
   });
+  const leads = candidatesFromGifts.filter(l => !inMonthlyTest(l.systemData));
   res.candidates = leads.length;
   if (!leads.length) return res;
   const leadIds = leads.map((l) => l.id);

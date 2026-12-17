@@ -1,6 +1,7 @@
 // Reply handling: AI-classify each human reply's intent; interested/question -> a short threaded auto-answer from the
 // same mailbox (known facts only, max 2 per lead), anything uncertain -> founder alert; not_interested/unsubscribe ->
 // suppress; not_now -> noted; auto_reply/OOO -> ignored.
+import { inMonthlyTest } from "./monthly-fit";
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -114,7 +115,7 @@ export async function handleReply(d: ReplyDeps, x: { lead: Lead; sendId: string 
   }
   if (c.kind === "unsubscribe") intent = "unsubscribe";
   const autoReplies = await db.outboundSend.count({ where: { leadId: lead.id, kind: "reply" } });
-  const action = planReply({ intent, autoReply: d.autoReply, autoReplies, canSend: Boolean(d.mailbox && d.transport && d.provider) });
+  const action = planReply({ intent, autoReply: d.autoReply && !inMonthlyTest(lead.systemData), autoReplies, canSend: Boolean(d.mailbox && d.transport && d.provider) });
   if (action === "ignore") {
     await markInboundAuto(db, inboundReplyProps(c, { mailbox: d.mailbox?.address ?? null, leadId: lead.id, inboundMessageId: x.inboundMessageId, now }).emailId, "ai: auto_reply");
     return "auto_reply ignored";

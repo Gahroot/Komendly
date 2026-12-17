@@ -4,6 +4,7 @@
 //     act on outcomes (gift_yes/info_requested -> one "as promised" gift email, opt_out -> suppress, not_interested -> stop);
 //  c) suppress sync: unsubscribed/complained/bounced/customer leads with a phone -> POST /suppress (voiceSyncedAt marks done).
 // Bridge failures are logged (+ one KlyDecision "error" per hour) and never thrown out of the tick.
+import { inMonthlyTest } from "./monthly-fit";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { claimLink, cleanBusinessName, unsubscribeHeaders, unsubscribeLink } from "../../src/lib/ads/outbound/copy";
@@ -137,6 +138,7 @@ export async function pushLeads(d: VoiceDeps, b: BridgeConfig, cfg: OutboundEnv,
   const sup = new Set(supRows.map((x) => x.value.toLowerCase()));
   const seen = new Set<string>();
   for (const c of candidates) {
+    if (inMonthlyTest(c.lead.systemData)) continue;
     if (batch.length >= room) break;
     const l = c.lead;
     if (seen.has(l.id) || !c.phone) continue;
