@@ -54,4 +54,52 @@ describe("domain-match fallback", () => {
     expect(where).toMatchObject({ workspace: { createdAt: { gt: found } } });
     expect(f.of("outboundLead", "update")).toEqual([]);
   });
+
+  it("batches multiple linked workspaces and multiple unlinked domain matches while preserving per-lead creation-time order", async () => {
+    const oldLead = new Date("2026-10-01T00:00:00Z");
+    const newLead = new Date("2026-11-20T00:00:00Z");
+    const brandCreated = new Date("2026-11-10T00:00:00Z");
+    const f = fakeDb({
+      outboundLead: {
+        findMany: (a) => {
+          const w = (a as { where: { workspaceId: unknown } }).where;
+          if (w.workspaceId !== null) {
+            return [
+              { id: "L1", workspaceId: "W1", status: "signed_up", signedUpAt: t1, paidAt: null, revenueCents: 0 },
+              { id: "L2", workspaceId: "W2", status: "signed_up", signedUpAt: t1, paidAt: null, revenueCents: 0 },
+            ];
+          }
+          return [
+            { id: "U1", domain: "early-lead.com", status: "clicked", signedUpAt: null, paidAt: null, createdAt: oldLead },
+            { id: "U2", domain: "late-lead.com", status: "clicked", signedUpAt: null, paidAt: null, createdAt: newLead },
+          ];
+        },
+      },
+      adsEvent: {
+        findMany: () => [{ workspaceId: "W1", name: "paid_converted", props: { amountCents: 2900 }, createdAt: t2 }],
+      },
+      adsWorkspace: {
+        findMany: () => [
+          { id: "W1", adsPlan: "pro", subscriptionStatus: "active", suspendedAt: null },
+          { id: "W2", adsPlan: "starter", subscriptionStatus: "trialing", suspendedAt: null },
+        ],
+      },
+      brandProfile: {
+        findMany: () => [
+          { domain: "www.early-lead.com", workspaceId: "W_EARLY", workspace: { createdAt: brandCreated, adsPlan: "pro", subscriptionStatus: "active", suspendedAt: null } },
+          { domain: "late-lead.com", workspaceId: "W_LATE", workspace: { createdAt: brandCreated, adsPlan: "pro", subscriptionStatus: "active", suspendedAt: null } },
+        ],
+      },
+    });
+    expect(await syncConversions(f.db, now)).toBe(3);
+    expect(f.of("adsWorkspace", "findUnique")).toHaveLength(0);
+    expect(f.of("adsWorkspace", "findMany")).toHaveLength(1);
+    expect(f.of("brandProfile", "findFirst")).toHaveLength(0);
+    expect(f.of("brandProfile", "findMany")).toHaveLength(1);
+    expect(f.of("outboundLead", "update")).toEqual([
+      { where: { id: "L1" }, data: { status: "paid", paidAt: t2, revenueCents: 2900 } },
+      { where: { id: "L2" }, data: { status: "paid", paidAt: now } },
+      { where: { id: "U1" }, data: { workspaceId: "W_EARLY", status: "paid", signedUpAt: now, paidAt: now } },
+    ]);
+  });
 });

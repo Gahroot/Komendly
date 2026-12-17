@@ -289,20 +289,44 @@ export async function activeSegmentArm(db: Db, rng: Rng, explorationPct: number)
   return pickArm(arms, rng, explorationPct);
 }
 
+/** Back off repeated empty KlyPlace warm-source scans when no adlib/signal places wait (reset immediately if signalTick hits). */
+export const WARM_EMPTY_BACKOFF_MS = 5 * 60_000;
+const warmRetryAt = new WeakMap<SourceRuntime, number>();
+
+export function clearWarmBackoff(rt: SourceRuntime): void {
+  warmRetryAt.delete(rt);
+}
+
 /** Segment-arm driven discovery: pick a niche arm (and a few of its cities) and find up to `need` leads tagged with it. */
 export async function discover(db: Db, ai: KlyAI | null, s: KlySettingsRow, need: number, rng: Rng, rt: SourceRuntime = createSourceRuntime()): Promise<{ segment: string | null; created: number }> {
   if (need <= 0) return { segment: null, created: 0 };
   // Warm leads first: while Meta Ad Library advertisers (KlyPlace source 'adlib') wait unused, discovery works their niche
   // in their own cities instead of the bandit's pick, so they are processed in days, not whenever their niche comes up.
   // Only the active audiences' niches (targets.ts ACTIVE_AUDIENCES: online sellers since 3 Dec 2026) are explored.
-  const warm = s.sources.includes("adlib") ? await adlibSegment(db, rng).catch(() => null) : null;
+  const hasAdlib = s.sources.includes("adlib");
+  const skipWarm = !hasAdlib || rt.now() < (warmRetryAt.get(rt) ?? 0);
+  let warm: Awaited<ReturnType<typeof adlibSegment>> = null;
+  let warmEmpty = hasAdlib && skipWarm;
+  if (hasAdlib && !skipWarm) {
+    try {
+      warm = await adlibSegment(db, rng);
+      warmEmpty = warm === null;
+      if (warmEmpty) warmRetryAt.set(rt, rt.now() + WARM_EMPTY_BACKOFF_MS);
+      else warmRetryAt.delete(rt);
+    } catch {
+      warm = null;
+    }
+  }
+  const runnableSources = s.sources.filter((x) => !(warmEmpty && x === "adlib") && !(x === "codex_search" && (!ai || s.codexSearchPerTick <= 0)));
+  if (!warm && !runnableSources.length) return { segment: null, created: 0 };
   const arm = warm?.arm ?? (await activeSegmentArm(db, rng, s.explorationPct));
   if (!arm) return { segment: null, created: 0 };
   const c = arm.content as { niche?: string; city?: string; cities?: string[] };
   const cities = warm ? warm.cities : c.cities?.length ? pickCities(c.cities, CITIES_PER_DISCOVERY, rng) : c.city ? [c.city] : [];
   if (!c.niche || !cities.length) return { segment: arm.key, created: 0 };
   // Online sellers have no city: only the sources that find them without one (Ad Library, Codex web search).
-  const sources = audienceOf(c.niche) === "online" ? s.sources.filter((x) => ONLINE_SOURCES.includes(x)) : s.sources;
+  const sources = audienceOf(c.niche) === "online" ? runnableSources.filter((x) => ONLINE_SOURCES.includes(x)) : runnableSources;
+  if (!sources.length) return { segment: arm.key, created: 0 };
   const r = await findLeads(
     { db, qualify: qualifierFor(ai, c.niche), minScore: s.minLeadScore, allowPhoneOnly: s.voiceEnabled, sources, rt, ai, codexSearchCalls: s.codexSearchPerTick, deadlineMs: DISCOVERY_DEADLINE_MS },
     { runId: null, niche: c.niche, cities, count: need, armIds: [arm.id] },
@@ -517,6 +541,7 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   await step(state, "signals", async () => {
     state.signals ??= { siteAt: 0, intentAt: 0 };
     const r = await signalTick({ db, env, now, rt: state.signals });
+    if (r.site?.hits) clearWarmBackoff(state.sources);
     if (r.site || r.intent) log("info", "kly signals", { ...r });
   });
   await step(state, "autoscale", async () => {

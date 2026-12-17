@@ -270,6 +270,20 @@ export async function blockedDomains(db: Db): Promise<{ suppressed: Set<string>;
   return { suppressed: new Set(sup.map((s) => s.value.toLowerCase())), taken };
 }
 
+/** Candidate-scoped version of blockedDomains: queries OutboundLead only for the given normalized domains via the unique domain index. */
+export async function blockedDomainsFor(db: Db, domains: readonly string[]): Promise<{ suppressed: Set<string>; taken: Set<string> }> {
+  const uniq = [...new Set(domains)];
+  if (!uniq.length) return { suppressed: new Set(), taken: new Set() };
+  const [sup, leads, customers] = await Promise.all([
+    db.outboundSuppression.findMany({ select: { value: true } }),
+    db.outboundLead.findMany({ where: { domain: { in: uniq } }, select: { domain: true } }),
+    komendlyCustomers(db),
+  ]);
+  const taken = new Set<string>(leads.map((l) => l.domain));
+  for (const d of customers.domains) taken.add(d);
+  return { suppressed: new Set(sup.map((s) => s.value.toLowerCase())), taken };
+}
+
 /** Existing Komendly users: their emails and business domains (user email domains + brands with non-gift runs). */
 export async function komendlyCustomers(db: Db): Promise<{ emails: Set<string>; domains: Set<string> }> {
   const [users, brands] = await Promise.all([
@@ -378,15 +392,27 @@ export async function findLeads(deps: FinderDeps, req: { runId: string | null; n
   const started = Date.now();
   const rt = deps.rt ?? createSourceRuntime();
   const enabled = deps.sources ?? ["osm"];
-  const { suppressed, taken } = await blockedDomains(db);
+  let blocked: { suppressed: Set<string>; taken: Set<string> } | null = null;
+  const checkedLeadDomains = new Set<string>();
+  async function loadBlocked(domains: readonly string[]): Promise<{ suppressed: Set<string>; taken: Set<string> }> {
+    const unseen = domains.filter((d) => !checkedLeadDomains.has(d));
+    for (const d of unseen) checkedLeadDomains.add(d);
+    if (!blocked) {
+      blocked = await blockedDomainsFor(db, unseen);
+    } else if (unseen.length) {
+      const more = await db.outboundLead.findMany({ where: { domain: { in: unseen } }, select: { domain: true } });
+      for (const l of more) blocked.taken.add(l.domain);
+    }
+    return blocked;
+  }
   const skipped: Record<string, number> = {};
   const skip = (k: string) => (skipped[k] = (skipped[k] ?? 0) + 1);
   const created: string[] = [];
   const bySource: Record<string, number> = {};
   let codexLeft = deps.codexSearchCalls ?? 1;
 
-  // Restart-safe search blocks (CAPTCHA / 403 / 429) from KlySettings.sourceStats.
-  const settings = await db.klySettings.findUnique({ where: { id: SETTINGS_ID }, select: { sourceStats: true } }).catch(() => null);
+  // Restart-safe search blocks (CAPTCHA / 403 / 429) from KlySettings.sourceStats (only used by `search`).
+  const settings = enabled.includes("search") ? await db.klySettings.findUnique({ where: { id: SETTINGS_ID }, select: { sourceStats: true } }).catch(() => null) : null;
   const stats = ((settings as { sourceStats?: unknown } | null)?.sourceStats ?? {}) as Blocks;
   for (const [k, v] of Object.entries(stats.blocks ?? {})) if (!rt.blocks.has(k) && v.until > rt.now()) rt.blocks.set(k, v);
   const onBlock = (engine: string, reason: string, until: number) => {
@@ -423,18 +449,28 @@ export async function findLeads(deps: FinderDeps, req: { runId: string | null; n
         continue;
       }
       const fresh: Candidate[] = [];
-      for (const p of cands) {
-        const domain = domainOfUrl(p.website);
-        if (!domain) { skip("bad_url"); continue; }
-        if (taken.has(domain)) { skip("existing_lead_or_user"); continue; }
-        if (suppressed.has(domain)) { skip("suppressed"); continue; }
-        taken.add(domain);
-        fresh.push(p);
+      let supSet: Set<string> | null = null;
+      let takenSet: Set<string> | null = null;
+      if (cands.length) {
+        const parsed = cands.map((p) => ({ p, domain: domainOfUrl(p.website) }));
+        const candDomains = [...new Set(parsed.flatMap((x) => (x.domain ? [x.domain] : [])))];
+        if (candDomains.length) {
+          const b = await loadBlocked(candDomains);
+          supSet = b.suppressed;
+          takenSet = b.taken;
+        }
+        for (const { p, domain } of parsed) {
+          if (!domain) { skip("bad_url"); continue; }
+          if (takenSet!.has(domain)) { skip("existing_lead_or_user"); continue; }
+          if (supSet!.has(domain)) { skip("suppressed"); continue; }
+          takenSet!.add(domain);
+          fresh.push(p);
+        }
       }
       const before = created.length;
       await pool(fresh, deps.concurrency ?? 6, async (p) => {
         if (full()) return;
-        await processCandidate(deps, req, p, { taken, suppressed, skip, created });
+        await processCandidate(deps, req, p, { taken: takenSet!, suppressed: supSet!, skip, created });
       });
       const leads = created.length - before;
       bySource[id] = (bySource[id] ?? 0) + leads;
