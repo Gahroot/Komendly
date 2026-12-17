@@ -5,6 +5,8 @@ import { z } from "zod";
 export const INQUIRY_WORKFLOW = "inquiry_first_response" as const;
 /** AdsFeatureFlag that lets inquiry replies really send. Missing/off = dry run. Listed in EMERGENCY_FLAGS. */
 export const INQUIRY_REPLY_FLAG = "sys_inquiry_reply";
+/** Set by trusted website intake only, never copied from a form field. */
+export const KOMENDLY_SITE_SOURCE = "komendly.com:first-party:v1";
 /** AdsFeatureFlag for the owners' opt-in weekly results email. Missing/off = nothing is sent. Listed in EMERGENCY_FLAGS. */
 export const GROWTH_DIGEST_FLAG = "sys_growth_digest";
 /** AdsFeatureFlag for the work heartbeat's remediation emails ("your connection broke / payment method missing"). Missing/off = the daily check does nothing (fail closed). */

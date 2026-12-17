@@ -11,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { OrganicItemView, OrganicView } from "@/lib/growth/organic/customer-server";
-import { cn } from "@/lib/utils";
 import { teamFetch } from "@/components/ads/team/team-app";
 import { when } from "@/components/ads/team/team-bits";
 import { KICKER } from "./growth-items";
@@ -90,7 +89,10 @@ export function OrganicPanel({ queryParam }: { queryParam?: string | null }) {
           </div>
         )}
         <div className="mt-3 flex flex-wrap gap-2">
-          {view.metaConfigured && view.canDecide && <Button size="sm" asChild disabled={view.policy.channels.length === 0}><a href="/api/ads/growth/organic/connect">{c ? "Reconnect" : "Connect Facebook / Instagram"}</a></Button>}
+          {view.metaConfigured && view.canDecide && <Button size="sm" asChild disabled={view.policy.channels.length === 0}><a href="/api/ads/growth/organic/connect" onClick={(event) => {
+            const id = new URLSearchParams(window.location.search).get("workspace");
+            if (id !== null) event.currentTarget.href = `/api/ads/growth/organic/connect?workspace=${encodeURIComponent(id)}`;
+          }}>{c ? "Reconnect" : "Connect Facebook / Instagram"}</a></Button>}
           {!view.metaConfigured && <span className="text-sm text-muted-foreground">Meta isn&apos;t configured on this server yet.</span>}
           {c && view.canDecide && <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => patch({ action: "disconnect" }, "Disconnected. Queued posts were skipped.")}>Disconnect</Button>}
         </div>

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireTeamAccess } from "@/lib/ads/team/server";
+import { requireDeskAccess } from "@/lib/owner-growth/desk-access";
 import { adsErrorResponse, AdsHttpError } from "@/lib/ads/workspace";
 import { pendingAuthRequests, resolveAuthRequests } from "@/lib/growth-workspace/decisions-server";
 
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const { id } = await ctx.params;
     const body = (await req.json().catch(() => null)) as { action?: unknown } | null;
     if (body?.action !== "dismiss") throw new AdsHttpError(400, "invalid", "Send action dismiss.");
-    const access = await requireTeamAccess({ human: true });
+    const access = await requireDeskAccess(req, { human: true });
     if (access.role !== "owner" && access.role !== "admin") throw new AdsHttpError(403, "owner_only", "Only the account owner can answer this request.");
     if (!(await pendingAuthRequests(access.workspace.id)).some((r) => r.id === id)) throw new AdsHttpError(404, "not_found", "Not found.");
     await resolveAuthRequests(access.workspace.id, access.user.id, "dismissed", { id });

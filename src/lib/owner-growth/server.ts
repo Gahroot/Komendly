@@ -12,7 +12,7 @@ import type { TeamAccess } from "@/lib/ads/team/server";
 import { loadResultsBlock, type ResultsBlock } from "./results-server";
 import { providerConnectionsView, type ProviderConnectionsView } from "./providers-server";
 import {
-  FOLLOW_UP_FLAG, FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_REPLY_FLAG, INQUIRY_WORKFLOW, OPEN_STATES, parseBrief, briefSchema,
+  FOLLOW_UP_FLAG, FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_REPLY_FLAG, KOMENDLY_SITE_SOURCE, INQUIRY_WORKFLOW, OPEN_STATES, parseBrief, briefSchema,
   standingApprovalText, standingPolicyInputSchema, quietHoursSchema, stopTriggersSchema, type Brief, ownerPaidSchema, type OwnerProof,
 } from "./contracts";
 import { REASON_TEXT, type Reason } from "./enforce";
@@ -68,26 +68,42 @@ async function activeStanding(workspaceId: string) {
 export type IngestResult = { status: "accepted" | "duplicate"; opportunityId: string; mode: "live" | "test" };
 
 /** Public endpoint body -> opportunity row. Throws AdsHttpError (401/403/422/429). Processing happens in processOpportunity. */
-export async function ingestInbound(workspaceId: string, token: string, body: unknown, now = Date.now()): Promise<IngestResult> {
+export async function ingestInbound(workspaceId: string, token: string, body: unknown, now = Date.now(), siteSignature?: string): Promise<IngestResult> {
   const ws = await db.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { id: true, suspendedAt: true, growthService: { select: { inboundKeyVersion: true } } } });
   // Same answer for unknown workspace and bad token: don't leak which workspaces exist.
   const version = ws?.growthService?.inboundKeyVersion ?? 1;
   if (!ws || !verifyInboundToken(workspaceId, version, token)) throw new AdsHttpError(401, "bad_token", "This inbound link isn't valid.");
   if (ws.suspendedAt) throw new AdsHttpError(403, "suspended", "This account is on hold.");
-  return createOpportunity(workspaceId, body, now);
+  // The public inbound URL and a caller-supplied source field are NOT proof of origin.
+  // Only a server-to-server submission from the website may attest the exact body.
+  const trustedSite = verifySiteSubmission(workspaceId, body, siteSignature, now);
+  return createOpportunity(workspaceId, body, now, trustedSite);
+}
+
+function verifySiteSubmission(workspaceId: string, body: unknown, signature: string | undefined, now: number) {
+  const secret = process.env.KOMENDLY_SITE_SIGNING_SECRET?.trim();
+  if (!secret || secret.length < 32 || !signature || workspaceId !== process.env.KOMENDLY_INQUIRY_WORKSPACE_ID?.trim()) return false;
+  const match = /^(\d{13})\.([a-f0-9]{64})$/.exec(signature);
+  if (!match || Math.abs(now - Number(match[1])) > 300_000) return false;
+  const expected = createHmac("sha256", secret).update(JSON.stringify(["site-v1", workspaceId, match[1], body])).digest();
+  return timingSafeEqual(expected, Buffer.from(match[2], "hex"));
 }
 
 /** Normalize + store (deduped on source object id). Callers have already authenticated the workspace. */
-async function createOpportunity(workspaceId: string, body: unknown, now: number): Promise<IngestResult> {
+async function createOpportunity(workspaceId: string, body: unknown, now: number, trustedSite = false): Promise<IngestResult> {
   const n = normalizeInbound(body, { now, hash: sha256 });
   if (!n.ok) throw new AdsHttpError(422, "invalid", n.error);
   const recent = await db.growthOpportunity.count({ where: { workspaceId, receivedAt: { gte: new Date(now - DAY) } } });
   if (recent >= MAX_INBOUND_PER_DAY) throw new AdsHttpError(429, "rate_limited", "Too many inquiries today for this link.");
   const v = n.value;
+  const form = body as { email?: unknown; id?: unknown };
+  // Never use an address scraped from the message as the visitor's reply address.
+  const attested = trustedSite && v.mode === "live" && v.source === "web_form" && v.consent === "inquiry"
+    && typeof form.id === "string" && form.id.trim() && typeof form.email === "string" && form.email.trim().toLowerCase() === v.contactEmail;
   try {
     const opp = await db.growthOpportunity.create({
       data: {
-        workspaceId, source: v.source, sourceObjectId: v.sourceObjectId, mode: v.mode, consent: v.consent, consentEvidence: v.consent === "inquiry" ? "contacted the business through its inbound form" : "sent by the form",
+        workspaceId, source: v.source, sourceAccountId: attested ? KOMENDLY_SITE_SOURCE : null, sourceObjectId: v.sourceObjectId, mode: v.mode, consent: v.consent, consentEvidence: v.consent === "inquiry" ? "contacted the business through its inbound form" : "sent by the form",
         contactName: v.contactName, contactEmail: v.contactEmail, contactPhone: v.contactPhone, zip: v.zip, service: v.service, message: v.message,
         details: v.details, occurredAt: new Date(v.occurredAt), receivedAt: new Date(now),
       },
@@ -129,6 +145,7 @@ export function webDeps(origin?: string, o: { text?: TextFn; now?: () => number 
   return {
     db, text: o.text ?? gatewayDraft, textLabel: "AI gateway", send: webSend,
     notify: async (m) => { await sendAdsMail(m); },
+    sitePilotWorkspace: process.env.KOMENDLY_INQUIRY_WORKSPACE_ID?.trim(),
     flagOn: () => flagOn(INQUIRY_REPLY_FLAG),
     followUpFlagOn: () => flagOn(FOLLOW_UP_FLAG),
     appUrl: appBaseUrl(origin ?? "https://www.komendly.com"), secret: inboundSecret(), now: o.now,

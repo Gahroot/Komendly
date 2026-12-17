@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { currentAgent } from "@/lib/agent-keys/context";
-import { requireTeamAccess } from "@/lib/ads/team/server";
+import { requireDeskAccess } from "@/lib/owner-growth/desk-access";
 import { adsErrorResponse, AdsHttpError } from "@/lib/ads/workspace";
 import { chooseOrganicPage, disconnectOrganic, loadOrganicView, organicPageChoices, saveOrganicPolicy, setOrganicPaused } from "@/lib/growth/organic/customer-server";
 
@@ -10,7 +10,7 @@ const NO_STORE = { "cache-control": "private, no-store" };
 /** Organic content view: connection + exact missing permissions, policy, calendar, measured results, what is unsupported. */
 export async function GET(req: NextRequest) {
   try {
-    const a = await requireTeamAccess();
+    const a = await requireDeskAccess(req);
     const view = await loadOrganicView(a, !currentAgent());
     const choices = req.nextUrl.searchParams.get("pages") === "1" ? await organicPageChoices(a) : undefined;
     return NextResponse.json({ ...view, pageChoices: choices }, { headers: NO_STORE });
@@ -28,7 +28,7 @@ export async function PATCH(req: NextRequest) {
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     const action = body?.action;
     if (action !== "pause" && action !== "resume" && action !== "policy" && action !== "choose_page" && action !== "disconnect") throw new AdsHttpError(400, "bad_request", "Unknown action.");
-    const a = await requireTeamAccess({ human: action !== "pause" });
+    const a = await requireDeskAccess(req, { human: action !== "pause" });
     if (action === "pause" || action === "resume") await setOrganicPaused(a, action === "pause");
     else if (action === "policy") await saveOrganicPolicy(a, body);
     else if (action === "choose_page") await chooseOrganicPage(a, body?.pageId);

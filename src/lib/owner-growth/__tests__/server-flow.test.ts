@@ -483,3 +483,93 @@ describe("providers: Cal.com, QuickBooks, owner-confirmed payment", async () => 
     await expect(S.recordOwnerOutcome(access(), r.opportunityId, { outcome: "paid" })).rejects.toMatchObject({ status: 400 });
   });
 });
+
+describe('repeat service without a session (mock mail and invoices)', () => {
+  it.each([
+    ['local service','Slow drain','Is the slow drain in a bathroom or the kitchen?'],
+    ['professional service','Proposal consultation','What would you like to discuss in the consultation?'],
+    ['Komendly','Ad pack question','Which ad format are you looking for?'],
+  ])('%s: one approval, two independent inquiries, replay and payment reconciliation', async (business,message,question) => {
+    tables.adsWorkspace[0].name = business;
+    tables.adsFeatureFlag.push({ id: 'f', key: 'sys_inquiry_reply', enabled: true });
+    await S.setStandingPolicy(access(), { autoSend:true, zips:['10001'], maxSendsPerDay:2, agreed:true });
+    // From here on, only inbound and engine calls: no session or owner decisions.
+    const at = Date.now() + 3 * 60_000;
+    const deps = S.webDeps('https://app.test',{now:()=>at,text:async()=>({text:'',json:{handoff:false,handoffReason:'',subject:'Thanks for reaching out',text:`Hi Jane, thanks for reaching out. ${question}\n\n${business}`,factsUsed:[]}})});
+    for (const n of [1,2]) {
+      const email = `contact${n}@example.com`;
+      const body = {id:`fresh-${n}`,email,message};
+      const {opportunityId} = await ingest(body);
+      await P.sweepOwnerGrowth(deps);
+      expect(attempts().find(a=>a.opportunityId===opportunityId)?.decisionReasons).toEqual([]);
+      expect(attempts().find(a=>a.opportunityId===opportunityId)).toMatchObject({state:'sent',sendCount:1,providerRef:expect.stringContaining('<growth-')});
+      expect(sent.filter(m=>m.to===email)).toHaveLength(1);
+      const receipt = { provider:'stripe' as const, providerPaymentId:`in_${n}`, kind:'invoice' as const, mode:'live' as const, amountMinor:900, currency:'USD', customerEmail:email, paymentIntentId:`pi_${n}`, reference:opportunityId, occurredAt:at+1000 };
+      expect((await R.recordPayment(WS,receipt)).status).toBe('new');
+      expect((await R.recordPayment(WS,receipt)).status).toBe('same');
+      expect((await ingest(body)).status).toBe('duplicate');
+      await P.sweepOwnerGrowth(deps);
+      expect(tables.growthOpportunity.find(o=>o.id===opportunityId)).toMatchObject({outcome:'won',outcomeLink:'reference',outcomeValueMinor:900});
+      expect(sent).toHaveLength(n);
+    }
+    expect(tables.growthPayment).toHaveLength(2);
+    expect(tables.growthPolicy).toHaveLength(1);
+    await ingest({id:'over-limit',email:'third@example.com',message});
+    await P.sweepOwnerGrowth(deps);
+    expect(sent.some(m=>m.to==='third@example.com')).toBe(false);
+  });
+});
+
+it('an exact approval cannot expand a lower standing daily cap', async () => {
+  tables.adsFeatureFlag.push({ id: 'f', key: 'sys_inquiry_reply', enabled: true });
+  await S.setStandingPolicy(access(), {autoSend:true, zips:['10001'], maxSendsPerDay:1, agreed:true});
+  const outside = await ingest({id:'outside',zip:'90001',email:'outside@example.com'});
+  const held = await S.processOpportunity(outside.opportunityId, {text:goodDraft});
+  expect(held?.state).toBe('needs_approval');
+  const inside = await ingest({id:'inside'});
+  expect((await S.processOpportunity(inside.opportunityId, {text:goodDraft}))?.state).toBe('sent');
+  const reviewed = await S.approveAttempt(access(),held!.id,{});
+  expect(reviewed?.decisionReasons).toContain('stop_trigger_daily_cap');
+  expect(sent.some(m=>m.to==='outside@example.com')).toBe(false);
+});
+
+import { createHmac } from 'node:crypto';
+
+describe('Komendly website pilot (fake transport only)', () => {
+  it.each(['signed', 'missing', 'expired', 'tampered', 'forwarded', 'inferred email', 'other site', 'wrong workspace', 'plan ended', 'approval predates brief', 'duplicate', 'paused', 'kill switch'])('%s', async scenario => {
+    const secret = 'fixture-only-test-credential-32-characters';
+    vi.stubEnv('KOMENDLY_SITE_SIGNING_SECRET', secret);
+    vi.stubEnv('KOMENDLY_INQUIRY_WORKSPACE_ID', WS);
+    try {
+      tables.adsFeatureFlag.push({ id: 'f', key: 'sys_inquiry_reply', enabled: scenario !== 'kill switch' });
+      await S.setStandingPolicy(access(), {autoSend:true, zips:[], maxSendsPerDay:1, agreed:true});
+      const now = Date.now();
+      tables.growthService[0].siteUrl = scenario==='other site' ? 'https://komendly.com.example.net' : 'https://www.komendly.com';
+      tables.growthService[0].briefConfirmedAt = new Date(now + (scenario==='approval predates brief'?1000:-1000));
+      if(scenario==='paused') await S.setPaused(access(), true);
+      if(scenario==='plan ended') tables.adsWorkspace[0].subscriptionStatus='canceled';
+      const data = {id:'pilot-1',source:scenario==='forwarded'?'email_forward':'web_form',sourceAccountId:'komendly.com:first-party:v1',
+        email:scenario==='inferred email'?undefined:'jane@example.com',message:'Question about my pack. jane@example.com'};
+      const timestamp = String(scenario==='expired'?now-360000:now);
+      const mac = createHmac('sha256', secret).update(JSON.stringify(['site-v1',WS,timestamp,data])).digest('hex');
+      if(scenario==='tampered') data.email='different@example.com';
+      const signature = scenario==='missing' ? undefined : `${timestamp}.${mac}`;
+      const r = await S.ingestInbound(WS,token(),data,now,signature);
+      if(scenario==='wrong workspace') vi.stubEnv('KOMENDLY_INQUIRY_WORKSPACE_ID','other');
+      const deps = S.webDeps('https://www.komendly.com',{text:goodDraft});
+      const attempt = await P.processOpportunity(deps,r.opportunityId);
+      if(scenario==='duplicate') {
+        const replay = await S.ingestInbound(WS,token(),data,now,signature);
+        expect(replay.status).toBe('duplicate');
+        await P.processOpportunity(deps,replay.opportunityId);
+      }
+      if(['signed','duplicate'].includes(scenario)) {
+        expect(attempt?.state).toBe('sent');
+        expect(sent.map(m=>m.to)).toEqual(['jane@example.com']);
+      } else {
+        expect(sent).toHaveLength(0);
+        if(scenario!=='paused' && scenario!=='kill switch') expect(attempt?.decisionReasons).toContain('outside_site_pilot');
+      }
+    } finally {vi.unstubAllEnvs()}
+  });
+});

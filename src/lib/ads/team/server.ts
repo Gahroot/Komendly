@@ -52,7 +52,7 @@ export interface TeamAccess { user: User; workspace: AdsWorkspace; role: string 
  * Signed-in member of the user's workspace. `human: true` (spend authorization) refuses API keys and connected
  * assistants: only a person signed in on komendly.com may authorize ad spend.
  */
-export async function requireTeamAccess(opts: { human?: boolean } = {}): Promise<TeamAccess> {
+export async function requireTeamAccess(opts: { human?: boolean; deskWorkspace?: string } = {}): Promise<TeamAccess> {
   let user: User | null;
   if (opts.human) {
     if (currentAgent()) throw new AdsHttpError(403, "api_key_refused", "Only you can authorize ad spend. Sign in on komendly.com to do this.");
@@ -63,6 +63,17 @@ export async function requireTeamAccess(opts: { human?: boolean } = {}): Promise
   }
   // Keys and connected assistants act only in the workspace they're bound to (membership checked, fails closed).
   const bound = await boundWorkspaceId();
+  if (opts.deskWorkspace !== undefined) {
+    const id = opts.deskWorkspace;
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || (bound && bound !== id) || isMetaLeadReviewWorkspace(id)) {
+      throw new AdsHttpError(403, "workspace_forbidden", "This desk is not available to your account.");
+    }
+    const b = await requireBoundWorkspace(user, id);
+    if (b.workspace.suspendedAt || b.workspace.ownerId !== user.id || b.role !== "owner") {
+      throw new AdsHttpError(403, "workspace_forbidden", "Only the active workspace owner can open this desk link.");
+    }
+    return { user, workspace: b.workspace, role: b.role };
+  }
   if (bound) {
     const b = await requireBoundWorkspace(user, bound);
     return { user, workspace: b.workspace, role: b.role };

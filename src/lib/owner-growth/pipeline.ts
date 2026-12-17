@@ -4,12 +4,14 @@
 // Everything a run needs from the outside (AI, mail, flag, URLs, secret) is injected.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { GrowthActionAttempt, GrowthOpportunity, GrowthPolicy, Prisma, PrismaClient } from "@prisma/client";
-import { FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_WORKFLOW, OPEN_STATES, REACHED_STATES, parseBrief, type NormalizedOpportunity } from "./contracts";
+import { FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_WORKFLOW, KOMENDLY_SITE_SOURCE, OPEN_STATES, REACHED_STATES, parseBrief, type NormalizedOpportunity } from "./contracts";
 import { DRAFT_JSON_SCHEMA, DRAFT_SYSTEM, draftProblems, draftPrompt, holdingReply, parseDraft, ruleHandoff, WORKSPACE_NAME } from "./draft";
-import { enforce, REASON_TEXT, type EnforcementResult, type PolicySnapshot, type Reason } from "./enforce";
+import { enforce, replyLimits, REASON_TEXT, type EnforcementResult, type PolicySnapshot, type Reason } from "./enforce";
 import { findCanonical, MERGE_WINDOW_MS, type PersonRow } from "./person";
 
-export type GrowthDb = Pick<PrismaClient, "growthOpportunity" | "growthActionAttempt" | "growthService" | "growthPolicy" | "marketingAction" | "adsWorkspace" | "user" | "brandProfile">;
+type GrowthTables = Pick<PrismaClient, "growthOpportunity" | "growthActionAttempt" | "growthService" | "growthPolicy" | "marketingAction" | "adsWorkspace" | "user" | "brandProfile">;
+
+export type GrowthDb = GrowthTables & Pick<PrismaClient, "$transaction">;
 
 export type TextFn = (req: { system: string; prompt: string; jsonSchema?: Record<string, unknown> }) => Promise<{ text: string; json?: unknown }>;
 export interface OutMail { to: string; subject: string; text: string; html: string; replyTo?: string; headers: Record<string, string> }
@@ -26,6 +28,8 @@ export interface PipelineDeps {
   notify: (m: { to: string; subject: string; text: string; html: string }) => Promise<void>;
   /** sys_inquiry_reply: real sends only when on. */
   flagOn: () => Promise<boolean>;
+  /** Extra restriction only, never a substitute for the existing kill switch or approval. */
+  sitePilotWorkspace?: string;
   /** sys_inquiry_followup: real step-2 follow-ups only when on. Missing = off (dry run). */
   followUpFlagOn?: () => Promise<boolean>;
   /** https://www.komendly.com (no trailing slash). */
@@ -74,7 +78,7 @@ function monthStart(now: number): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 }
 
-export async function ensureService(db: GrowthDb, workspaceId: string) {
+export async function ensureService(db: GrowthTables, workspaceId: string) {
   return db.growthService.upsert({ where: { workspaceId }, create: { workspaceId }, update: {} });
 }
 
@@ -113,7 +117,7 @@ async function ownerEmail(db: GrowthDb, workspaceId: string): Promise<string | n
   return (await db.user.findUnique({ where: { id: ws.ownerId }, select: { email: true } }))?.email ?? null;
 }
 
-export async function activeStanding(db: GrowthDb, workspaceId: string, workflow: string = INQUIRY_WORKFLOW) {
+export async function activeStanding(db: GrowthTables, workspaceId: string, workflow: string = INQUIRY_WORKFLOW) {
   return db.growthPolicy.findFirst({ where: { workspaceId, workflow, scope: "standing", status: "active" }, orderBy: { version: "desc" } });
 }
 
@@ -147,7 +151,7 @@ export async function unmergeOpportunity(db: GrowthDb, workspaceId: string, oppo
 }
 
 /** Every opportunity of the person this one belongs to (canonical + its linked duplicates), and whether any of them opted out. */
-export async function personGroup(db: GrowthDb, opportunityId: string): Promise<{ ids: string[]; optedOut: boolean; stages: string[]; rows: Array<{ id: string; stage: string; consent: string; contactEmail: string | null; receivedAt: Date; mode: string }> }> {
+export async function personGroup(db: GrowthTables, opportunityId: string): Promise<{ ids: string[]; optedOut: boolean; stages: string[]; rows: Array<{ id: string; stage: string; consent: string; contactEmail: string | null; receivedAt: Date; mode: string }> }> {
   const self = await db.growthOpportunity.findUnique({ where: { id: opportunityId }, select: { id: true, mergedIntoId: true } });
   const root = self?.mergedIntoId ?? opportunityId;
   const rows = await db.growthOpportunity.findMany({ where: { OR: [{ id: root }, { mergedIntoId: root }] }, select: { id: true, stage: true, consent: true, contactEmail: true, receivedAt: true, mode: true }, take: 100 });
@@ -225,23 +229,20 @@ export async function processOpportunity(d: PipelineDeps, opportunityId: string)
   }
 }
 
-/** Run the gate on fresh state and act on its decision. Never sends twice: a pre-send claim flips state to "unconfirmed". */
-export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promise<GrowthActionAttempt | null> {
-  const { db } = d;
-  const nowFn = d.now ?? Date.now;
-  const a = await db.growthActionAttempt.findUnique({ where: { id: attemptId } });
-  if (!a || !(OPEN_STATES as readonly string[]).includes(a.state)) return a;
+async function prepareDispatch(db: GrowthTables, a: GrowthActionAttempt, followUp: boolean, live: boolean, hasSecret: boolean, nowFn: () => number, sitePilotWorkspace?: string) {
   const readAt = nowFn();
-  const followUp = a.workflow === FOLLOW_UP_WORKFLOW;
   // The person's whole merged group: one reply (or one follow-up) per person, and an opt-out anywhere in it counts everywhere.
   const group = a.opportunityId ? await personGroup(db, a.opportunityId) : { ids: [] as string[], optedOut: false };
-  const [opp, service, exact, standing, live, sentToday, recentFailures, suppressedRow, reachedRow, spent] = await Promise.all([
+  const [opp, service, exact, standing, sentToday, recentFailures, suppressedRow, reachedRow, spent] = await Promise.all([
     a.opportunityId ? db.growthOpportunity.findUnique({ where: { id: a.opportunityId } }) : null,
     ensureService(db, a.workspaceId),
     db.growthPolicy.findFirst({ where: { workspaceId: a.workspaceId, scope: "exact", exactKey: a.idempotencyKey, status: "active" }, orderBy: { version: "desc" } }),
     activeStanding(db, a.workspaceId, a.workflow),
-    (followUp ? (d.followUpFlagOn ? d.followUpFlagOn() : Promise.resolve(false)) : d.flagOn()).catch(() => false),
-    db.growthActionAttempt.count({ where: { workspaceId: a.workspaceId, state: { in: [...REACHED_STATES] }, sentAt: { gte: new Date(readAt - DAY) } } }),
+    db.growthActionAttempt.count({ where: { workspaceId: a.workspaceId, OR: [
+      { state: { in: ["sent", "confirmed"] }, sentAt: { gte: new Date(readAt - DAY) } },
+      // In-flight and uncertain attempts have no sentAt. A timeout could still have delivered.
+      { state: "unconfirmed", updatedAt: { gte: new Date(readAt - DAY) } },
+    ] } }),
     db.growthActionAttempt.count({ where: { workspaceId: a.workspaceId, state: { in: ["failed", "unconfirmed"] }, updatedAt: { gte: new Date(readAt - DAY) } } }),
     a.recipient ? db.growthOpportunity.findFirst({ where: { workspaceId: a.workspaceId, contactEmail: a.recipient.toLowerCase(), consent: "opted_out" }, select: { id: true } }) : null,
     a.opportunityId ? db.growthActionAttempt.findFirst({ where: { opportunityId: { in: group.ids }, workflow: a.workflow, id: { not: a.id }, state: { in: [...REACHED_STATES] } }, select: { id: true } }) : null,
@@ -252,9 +253,11 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
   const payload = a.payload as { subject: string; text: string };
   const ev = (a.evidence ?? {}) as { aiRequests?: string[]; handoffReason?: string | null; aiFallback?: boolean; firstReplySentAt?: number };
   // A real send needs: the kill switch on, a real (not test) inquiry, and a working opt-out link.
-  const sendLive = live && opp?.mode === "live" && Boolean(d.secret);
-  const result: EnforcementResult = enforce({
-    policy: policy ? snapshot(policy) : null,
+  const sendLive = live && opp?.mode === "live" && hasSecret;
+  let result: EnforcementResult = enforce({
+    policy: exact && standing
+      ? { ...snapshot(exact), stopTriggers: replyLimits(standing.stopTriggers, exact.stopTriggers) }
+      : policy ? snapshot(policy) : null,
     request: {
       workspaceId: a.workspaceId, workflow: a.workflow, channel: a.channel, recipient: a.recipient, idempotencyKey: a.idempotencyKey, payloadHash: a.payloadHash,
       message: payload, costMinor: a.costMinor, draftedUnderVersion: a.policyVersion, live: sendLive, aiRequests: ev.aiRequests ?? [],
@@ -264,6 +267,50 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
     opportunity: opp ? { workspaceId: opp.workspaceId, mode: opp.mode as "live" | "test", stage: opp.stage, consent: opp.consent as NormalizedOpportunity["consent"], contactEmail: opp.contactEmail, zip: opp.zip, occurredAt: opp.occurredAt.getTime() } : null,
     state: { now: nowFn(), readAt, paused: service.status === "paused", suppressed: Boolean(suppressedRow) || group.optedOut, duplicate: Boolean(reachedRow), spentThisMonthMinor: spent._sum.costMinor ?? 0, sentToday, recentFailures, bookingUrl: brief.bookingUrl ?? null },
   });
+  if (sendLive && result.decision === "allow") {
+    let ownSite = false;
+    try {
+      const url = new URL(service.siteUrl ?? "");
+      ownSite = url.protocol === "https:" && !url.port && ["komendly.com", "www.komendly.com"].includes(url.hostname);
+    } catch { /* missing or invalid site cannot qualify */ }
+    if (sitePilotWorkspace || ownSite || opp?.sourceAccountId === KOMENDLY_SITE_SOURCE) {
+      const workspace = await db.adsWorkspace.findUnique({ where: { id: a.workspaceId }, select: { ownerId:true, adsPlan:true, subscriptionStatus:true, suspendedAt:true } });
+      // Exact approvals cannot widen the pilot, turn on a follow-up or bypass quiet hours.
+      const permitted = ownSite && sitePilotWorkspace === a.workspaceId && service.status === "active" && service.briefConfirmedAt
+        && opp?.source === "web_form" && opp.sourceAccountId === KOMENDLY_SITE_SOURCE && opp.consent === "inquiry"
+        && a.workflow === INQUIRY_WORKFLOW && !exact && standing && standing.approvedAt >= service.briefConfirmedAt
+        && standing.expiresAt && standing.expiresAt.getTime() > nowFn() && opp.receivedAt >= standing.approvedAt
+        && workspace && standing.approvedByUserId === workspace.ownerId && workspace.adsPlan !== "trial"
+        && workspace.subscriptionStatus === "active" && !workspace.suspendedAt && a.costMinor === 0;
+      if (!permitted) result = { decision: "deny", reasons: ["outside_site_pilot"] };
+    }
+  }
+  if (result.decision === "allow") {
+    const claimed = await db.growthActionAttempt.updateMany({ where: { id: a.id, state: a.state, sendCount: a.sendCount, payloadHash: a.payloadHash }, data: { state: "unconfirmed", decision: "allow", decisionReasons: [], sendCount: { increment: 1 }, policyId: policy!.id, policyVersion: a.policyVersion ?? policy!.version } });
+    if (claimed.count !== 1) return null;
+    if (exact) await db.growthPolicy.update({ where: { id: exact.id }, data: { status: "used" } });
+  }
+  return { result, policy, opp, service, ev, payload, sendLive, brief };
+}
+
+/** Run the gate on fresh state and act on its decision. Never sends twice: a pre-send claim flips state to "unconfirmed". */
+export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promise<GrowthActionAttempt | null> {
+  const { db } = d;
+  const nowFn = d.now ?? Date.now;
+  const a = await db.growthActionAttempt.findUnique({ where: { id: attemptId } });
+  if (!a || !(OPEN_STATES as readonly string[]).includes(a.state)) return a;
+  const followUp = a.workflow === FOLLOW_UP_WORKFLOW;
+  const live = await (followUp ? (d.followUpFlagOn?.() ?? Promise.resolve(false)) : d.flagOn()).catch(() => false);
+  // Coordinate web requests, sweeps and policy changes across processes. Reserve the
+  // daily slot before releasing the lock; never hold a transaction while sending mail.
+  const prepared = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`growth_policy:${a.workspaceId}`}))`;
+    const current = await tx.growthActionAttempt.findUnique({ where: { id: a.id } });
+    if (!current || current.state !== a.state || current.sendCount !== a.sendCount || current.payloadHash !== a.payloadHash) return null;
+    return prepareDispatch(tx, a, followUp, live, Boolean(d.secret), nowFn, d.sitePilotWorkspace);
+  });
+  if (!prepared) return db.growthActionAttempt.findUnique({ where: { id: a.id } });
+  const { result, policy, opp, service, ev, payload, sendLive, brief } = prepared;
   const reasons = result.reasons as string[];
   const reasonText = result.reasons.map((r) => REASON_TEXT[r as Reason]).join(", ");
   const stampTest = async () => { if (opp?.mode === "test") await markMilestone(db, a.workspaceId, "firstTestActionAt", new Date(nowFn())); };
@@ -290,11 +337,6 @@ export async function dispatchAttempt(d: PipelineDeps, attemptId: string): Promi
     await stampTest();
     return r;
   }
-
-  // allow: atomic claim before any I/O. Whoever flips the row owns the send.
-  const claimed = await db.growthActionAttempt.updateMany({ where: { id: a.id, state: a.state, sendCount: a.sendCount }, data: { state: "unconfirmed", decision: "allow", decisionReasons: [], sendCount: { increment: 1 }, policyId: policy!.id, policyVersion: a.policyVersion ?? policy!.version } });
-  if (claimed.count !== 1) return db.growthActionAttempt.findUnique({ where: { id: a.id } });
-  if (exact) await db.growthPolicy.update({ where: { id: exact.id }, data: { status: "used" } });
 
   if (!sendLive) {
     const mode = opp?.mode === "test" ? "test" : "dry_run";

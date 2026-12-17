@@ -26,6 +26,70 @@
       },
       "auth": "none"
     },
+    "growth.desk": {
+      "kind": "query",
+      "description": "Resolve the active owner desk through its normal membership guard.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "auth": "session"
+    },
+    "growth.replyLimits": {
+      "kind": "query",
+      "description": "Check the effective limits for a synthetic reply approval without contacting anyone.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "standing": {
+            "type": "object",
+            "properties": {
+              "maxSendsPerDay": {
+                "default": 25,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "maxRecentFailures": {
+                "default": 3,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "exact": {
+            "type": "object",
+            "properties": {
+              "maxSendsPerDay": {
+                "default": 25,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "maxRecentFailures": {
+                "default": 3,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          }
+        },
+        "required": [
+          "standing"
+        ]
+      },
+      "auth": "none"
+    },
     "ops.simulateDay": {
       "kind": "query",
       "description": "Evaluate synthetic receipts using the scorecard's confirmed-work rules.",

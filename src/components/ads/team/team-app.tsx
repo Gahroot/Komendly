@@ -7,6 +7,15 @@ import { TeamDashboard } from "./team-dashboard";
 
 export async function teamFetch<T = unknown>(url: string, init?: RequestInit): Promise<{ ok: true; data: T } | { ok: false; error: string; data: Record<string, unknown> }> {
   try {
+    // Keep the desk's membership selection on every read/write, including nested panels.
+    if (/^\/api\/ads\/growth(?:[/?]|$)/.test(url) && window.location.pathname === "/ads/growth") {
+      const selected = new URLSearchParams(window.location.search).getAll("workspace");
+      if (selected.length) {
+        const target = new URL(url, window.location.origin);
+        for (const id of selected) target.searchParams.append("workspace", id);
+        url = target.pathname + target.search;
+      }
+    }
     const res = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
     const data = await res.json().catch(() => ({}));
     if (res.ok) return { ok: true, data: data as T };

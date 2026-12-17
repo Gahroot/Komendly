@@ -145,3 +145,34 @@ describe("store constraint (shared ranking core with Komendly's revenue loop)", 
     expect(top!.evidence).toContain("1 paid order in 30 days");
   });
 });
+
+import { actionId } from '../live';
+import { decideOutcome, tallyOutcomes, type OutcomeProps } from '../outcomes';
+
+it('storefront simulation: two new checkouts reuse one approval; paid replay stops and returns reduce the net', () => {
+  const approved = state({shopDomain:'fixture.example'});
+  const results: OutcomeProps[] = [];
+  const ids = new Set<string>();
+  for (const n of [1,2]) {
+    const createdAt = T0 + n * 24 * 3600000;
+    const abandoned = checkout({id:`checkout-${n}`,customerGid:`buyer-${n}`,createdAt});
+    const [plan] = planFromRecords('shop',approved,[abandoned],[],createdAt+60000);
+    const {action} = plan;
+    const id = actionId(action.key);
+    ids.add(id);
+    const decide = (paid:boolean) => decideDispatch(action,snapshotFor('shop',action,{
+      state:approved, subscription:'active',connected:true,optedOut:false,flagOn:true,
+      fresh:{checkoutCompleted:paid,orderedSince:paid,marketing:'SUBSCRIBED',existingEmail:'NOT_SENT',email:`buyer${n}@example.invalid`},
+    }),action.dueAt);
+    expect(decide(false).status).toBe('send');
+    const customerRef = `ref-${n}`;
+    const receipt = decideOutcome({id:`order-${n}`,name:`#${n}`,createdAt:action.dueAt+60000,customerRef,financial:'PAID',cancelled:false,test:false,
+      komendlyAdId:null,followUpActionId:id,total:{amountMinor:2500,currency:'USD'},refundedMinor:n===2?500:0},
+      [{id,at:action.dueAt,customerRef,test:false}],{internal:false});
+    expect(receipt?.matched).toBe(true);
+    results.push(receipt!,receipt!);
+    expect(decide(true)).toMatchObject({status:'stop',reason:'paid'});
+  }
+  expect(ids.size).toBe(2);
+  expect(tallyOutcomes(results)).toMatchObject({linkedOrders:2,linkedNetMinor:4500,refundedMinor:500});
+});

@@ -33,6 +33,7 @@ export function engineGrowthDeps(db: Db, provider: Pick<AIProvider, "text">, env
       if (!smtpConfigured(env)) { log("info", "owner growth alert (log only)", { to: m.to, subject: m.subject }); return; }
       await createSmtpSender(env)({ ...m, headers: { "X-Komendly-Notice": "owner-growth-alert" } });
     }),
+    sitePilotWorkspace: env.KOMENDLY_INQUIRY_WORKSPACE_ID?.trim(),
     flagOn: async () => Boolean((await db.adsFeatureFlag.findUnique({ where: { key: INQUIRY_REPLY_FLAG } }))?.enabled),
     followUpFlagOn: async () => Boolean((await db.adsFeatureFlag.findUnique({ where: { key: FOLLOW_UP_FLAG } }))?.enabled),
     appUrl: (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, ""),

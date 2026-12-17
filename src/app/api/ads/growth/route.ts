@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireTeamAccess } from "@/lib/ads/team/server";
+import { requireDeskAccess } from "@/lib/owner-growth/desk-access";
 import { adsErrorResponse, AdsHttpError } from "@/lib/ads/workspace";
 import { connectStripe, disconnectStripe, setDigest } from "@/lib/owner-growth/results-server";
 import { connectCalcom, disconnectCalcom, disconnectQuickBooks } from "@/lib/owner-growth/providers-server";
@@ -11,7 +11,7 @@ export const maxDuration = 60;
 /** Owner view: onboarding, needs approval, handled, business results, pause state, policy, inbound URL. Membership checked in the DB. */
 export async function GET(req: NextRequest) {
   try {
-    return NextResponse.json(await loadGrowthView(await requireTeamAccess(), req.nextUrl.origin), { headers: { "cache-control": "private, no-store" } });
+    return NextResponse.json(await loadGrowthView(await requireDeskAccess(req), req.nextUrl.origin), { headers: { "cache-control": "private, no-store" } });
   } catch (e) {
     return adsErrorResponse(e);
   }
@@ -29,7 +29,7 @@ export async function PATCH(req: NextRequest) {
     const body = (await req.json().catch(() => null)) as { action?: unknown; url?: unknown; key?: unknown; on?: unknown } | null;
     const action = body?.action;
     // Pausing is safe from anywhere (incl. agents); granting send authority is for a signed-in human.
-    const access = await requireTeamAccess({ human: action === "policy" || action === "resume" || action === "stripe_connect" || action === "stripe_disconnect" || action === "digest" || action === "calcom_connect" || action === "calcom_disconnect" || action === "quickbooks_disconnect" });
+    const access = await requireDeskAccess(req, { human: action === "policy" || action === "resume" || action === "stripe_connect" || action === "stripe_disconnect" || action === "digest" || action === "calcom_connect" || action === "calcom_disconnect" || action === "quickbooks_disconnect" });
     const origin = req.nextUrl.origin;
     if (action === "pause" || action === "resume") await setPaused(access, action === "pause", origin);
     else if (action === "site") await startBriefFromUrl(access, body?.url);

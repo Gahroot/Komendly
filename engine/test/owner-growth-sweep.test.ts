@@ -98,3 +98,10 @@ describe("workHeartbeatTick", () => {
     expect(await workHeartbeatTick(db, {}, { send: async () => undefined })).toMatchObject({ checked: 0, emailed: 0 });
   });
 });
+
+it('the worker carries the website pilot restriction without switching on replies or follow-ups', async () => {
+  const deps = engineGrowthDeps(fakeDb().db, provider, {KOMENDLY_INQUIRY_WORKSPACE_ID:'  approved-site  '});
+  expect(deps.sitePilotWorkspace).toBe('approved-site');
+  expect(await deps.flagOn()).toBe(false);
+  expect(await deps.followUpFlagOn!()).toBe(false);
+});

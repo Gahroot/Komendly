@@ -12,7 +12,7 @@ import {
 export type Decision = "allow" | "needs_approval" | "deny";
 
 export type DenyReason =
-  | "paused" | "workspace_mismatch" | "workflow_mismatch" | "channel_not_allowed" | "recipient_mismatch" | "no_recipient"
+  | "outside_site_pilot" | "paused" | "workspace_mismatch" | "workflow_mismatch" | "channel_not_allowed" | "recipient_mismatch" | "no_recipient"
   | "opted_out" | "suppressed" | "duplicate" | "already_handled" | "over_budget" | "stop_trigger_daily_cap" | "stop_trigger_failures"
   | "exact_mismatch" | "exact_expired" | "ai_requested_out_of_policy" | "test_data_live_send" | "clock_invalid";
 export type ApprovalReason =
@@ -109,6 +109,17 @@ const STRICT_RECIPIENTS: RecipientsRule = { zips: [], requireEmail: true, consen
 const STRICT_MESSAGE: MessageRules = { maxChars: 600, allowPrices: false, allowLinks: false, forbidPhrases: [] };
 const STRICT_STOPS: StopTriggers = { maxSendsPerDay: 1, maxRecentFailures: 1 };
 
+/** An individual approval may narrow, never widen, an existing standing limit. */
+export function replyLimits(standingStops: unknown, exactStops?: unknown): StopTriggers {
+  const limits = safeParse(stopTriggersSchema, standingStops, STRICT_STOPS);
+  if (exactStops === undefined) return limits;
+  const exact = safeParse(stopTriggersSchema, exactStops, STRICT_STOPS);
+  return {
+    maxSendsPerDay: Math.min(limits.maxSendsPerDay, exact.maxSendsPerDay),
+    maxRecentFailures: Math.min(limits.maxRecentFailures, exact.maxRecentFailures),
+  };
+}
+
 const PRICE_RE = /(?:[$€£]\s?\d)|(?:\b\d[\d,.]*\s?(?:dollars|usd|bucks)\b)|(?:\b(?:per hour|\/hr|an hour)\b)/i;
 const LINK_RE = /\bhttps?:\/\/[^\s)>\]]+|\bwww\.[^\s)>\]]+/gi;
 
@@ -178,7 +189,7 @@ export function enforce(input: EnforcementInput): EnforcementResult {
   if (req.live && opp?.mode === "test") deny.push("test_data_live_send");
   if (!Number.isInteger(req.costMinor) || req.costMinor < 0) deny.push("over_budget");
   else if (req.costMinor > 0 && (!policy || state.spentThisMonthMinor + req.costMinor > policy.spendLimitMinor)) deny.push("over_budget");
-  const stops = policy ? safeParse(stopTriggersSchema, policy.stopTriggers, STRICT_STOPS) : null;
+  const stops = policy ? replyLimits(policy.stopTriggers) : null;
   if (stops && state.sentToday >= stops.maxSendsPerDay) deny.push("stop_trigger_daily_cap");
   if (stops && state.recentFailures >= stops.maxRecentFailures) deny.push("stop_trigger_failures");
 
@@ -217,6 +228,7 @@ export function enforce(input: EnforcementInput): EnforcementResult {
 
 /** Owner-facing words for each reason. */
 export const REASON_TEXT: Record<Reason, string> = {
+  outside_site_pilot: "not covered by the approved website reply rule",
   paused: "Ozzy is paused", workspace_mismatch: "belongs to another account", workflow_mismatch: "not covered by this workflow",
   channel_not_allowed: "channel not allowed", recipient_mismatch: "recipient isn't the person who wrote in", no_recipient: "no email address to reply to",
   opted_out: "this person opted out", suppressed: "this person is on your do-not-contact list", duplicate: "already sent (or may have been)",

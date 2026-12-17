@@ -16,10 +16,15 @@ import { referenceId } from "@/lib/reference-library/contracts";
 import { studioResearchInput } from "@/lib/studio/research";
 import { runStudioResearch } from "@/lib/studio/research-server";
 
+import { requireTeamAccess } from "@/lib/ads/team/server";
+import { replyLimits } from "@/lib/owner-growth/enforce";
+import { stopTriggersSchema } from "@/lib/owner-growth/contracts";
 import { completedWork } from "@/lib/ops/self/execution";
 import { unattendedFrom } from "@/lib/ops/self/scorecard";
 
 // Pure simulation: supplied receipts only; never expose owner data via a test adapter.
+const desk = z.object({ workspace: z.string().min(1).max(128).optional() });
+const simulatedLimits = z.object({ standing: stopTriggersSchema, exact: stopTriggersSchema.optional() });
 const simulatedDay = z.object({ day: z.iso.date(), interventions: z.number().int().nonnegative(), receipts: z.array(z.object({ name: z.string(), props: z.record(z.string(), z.unknown()) })).max(100) });
 
 const studioRequest = z.object({ sessionId: referenceId, research: studioResearchInput });
@@ -32,6 +37,17 @@ const credentials = z.object({ email: z.email(), password: z.string().min(1).max
 export const workbench = createWorkbench({
   app: "komendly",
   actions: [
+    action({ name: "growth.desk", kind: "query", auth: "session", description: "Resolve the active owner desk through its normal membership guard.",
+      input: { parse: desk.parse, jsonSchema: schema(desk) },
+      run: async ({ workspace }) => {
+        const a = await requireTeamAccess({ deskWorkspace: workspace });
+        return { name: a.workspace.name, role: a.role };
+      },
+    }),
+    action({ name: "growth.replyLimits", kind: "query", auth: "none", description: "Check the effective limits for a synthetic reply approval without contacting anyone.",
+      input: { parse: simulatedLimits.parse, jsonSchema: schema(simulatedLimits) },
+      run: async ({ standing, exact }) => replyLimits(standing, exact),
+    }),
     action({ name: "ops.simulateDay", kind: "query", auth: "none", description: "Evaluate synthetic receipts using the scorecard's confirmed-work rules.",
       input: { parse: simulatedDay.parse, jsonSchema: schema(simulatedDay) },
       run: async ({ day, interventions, receipts }) => {

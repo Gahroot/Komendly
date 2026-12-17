@@ -34,7 +34,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ workspaceI
   const { workspaceId, token } = await ctx.params;
   try {
     const { body, html } = await readBody(req);
-    const r = await ingestInbound(workspaceId, token, body);
+    const r = await ingestInbound(workspaceId, token, body, Date.now(), req.headers.get("x-komendly-site-signature") ?? undefined);
     // Replays (same id / same content) re-run processing, which is idempotent and finishes a crashed earlier run.
     after(() => processOpportunity(r.opportunityId, { origin: req.nextUrl.origin }).then(() => undefined).catch((e) => console.error("[owner-growth] process failed", e)));
     if (html) return thanks();
