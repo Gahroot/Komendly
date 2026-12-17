@@ -1,18 +1,24 @@
 import { NextResponse } from 'next/server';
 import { clientIpFromHeaders } from '@/lib/ads/meta-ip';
 import { AdsHttpError } from '@/lib/ads/workspace';
+import { rateDelivered,visitorQuestions } from '@/lib/owner-growth/pilot-history-server';
+import {rateReply} from '@/lib/owner-growth/pilot-history';
 import { getCookieUser } from '@/lib/auth';
 import { availableTo, siteQuestionMode, submitSiteQuestion } from '@/lib/owner-growth/site-question-server';
 
 // Public inbound prefix. This only records a question. The existing worker drafts
 // from the durable row and rechecks every sending rule before it can act.
 export async function GET() {
-  const visitor = siteQuestionMode() === 'live' ? await getCookieUser() : null;
+  const workspace=process.env.KOMENDLY_INQUIRY_WORKSPACE_ID?.trim();
+  const visitor = workspace && siteQuestionMode() ? await getCookieUser() : null;
+  const history=workspace && visitor?.emailVerifiedAt ? await visitorQuestions(workspace,visitor) : {};
   const email = visitor?.emailVerifiedAt && await availableTo(visitor.id) ? visitor.email : null;
-  return NextResponse.json({email},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie'}});
+  return NextResponse.json({email,...history},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie'}});
 }
 
-export async function POST(req:Request) {
+export async function POST(req:Request) { return submit(req,false); }
+export async function PATCH(req:Request) { return submit(req,true); }
+async function submit(req:Request, feedback:boolean) {
   const mode = siteQuestionMode();
   const origin = req.headers.get('origin');
   if (!mode || !origin || (mode === 'practice' ? !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin) : !['https://www.komendly.com','https://komendly.com'].includes(origin))
@@ -32,10 +38,17 @@ export async function POST(req:Request) {
       chunks.push(chunk.value);
     }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (feedback) {
+      const workspace=process.env.KOMENDLY_INQUIRY_WORKSPACE_ID?.trim();
+      const user=await getCookieUser();
+      const parsed=rateReply.safeParse(body);
+      if (!workspace || !user?.emailVerifiedAt || !parsed.success) return NextResponse.json({ok:false},{status:403});
+      return NextResponse.json(await rateDelivered(workspace,user,parsed.data),{headers:{'Cache-Control':'private, no-store'}});
+    }
     const receipt = await submitSiteQuestion(body,clientIpFromHeaders(req.headers), mode === 'live' ? await getCookieUser() : null);
     return NextResponse.json({ok:true,practice:receipt.practice},{headers:{'Cache-Control':'no-store'}});
   } catch (error) {
-    const status = error instanceof SyntaxError ? 400 : error instanceof AdsHttpError && [422,429].includes(error.status) ? error.status : 503;
+    const status = error instanceof SyntaxError ? 400 : error instanceof AdsHttpError && [403,409,422,429].includes(error.status) ? error.status : 503;
     return NextResponse.json({ok:false},{status});
   }
 }

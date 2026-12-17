@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { approveAnswer } from "@/lib/owner-growth/pilot-history-server";
 import { requireDeskAccess } from "@/lib/owner-growth/desk-access";
 import { adsErrorResponse, AdsHttpError } from "@/lib/ads/workspace";
 import { connectStripe, disconnectStripe, setDigest } from "@/lib/owner-growth/results-server";
@@ -29,9 +30,10 @@ export async function PATCH(req: NextRequest) {
     const body = (await req.json().catch(() => null)) as { action?: unknown; url?: unknown; key?: unknown; on?: unknown } | null;
     const action = body?.action;
     // Pausing is safe from anywhere (incl. agents); granting send authority is for a signed-in human.
-    const access = await requireDeskAccess(req, { human: action === "policy" || action === "resume" || action === "stripe_connect" || action === "stripe_disconnect" || action === "digest" || action === "calcom_connect" || action === "calcom_disconnect" || action === "quickbooks_disconnect" });
+    const access = await requireDeskAccess(req, { human: action === "approve_fact" || action === "policy" || action === "resume" || action === "stripe_connect" || action === "stripe_disconnect" || action === "digest" || action === "calcom_connect" || action === "calcom_disconnect" || action === "quickbooks_disconnect" });
     const origin = req.nextUrl.origin;
     if (action === "pause" || action === "resume") await setPaused(access, action === "pause", origin);
+    else if (action === "approve_fact") await approveAnswer(access, (body as {fact?:unknown}).fact);
     else if (action === "site") await startBriefFromUrl(access, body?.url);
     else if (action === "reread") await rereadSite(access);
     else if (action === "brief") await saveBrief(access, body);

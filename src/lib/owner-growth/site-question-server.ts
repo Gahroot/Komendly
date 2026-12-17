@@ -6,12 +6,14 @@ import { hashIdentity, rateLimit } from '@/lib/ads/abuse';
 import { inboundToken, ingestInbound } from './server';
 import { PILOT_SEND_FLAG } from './contracts';
 import { pilotEligible, validPilotRule } from './internal-pilot';
+import { accountKey } from './pilot-history-server';
+import { requestedLanguage } from './localized-reply';
 import { activeStanding } from './pipeline';
 
 // No routing, timestamps, consent type, signature or mode is ever accepted from the browser.
 export const siteQuestion = z.strictObject({
   id: z.uuid(), email: z.string().trim().max(254).email().toLowerCase(),
-  question: z.string().trim().min(8).max(1200), consent: z.literal(true),
+  question: z.string().trim().min(8).max(1200), consent: z.literal(true), language:z.string().refine(x=>Boolean(requestedLanguage(x))).optional(),
 });
 
 export function siteQuestionMode() {
@@ -54,7 +56,7 @@ export async function submitSiteQuestion(input: unknown, ip?: string, visitor?: 
   if (!mode || !workspaceId || !secret || secret.length < 32) closed();
   const parsed = siteQuestion.safeParse(input);
   if (!parsed.success) throw new AdsHttpError(422, 'invalid', 'Enter a valid email, a question of at least 8 characters and permission to reply.');
-  const {id,email,question} = parsed.data;
+  const {id,email,question,language='en'} = parsed.data;
   if (mode === 'live' && (!visitor?.emailVerifiedAt || email !== visitor.email.trim().toLowerCase())) closed();
   if (mode === 'live' && (!ip || !await rateLimit(`question:ip:${hashIdentity('question-ip',ip)}`,8,3600)
     || !await rateLimit(`question:email:${hashIdentity('question-email',email)}`,3,3600))) {
@@ -68,7 +70,7 @@ export async function submitSiteQuestion(input: unknown, ip?: string, visitor?: 
   const now = Date.now();
   const sign = (s:string) => createHmac('sha256',secret).update(s).digest('hex');
   // Reuse the same receipt on retry, but don't silently drop a corrected message.
-  const body = {id:`pricing-${sign(JSON.stringify([mode,id,email,question]))}`,email,message:question,source:'web_form',consent:'inquiry',test:mode === 'practice',fields:{page:'/pricing',verified_visitor:mode === 'live' ? 'yes' : 'no'}};
+  const body = {id:`pricing-${sign(JSON.stringify([mode,id,email,question,language]))}`,email,message:question,source:'web_form',consent:'inquiry',test:mode === 'practice',fields:{page:'/pricing',reply_language:language,...(visitor?{visitor_key:accountKey(visitor.id)}:{}),verified_visitor:mode === 'live' ? 'yes' : 'no'}};
   const signature = `${now}.${sign(JSON.stringify(['site-v1',workspaceId,String(now),body]))}`;
   const result = await ingestInbound(workspaceId,token,body,now,signature);
   if (result.mode !== (mode === 'practice' ? 'test' : 'live')) closed();

@@ -28,6 +28,14 @@ import { unattendedFrom } from "@/lib/ops/self/scorecard";
 
 // Pure simulation: supplied receipts only; never expose owner data via a test adapter.
 const desk = z.object({ workspace: z.string().min(1).max(128).optional() });
+import { comparePlans,creditEstimate } from '@/lib/owner-growth/plan-tools';
+import { matchQuestionDemo } from '@/lib/owner-growth/question-demo';
+import { recurringTopics,blockerInsights } from '@/lib/owner-growth/teaching';
+import { rehearse } from '@/lib/owner-growth/rehearsal';
+import { feedbackSchema } from '@/lib/owner-growth/pilot-history';
+import { parseBrief } from '@/lib/owner-growth/contracts';
+const planning = z.object({ counts:z.object({statics:z.string(),animated:z.string(),short:z.string(),long:z.string()}), balance:z.number().nullable(), question:z.string(), plans:z.array(z.string()).max(2) });
+const deskScenario=z.object({cap:z.number().int().min(1).max(5),history:z.array(z.object({message:z.string().max(1200),at:z.iso.datetime(),feedback:feedbackSchema.nullable(),paid:z.boolean(),handoff:z.boolean()})).max(500)});
 const simulatedLimits = z.object({ standing: stopTriggersSchema, exact: stopTriggersSchema.optional() });
 const simulatedDay = z.object({ day: z.iso.date(), interventions: z.number().int().nonnegative(), receipts: z.array(z.object({ name: z.string(), props: z.record(z.string(), z.unknown()) })).max(100) });
 
@@ -41,6 +49,10 @@ const credentials = z.object({ email: z.email(), password: z.string().min(1).max
 export const workbench = createWorkbench({
   app: "komendly",
   actions: [
+    action({name:'growth.planPreview',kind:'query',auth:'none',description:'Compare public plans, estimate a workload and select the contextual walkthrough.',
+      input:{parse:planning.parse,jsonSchema:schema(planning)},run:async ({counts,balance,question,plans})=>({estimate:creditEstimate(counts,balance),comparison:comparePlans(plans),demo:matchQuestionDemo(question)})}),
+    action({name:'growth.rehearse',kind:'query',auth:'none',description:'Preview history, themes and buyer feedback with synthetic questions only.',
+      input:{parse:deskScenario.parse,jsonSchema:schema(deskScenario)},run:async ({history,cap})=>({topics:recurringTopics(history),feedback:blockerInsights(history),simulation:rehearse({history,brief:parseBrief({businessName:'Komendly'}),cap,quietHours:null})})}),
     action({ name: "growth.practiceQuestion", kind: "command", auth: "none", description: "Submit a synthetic pricing question to the loopback practice desk only.",
       input: { parse: siteQuestion.parse, jsonSchema: schema(siteQuestion) },
       run: async (input) => {

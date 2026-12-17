@@ -5,6 +5,7 @@ import { Prisma, type AdsWorkspace, type GrowthActionAttempt, type GrowthOpportu
 import { prisma } from "@/lib/prisma";
 import { gatewayText } from "@/lib/ai-gateway/client";
 import { appBaseUrl, sendAdsMail } from "@/lib/ads/mailer";
+import {pilotHistory} from "./pilot-history-server";
 import { pilotEligible, validPilotRule } from "./internal-pilot";
 import { isPaidWorkspace } from "@/lib/ads/billing-gates";
 import { isAdLocked } from "@/lib/ads/bonus-access";
@@ -351,13 +352,14 @@ export async function recordOwnerOutcome(a: TeamAccess, opportunityId: string, b
 // ---------- owner view ----------
 const isBankRecord = (o: { outcomeProof?: unknown }) => (o.outcomeProof as { type?: string } | null)?.type === "bank_record";
 export interface GrowthItem {
+  gloss?: {language:string;englishQuestion:string;englishAnswer:string} | null;
   id: string; state: string; mode: string; recipient: string | null; subject: string; text: string; reasons: string[]; handoffReason: string | null;
   createdAt: string; sentAt: string | null; providerRef: string | null; editedByOwner: boolean; draftedBy: string | null; fallback: boolean;
   opportunity: { id: string; name: string | null; email: string | null; phone: string | null; zip: string | null; service: string | null; message: string | null; mode: string; stage: string; receivedAt: string; occurredAt: string; outcome: string | null; outcomeEvidence: string | null; outcomeValueMinor: number | null } | null;
 }
 export interface GrowthView {
   onboarding: ProposalView & { briefConfirmed: boolean; gaps: string[]; minutes: MilestoneMinutes; hasTestAction: boolean; hasLiveAction: boolean };
-  websitePilot?: boolean; paused: boolean; canDecide: boolean; isOwner: boolean; paid: boolean; sendingLive: boolean; inboundUrl: string | null; businessName: string;
+  pilotHistory?: Awaited<ReturnType<typeof pilotHistory>>; websitePilot?: boolean; paused: boolean; canDecide: boolean; isOwner: boolean; paid: boolean; sendingLive: boolean; inboundUrl: string | null; businessName: string;
   brief: Brief; notifyEmail: string | null;
   policy: { version: number; approvalText: string; expiresAt: string | null; zips: string[]; maxSendsPerDay: number; quietHours: unknown } | null;
   needsApproval: GrowthItem[]; handled: GrowthItem[];
@@ -406,7 +408,7 @@ function itemView(a: GrowthActionAttempt & { opportunity: GrowthOpportunity | nu
   return {
     id: a.id, state: a.state, mode: a.mode, recipient: a.recipient, subject: p.subject ?? "", text: p.text ?? "", reasons: a.decisionReasons.map((r) => REASON_TEXT[r as Reason] ?? r),
     handoffReason: ev.handoffReason ?? null, createdAt: a.createdAt.toISOString(), sentAt: a.sentAt?.toISOString() ?? null, providerRef: a.providerRef, editedByOwner: a.editedByOwner,
-    draftedBy: ev.draftedBy ?? null, fallback: Boolean(ev.aiFallback), opportunity: oppView(a.opportunity),
+    gloss:(ev as {gloss?:GrowthItem["gloss"]}).gloss ?? null, draftedBy: ev.draftedBy ?? null, fallback: Boolean(ev.aiFallback), opportunity: oppView(a.opportunity),
   };
 }
 
@@ -448,6 +450,7 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
       ...proposal, briefConfirmed: Boolean(service.briefConfirmedAt), gaps: briefGaps(brief), hasTestAction: Boolean(service.firstTestActionAt), hasLiveAction: Boolean(service.firstLiveActionAt),
       minutes: milestoneMinutes({ signupAt: t(owner?.createdAt), briefConfirmedAt: t(service.briefConfirmedAt), firstTestActionAt: t(service.firstTestActionAt), firstLiveActionAt: t(service.firstLiveActionAt), firstVerifiedResultAt: t(service.firstVerifiedResultAt) }),
     },
+    pilotHistory: websitePilot && ws.ownerId===a.user.id && a.role==="owner" ? await pilotHistory(ws.id) : undefined,
     websitePilot, paused: service.status === "paused", canDecide: canDecide(a), isOwner: a.role === "owner", paid: isPaidWorkspace(ws), sendingLive: live && (!websitePilot || Boolean(service.status === "active" && policy?.expiresAt && +policy.expiresAt > now && validPilotRule(policy) && policy.approvedByUserId === ws.ownerId && service.briefConfirmedAt && policy.approvedAt >= service.briefConfirmedAt)),
     inboundUrl: inbound, businessName, brief, notifyEmail: service.notifyEmail,
     policy: policy && { version: policy.version, approvalText: policy.approvalText, expiresAt: policy.expiresAt?.toISOString() ?? null, zips: rule?.zips ?? [], maxSendsPerDay: (policy.stopTriggers as { maxSendsPerDay?: number }).maxSendsPerDay ?? 0, quietHours: policy.quietHours },

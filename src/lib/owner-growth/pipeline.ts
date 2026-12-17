@@ -7,6 +7,7 @@ import type { GrowthActionAttempt, GrowthOpportunity, GrowthPolicy, Prisma, Pris
 import { FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_WORKFLOW, KOMENDLY_SITE_SOURCE, PILOT_SEND_FLAG, OPEN_STATES, REACHED_STATES, parseBrief, type NormalizedOpportunity } from "./contracts";
 import { DRAFT_JSON_SCHEMA, DRAFT_SYSTEM, draftProblems, draftPrompt, holdingReply, parseDraft, ruleHandoff, WORKSPACE_NAME } from "./draft";
 import { enforce, replyLimits, REASON_TEXT, type EnforcementResult, type PolicySnapshot, type Reason } from "./enforce";
+import { questionRequest, reviewTranslation } from "./localized-reply";
 import { pilotEligible, validPilotRule } from "./internal-pilot";
 import { findCanonical, MERGE_WINDOW_MS, type PersonRow } from "./person";
 
@@ -192,15 +193,25 @@ export async function processOpportunity(d: PipelineDeps, opportunityId: string)
   const brief = parseBrief(service.brief);
   const name = await businessName(db, opp.workspaceId, brief);
   const inquiry = oppAsNormalized(opp);
-  const handoff = ruleHandoff(inquiry, brief);
+  let handoff = ruleHandoff(inquiry, brief);
+  let gloss: ReturnType<typeof reviewTranslation>["gloss"] = null;
+  const personalized = opp.sourceAccountId === KOMENDLY_SITE_SOURCE && Boolean(inquiry.details.reply_language);
   let draft = holdingReply(name, brief, inquiry);
   let aiRequests: string[] = [];
   let aiFallback = true;
   let draftedBy = "fallback template (AI unavailable)";
   try {
-    const out = await d.text({ system: DRAFT_SYSTEM, prompt: draftPrompt({ businessName: name, brief, inquiry }), jsonSchema: DRAFT_JSON_SCHEMA as unknown as Record<string, unknown> });
+    const out = await d.text(personalized ? questionRequest(name,brief,inquiry) : { system: DRAFT_SYSTEM, prompt: draftPrompt({ businessName: name, brief, inquiry }), jsonSchema: DRAFT_JSON_SCHEMA as unknown as Record<string, unknown> });
     const parsed = parseDraft(out.json ?? out.text);
     const problems = parsed.ok ? draftProblems(parsed.draft.text, { signoffs: [brief.signature ?? "", name] }) : [];
+    if (personalized && parsed.ok) {
+      const review=reviewTranslation(out.json ?? out.text,brief,inquiry,parsed.draft.subject+"\n"+parsed.draft.text);
+      gloss=review.gloss;
+      handoff=handoff ?? review.handoff;
+      // A complete plan answer need not manufacture a clarifying question.
+      const index=problems.indexOf("asks no question");
+      if(index!==-1) problems.splice(index,1);
+    }
     if (parsed.ok && problems.length) {
       // Keep what the model flagged (handoff, out-of-policy asks) but send the buyer the useful holding reply instead.
       draft = { ...draft, handoff: parsed.draft.handoff, handoffReason: parsed.draft.handoffReason };
@@ -220,7 +231,7 @@ export async function processOpportunity(d: PipelineDeps, opportunityId: string)
         workspaceId: opp.workspaceId, opportunityId: opp.id, workflow: INQUIRY_WORKFLOW, channel: "email", recipient, state: "drafted", payload, payloadHash: payloadHash(payload, recipient),
         idempotencyKey: key, policyId: policy?.id ?? null, policyVersion: policy?.version ?? null,
         evidence: { opportunity: { id: opp.id, source: opp.source, occurredAt: opp.occurredAt.toISOString(), receivedAt: opp.receivedAt.toISOString(), mode: opp.mode, consent: opp.consent },
-          factsUsed: draft.factsUsed, draftedBy, aiRequests, handoffReason, aiFallback },
+          factsUsed: draft.factsUsed, draftedBy, aiRequests, handoffReason, aiFallback, gloss },
       },
     });
     return dispatchAttempt(d, a.id);

@@ -5,6 +5,7 @@
 // /ads/growth: first-time owners get welcome -> reading -> Business DNA (growth-onboarding.tsx). After "Looks good" a slim
 // nav (Business DNA / First moves / Desk) holds the three screens; owners with a first action land on the desk: three lanes (Needs your approval / Ozzy handled / Business results), Pause always in
 // reach (sticky on phones), the month in a few large numbers, and the tools Ozzy listens to.
+import { Teaching } from "./teaching";
 import { WebsiteReplyRule } from "./website-reply-rule";
 import { useCallback, useState } from "react";
 import { ArrowRight, ChevronDown, Copy, Dna, Inbox, Loader2, Pause, Play, Sparkles } from "lucide-react";
@@ -135,7 +136,12 @@ function Desk({ view, patch, busy, refresh, onSetup }: { view: GrowthView; patch
         <PauseButton view={view} patch={patch} busy={busy} className="hidden sm:inline-flex" />
       </header>
 
-      {view.websitePilot && view.isOwner && <WebsiteReplyRule view={view} patch={patch} busy={busy} />}
+      {view.websitePilot && view.isOwner && <>
+        <WebsiteReplyRule view={view} patch={patch} busy={busy} />
+        <div className="max-w-2xl space-y-4">
+          <Teaching history={view.pilotHistory??[]} facts={view.brief.facts} onApprove={fact=>patch({action:'approve_fact',fact},'Fact added to your business brief.')} />
+        </div>
+      </>}
       <div className="space-y-1.5 text-sm">
         {!view.sendingLive && (
           <p role="status" className="flex items-start gap-2 text-muted-foreground">

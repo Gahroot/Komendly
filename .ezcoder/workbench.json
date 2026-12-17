@@ -42,6 +42,62 @@
       },
       "auth": "session"
     },
+    "growth.planPreview": {
+      "kind": "query",
+      "description": "Compare public plans, estimate a workload and select the contextual walkthrough.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "counts": {
+            "type": "object",
+            "properties": {
+              "statics": {
+                "type": "string"
+              },
+              "animated": {
+                "type": "string"
+              },
+              "short": {
+                "type": "string"
+              },
+              "long": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "statics",
+              "animated",
+              "short",
+              "long"
+            ]
+          },
+          "balance": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "question": {
+            "type": "string"
+          },
+          "plans": {
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "counts",
+          "balance",
+          "question",
+          "plans"
+        ]
+      },
+      "auth": "none"
+    },
     "growth.practiceQuestion": {
       "kind": "command",
       "description": "Submit a synthetic pricing question to the loopback practice desk only.",
@@ -68,6 +124,9 @@
           "consent": {
             "type": "boolean",
             "const": true
+          },
+          "language": {
+            "type": "string"
           }
         },
         "required": [
@@ -77,6 +136,73 @@
           "consent"
         ],
         "additionalProperties": false
+      },
+      "auth": "none"
+    },
+    "growth.rehearse": {
+      "kind": "query",
+      "description": "Preview history, themes and buyer feedback with synthetic questions only.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cap": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "history": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string",
+                  "maxLength": 1200
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "feedback": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "answered",
+                        "unclear",
+                        "price",
+                        "missing"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "paid": {
+                  "type": "boolean"
+                },
+                "handoff": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "message",
+                "at",
+                "feedback",
+                "paid",
+                "handoff"
+              ]
+            }
+          }
+        },
+        "required": [
+          "cap",
+          "history"
+        ]
       },
       "auth": "none"
     },

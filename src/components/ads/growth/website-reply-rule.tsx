@@ -1,5 +1,7 @@
 'use client';
 
+import { Rehearsal } from "./rehearsal";
+import { quietHoursSchema } from "@/lib/owner-growth/contracts";
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,6 +22,7 @@ export function WebsiteReplyRule({view,patch,busy}:{view:GrowthView;patch:(input
   const saved = view.policy;
   const inputStyle = 'size-5 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring';
   return (
+    <>
     <section id="website-rule" className="max-w-2xl scroll-mt-24 space-y-4 rounded-2xl border border-border bg-card p-4 text-sm text-card-foreground sm:p-6" aria-labelledby="pilot-title">
       <div className="space-y-1">
         <h2 id="pilot-title" className="font-display text-2xl">Komendly website replies</h2>
@@ -51,5 +54,13 @@ export function WebsiteReplyRule({view,patch,busy}:{view:GrowthView;patch:(input
         {view.paused && <span className="text-muted-foreground">Ozzy stays paused until you resume.</span>}
       </div>
     </section>
+    <div className="max-w-2xl">
+      {saved || valid ? (
+        <Rehearsal history={view.pilotHistory ?? []} brief={view.brief}
+          cap={saved?.maxSendsPerDay ?? Number(cap)}
+          quietHours={saved ? quietHoursSchema.safeParse(saved.quietHours).data ?? null : quietHours} />
+      ) : <p role="status">Enter a limit from 1 to {PILOT_DAILY_LIMIT} to rehearse this rule.</p>}
+    </div>
+    </>
   );
 }

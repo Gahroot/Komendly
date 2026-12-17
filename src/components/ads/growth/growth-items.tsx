@@ -81,6 +81,11 @@ export function ApprovalCard({ item, canDecide, paused, onDone, className }: { i
           <div className="rounded-xl border border-border bg-muted p-3 text-sm">
             <p className="text-xs text-muted-foreground">{[o.email, o.phone, o.zip && `ZIP ${o.zip}`].filter(Boolean).join(" · ")}</p>
             {o.message && <p className="mt-1 whitespace-pre-wrap break-words">{o.message}</p>}
+            {item.gloss && (item.gloss.language!=="en" || item.gloss.englishQuestion !== o.message) && <div className="mt-3 space-y-2 border-t border-border pt-3">
+              <p className="font-medium">English translation · reply language: {item.gloss.language.toUpperCase()}</p>
+              <p className="whitespace-pre-wrap break-words">{item.gloss.englishQuestion}</p>
+              <p className="whitespace-pre-wrap break-words text-muted-foreground">{item.gloss.englishAnswer}</p>
+            </div>}
           </div>
         )}
       </div>
