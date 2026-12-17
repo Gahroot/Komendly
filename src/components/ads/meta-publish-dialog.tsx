@@ -6,7 +6,7 @@ import { ChevronLeft, Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { PublishGoal } from "@/lib/ads/meta/core/publish";
-import { adSetPlan, countryFromLocale, defaultPublishGoal, suggestedDailyBudget, toMinorUnits } from "@/lib/ads/meta/publish-options";
+import { adSetPlan, fromMinorUnits, countryFromLocale, defaultPublishGoal, suggestedDailyBudget, toMinorUnits } from "@/lib/ads/meta/publish-options";
 import { suggestedMonthlyLimitMajor, validateLimitMajor } from "@/lib/ads/running/limit";
 import type { MetaStatus } from "@/lib/ads/meta/status-types";
 import { AccountCheckStep, currentReadiness } from "./meta-steps/account-check";
@@ -22,7 +22,7 @@ import { META_STEPS, STEP_LABELS, type MetaStep } from "./meta-steps/types";
  * Connect -> Account check -> Pick ads -> Audience & budget -> Review -> Done.
  * Self-contained: fetches its own state; renders nothing when the meta_publish flag is off. Mount: <MetaPublishDialog runId={run.id} />
  */
-export function MetaPublishDialog({ runId }: { runId: string }) {
+export function MetaPublishDialog({ runId, draftBudget }: { runId: string; draftBudget?: { daily:string; accountId:string; currency:string; limit:import("@/lib/ads/running/limit").MonthlyLimit|null } }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<MetaStatus | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -90,16 +90,24 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
 
   useEffect(() => {
     if (budgetTouched || !account) return;
+    if (draftBudget?.daily && draftBudget.accountId === account.id && draftBudget.currency === account.currency) {
+      setBudget(draftBudget.daily);
+      return;
+    }
     const s = suggestedDailyBudget(account.currency);
     setBudget(s === null ? "" : String(s));
-  }, [account, budgetTouched]);
+  }, [account, budgetTouched, draftBudget]);
 
   // Monthly limit: prefilled with what the daily budgets add up to over a month, until the owner types their own.
   const dailyNow = Number(budget);
   const adSetCount = ok ? Math.max(1, adSetPlan(ok.ads.filter((a) => a.eligible && selected.includes(a.id)), ok.ratios).length) : 1;
   useEffect(() => {
+    if (!limitTouched && draftBudget?.limit && draftBudget.limit.currency===currency) {
+      setLimit(String(fromMinorUnits(draftBudget.limit.monthlyLimitMinor,currency)));
+      return;
+    }
     if (!limitTouched && dailyNow > 0) setLimit(String(suggestedMonthlyLimitMajor(dailyNow, adSetCount)));
-  }, [limitTouched, dailyNow, adSetCount]);
+  }, [limitTouched, dailyNow, adSetCount, draftBudget, currency]);
 
   const pending = !!ok?.ads.some((a) => a.publishes.some((p) => p.status === "pending")) || !!ok?.campaigns.some((c) => c.activation === "activating");
   useEffect(() => {
@@ -163,7 +171,7 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
   const limitCheck = validateLimitMajor(limit, currency);
   const canNext: Record<MetaStep, boolean> = {
     connect: connected,
-    account: !!adAccountId && !!pageId && !!ok && currentReadiness(ok, adAccountId)?.ok === true,
+    account: !!adAccountId && !!pageId && !!accounts?.pages.some(p=>p.id===pageId) && !!ok && currentReadiness(ok, adAccountId)?.ok === true,
     ads: chosenAds.length > 0,
     targeting: countries.length > 0 && budgetMajor > 0 && !!goal && limitCheck.ok,
     review: !busy,
@@ -194,7 +202,14 @@ export function MetaPublishDialog({ runId }: { runId: string }) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setError(null); }}>
+    <Dialog open={open} onOpenChange={(o) => {
+      setOpen(o);
+      if (!o) setError(null);
+      if (o && draftBudget) {
+        setStep("connect"); setSelected([]); setBudgetTouched(false); setLimitTouched(false);
+        setAdAccountId(draftBudget.accountId); setCountries([countryFromLocale(navigator.language)]);
+      }
+    }}>
       <DialogTrigger asChild>
         <Button variant="outline" disabled={!status}><Send /> Publish to Meta</Button>
       </DialogTrigger>

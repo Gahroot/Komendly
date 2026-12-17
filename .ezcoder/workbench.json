@@ -1,6 +1,16 @@
 {
   "version": 2,
   "appActions": {
+    "ads.metaSetup": {
+      "kind": "query",
+      "description": "Read the current owner's Meta setup and campaign readiness without publishing.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "auth": "session"
+    },
     "auth.login": {
       "kind": "command",
       "description": "Sign in through Komendly’s existing dashboard login.",

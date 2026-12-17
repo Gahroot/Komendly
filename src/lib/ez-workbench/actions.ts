@@ -46,11 +46,18 @@ const studioRequest = z.object({ sessionId: referenceId, research: studioResearc
 const schema = (x: z.ZodType): JSONSchema => z.toJSONSchema(x, { io: "input" }) as unknown as JSONSchema;
 
 const action = workbenchActionFactory<{ id: string }>();
+import { metaSetup } from "@/lib/ads/meta/setup-server";
+const setupRequest = z.object({});
 const credentials = z.object({ email: z.email(), password: z.string().min(1).max(200) });
 
 export const workbench = createWorkbench({
   app: "komendly",
   actions: [
+    action({ name:"ads.metaSetup",kind:"query",auth:"session",description:"Read the current owner's Meta setup and campaign readiness without publishing.",
+      input:{ parse:setupRequest.parse,jsonSchema:schema(setupRequest) },run:async()=>{
+        const data=await metaSetup();
+        return { state:data.state, readyPacks:"packs" in data ? data.packs.length : 0, selected:data.state==="connected" && !!data.account && !!data.page };
+      }}),
     action({name:'growth.packOutcomes',kind:'query',auth:'none',description:'Compute the saved-pack test verdict using synthetic receipts only.',
       input:{parse:packCohort.parse,jsonSchema:schema(packCohort)},run:async ({cases})=>{
         const now=Date.now();

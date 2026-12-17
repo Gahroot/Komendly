@@ -53,7 +53,7 @@ export function TargetingStep({
       <div className="space-y-1.5">
         <Label htmlFor="meta-budget">Daily budget per ad set ({currency})</Label>
         <Input id="meta-budget" inputMode="decimal" className="sm:w-40" value={budget} onChange={(e) => onBudget(e.target.value.replace(/[^\d.]/g, ""))} />
-        <p className="text-xs text-muted-foreground">$10 to $20 a day is a good start. You can pause any time on the Running ads page.</p>
+        <p className="text-xs text-muted-foreground">Meta may spend more on some days. Each ad set has its own budget. Review the combined amount before you run your ads.</p>
       </div>
 
       <div className="space-y-1.5">

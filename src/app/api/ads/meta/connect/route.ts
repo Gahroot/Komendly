@@ -1,3 +1,4 @@
+import { requireSetupOwner } from "@/lib/ads/meta/setup-server";
 import { NextResponse } from "next/server";
 import { requireMetaAccess } from "@/lib/ads/meta/access";
 import { metaAppConfig, metaPublishMode } from "@/lib/ads/meta/config";
@@ -15,6 +16,7 @@ export async function GET(request: Request) {
       ? await startMetaConnect({ config: metaAppConfig(), mode: "graph", workspaceId: await partnerConnectTarget(user, forWorkspace), userId: user.id, viaPartner: true })
       : await (async () => {
           const workspace = await getOrCreateWorkspace(user);
+          requireSetupOwner(workspace,user.id);
           await requireMetaAccess(workspace);
           return startMetaConnect({ config: metaAppConfig(), mode: metaPublishMode(), workspaceId: workspace.id, userId: user.id });
         })();

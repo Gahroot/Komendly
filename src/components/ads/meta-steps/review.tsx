@@ -29,8 +29,8 @@ export function ReviewStep({
     ["Facebook Page", pageName],
     ["Goal", GOAL_OPTIONS.find((g) => g.value === goal)?.label ?? goal],
     ["Countries", countries.map((c) => META_COUNTRIES.find((x) => x.code === c)?.name ?? c).join(", ")],
-    ["Daily budget", `${formatMoney(budget, currency)} per ad set, up to ${formatMoney(budget * plan.length, currency)} a day${live ? "" : " once turned on"}`],
-    ...(monthlyLimit ? [["Monthly limit", `${formatMoney(monthlyLimit, currency)}. Your ads stop when it's reached.`] as [string, string]] : []),
+    ["Daily budget", `${formatMoney(budget, currency)} per ad set, ${formatMoney(budget * plan.length, currency)} a day on average${live ? "" : " once turned on"}`],
+    ...(monthlyLimit ? [["Monthly limit", `${formatMoney(monthlyLimit, currency)}. We request a pause when reported spending reaches this amount. Reporting can lag.`] as [string, string]] : []),
   ];
   return (
     <div className="space-y-4 text-sm">
@@ -55,7 +55,7 @@ export function ReviewStep({
       </div>
       {live ? (
         <p className="text-xs text-muted-foreground">
-          Your ads turn on as soon as they&apos;re created. Meta checks each ad first, then starts showing it and charges your ads account up to {formatMoney(budget * plan.length, currency)} a day. You can pause them any time on the Running ads page{monthlyLimit ? `, and they stop by themselves at ${formatMoney(monthlyLimit, currency)} a month` : ""}..
+          Your ads turn on as soon as they&apos;re created. Meta reviews each ad and bills your ad account. Your daily budget is an average, not a hard cap. You can pause ads on the Running ads page.
         </p>
       ) : (
         <p className="text-xs text-muted-foreground">Nothing spends money yet. You can check every ad in Meta Ads Manager before turning it on.</p>

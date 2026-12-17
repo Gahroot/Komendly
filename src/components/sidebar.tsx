@@ -42,6 +42,7 @@ const ADS_APPS: NavItem[] = [
 /** Billing is one link, but two pages: ads customers get /ads/billing; people who bought testimonial videos keep /dashboard/billing (billingHomeHref). */
 function accountItems(billingHref: string, adsOnly = false): NavItem[] {
   return [
+    { label: "Meta ads", href: "/ads/meta", icon: Megaphone },
     { label: "Refer & earn", href: "/ads/refer", icon: Gift },
     { label: "Billing", href: billingHref, icon: CreditCard },
     { label: "Settings", href: "/dashboard/settings", icon: Settings },
@@ -90,7 +91,7 @@ function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: stri
       <Icon aria-hidden className={cn("size-[18px]", active && "text-[var(--studio-gold)]")} />
       {item.label}
       {item.badge ? (
-        <span className="ml-auto rounded-full bg-[var(--studio-gold)] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#2a0f10]">{item.badge}</span>
+        <span className="ml-auto rounded-full bg-[var(--studio-gold)] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--studio-gold-ink)]">{item.badge}</span>
       ) : null}
       {active ? <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] bg-[var(--studio-gold)]" /> : null}
     </Link>

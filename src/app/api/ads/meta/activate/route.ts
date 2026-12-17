@@ -1,3 +1,4 @@
+import { requireSetupOwner, customerAccount } from "@/lib/ads/meta/setup-server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -17,12 +18,14 @@ export async function POST(request: Request) {
     if (!parsed.success) throw new AdsHttpError(400, "invalid", "Missing campaign.");
     const { runId, campaignId } = parsed.data;
     const { user, workspace } = await requireWorkspaceMember({ runId });
+    requireSetupOwner(workspace,user.id);
     await requireMetaAccess(workspace);
     if (!(await metaActivateEnabled(workspace))) throw new AdsHttpError(404, "not_found", "Not found.");
     const rows = await prisma.metaPublish.findMany({
       where: { campaignId, status: "published", ad: { runId, workspaceId: workspace.id } },
-      select: { campaignId: true, adSetId: true, metaAdId: true, status: true },
+      select: { adAccountId: true, campaignId: true, adSetId: true, metaAdId: true, status: true },
     });
+    if (rows.some(r=> !r.adAccountId || !customerAccount(r.adAccountId))) throw new AdsHttpError(403,"reserved_account","Use your own business ad account.");
     if (!activationTargets(rows, campaignId)) throw new AdsHttpError(404, "not_found", "We didn't create that campaign.");
     await loadMetaToken(workspace.id); // fail fast if not connected / expired
     const inFlight = await prisma.adJob.findFirst({

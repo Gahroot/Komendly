@@ -1,3 +1,4 @@
+import { customerAccount } from "@/lib/ads/meta/setup-server";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { RATIOS } from "@/lib/ads/contracts";
@@ -64,7 +65,8 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const runId = url.searchParams.get("runId");
     if (!runId) throw new AdsHttpError(400, "invalid", "Missing run.");
-    const { workspace } = await requireWorkspaceMember({ runId });
+    const { workspace,user } = await requireWorkspaceMember({ runId });
+    if (workspace.ownerId !== user.id) return NextResponse.json({error:"Not found."},{status:404});
     const access = await metaAccess(workspace);
     if (access === "disabled") throw new AdsHttpError(404, "not_found", "Not found.");
     if (access === "upgrade") return NextResponse.json({ access });
@@ -87,7 +89,7 @@ export async function GET(request: Request) {
         const publisher = await publisherForWorkspace(workspace.id);
         try {
           const [adAccounts, pages] = await Promise.all([publisher.listAdAccounts(), publisher.listPages()]);
-          accounts = { adAccounts: adAccounts.map((a) => ({ ...a, readiness: accountReadiness(a, pages) })), pages, readiness: accountReadiness(null, pages) };
+          accounts = { adAccounts: adAccounts.filter(a=>customerAccount(a.id)).map((a) => ({ ...a, readiness: accountReadiness(a, pages) })), pages, readiness: accountReadiness(null, pages) };
         } finally {
           await publisher.close?.();
         }

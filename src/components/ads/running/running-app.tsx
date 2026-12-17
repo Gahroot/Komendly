@@ -112,6 +112,7 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
     <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6 sm:px-6 sm:py-10">
       <header className="space-y-2">
         <h1 className="font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Running ads</h1>
+        <Link className="inline-block text-primary underline underline-offset-4 focus-visible:outline-2" href="/ads/meta">Manage Meta account and budget</Link>
         {v.headline && <p className="text-pretty text-lg text-muted-foreground">{v.headline}</p>}
       </header>
 
@@ -150,7 +151,7 @@ export function RunningApp({ initial }: { initial: RunningView & { headline?: st
 
       {v.campaigns.length === 0 ? (
         <EmptyState icon={Megaphone} title="Your ads aren't on yet." description="Pick the ads you like from your pack and tap Publish to Meta. Ozzy puts them on Facebook and Instagram, and you can pause them here any time."
-          action={{ label: "Choose ads to run", href: "/ads/app" }} />
+          action={{ label: "Set up Meta ads", href: "/ads/meta" }} />
       ) : (
         <section aria-labelledby="campaigns-h" className="space-y-3">
           <div className="flex items-center justify-between gap-3">
