@@ -1,3 +1,4 @@
+import { RIG_NOTE } from "./rig-note";
 // Ozzy Studio: the ./studio.md brief block and the per-turn prompt the agent receives.
 import { STUDIO_MAX_SECONDS } from "../../../src/lib/studio/contracts";
 import { WRITING_RULES } from "../../../src/lib/writing-style";
@@ -208,7 +209,7 @@ export function turnPrompt(o: { userText: string; firstTurn: boolean; attached: 
   if (o.concept) note.push("Your creative director wrote ./concept.md for this video: build THAT concept (its world, atmosphere, scenes, words, images and sound). Its Build spec gives every element's words, position, size, font, colour and move: follow it exactly (adjust to fix broken physical action, an overflow, a decoration hiding a face or words, or text leaving the safe area). The kit is only for parts and timing, never the look. In your reply, talk about the video only: never mention the concept, the director or the brand world.");
   if (o.extra) note.push(o.extra);
   // New videos get the motion standard; a revision keeps the look the user already has.
-  if (o.firstTurn || o.concept) note.push(STORY_DIRECTION, MOTION_SHORT, DESIGN_SHORT);
+  if (o.firstTurn || o.concept) note.push(STORY_DIRECTION, MOTION_SHORT, DESIGN_SHORT, RIG_NOTE);
   if (o.design && !o.concept) note.push("Before building, write ./design.md (type scale, the emphasised word per line, the motion and transition per beat, what's on screen per beat; see \"Design pass\" in ./studio.md). After building, compare your contact sheet with the matching ./kit/exemplars sheet before you polish.");
   note.push(LOOK_RULES_SHORT, SOUND_DIRECTION);
   const ref = o.attached.find((a) => a.reference);

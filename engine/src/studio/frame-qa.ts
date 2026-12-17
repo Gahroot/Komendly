@@ -19,7 +19,7 @@ import { gsapPath } from "../modules/ezmotion/runtime";
 import { type BrandAsset, bakedText, imageTextStats, loadImageMeta, placeImage } from "../render/static/imagery";
 import { wordsFiles } from "./photo-words";
 
-export type QaKind = "text-cut" | "text-edge" | "text-covered" | "decor-over-subject" | "scene-change" | "image-upscale" | "image-crop" | "motion-still" | "motion-low" | "sound-missing";
+export type QaKind = "joint-drift" | "text-cut" | "text-edge" | "text-covered" | "decor-over-subject" | "scene-change" | "image-upscale" | "image-crop" | "motion-still" | "motion-low" | "sound-missing";
 export type QaLevel = "hard" | "advisory" | "candidate";
 export interface QaFinding { kind: QaKind; level: QaLevel; target: string; times: number[]; what: string; fix: string }
 export interface QaCandidate { finding: QaFinding; at: number; jpeg: Buffer }
@@ -48,7 +48,7 @@ export interface QaText { sel: string; text: string; px: number; issue: "frame" 
 export interface QaCover { sel: string; text: string; px: number; share: number; opaque: number; by: string }
 export interface QaMedia { sel: string; key: string; up: number; loss: number; cover: boolean; focalOut: boolean; bw: number; bh: number; nw: number; nh: number; /** a graphic with words in it (banner, flyer, finished ad, page capture) */ words?: boolean }
 export interface QaDecor { mediaSel: string; decoSel: string; share: number; r: Rect; pic?: boolean }
-export interface QaSample { t: number; dense: boolean; els: QaEl[]; texts: QaText[]; covers: QaCover[]; media: QaMedia[]; decor: QaDecor[] }
+export interface QaSample { joints?: { part: string; support: string; gap: number }[]; t: number; dense: boolean; els: QaEl[]; texts: QaText[]; covers: QaCover[]; media: QaMedia[]; decor: QaDecor[] }
 export interface ImgMeta { w: number; h: number; focal: { x: number; y: number } | null; words?: boolean }
 
 /** Thresholds (owner calibration: hard rules only where a defect is never intentional). */
@@ -124,6 +124,14 @@ export function sampleFindings(samples: QaSample[], frame: { width: number; heig
     return m;
   };
   const times = (l: { t: number }[]) => [...new Set(l.map((h) => r2(h.t)))].sort((a, b) => a - b);
+  // Only explicit fixed pins, not moving hinges guessed from silhouette centers.
+  for (const [, hits] of group(s => (s.joints ?? []).filter(j => j.gap > 2), j => `${j.part}|${j.support}`)) {
+    const worst = hits.reduce((a,b) => a.x.gap >= b.x.gap ? a : b);
+    const {part,support,gap} = worst.x;
+    out.push({kind:"joint-drift",level:"hard",target:part,times:[r2(worst.t)],
+      what:`fixed pin separated from ${support} by ${Math.round(gap)}px`,
+      fix:"Keep the pin in the support's coordinates. Remove competing CSS/GSAP transforms from the joint. Put travel on the parent, use OzRig.joint on a fresh child and verify at this time"});
+  }
   // 1. cut off text
   for (const [, l] of group((s) => s.texts, (x) => `${x.issue === "margin" ? "m" : "c"}|${x.sel}|${x.text}`)) {
     const x = l[0]!.x;
@@ -656,7 +664,23 @@ const PAGE_JS = String.raw`(() => {
       }
       for (const [decoSel, v] of found) if (v.share >= ${QA.decorShare}) decor.push({ mediaSel: sel(el), decoSel, share: Math.round(v.share * 100) / 100, r: v.r, pic: v.pic });
     }
-    return { els, texts, covers, media, decor };
+    const joints = [];
+    for (const el of Array.from(document.querySelectorAll('svg [data-oz-joint]')).slice(0,64)) {
+      const raw = el.getAttribute('data-oz-joint');
+      if (!raw || raw.length > 200 || !(el instanceof SVGGraphicsElement) || op(el) < 0.05) continue;
+      try {
+        const [id,x,y] = JSON.parse(raw);
+        const support = document.getElementById(id);
+        if (support !== el.parentElement || !(support instanceof SVGGraphicsElement) || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+        const childMatrix = el.getScreenCTM(), parentMatrix = support.getScreenCTM();
+        if (!childMatrix || !parentMatrix) continue;
+        const pin = new DOMPoint(x,y);
+        const a = pin.matrixTransform(childMatrix), b = pin.matrixTransform(parentMatrix);
+        const gap = Math.hypot(a.x-b.x,a.y-b.y);
+        if (Number.isFinite(gap) && gap > 2) joints.push({part:sel(el),support:sel(support),gap});
+      } catch { /* Malformed optional metadata is not evidence of drift. */ }
+    }
+    return { els, texts, covers, media, decor, joints };
   };
 })();`;
 

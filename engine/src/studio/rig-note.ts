@@ -1,0 +1,1 @@
+export const RIG_NOTE = 'For SVG actions with hinged or compressed parts or markings on a moving surface, read ./kit/rig.md and use its rig.js helpers. Pin joints, clip markings to the moving shape, and use ride() to follow a flat surface as it changes height. Drive contact and reaction with one clock. Check the middle of contact, not only the end poses.';

@@ -1,3 +1,4 @@
+import { RIG_NOTE } from "./rig-note";
 // Ozzy Studio, lean brief (STUDIO_BRIEF=lean): for a strong model (gpt-6.2-sol). The long standards in studio.md were
 // written while production ran on a weaker model; a strong model does better with the job, the tools, the few real bugs
 // and the owner's reference edits to look at (./kit/references) than with hundreds of lines of style rules.
@@ -49,7 +50,7 @@ export function leanPromoBrief(): string {
 /** What the agent receives this turn in lean mode: their words, the no-render note, where to look. */
 export function leanTurnPrompt(o: { userText: string; firstTurn: boolean; attached: Array<{ file: string; reference?: boolean }>; extra?: string | null; describe?: (a: never) => string }): string {
   const note = ["Do NOT run hf render, motion-blur.mjs or reveal.mjs: build the composition, check stills, and stop; the studio renders the final video itself."];
-  if (o.firstTurn) note.push(STORY_DIRECTION);
+  if (o.firstTurn) note.push(STORY_DIRECTION, RIG_NOTE);
   note.push(COLOUR_PRIORITY, SOUND_DIRECTION);
   if (o.extra) note.push(o.extra);
   if (o.firstTurn) note.push("Read ./studio.md first, then open the reference sheets that fit (./kit/references/README.md).");
