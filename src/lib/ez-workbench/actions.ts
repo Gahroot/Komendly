@@ -16,7 +16,11 @@ import { referenceId } from "@/lib/reference-library/contracts";
 import { studioResearchInput } from "@/lib/studio/research";
 import { runStudioResearch } from "@/lib/studio/research-server";
 
+import { pilotEligible } from "@/lib/owner-growth/internal-pilot";
+import { isPaidWorkspace } from "@/lib/ads/billing-gates";
+import { prisma as deskDb } from "@/lib/prisma";
 import { requireTeamAccess } from "@/lib/ads/team/server";
+import { siteQuestion, siteQuestionMode, submitSiteQuestion } from "@/lib/owner-growth/site-question-server";
 import { replyLimits } from "@/lib/owner-growth/enforce";
 import { stopTriggersSchema } from "@/lib/owner-growth/contracts";
 import { completedWork } from "@/lib/ops/self/execution";
@@ -37,11 +41,19 @@ const credentials = z.object({ email: z.email(), password: z.string().min(1).max
 export const workbench = createWorkbench({
   app: "komendly",
   actions: [
+    action({ name: "growth.practiceQuestion", kind: "command", auth: "none", description: "Submit a synthetic pricing question to the loopback practice desk only.",
+      input: { parse: siteQuestion.parse, jsonSchema: schema(siteQuestion) },
+      run: async (input) => {
+        if (siteQuestionMode() !== "practice") throw new WorkbenchError("forbidden", "Requires an isolated practice desk.");
+        return submitSiteQuestion(input);
+      },
+    }),
     action({ name: "growth.desk", kind: "query", auth: "session", description: "Resolve the active owner desk through its normal membership guard.",
       input: { parse: desk.parse, jsonSchema: schema(desk) },
       run: async ({ workspace }) => {
         const a = await requireTeamAccess({ deskWorkspace: workspace });
-        return { name: a.workspace.name, role: a.role };
+        const service = await deskDb.growthService.findUnique({where:{workspaceId:a.workspace.id},select:{siteUrl:true,briefConfirmedAt:true,status:true}});
+        return { name: a.workspace.name, role: a.role, paid:isPaidWorkspace(a.workspace), paused:service?.status === 'paused', websitePilot:Boolean(service && pilotEligible(a.workspace.id,a.workspace,service)) };
       },
     }),
     action({ name: "growth.replyLimits", kind: "query", auth: "none", description: "Check the effective limits for a synthetic reply approval without contacting anyone.",

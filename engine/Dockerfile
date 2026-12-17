@@ -53,6 +53,7 @@ COPY src/lib/follow-up/outcomes.ts src/lib/follow-up/outcomes.ts
 COPY src/lib/owner-growth/contracts.ts src/lib/owner-growth/contracts.ts
 COPY src/lib/owner-growth/draft.ts src/lib/owner-growth/draft.ts
 COPY src/lib/owner-growth/enforce.ts src/lib/owner-growth/enforce.ts
+COPY src/lib/owner-growth/internal-pilot.ts src/lib/owner-growth/internal-pilot.ts
 COPY src/lib/owner-growth/pipeline.ts src/lib/owner-growth/pipeline.ts
 COPY src/lib/owner-growth/person.ts src/lib/owner-growth/person.ts
 COPY src/lib/owner-growth/followup.ts src/lib/owner-growth/followup.ts

@@ -4,6 +4,8 @@
 // the $97 first month only as the honest condition); <PublicPricing> asks one read-only endpoint whether a signed-in
 // visitor can really buy the $97 and shows it only then. Growth Autopilot (done for you) is paused and not advertised.
 import Link from "next/link";
+import { PlanQuestion } from "./_components/plan-question";
+import { siteQuestionMode } from "@/lib/owner-growth/site-question-server";
 import { Suspense } from "react";
 import { BfcmBanner } from "@/components/ads/bfcm-offer";
 import { BFCM_ENDS_AT, bfcmAnnualViewsForSale, isBfcmActive } from "@/lib/ads/bfcm";
@@ -22,6 +24,7 @@ type Search = { billing?: string; userId?: string; email?: string };
 
 export default async function PricingPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
+  const inquiryMode = siteQuestionMode();
   const yearly = sp.billing === "year";
   const cyberYear = isBfcmActive() ? bfcmAnnualViewsForSale().find((v) => v.plan === "ad_department") : undefined;
   // Signed-out answer only (no user read here): "after_free_ads", or "none" when the first month is not for sale at all.
@@ -36,6 +39,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
       {cyberYear && <div className="px-4"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} text={`Pay for a year of ${cyberYear.name}: ${cyberYear.price} instead of ${cyberYear.twelveMonthly} for 12 monthly payments.`} href="/ads/bfcm" cta="See the Cyber Week price" /></div>}
       <div className="mx-auto max-w-2xl px-4 pt-6 empty:hidden sm:px-6"><Suspense fallback={null}><LegacyPlanNotice /></Suspense></div>
       <PublicPricing yearly={yearly} initialFirstMonth={firstMonth} cyber={cyberYear ? { price: cyberYear.price, twelveMonthly: cyberYear.twelveMonthly, href: "/ads/bfcm" } : undefined} />
+      {inquiryMode && <PlanQuestion practice={inquiryMode === "practice"} />}
       <div className="-mt-12 pb-16"><Suspense fallback={null}><CustomerVoices placement="pricing_voices" /></Suspense></div>
       {claimingKit && (
         <section id="testimonial-packs" aria-labelledby="packs-h" className="glass mx-auto -mt-10 mb-16 max-w-2xl rounded-2xl p-5 sm:p-6">

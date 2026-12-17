@@ -5,6 +5,7 @@ import { Prisma, type AdsWorkspace, type GrowthActionAttempt, type GrowthOpportu
 import { prisma } from "@/lib/prisma";
 import { gatewayText } from "@/lib/ai-gateway/client";
 import { appBaseUrl, sendAdsMail } from "@/lib/ads/mailer";
+import { pilotEligible, validPilotRule } from "./internal-pilot";
 import { isPaidWorkspace } from "@/lib/ads/billing-gates";
 import { isAdLocked } from "@/lib/ads/bonus-access";
 import { AdsHttpError } from "@/lib/ads/workspace";
@@ -13,7 +14,7 @@ import { loadResultsBlock, type ResultsBlock } from "./results-server";
 import { providerConnectionsView, type ProviderConnectionsView } from "./providers-server";
 import {
   FOLLOW_UP_FLAG, FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_REPLY_FLAG, KOMENDLY_SITE_SOURCE, INQUIRY_WORKFLOW, OPEN_STATES, parseBrief, briefSchema,
-  standingApprovalText, standingPolicyInputSchema, quietHoursSchema, stopTriggersSchema, type Brief, ownerPaidSchema, type OwnerProof,
+  PILOT_DAILY_LIMIT, PILOT_SCOPE, pilotApprovalText, standingApprovalText, standingPolicyInputSchema, quietHoursSchema, stopTriggersSchema, type Brief, ownerPaidSchema, type OwnerProof,
 } from "./contracts";
 import { REASON_TEXT, type Reason } from "./enforce";
 import { followUpApprovalText, FOLLOW_UP_MAX_AGE_MINUTES } from "./followup";
@@ -232,15 +233,19 @@ export async function setStandingPolicy(a: TeamAccess, body: unknown) {
   if (!parsed.success) throw new AdsHttpError(400, "invalid", parsed.error.issues[0]?.path.includes("agreed") ? "Please tick the box to approve the rule." : "Ozzy couldn't save that rule. Check the ZIP codes and the daily limit, then try again.");
   const v = parsed.data;
   const ws = a.workspace;
-  if (v.autoSend) requirePaid(ws);
   const service = await ensureService(ws.id);
+  const pilot = pilotEligible(ws.id, ws, service);
+  if (v.autoSend && !pilot) requirePaid(ws);
+  if (v.autoSend && pilot && (ws.ownerId !== a.user.id || v.maxSendsPerDay > PILOT_DAILY_LIMIT || v.allowPrices || v.zips.length || v.expiresInDays > 90)) {
+    throw new AdsHttpError(403, "pilot_limits", "Only the owner may approve the limited website rule, up to five first replies per day.");
+  }
   const brief = parseBrief(service.brief);
   const businessName = await pipelineBusinessName(db, ws.id, brief);
   const now = new Date();
   const expiresAt = new Date(now.getTime() + v.expiresInDays * DAY);
-  const text = standingApprovalText({ businessName, zips: v.zips, maxSendsPerDay: v.maxSendsPerDay, expiresOn: expiresAt.toISOString().slice(0, 10), quietHours: v.quietHours });
+  const text = pilot ? pilotApprovalText(v.maxSendsPerDay,expiresAt.toISOString().slice(0,10),v.quietHours) : standingApprovalText({ businessName, zips: v.zips, maxSendsPerDay: v.maxSendsPerDay, expiresOn: expiresAt.toISOString().slice(0, 10), quietHours: v.quietHours });
   const shown = (body as { approvalText?: unknown }).approvalText;
-  if (v.autoSend && typeof shown === "string" && shown !== text) throw new AdsHttpError(409, "text_changed", "The rule text changed. Please read it again and confirm.", { approvalText: text });
+  if (v.autoSend && (pilot || typeof shown === "string") && shown !== text) throw new AdsHttpError(409, "text_changed", "The rule text changed. Please read it again and confirm.", { approvalText: text });
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`growth_policy:${ws.id}`}))`;
     await tx.growthPolicy.updateMany({ where: { workspaceId: ws.id, workflow: INQUIRY_WORKFLOW, scope: "standing", status: "active" }, data: { status: v.autoSend ? "superseded" : "revoked" } });
@@ -249,7 +254,7 @@ export async function setStandingPolicy(a: TeamAccess, body: unknown) {
     const last = await tx.growthPolicy.findFirst({ where: { workspaceId: ws.id, workflow: INQUIRY_WORKFLOW, scope: "standing" }, orderBy: { version: "desc" }, select: { version: true } });
     return tx.growthPolicy.create({ data: {
       workspaceId: ws.id, workflow: INQUIRY_WORKFLOW, scope: "standing", version: (last?.version ?? 0) + 1, channel: "email",
-      recipientsRule: { zips: v.zips, requireEmail: true, consent: ["inquiry", "opted_in"] },
+      recipientsRule: pilot ? { siteScope: PILOT_SCOPE, zips: [], requireEmail: true, consent: ["inquiry"] } : { zips: v.zips, requireEmail: true, consent: ["inquiry", "opted_in"] },
       messageRules: { maxChars: 1200, allowPrices: v.allowPrices, allowLinks: false, forbidPhrases: v.forbidPhrases },
       spendLimitMinor: 0, maxAgeMinutes: 24 * 60, quietHours: v.quietHours ?? Prisma.DbNull, stopTriggers: { maxSendsPerDay: v.maxSendsPerDay, maxRecentFailures: 3 },
       expiresAt, approvalText: text, approvedAt: now, approvedByUserId: a.user.id,
@@ -352,7 +357,7 @@ export interface GrowthItem {
 }
 export interface GrowthView {
   onboarding: ProposalView & { briefConfirmed: boolean; gaps: string[]; minutes: MilestoneMinutes; hasTestAction: boolean; hasLiveAction: boolean };
-  paused: boolean; canDecide: boolean; isOwner: boolean; paid: boolean; sendingLive: boolean; inboundUrl: string | null; businessName: string;
+  websitePilot?: boolean; paused: boolean; canDecide: boolean; isOwner: boolean; paid: boolean; sendingLive: boolean; inboundUrl: string | null; businessName: string;
   brief: Brief; notifyEmail: string | null;
   policy: { version: number; approvalText: string; expiresAt: string | null; zips: string[]; maxSendsPerDay: number; quietHours: unknown } | null;
   needsApproval: GrowthItem[]; handled: GrowthItem[];
@@ -428,7 +433,8 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
   const rule = policy ? (policy.recipientsRule as { zips?: string[] }) : null;
   const [proposal, owner] = await Promise.all([proposalView(ws.id, service), db.user.findUnique({ where: { id: ws.ownerId }, select: { createdAt: true } })]);
   const t = (d: Date | null | undefined) => d?.getTime() ?? null;
-  const inbound = inboundUrl(origin, ws.id, service.inboundKeyVersion);
+  const websitePilot = pilotEligible(ws.id, ws, service);
+  const inbound = websitePilot ? null : inboundUrl(origin, ws.id, service.inboundKeyVersion);
   const [proof, calcomConn, qboConn, ads] = await Promise.all([
     loadResultsBlock(ws, { now, days: 30, paused: service.status === "paused", hasStandingPolicy: Boolean(policy), hasInboundLink: Boolean(inbound) }),
     db.growthConnection.findUnique({ where: { workspaceId_provider: { workspaceId: ws.id, provider: "calcom" } } }),
@@ -442,7 +448,7 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
       ...proposal, briefConfirmed: Boolean(service.briefConfirmedAt), gaps: briefGaps(brief), hasTestAction: Boolean(service.firstTestActionAt), hasLiveAction: Boolean(service.firstLiveActionAt),
       minutes: milestoneMinutes({ signupAt: t(owner?.createdAt), briefConfirmedAt: t(service.briefConfirmedAt), firstTestActionAt: t(service.firstTestActionAt), firstLiveActionAt: t(service.firstLiveActionAt), firstVerifiedResultAt: t(service.firstVerifiedResultAt) }),
     },
-    paused: service.status === "paused", canDecide: canDecide(a), isOwner: a.role === "owner", paid: isPaidWorkspace(ws), sendingLive: live,
+    websitePilot, paused: service.status === "paused", canDecide: canDecide(a), isOwner: a.role === "owner", paid: isPaidWorkspace(ws), sendingLive: live && (!websitePilot || Boolean(service.status === "active" && policy?.expiresAt && +policy.expiresAt > now && validPilotRule(policy) && policy.approvedByUserId === ws.ownerId && service.briefConfirmedAt && policy.approvedAt >= service.briefConfirmedAt)),
     inboundUrl: inbound, businessName, brief, notifyEmail: service.notifyEmail,
     policy: policy && { version: policy.version, approvalText: policy.approvalText, expiresAt: policy.expiresAt?.toISOString() ?? null, zips: rule?.zips ?? [], maxSendsPerDay: (policy.stopTriggers as { maxSendsPerDay?: number }).maxSendsPerDay ?? 0, quietHours: policy.quietHours },
     needsApproval: pending.map(itemView),

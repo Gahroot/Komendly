@@ -29,7 +29,7 @@ export default async function GrowthPage({ searchParams }: { searchParams: Promi
     <div className="min-h-screen bg-background text-foreground">
       <AdsNav signedIn />
       <main>
-        <GrowthApp key={access.workspace.id} initial={view} />
+        <GrowthApp key={access.workspace.id} initial={view} start={view.websitePilot ? "desk" : undefined} />
       </main>
     </div>
   );

@@ -35,6 +35,12 @@ export function PriceSurvey({ placement, trigger }: { placement: PriceSurveyPlac
     if (alreadyShown()) return;
     const show = () => {
       if (alreadyShown()) return;
+      // Don't interrupt a visitor asking about plans with an unrelated survey.
+      const question = document.getElementById("plan-question");
+      if (question) {
+        const bounds = question.getBoundingClientRect();
+        if (question.dataset.engaged || (bounds.top < window.innerHeight && bounds.bottom > 0) || question.contains(document.activeElement)) return;
+      }
       markShown("shown");
       setOpen(true);
     };

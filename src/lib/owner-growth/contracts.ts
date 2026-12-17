@@ -162,6 +162,13 @@ export const standingPolicyInputSchema = z.object({
 });
 export type StandingPolicyInput = z.infer<typeof standingPolicyInputSchema>;
 
+export const PILOT_DAILY_LIMIT = 5;
+export const PILOT_SCOPE = 'komendly:pricing:first:v1';
+export function pilotApprovalText(cap:number, expiresOn:string, quiet:QuietHours|null) {
+  const hours = quiet ? ` No replies from ${quiet.start} to ${quiet.end} (${quiet.timezone}).` : '';
+  return `I authorize Ozzy to send one first email reply per new question submitted on Komendly.com’s pricing page by a visitor with a verified email who asks for a reply. Limit: ${cap} per 24 hours until ${expiresOn}.${hours} No follow-ups, marketing, price quotes or spending. I can pause or revoke this rule at any time.`;
+}
+
 export function standingApprovalText(o: { businessName: string; zips: string[]; maxSendsPerDay: number; expiresOn: string; quietHours: QuietHours | null }): string {
   const area = o.zips.length ? `from ${o.zips.length} ZIP code${o.zips.length === 1 ? "" : "s"} in my service area` : "from anyone";
   const quiet = o.quietHours ? ` It will not send between ${o.quietHours.start} and ${o.quietHours.end} (${o.quietHours.timezone}).` : "";

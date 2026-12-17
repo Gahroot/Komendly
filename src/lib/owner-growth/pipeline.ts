@@ -7,6 +7,7 @@ import type { GrowthActionAttempt, GrowthOpportunity, GrowthPolicy, Prisma, Pris
 import { FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_WORKFLOW, KOMENDLY_SITE_SOURCE, OPEN_STATES, REACHED_STATES, parseBrief, type NormalizedOpportunity } from "./contracts";
 import { DRAFT_JSON_SCHEMA, DRAFT_SYSTEM, draftProblems, draftPrompt, holdingReply, parseDraft, ruleHandoff, WORKSPACE_NAME } from "./draft";
 import { enforce, replyLimits, REASON_TEXT, type EnforcementResult, type PolicySnapshot, type Reason } from "./enforce";
+import { pilotEligible, validPilotRule } from "./internal-pilot";
 import { findCanonical, MERGE_WINDOW_MS, type PersonRow } from "./person";
 
 type GrowthTables = Pick<PrismaClient, "growthOpportunity" | "growthActionAttempt" | "growthService" | "growthPolicy" | "marketingAction" | "adsWorkspace" | "user" | "brandProfile">;
@@ -276,12 +277,15 @@ async function prepareDispatch(db: GrowthTables, a: GrowthActionAttempt, followU
     if (sitePilotWorkspace || ownSite || opp?.sourceAccountId === KOMENDLY_SITE_SOURCE) {
       const workspace = await db.adsWorkspace.findUnique({ where: { id: a.workspaceId }, select: { ownerId:true, adsPlan:true, subscriptionStatus:true, suspendedAt:true } });
       // Exact approvals cannot widen the pilot, turn on a follow-up or bypass quiet hours.
-      const permitted = ownSite && sitePilotWorkspace === a.workspaceId && service.status === "active" && service.briefConfirmedAt
+      const pilot = workspace && pilotEligible(a.workspaceId,workspace,service);
+      const verifiedPricing = pilot && standing && validPilotRule(standing) && opp?.sourceObjectId.startsWith("s_pricing-")
+        && (opp.details as {verified_visitor?: string}|null)?.verified_visitor === "yes";
+      const permitted = ownSite && (sitePilotWorkspace === a.workspaceId || (pilot && !sitePilotWorkspace)) && service.status === "active" && service.briefConfirmedAt
         && opp?.source === "web_form" && opp.sourceAccountId === KOMENDLY_SITE_SOURCE && opp.consent === "inquiry"
         && a.workflow === INQUIRY_WORKFLOW && !exact && standing && standing.approvedAt >= service.briefConfirmedAt
         && standing.expiresAt && standing.expiresAt.getTime() > nowFn() && opp.receivedAt >= standing.approvedAt
-        && workspace && standing.approvedByUserId === workspace.ownerId && workspace.adsPlan !== "trial"
-        && workspace.subscriptionStatus === "active" && !workspace.suspendedAt && a.costMinor === 0;
+        && workspace && standing.approvedByUserId === workspace.ownerId && !workspace.suspendedAt && a.costMinor === 0
+        && (verifiedPricing || (workspace.adsPlan !== "trial" && workspace.subscriptionStatus === "active"));
       if (!permitted) result = { decision: "deny", reasons: ["outside_site_pilot"] };
     }
   }

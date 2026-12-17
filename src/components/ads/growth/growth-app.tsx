@@ -5,6 +5,7 @@
 // /ads/growth: first-time owners get welcome -> reading -> Business DNA (growth-onboarding.tsx). After "Looks good" a slim
 // nav (Business DNA / First moves / Desk) holds the three screens; owners with a first action land on the desk: three lanes (Needs your approval / Ozzy handled / Business results), Pause always in
 // reach (sticky on phones), the month in a few large numbers, and the tools Ozzy listens to.
+import { WebsiteReplyRule } from "./website-reply-rule";
 import { useCallback, useState } from "react";
 import { ArrowRight, ChevronDown, Copy, Dna, Inbox, Loader2, Pause, Play, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -134,6 +135,7 @@ function Desk({ view, patch, busy, refresh, onSetup }: { view: GrowthView; patch
         <PauseButton view={view} patch={patch} busy={busy} className="hidden sm:inline-flex" />
       </header>
 
+      {view.websitePilot && view.isOwner && <WebsiteReplyRule view={view} patch={patch} busy={busy} />}
       <div className="space-y-1.5 text-sm">
         {!view.sendingLive && (
           <p role="status" className="flex items-start gap-2 text-muted-foreground">
@@ -245,7 +247,7 @@ function Setup({ view, patch, busy }: { view: GrowthView; patch: (b: Record<stri
         <CardDescription>Where inquiries come from, what Ozzy may say, and what it may send without asking.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6 text-sm">
-        <div className="space-y-2">
+        {view.websitePilot ? <p>Only verified questions from Komendly’s pricing page qualify for the website rule.</p> : <div className="space-y-2">
           <p className="font-medium">1. Your inquiry link</p>
           {view.inboundUrl ? (
             <>
@@ -254,12 +256,12 @@ function Setup({ view, patch, busy }: { view: GrowthView; patch: (b: Record<stri
               <Button variant="ghost" size="sm" className="min-h-10" onClick={() => copy(testCurl)}>Copy a test command</Button>
             </>
           ) : <p className="text-xs text-muted-foreground">The inquiry link isn&apos;t available yet (server secret missing).</p>}
-        </div>
+        </div>}
 
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void patch({ action: "brief", notifyEmail: notify, brief: {
           ...b, businessName: b.businessName, services: lines(services), serviceZips: zipList, hours: hours || undefined, responsePromise: promise || undefined,
           bookingUrl: booking || undefined, phone: phone || undefined, handoffTopics: lines(handoff), facts: b.facts, signature: signature || undefined } }, "Brief saved."); }}>
-          <p className="font-medium">2. What Ozzy may say</p>
+          <p className="font-medium">{!view.websitePilot && "2. "}What Ozzy may say</p>
           <Label htmlFor="g-services">Services (one per line)</Label><Textarea id="g-services" rows={3} value={services} onChange={(e) => setServices(e.target.value)} />
           <Label htmlFor="g-zips">Service-area ZIP codes</Label><Input id="g-zips" value={zips} onChange={(e) => setZips(e.target.value)} placeholder="10001, 10002" />
           <Label htmlFor="g-hours">Hours</Label><Input id="g-hours" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="Mon–Fri 8am–6pm" />
@@ -272,7 +274,7 @@ function Setup({ view, patch, busy }: { view: GrowthView; patch: (b: Record<stri
           <Button type="submit" variant="outline" className="min-h-10 w-full" disabled={!view.canDecide || busy !== null}>Save brief</Button>
         </form>
 
-        <div className="space-y-2">
+        {!view.websitePilot && <div className="space-y-2">
           <p className="font-medium">3. Replies without asking</p>
           {view.policy ? (
             <p className="rounded-lg border border-[var(--studio-gold)]/40 p-3 text-xs">On (rule v{view.policy.version}{view.policy.expiresAt ? `, until ${view.policy.expiresAt.slice(0, 10)}` : ""}): {view.policy.approvalText}</p>
@@ -290,7 +292,7 @@ function Setup({ view, patch, busy }: { view: GrowthView; patch: (b: Record<stri
               {!view.paid && <p className="text-xs text-muted-foreground">Auto-replies need an active plan. Ozzy keeps drafting for your approval meanwhile.</p>}
             </>
           )}
-        </div>
+        </div>}
       </CardContent>
     </Card>
   );

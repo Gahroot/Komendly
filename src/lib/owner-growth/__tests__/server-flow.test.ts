@@ -573,3 +573,67 @@ describe('Komendly website pilot (fake transport only)', () => {
     } finally {vi.unstubAllEnvs()}
   });
 });
+
+import { pilotApprovalText } from '../contracts';
+import { pilotEligible,validPilotRule } from '../internal-pilot';
+
+describe('internal first-reply pilot, no paid entitlement',()=>{
+  it.each(['approved','no signature','different owner','other desk','ordinary trial','no approval','switch off','missing verification','over cap','revoke','paused','expired','nonpricing','other site'])('dispatch: %s',async scenario=>{
+    const key = 'a-local-fixture-never-for-live-mail-000';
+    const ws = tables.adsWorkspace[0];
+    Object.assign(ws,{adsPlan:'trial',subscriptionStatus:'none'});
+    vi.stubEnv('KOMENDLY_INQUIRY_WORKSPACE_ID',WS);
+    vi.stubEnv('KOMENDLY_SITE_SIGNING_SECRET',key);
+    vi.stubEnv('KOMENDLY_PRICING_INQUIRIES','practice');
+    vi.stubEnv('DATABASE_URL','postgresql://testowner:dummy@127.0.0.1:49781/postgres');
+    vi.stubEnv('KOMENDLY_TEST_DESK_BINDING',P.sha256(`site-pilot:v1:${WS}:u1`));
+    try {
+      const service=await S.ensureService(WS);
+      Object.assign(tables.growthService[0],{siteUrl:'https://www.komendly.com',briefConfirmedAt:new Date(Date.now()-60000),status:'active'});
+      const input = {...service,siteUrl:'https://www.komendly.com',briefConfirmedAt:new Date()};
+      const workspace=access().workspace;
+      expect(pilotEligible(WS,workspace,input)).toBe(true);
+      expect(pilotEligible(WS+'copy',workspace,input)).toBe(false);
+      expect(pilotEligible(WS,{...workspace,ownerId:'stranger'},input)).toBe(false);
+      expect(pilotEligible(WS,{...workspace,suspendedAt:new Date()},input)).toBe(false);
+      expect(pilotEligible(WS,workspace,{...input,siteUrl:'https://komendly.com.example.com'})).toBe(false);
+      const rule={autoSend:true,maxSendsPerDay:2,agreed:true,approvalText:pilotApprovalText(2,new Date(Date.now()+90*86400000).toISOString().slice(0,10),null)};
+      await expect(S.setStandingPolicy(access('member'),rule)).rejects.toMatchObject({status:403});
+      await expect(S.setStandingPolicy(access(),{...rule,approvalText:undefined})).rejects.toMatchObject({status:409});
+      await expect(S.setStandingPolicy(access(),{...rule,maxSendsPerDay:6})).rejects.toMatchObject({status:403});
+      await expect(S.setStandingPolicy(access(),{...rule,allowPrices:true})).rejects.toMatchObject({status:403});
+      if(scenario==='ordinary trial'){
+        vi.stubEnv('KOMENDLY_TEST_DESK_BINDING','');
+        await expect(S.setStandingPolicy(access(),rule)).rejects.toMatchObject({status:402});return;
+      }
+      if(scenario!=='no approval'){
+        const p=await S.setStandingPolicy(access(),rule);
+        expect(validPilotRule(p!)).toBe(true);
+      }
+      expect(ws).toMatchObject({adsPlan:'trial',subscriptionStatus:'none'});
+      tables.adsFeatureFlag.push({id:'switch',key:'sys_inquiry_reply',enabled:scenario!=='switch off'});
+      if(scenario==='other desk') vi.stubEnv('KOMENDLY_INQUIRY_WORKSPACE_ID','other');
+      if(scenario==='different owner') ws.ownerId='other';
+      if(scenario==='over cap') tables.growthPolicy[0].stopTriggers={maxSendsPerDay:20,maxRecentFailures:3};
+      if(scenario==='expired') tables.growthPolicy[0].expiresAt=new Date(Date.now()-1000);
+      if(scenario==='revoke') await S.setStandingPolicy(access(),{autoSend:false,agreed:true});
+      if(scenario==='paused') await S.setPaused(access(),true);
+      if(scenario==='other site') tables.growthService[0].siteUrl='https://example.org';
+      const now=Date.now();
+      const body={id:scenario==='nonpricing'?'other':'pricing-123',source:'web_form',email:'shopper@example.com',message:'Which pack can I use for a seasonal sale?',fields:{page:'/pricing',verified_visitor:scenario==='missing verification'?'no':'yes'}};
+      const mac=createHmac('sha256',key).update(JSON.stringify(['site-v1',WS,String(now),body])).digest('hex');
+      const {opportunityId}=await S.ingestInbound(WS,token(),body,now,scenario==='no signature'?undefined:`${now}.${mac}`);
+      const deps=S.webDeps('https://www.komendly.com',{text:goodDraft});
+      const attempt=await P.processOpportunity(deps,opportunityId);
+      await P.processOpportunity(deps,opportunityId);
+      if(scenario==='approved') {
+        expect(tables.growthOpportunity[0]).toMatchObject({sourceAccountId:'komendly.com:first-party:v1',details:{verified_visitor:'yes'}});
+        expect(attempt?.decisionReasons).toEqual([]);
+        expect(attempt).toMatchObject({state:'sent',sendCount:1});
+      }
+      expect(sent.filter(m=>m.to==='shopper@example.com')).toHaveLength(scenario==='approved'?1:0);
+      expect(sent.every(m=>m.to==='owner@acme.test'||m.to==='shopper@example.com')).toBe(true);
+      expect(ws).toMatchObject({adsPlan:'trial',subscriptionStatus:'none'});
+    } finally {vi.unstubAllEnvs()}
+  });
+});
