@@ -46,17 +46,21 @@ const studioRequest = z.object({ sessionId: referenceId, research: studioResearc
 const schema = (x: z.ZodType): JSONSchema => z.toJSONSchema(x, { io: "input" }) as unknown as JSONSchema;
 
 const action = workbenchActionFactory<{ id: string }>();
+import {campaignBudget,campaignSteps} from '@/lib/ads/meta/wizard';
 import { metaSetup } from "@/lib/ads/meta/setup-server";
+const budgetRequest=z.object({daily:z.string().max(14),sets:z.number().int().min(1).max(2),currency:z.string().regex(/^[A-Z]{3}$/),monthly:z.string().max(8).optional()});
 const setupRequest = z.object({});
 const credentials = z.object({ email: z.email(), password: z.string().min(1).max(200) });
 
 export const workbench = createWorkbench({
   app: "komendly",
   actions: [
+    action({name:'ads.metaBudget',kind:'query',auth:'none',description:'Split the campaign’s daily total across placement groups without submitting an ad.',
+      input:{parse:budgetRequest.parse,jsonSchema:schema(budgetRequest)},run:async ({daily,sets,currency,monthly})=>campaignBudget(daily,sets,currency,monthly)}),
     action({ name:"ads.metaSetup",kind:"query",auth:"session",description:"Read the current owner's Meta setup and campaign readiness without publishing.",
       input:{ parse:setupRequest.parse,jsonSchema:schema(setupRequest) },run:async()=>{
         const data=await metaSetup();
-        return { state:data.state, readyPacks:"packs" in data ? data.packs.length : 0, selected:data.state==="connected" && !!data.account && !!data.page };
+        return { state:data.state, steps:campaignSteps(['connected','connect','retry'].includes(data.state)), readyPacks:"packs" in data ? data.packs.length : 0, selected:data.state==="connected" && !!data.account && !!data.page };
       }}),
     action({name:'growth.packOutcomes',kind:'query',auth:'none',description:'Compute the saved-pack test verdict using synthetic receipts only.',
       input:{parse:packCohort.parse,jsonSchema:schema(packCohort)},run:async ({cases})=>{

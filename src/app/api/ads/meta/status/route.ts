@@ -77,7 +77,7 @@ export async function GET(request: Request) {
       prisma.ad.findMany({
         where: { runId, workspaceId: workspace.id }, orderBy: { index: "asc" },
         select: { id: true, kind: true, index: true, headline: true, body: true, cta: true, status: true, qcReport: true, assets: { select: { id: true, ratio: true, mime: true } },
-          publishes: { orderBy: { createdAt: "desc" }, take: 6, select: { id: true, ratio: true, status: true, metaAdId: true, campaignId: true, adAccountId: true, error: true, createdAt: true } } },
+          publishes: { orderBy: { createdAt: "desc" }, take: 6, select: { id: true, ratio: true, status: true, metaAdId: true, campaignId: true, adAccountId: true, error: true, createdAt: true, jobId: true } } },
       }),
       loadCampaigns(runId, workspace.id),
       metaActivateEnabled(workspace),

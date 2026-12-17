@@ -1,6 +1,39 @@
 {
   "version": 2,
   "appActions": {
+    "ads.metaBudget": {
+      "kind": "query",
+      "description": "Split the campaign’s daily total across placement groups without submitting an ad.",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "daily": {
+            "type": "string",
+            "maxLength": 14
+          },
+          "sets": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "monthly": {
+            "type": "string",
+            "maxLength": 8
+          }
+        },
+        "required": [
+          "daily",
+          "sets",
+          "currency"
+        ]
+      },
+      "auth": "none"
+    },
     "ads.metaSetup": {
       "kind": "query",
       "description": "Read the current owner's Meta setup and campaign readiness without publishing.",

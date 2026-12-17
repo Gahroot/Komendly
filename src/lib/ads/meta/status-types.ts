@@ -18,6 +18,8 @@ export interface MetaPublishRowView {
   campaignId: string | null;
   error: string | null;
   adsManagerUrl: string | null;
+  /** AdJob that created this row, so a just-submitted campaign can be shown alone. */
+  jobId?: string | null;
 }
 /** One picture for the preview: the real file Meta will get, via the signed-in asset route. */
 export interface MetaPreviewMedia { url: string; isVideo: boolean }

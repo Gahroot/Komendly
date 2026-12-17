@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireUser.mockResolvedValue({ id: "u1", email: "owner@biz.com" });
   mocks.getCurrentUser.mockResolvedValue({ id: "u1", email: "owner@biz.com" });
-  mocks.getOrCreateWorkspace.mockResolvedValue({ id: "ws1", adsPlan: "autopilot", subscriptionStatus: "active" });
+  mocks.getOrCreateWorkspace.mockResolvedValue({ id: "ws1", ownerId: "u1", adsPlan: "autopilot", subscriptionStatus: "active" });
   mocks.requireMetaAccess.mockResolvedValue(undefined);
   mocks.metaAppConfig.mockReturnValue({ appId: "123", appSecret: "sec", redirectUri: "https://komendly.test/api/ads/meta/callback", graphVersion: "v25.0" });
   mocks.metaPublishMode.mockReturnValue("graph");
@@ -50,6 +50,13 @@ beforeEach(() => {
 });
 
 describe("/api/ads/meta/connect and /api/ads/meta/callback", () => {
+  it("refuses a workspace member who is not the owner", async () => {
+    mocks.getOrCreateWorkspace.mockResolvedValue({ id: "ws1", ownerId: "someone-else", adsPlan: "autopilot", subscriptionStatus: "active" });
+    const res = await connectGet(new NextRequest("https://komendly.test/api/ads/meta/connect"));
+    expect(res.status).toBe(403);
+    expect(mocks.startMetaConnect).not.toHaveBeenCalled();
+  });
+
   it("remembers safe ?next=/ads/team on connect and points callback's back link to /ads/team instead of /ads/app", async () => {
     const connectRes = await connectGet(new NextRequest("https://komendly.test/api/ads/meta/connect?next=%2Fads%2Fteam"));
     expect(connectRes.status).toBe(307);
