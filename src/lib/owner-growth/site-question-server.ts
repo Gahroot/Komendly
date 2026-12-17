@@ -30,13 +30,26 @@ function closed(): never { throw new AdsHttpError(503, 'unavailable', 'Questions
 
 // The public page is CDN cached. Only a private, no-store request may expose
 // a verified visitor address, and only while the exact policy is actionable.
-async function liveTarget(workspaceId:string, visitorId:string) {
+async function approvedTarget(workspaceId:string, visitorId?:string) {
   const ws = await prisma.adsWorkspace.findUnique({ where:{id:workspaceId}, select:{ownerId:true,adsPlan:true,subscriptionStatus:true,suspendedAt:true,
     growthService:{select:{siteUrl:true,briefConfirmedAt:true,inboundKeyVersion:true,status:true}}} });
   const service = ws?.growthService;
   if (!ws || ws.ownerId === visitorId || !service?.briefConfirmedAt || service.status !== 'active' || !pilotEligible(workspaceId,ws,service)) closed();
   const policy = await activeStanding(prisma,workspaceId);
   if (!policy?.expiresAt || +policy.expiresAt <= Date.now() || policy.approvedByUserId !== ws.ownerId || policy.approvedAt < service.briefConfirmedAt || !validPilotRule(policy)) closed();
+  return service;
+}
+
+// Configuration readiness is not permission to send. Visitor requests always recheck the switch.
+export async function pilotReadyForAdmin(): Promise<boolean> {
+  const id = process.env.KOMENDLY_INQUIRY_WORKSPACE_ID?.trim();
+  if (!id || siteQuestionMode() !== 'live') return false;
+  const service = await approvedTarget(id);
+  return Boolean(inboundToken(id,service.inboundKeyVersion));
+}
+
+async function liveTarget(workspaceId:string, visitorId:string) {
+  const service = await approvedTarget(workspaceId, visitorId);
   const flag = await prisma.adsFeatureFlag.findUnique({where:{key:PILOT_SEND_FLAG},select:{enabled:true}});
   if (!flag?.enabled) closed();
   return service;

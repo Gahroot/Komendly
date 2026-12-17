@@ -1,3 +1,4 @@
+import { PILOT_SEND_FLAG } from "@/lib/owner-growth/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/prisma";
@@ -8,6 +9,7 @@ import { PostActionButton } from "../_components/post-action-button";
 export const dynamic = "force-dynamic";
 
 const FLAGS = [
+  { key: PILOT_SEND_FLAG, label: "Komendly website replies", description: "One first reply per verified pricing question, within the owner’s approved limit. No follow-ups or other workspaces." },
   { key: "ezmotion", label: "EZ Motion", description: "Animated (motion) ad generation." },
   { key: "meta_publish", label: "Meta publishing", description: "Let paid workspaces publish ads to Meta." },
   { key: "lifecycle_email", label: "Lifecycle emails", description: "Engine sends the post-sign-up / post-trial email sequence (preview at Admin > Emails)." },
@@ -20,7 +22,7 @@ export default async function AdminAdsFlagsPage() {
   const rows = await prisma.adsFeatureFlag.findMany();
   const enabled = new Map(rows.map((r) => [r.key, r.enabled]));
   return (
-    <AdminAdsShell title="Feature flags" description="Global switches read by the app and the engine.">
+    <AdminAdsShell title="Feature flags" description="Switches read by the app and the engine.">
       <div className="grid gap-4 md:grid-cols-2">
         {FLAGS.map((f) => {
           const on = enabled.get(f.key) ?? false;
@@ -32,7 +34,9 @@ export default async function AdminAdsFlagsPage() {
               </CardHeader>
               <CardContent>
                 <PostActionButton url="/api/admin/ads/flags" body={{ key: f.key, enabled: !on }} label={on ? "Turn off" : "Turn on"} variant={on ? "outline" : "default"}
-                  confirm={{ title: `${on ? "Disable" : "Enable"} ${f.label}?`, description: "This takes effect for every workspace immediately." }} />
+                  confirm={{ title: `${on ? "Disable" : "Enable"} ${f.label}?`, description: f.key === PILOT_SEND_FLAG
+                    ? (on ? "Stop new Komendly website replies. The owner’s rule stays saved." : "Allow real replies for Komendly only, under the active owner rule. This does not enable follow-ups.")
+                    : "This takes effect for every workspace immediately." }} />
               </CardContent>
             </Card>
           );
