@@ -1,6 +1,6 @@
 // Import Meta Ad Library advertisers (businesses already running Meta ads) into KlyPlace (source "adlib",
 // release "adlib-<YYYY-MM-DD>"); the finder hands them out before every other source (src/adlib.ts).
-//   set -a; . ../.env.local; set +a; npx tsx scripts/import-adlib.ts [--dir /path/to/adlib] [--dry]
+//   set -a; . ../.env.local; set +a; npx tsx scripts/import-adlib.ts [--dir /path/to/adlib] [--dry] [--no-retag] [--evidence-prefix adlib-]
 // Reads every <dir>/*.jsonl (default ~/.ezcoder/goals/paying-custys/adlib; one advertiser per line; a half-written last
 // line of a growing file is skipped), maps niche/state, drops rows without an own-site domain or with a directory /
 // platform one (isExcludedDomain), keeps one row per domain (most active ads), skips domains already in KlyPlace or
@@ -19,6 +19,12 @@ const arg = (k: string): string | undefined => {
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
 const dry = process.argv.includes("--dry");
+// --no-retag: leave existing unused KlyPlace rows alone (bulk loads of plain online-store lists; no relabelling of other sources).
+const noRetag = process.argv.includes("--no-retag");
+// --evidence-prefix adlib-: only files whose name starts with this really come from the Meta Ad Library. Rows from every other file
+// (DNS lists, Common Crawl, directories...) have the ad fields stripped before mapping, so no "I saw you have an ad running"
+// signal can ever be attached to a store we have not seen advertising.
+const evidencePrefix = arg("--evidence-prefix");
 const dir = arg("--dir") ?? join(homedir(), ".ezcoder/goals/paying-custys/adlib");
 const release = `adlib-${new Date().toISOString().slice(0, 10)}`;
 
@@ -29,6 +35,7 @@ const signalsByDomain = new Map<string, LeadSignal[]>();
 const skipped: Record<string, number> = {};
 let lines = 0;
 for (const f of files) {
+  const hasAdEvidence = evidencePrefix === undefined || f.startsWith(evidencePrefix);
   for (const line of readFileSync(join(dir, f), "utf8").split("\n")) {
     if (!line.trim()) continue;
     lines++;
@@ -39,6 +46,7 @@ for (const f of files) {
       skipped.bad_json = (skipped.bad_json ?? 0) + 1;
       continue;
     }
+    if (!hasAdEvidence) { r.active_ads = null; r.first_seen = null; r.ad_text_sample = null; (r as AdlibSignalRow).newest_ad_start = null; (r as AdlibSignalRow).formats = null; }
     const p = toAdlibPlace(r, release);
     if ("skip" in p) skipped[p.skip] = (skipped[p.skip] ?? 0) + 1;
     else {
@@ -65,13 +73,13 @@ if (!process.env.DATABASE_URL) {
   }
   // Known advertisers already imported from Overture/fsq and not handed out yet: retag them 'adlib' so they get priority
   // (only unused rows, never ones already turned into leads). Their own location/niche data is kept.
-  const retag = places.filter((p) => inPlaces.has(p.domain) && !inLeads.has(p.domain)).map((p) => p.domain);
+  const retag = noRetag ? [] : places.filter((p) => inPlaces.has(p.domain) && !inLeads.has(p.domain)).map((p) => p.domain);
   places = places.filter((p) => !inPlaces.has(p.domain) && !inLeads.has(p.domain));
   const perNiche: Record<string, number> = {};
   for (const p of places) perNiche[p.niche] = (perNiche[p.niche] ?? 0) + 1;
   const counts = { alreadyInKlyPlace: inPlaces.size, alreadyOutboundLead: [...inLeads].filter((d) => !inPlaces.has(d)).length, perNiche: Object.fromEntries(Object.entries(perNiche).sort((a, b) => b[1] - a[1])) };
   const retagWhere = { domain: { in: retag }, usedAt: null, source: { not: "adlib" } };
-  if (dry) console.log(JSON.stringify({ signalDomains: signalsByDomain.size, ...counts, wouldInsert: places.length, wouldRetag: await db.klyPlace.count({ where: retagWhere }) }, null, 1));
+  if (dry) console.log(JSON.stringify({ signalDomains: signalsByDomain.size, ...counts, wouldInsert: places.length, wouldRetag: noRetag ? 0 : await db.klyPlace.count({ where: retagWhere }) }, null, 1));
   else {
     let inserted = 0;
     for (let i = 0; i < places.length; i += 1000) inserted += (await db.klyPlace.createMany({ data: places.slice(i, i + 1000), skipDuplicates: true })).count;
