@@ -81,24 +81,26 @@ describe("image templates render", () => {
   let browser: Browser;
   let brand: BrandKit;
   beforeAll(async () => {
-    browser = await launchRenderBrowser();
     const dir = await mkdtemp(join(tmpdir(), "img-"));
-    // Very bright photo: forces the scrim to strengthen for white text.
     const bright = join(dir, "bright.jpg");
-    await photo(bright, 2000, 2000, [0xFA, 0xFA, 0xF0], 70);
     const p2 = join(dir, "p2.jpg");
-    await photo(p2, 1800, 1400, [0x5A, 0x7D, 0x4A]);
-    // Portrait photo: the only one a 9:16 full-bleed may use (a landscape one would be cropped to < half its width).
     const tall = join(dir, "tall.jpg");
-    await photo(tall, 1400, 2000, [0x4A, 0x5D, 0x7A]);
     const before = join(dir, "x-Before_1.jpg"), after = join(dir, "x-After_1.jpg");
-    await photo(before, 1600, 1000, [0x55, 0x66, 0x77], 160);
-    await photo(after, 1600, 1000, [0xAA, 0x88, 0x33], 160);
     const prod = join(dir, "prod.png");
-    await sharp({ create: { width: 1200, height: 1200, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-      .composite([{ input: Buffer.from(`<svg width="1200" height="1200"><rect x="400" y="200" width="400" height="800" rx="60" fill="#8B4513"/></svg>`) }]).png().toFile(prod);
     const shot = join(dir, "shot.jpg");
-    await photo(shot, 2160, 1350, [0xEE, 0xEE, 0xEE]);
+    [browser] = await Promise.all([
+      launchRenderBrowser(),
+      // Very bright photo: forces the scrim to strengthen for white text.
+      photo(bright, 2000, 2000, [0xFA, 0xFA, 0xF0], 70),
+      photo(p2, 1800, 1400, [0x5A, 0x7D, 0x4A]),
+      // Portrait photo: the only one a 9:16 full-bleed may use (a landscape one would be cropped to < half its width).
+      photo(tall, 1400, 2000, [0x4A, 0x5D, 0x7A]),
+      photo(before, 1600, 1000, [0x55, 0x66, 0x77], 160),
+      photo(after, 1600, 1000, [0xAA, 0x88, 0x33], 160),
+      sharp({ create: { width: 1200, height: 1200, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+        .composite([{ input: Buffer.from(`<svg width="1200" height="1200"><rect x="400" y="200" width="400" height="800" rx="60" fill="#8B4513"/></svg>`) }]).png().toFile(prod),
+      photo(shot, 2160, 1350, [0xEE, 0xEE, 0xEE]),
+    ]);
     brand = {
       brandName: "Acme", logoPath: null, colors: [{ hex: "#EFB708", role: "primary" }, { hex: "#0E0E0E", role: "background" }], fonts: [],
       assets: [
@@ -111,7 +113,7 @@ describe("image templates render", () => {
         asset("shot.jpg", "screenshot", 2160, 1350, shot),
       ],
     };
-  });
+  }, 60_000);
   afterAll(async () => { await browser.close(); });
 
   it("every image template x ratio: exact dims, its own template, AA over imagery", async () => {

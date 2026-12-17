@@ -15,12 +15,21 @@ export async function customerMemoryTick(db: Db, now = new Date(), env: NodeJS.P
   if (!(await systemEnabled(db, "customer_memory"))) return { enabled: false, candidates: 0, refreshed: 0 };
   const runs = await db.adRun.findMany({ where: { kind: { notIn: ["gift", "nurture"] }, status: { in: ["completed", "partial"] }, completedAt: { gte: new Date(now.getTime() - 14 * DAY) } }, orderBy: { completedAt: "desc" }, take: 200, select: { workspaceId: true, brandProfileId: true } });
   const seen = new Set<string>();
-  const targets = runs.filter((r) => { const k = `${r.workspaceId}:${r.brandProfileId ?? ""}`; if (seen.has(k)) return false; seen.add(k); return true; });
-  const fresh: typeof targets = [];
-  for (const t of targets) {
-    const last = await db.adsEvent.findFirst({ where: { name: MEMORY_EVENT, workspaceId: t.workspaceId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
-    if (!last || now.getTime() - last.createdAt.getTime() >= DAY) fresh.push(t);
+  const targets = runs.filter((r) => { if (seen.has(r.workspaceId)) return false; seen.add(r.workspaceId); return true; });
+  if (!targets.length) return { enabled: true, candidates: 0, refreshed: 0 };
+  const lastEvents = await db.adsEvent.findMany({
+    where: { name: MEMORY_EVENT, workspaceId: { in: targets.map((t) => t.workspaceId) } },
+    orderBy: { createdAt: "desc" },
+    select: { workspaceId: true, createdAt: true },
+  });
+  const latestByWs = new Map<string, Date>();
+  for (const ev of lastEvents) {
+    if (ev.workspaceId && !latestByWs.has(ev.workspaceId)) latestByWs.set(ev.workspaceId, ev.createdAt);
   }
+  const fresh = targets.filter((t) => {
+    const last = latestByWs.get(t.workspaceId);
+    return !last || now.getTime() - last.getTime() >= DAY;
+  });
   const todo = fresh.slice(0, MAX_PER_TICK);
   let refreshed = 0;
   try {

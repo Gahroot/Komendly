@@ -1,8 +1,14 @@
 // Real site imagery: analysis (sharp), face-safe crop maths, low-res rules and which
 // image-led templates a brand's assets can support. Pure helpers are exported for tests.
+import { readFile } from "node:fs/promises";
 import sharp from "sharp";
 import { IMAGE_TEMPLATE_IDS, type ImageTemplateId } from "./layout";
 import type { BrandKit } from "./types";
+
+const SRGB_LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
+  const c = v / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+});
 
 export { IMAGE_TEMPLATE_IDS, type ImageTemplateId };
 
@@ -180,21 +186,32 @@ const MIME: Record<string, string> = { jpeg: "image/jpeg", jpg: "image/jpeg", pn
 /** Read + analyse a real asset. Large images are downscaled for embedding (max 2400px). */
 export async function loadImageMeta(a: BrandAsset & { faceBox?: Box }): Promise<ImageMeta | null> {
   try {
-    const src = sharp(a.path, { failOn: "none" }).rotate();
-    const meta = await src.metadata();
+    const fileBuf = await readFile(a.path);
+    const meta = await sharp(fileBuf, { failOn: "none" }).rotate().metadata();
     const width = meta.autoOrient?.width ?? meta.width ?? a.width;
     const height = meta.autoOrient?.height ?? meta.height ?? a.height;
     if (!width || !height) return null;
-    const alphaMin = meta.hasAlpha ? (await sharp(a.path).ensureAlpha().extractChannel(3).stats()).channels[0]?.min ?? 255 : 255;
-    const alpha = alphaMin < 250;
-    const { data, info } = await sharp(a.path).rotate().resize(48, 48, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+
+    const big = Math.max(width, height) > 2400;
+    const needsRotate = Boolean(meta.orientation && meta.orientation > 1);
+    const canReuseOriginal = !big && !needsRotate && Boolean(meta.format && MIME[meta.format]);
+
+    const alphaPromise = meta.hasAlpha
+      ? sharp(fileBuf, { failOn: "none" }).ensureAlpha().extractChannel(3).stats().then((s) => (s.channels[0]?.min ?? 255) < 250)
+      : Promise.resolve(false);
+    const thumbPromise = sharp(fileBuf, { failOn: "none" }).rotate().resize(48, 48, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const textPromise = textStatsFromInput(fileBuf);
+
+    const [alpha, { data, info }, stats] = await Promise.all([alphaPromise, thumbPromise, textPromise]);
+
     const n = info.width * info.height;
     const lum = new Float64Array(n);
     let lsum = 0;
     for (let i = 0; i < n; i++) {
-      const lin = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-      lum[i] = 0.2126 * lin(data[i * 3] ?? 0) + 0.7152 * lin(data[i * 3 + 1] ?? 0) + 0.0722 * lin(data[i * 3 + 2] ?? 0);
-      lsum += lum[i] ?? 0;
+      const idx = i * 3;
+      const v = 0.2126 * SRGB_LINEAR[data[idx] ?? 0]! + 0.7152 * SRGB_LINEAR[data[idx + 1] ?? 0]! + 0.0722 * SRGB_LINEAR[data[idx + 2] ?? 0]!;
+      lum[i] = v;
+      lsum += v;
     }
     // Saliency: gradient energy, centre-biased; centroid = focal point.
     let wx = 0, wy = 0, wsum = 0;
@@ -205,12 +222,14 @@ export async function loadImageMeta(a: BrandAsset & { faceBox?: Box }): Promise<
       const w = g * (1 - Math.min(1, (cx * cx + cy * cy) * 1.6));
       wx += w * (x / info.width); wy += w * (y / info.height); wsum += w;
     }
-    const stats = await imageTextStats(a.path);
     const texty = looksTexty({ width, height, sourceUrl: a.sourceUrl, key: a.key }, stats);
     const flat = stats.top2 >= 0.88 || (stats.strong < 0.003 && stats.flat >= 0.9 && stats.top2 >= 0.6);
     const focal = wsum > 0 ? { x: wx / wsum, y: wy / wsum } : { x: 0.5, y: 0.5 };
-    const big = Math.max(width, height) > 2400;
-    const buf = big ? await sharp(a.path).rotate().resize(2400, 2400, { fit: "inside" }).toFormat(alpha ? "png" : "jpeg", { quality: 90 }).toBuffer() : await sharp(a.path).rotate().toBuffer();
+    const buf = canReuseOriginal
+      ? fileBuf
+      : big
+        ? await sharp(fileBuf, { failOn: "none" }).rotate().resize(2400, 2400, { fit: "inside" }).toFormat(alpha ? "png" : "jpeg", { quality: 90 }).toBuffer()
+        : await sharp(fileBuf, { failOn: "none" }).rotate().toBuffer();
     const fmt = big ? (alpha ? "png" : "jpeg") : (meta.format ?? "png");
     return {
       key: a.key, path: a.path, uri: `data:${MIME[fmt] ?? "image/png"};base64,${buf.toString("base64")}`,
@@ -223,23 +242,35 @@ export async function loadImageMeta(a: BrandAsset & { faceBox?: Box }): Promise<
 
 export interface TextStats { strong: number; flat: number; top2: number }
 
-/** Edge/flatness stats at 320px: strong = share of sharp horizontal steps, flat = near-zero steps, top2 = share of the 2 biggest grey buckets. */
-export async function imageTextStats(path: string): Promise<TextStats> {
-  const { data, info } = await sharp(path).resize(320, 320, { fit: "inside" }).greyscale().raw().toBuffer({ resolveWithObject: true });
+async function textStatsFromInput(input: string | Buffer): Promise<TextStats> {
+  const { data, info } = await sharp(input, { failOn: "none" }).resize(320, 320, { fit: "inside" }).greyscale().raw().toBuffer({ resolveWithObject: true });
   const w = info.width, h = info.height;
   let strong = 0, flat = 0;
-  const hist = new Array<number>(16).fill(0);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const v = data[y * w + x] ?? 0;
-    hist[v >> 4] = (hist[v >> 4] ?? 0) + 1;
-    if (x === 0) continue;
-    const d = Math.abs(v - (data[y * w + x - 1] ?? 0));
-    if (d > 70) strong++;
-    if (d < 3) flat++;
+  const hist = new Int32Array(16);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const v = data[row + x] ?? 0;
+      hist[v >> 4]!++;
+      if (x === 0) continue;
+      const d = Math.abs(v - (data[row + x - 1] ?? 0));
+      if (d > 70) strong++;
+      if (d < 3) flat++;
+    }
   }
   const n = w * h;
-  const top2 = [...hist].sort((p, q) => q - p).slice(0, 2).reduce((p, q) => p + q, 0) / n;
-  return { strong: strong / n, flat: flat / n, top2 };
+  let m1 = 0, m2 = 0;
+  for (let i = 0; i < 16; i++) {
+    const c = hist[i]!;
+    if (c >= m1) { m2 = m1; m1 = c; }
+    else if (c > m2) m2 = c;
+  }
+  return { strong: strong / n, flat: flat / n, top2: (m1 + m2) / n };
+}
+
+/** Edge/flatness stats at 320px: strong = share of sharp horizontal steps, flat = near-zero steps, top2 = share of the 2 biggest grey buckets. */
+export async function imageTextStats(path: string): Promise<TextStats> {
+  return textStatsFromInput(path);
 }
 
 /**

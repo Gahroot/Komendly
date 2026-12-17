@@ -321,16 +321,17 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
     const retryFailed = logoSwitched ? failed.filter((c) => c.name !== "vision_logo_present") : failed;
     const imageOnly = wantsTypeRetry({ kind: ad.kind, locked: isLocked(ad.visualBrief), trialOrFree: run.isTrial || isFreeRun(run), alreadyType: vb.fallback === "type", failed: retryFailed });
     // Capped: past maxTypeAds the ad keeps a photo and gets a different one (swapImage below) instead.
-    const retype = imageOnly && countTypeAds(await db.ad.findMany({ where: { runId: run.id, id: { not: ad.id } }, select: { status: true, visualBrief: true, kind: true } })) < maxTypeAds(run);
+    const siblings = imageOnly ? await db.ad.findMany({ where: { runId: run.id, id: { not: ad.id } }, select: { status: true, visualBrief: true, kind: true } }) : null;
+    const retype = Boolean(siblings && countTypeAds(siblings) < maxTypeAds(run));
     if (offTopic && bansAssetsOnImageFail(ad.visualBrief, spec.visual.assetKeys)) {
       // Run-wide ban: other ads and replacements must not reuse an off-topic photo (e.g. wine on a law firm).
       await db.$executeRaw`UPDATE "AdRun" SET extraction = jsonb_set(COALESCE(extraction, '{}'::jsonb), '{rejectedAssetKeys}', COALESCE(extraction->'rejectedAssetKeys', '[]'::jsonb) || ${JSON.stringify(spec.visual.assetKeys)}::jsonb) WHERE id = ${run.id}`;
     }
     const tried = [...new Set([...(vb.triedAssets ?? []), ...spec.visual.assetKeys, ...rejectedAssetKeys(run.extraction)])];
-    if (retype) {
+    if (retype && siblings) {
       const ex = ExtractionSchema.safeParse(run.extraction);
-      const siblings = await db.ad.findMany({ where: { runId: run.id, kind: "static", id: { not: ad.id } }, select: { visualBrief: true } });
-      next = typographicSpec(spec, siblings.map((s) => (s.visualBrief as { layout?: string } | null)?.layout ?? ""), ex.success ? ex.data.mainOffer : null);
+      const staticSiblings = siblings.filter((s) => s.kind === "static");
+      next = typographicSpec(spec, staticSiblings.map((s) => (s.visualBrief as { layout?: string } | null)?.layout ?? ""), ex.success ? ex.data.mainOffer : null);
     } else if (image.length) {
       const ex = ExtractionSchema.safeParse(run.extraction);
       if (offTopic) {
