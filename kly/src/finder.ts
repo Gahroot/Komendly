@@ -163,6 +163,12 @@ export async function overpass(query: string, fetchJson: FetchJson = defaultFetc
 }
 
 /** Nominatim usage policy: max 1 request/s, so every geocode waits its turn; results are cached per runtime. */
+/** Parallel candidate checks per discovery tick (default 6; KLY_FIND_CONCURRENCY 1..24 overrides, read at call time). */
+export function findConcurrency(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Math.floor(Number(env.KLY_FIND_CONCURRENCY));
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, 24) : 6;
+}
+
 export const NOMINATIM_MIN_INTERVAL_MS = 1_100;
 
 export async function cachedGeocode(city: string, rt: SourceRuntime, fetchJson: FetchJson = defaultFetchJson, signal?: AbortSignal): Promise<Geo | null> {
@@ -469,7 +475,7 @@ export async function findLeads(deps: FinderDeps, req: { runId: string | null; n
         }
       }
       const before = created.length;
-      await pool(fresh, deps.concurrency ?? 6, async (p) => {
+      await pool(fresh, deps.concurrency ?? findConcurrency(), async (p) => {
         if (full()) return;
         await processCandidate(deps, req, p, { taken: takenSet!, suppressed: supSet!, skip, created });
       });

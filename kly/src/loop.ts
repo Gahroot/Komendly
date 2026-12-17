@@ -245,7 +245,10 @@ export function supplyVolume(emailVolume: number, s: Pick<KlySettingsRow, "voice
 }
 
 /** Per-tick discovery cap: KlySettings.discoveryPerTick when voice calling is on (1000+ phone leads/day), else 10. */
-export function discoveryPerTick(s: Pick<KlySettingsRow, "voiceEnabled" | "discoveryPerTick">): number {
+export function discoveryPerTick(s: Pick<KlySettingsRow, "voiceEnabled" | "discoveryPerTick">, env: NodeJS.ProcessEnv = process.env): number {
+  // KLY_FIND_PER_TICK (operator override, 1..200): raise when the lead stock is deep but email-valid sends are discovery-bound.
+  const o = Math.floor(Number(env.KLY_FIND_PER_TICK));
+  if (Number.isFinite(o) && o >= 1) return Math.min(o, 200);
   return s.voiceEnabled ? Math.max(MAX_FIND_PER_TICK, s.discoveryPerTick) : MAX_FIND_PER_TICK;
 }
 
