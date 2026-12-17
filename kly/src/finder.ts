@@ -8,7 +8,8 @@ import type { Db } from "./db";
 import { candidatePages, extractEmails } from "./emails";
 import { errMsg, log } from "./log";
 import { safeFetch } from "../../engine/src/net/ssrf";
-import { nicheDef } from "./targets";
+import { audienceOf, nicheDef } from "./targets";
+import { nonUsReason } from "./geo";
 import { codexSearchSource, createSourceRuntime, polite, searchSource, SOURCE_IDS, type Candidate, type FetchText, type Geo, type LeadSource, type SourceId, type SourceRuntime } from "./sources";
 import { addCost, decide, SETTINGS_ID } from "./settings";
 import type { KlyAI } from "./ai";
@@ -517,6 +518,8 @@ async function processCandidate(
     ? { email: listed, page: p.website, finalUrl: p.website, homeHtml: "", phone: null } // phone falls back to p.phone with its own source label
     : await findOwnSiteEmail(p.website, deps.fetchPage, deps.signal);
   if (!found) { skip("no_site"); return; }
+  // Online sellers have no city to vouch for them: drop a store whose own page clearly says it is outside the US (kly/src/geo.ts).
+  if (audienceOf(req.niche) === "online" && found.homeHtml && nonUsReason(found.homeHtml)) { skip("not_us"); taken.delete(domain); return; }
   // Own site / OSM tags first; a third-party listing's phone (codex_search) only when the site shows none.
   const phone = p.source === "osm" ? (p.phone ?? found.phone) : (found.phone ?? p.phone ?? null);
   const phoneSource = !phone ? null : p.source === "osm" ? (p.phone ? "osm" : "site") : found.phone ? "site" : (p.phoneSource ?? p.source);
