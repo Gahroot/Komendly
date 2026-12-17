@@ -1178,8 +1178,9 @@ function render(score) {
           music.add(t + (3 * beatSec) / 4, hat(rand), 0.06, -0.3);
         }
       }
-      if (minimal && e > 0)
-        music.add(t, sfx("tick", rand, beatSec, chordAt(t)), 0.05 + 0.08 * e, i % 2 ? 0.4 : -0.4);
+      // Minimal is an atmosphere, not a metronome. Consume the old percussion
+      // draw to keep seeded pads and later effects identical on existing scores.
+      if (minimal && e > 0) sfx("tick", rand, beatSec, chordAt(t));
     });
 
     // Bass on eighths (pulse) or held roots (cinematic), following the bar's chord.

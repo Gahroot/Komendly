@@ -74,6 +74,23 @@ const gestures = [
   ],
 ] as const;
 
+// Prefer the material that moves over a generic reveal or a neighbouring latch.
+// Only use recordings available in the verified bank. Never turn a note into a click.
+function materialFor(name: string, action: string) {
+  if (cameraActions.includes(action) || /^(logo|outro|countdown)$/.test(action)) return;
+  if (/\b(piano|flute|guitar|violin|melody|chord)\b/.test(name)) return "music";
+  if (/\b(button|icon|toggle|screen|dial|switch|latch|seal|lock)\b/.test(name)) return;
+  if (/\b(match head|wick|firewood|campfire)\b/.test(name)) return "fire";
+  if (/\b(wiper|squeegee)\b/.test(name)) return "wipe";
+  if (/\b(droplets?|raindrops?|splash|plip|water drop|bubbles?)\b/.test(name)) return "drop";
+  if (action === "foley water" || /\b(water|liquid|juice|tea|coffee)\b/.test(name) &&
+      /\b(pour\w*|swirl\w*|fill\w*|stream|drip\w*|touch\w*|flows?)\b/.test(name)) return "water";
+  if (/\b(wind|gust|breeze)\b/.test(name) && !/\b(watch|clock|key|turn|up)\b/.test(name)) return "wind";
+  if (/\b(towels?|fabric|laundry|ribbon|scarf|silk|cloth|linen)\b/.test(name)) return "fabric";
+  if (/\bpaper\b/.test(name) && action === "tap") return "paperTap";
+  if (/\b(paper|invoices?|index card|envelope|pages?)\b/.test(name)) return "paper";
+}
+
 export function planGestures(
   cues: PlannedCue[],
   duration: number,
@@ -113,7 +130,9 @@ export function planGestures(
         return [];
       // An explicit action wins over incidental words in its description (e.g. “reveal: assembly”).
       const action = c.sfx.toLowerCase().replace(/[-_]/g, " ");
-      const match =
+      const material = materialFor((c.name ?? "").toLowerCase().replace(/[-_]/g, " "), action);
+      if (material === "music") return [];
+      const match = material ? [null, "figure-03-8000", 4] as const :
         (action !== "transition" &&
           gestures.find(([pattern]) => pattern.test(action))) ||
         gestures.find(([pattern]) => pattern.test(text));
@@ -125,7 +144,7 @@ export function planGestures(
         /^(tap|countdown|lock|impact|hit)$/.test(c.sfx);
       const camera = cameraActions.includes(action);
       const mechanical =
-        !camera &&
+        !material && !camera &&
         !isCount &&
         !/\b(button|screen|cursor|swipe|ui|app|phone)\b/.test(text) &&
         (precision || hardware.some((h) => Math.abs(h.t - c.t) < 3.5));
@@ -133,12 +152,12 @@ export function planGestures(
         mechanical &&
         (/^(metal|tap|lock|impact|hit|snap|assembly)$/.test(action) ||
           key === "figure-03-8000");
-      const design = isCount || metal ? "lock" : (study?.design ?? key);
+      const design = material || isCount || metal ? "lock" : (study?.design ?? key);
       // A travel-only gesture needs an approach. Never manufacture an attack on a hold.
       if (design === "soften" && ms < 250) return [];
       return [
         {
-          ms,
+          ms, material,
           weight: metal && action === "lock" ? 5 : weight,
           design,
           isCount,
@@ -220,7 +239,24 @@ export function planGestures(
         { role: "Contact", sound: edge, gain },
         { role: "Weight", sound: body, gain: bodyGain, offset: delay },
       ];
+      // A soft landing and a real texture. The ambience is deliberately below
+      // the foreground, especially when the event is a single drop.
+      // Rotate within a suitable family, never across unrelated materials.
+      // A stable starting take keeps rerenders and backward seeks repeatable.
+      const take = (family: string, ...ids: string[]) => {
+        const prior = list.slice(0,i).filter(p => p.material === c.material && p.design === c.design).length;
+        const seed = createHash("sha256").update(context + ":" + family).digest()[0]!;
+        return ids[(seed + prior) % ids.length]!;
+      };
       const edits =
+        c.material === "fire" ? physical("foley-fire-02", "impact-soft-04", -22, -30) :
+        c.material === "paperTap" ? physical("impact-soft-04", "paper-01", -22, -31) :
+        c.material === "drop" ? physical("foley-water-02", "foley-water-01", -18, -35) :
+        c.material === "water" ? physical("foley-water-01", "foley-water-02", -18, -31) :
+        c.material === "wind" ? physical("foley-wind-01", "whoosh-soft-04", -21, -28) :
+        c.material === "wipe" ? physical("whoosh-soft-03", "foley-water-01", -21, -33) :
+        c.material === "fabric" ? physical("impact-soft-04", take("air", "whoosh-soft-02", "whoosh-soft-03"), -19, -27) :
+        c.material === "paper" ? physical(take("paper", "paper-02", "paper-03", "paper-04"), "impact-soft-04", -19, -27) :
         c.kind === "focus"
           ? physical("camera-drive-01", "escapement-02", -13, -16, 480)
           : c.kind === "exposure"
@@ -286,9 +322,16 @@ export function planGestures(
                             { role: "Body", sound: "escapement-08", gain: -21 },
                             { role: "Release", mute: true },
                           ]
+                        : design === "lift" && !/\b(trailer|cinematic|epic|dramatic|shimmer)\b/i.test(context + " " + c.action)
+                          ? [
+                              { role:"Build", mute:true },
+                              { role:"Body", sound:take("lift", "swell-01", "swell-02", "swell-03"), gain:-19 },
+                              { role:"Release", mute:true },
+                            ]
                         : design === "surface"
                           ? [
                               { role: "Brush", mute: true },
+                              { role: "Contact", sound:take("touch", "click-03", "click-05", "click-06"), gain:-20 },
                               { role: "Body", gain: -18 },
                             ]
                           : design === "soften"
@@ -335,6 +378,8 @@ export async function renderGestures(
     const end = Math.min(
       samples.length - start,
       audio.length,
+      // A puddle recording is not a tiny drop. Keep its contact and short tail.
+      (event.ms + (event.material === "drop" ? 290 : event.material === "paperTap" ? 180 : Infinity)) * 48 - start,
       next && !event.camera ? (next.ms - 140) * 48 - start : Infinity,
     );
     const level = event.camera
@@ -344,7 +389,13 @@ export async function renderGestures(
         : previous?.design === event.design
           ? 0.77
           : 1;
+    // Soften close, small props only. Don't filter music, speech or the master.
+    let body = 0;
     for (let j = first; j < end; j++) {
+      if (event.material && event.material !== "wind") {
+        body += 0.28 * (audio[j]! - body);
+        audio[j] = body;
+      }
       const fade = Math.min(1, (j - first) / 240, (end - j) / 2400);
       samples[start + j] = samples[start + j]! + level * fade * audio[j]!;
     }
