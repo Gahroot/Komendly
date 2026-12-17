@@ -9,21 +9,24 @@ import { EDITOR_PASS_REFUNDED_NOTE } from "../billing-config";
 import { EDIT_PASS_NOTE } from "../edit-contract";
 
 const tag = `vitest-editpass-${Date.now()}`;
+const hasDb = Boolean(process.env.DATABASE_URL);
 let wsId = "";
 let userId = "";
 
 beforeAll(async () => {
+  if (!hasDb) return;
   const user = await prisma.user.create({ data: { email: `${tag}@test.komendly.dev`, passwordHash: "x" } });
   userId = user.id;
   wsId = (await prisma.adsWorkspace.create({ data: { name: tag, ownerId: user.id } })).id;
 });
 afterAll(async () => {
+  if (!hasDb) return;
   await prisma.adsWorkspace.deleteMany({ where: { id: wsId } });
   await prisma.user.deleteMany({ where: { id: userId } });
   await prisma.$disconnect();
 });
 
-describe("editor pass ledger rows (dev DB)", () => {
+describe.skipIf(!hasDb)("editor pass ledger rows (dev DB)", () => {
   it("a free workspace can't edit; the pass is one 0-credit topup row, replays write nothing, credits and ledger sum stay put", async () => {
     await grantTopup(wsId, `${tag}:pack`, 25); // real credits to prove they are untouched
     expect(await canEditAds(wsId)).toEqual({ allowed: false, reason: "none" });

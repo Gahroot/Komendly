@@ -54,7 +54,10 @@ function rpc(body: unknown, auth: string | null) {
   });
 }
 
+const hasDb = Boolean(process.env.DATABASE_URL);
+
 beforeAll(async () => {
+  if (!hasDb) return;
   const user = await prisma.user.create({ data: { email: `${tag}@example.com`, passwordHash: "x", name: "OAuth" } });
   userId = user.id;
   workspaceId = (await getOrCreateWorkspace(user)).id;
@@ -67,6 +70,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (!hasDb) return;
   await prisma.oAuthAuthCode.deleteMany({ where: { userId } });
   await prisma.oAuthClient.deleteMany({ where: { id: { in: clientIds } } });
   await prisma.adsEvent.deleteMany({ where: { userId } });
@@ -99,7 +103,7 @@ describe("metadata", () => {
   });
 });
 
-describe("dynamic client registration", () => {
+describe.skipIf(!hasDb)("dynamic client registration", () => {
   it("validates redirect URIs", async () => {
     expect(isAllowedRedirectUri("https://chatgpt.com/connector_platform_oauth_redirect")).toBe(true);
     expect(isAllowedRedirectUri("http://localhost:6274/oauth/callback")).toBe(true);
@@ -124,7 +128,7 @@ describe("dynamic client registration", () => {
   });
 });
 
-describe("authorize + code exchange", () => {
+describe.skipIf(!hasDb)("authorize + code exchange", () => {
   it("PKCE S256 verify", () => {
     const p = pkce();
     expect(verifyPkce(p.verifier, p.challenge)).toBe(true);
@@ -187,7 +191,7 @@ describe("authorize + code exchange", () => {
   });
 });
 
-describe("refresh", () => {
+describe.skipIf(!hasDb)("refresh", () => {
   it("rotates, and reuse revokes the whole grant", async () => {
     const t1 = await tokens();
     const r2 = await refreshTokens({ client, refreshToken: t1.refresh_token, resource: null, origin: ORIGIN });
@@ -207,7 +211,7 @@ describe("refresh", () => {
   });
 });
 
-describe("MCP auth", () => {
+describe.skipIf(!hasDb)("MCP auth", () => {
   it("401 carries the resource metadata challenge", async () => {
     const res = await handleMcp(rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null), null);
     expect(res.status).toBe(401);

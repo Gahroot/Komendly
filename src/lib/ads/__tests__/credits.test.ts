@@ -6,10 +6,12 @@ import {
 } from "../credits";
 
 const tag = `vitest-${Date.now()}`;
+const hasDb = Boolean(process.env.DATABASE_URL);
 let wsId = "";
 let userId = "";
 
 beforeAll(async () => {
+  if (!hasDb) return;
   const user = await prisma.user.create({ data: { email: `${tag}@test.komendly.dev`, passwordHash: "x" } });
   userId = user.id;
   const ws = await prisma.adsWorkspace.create({ data: { name: tag, ownerId: user.id } });
@@ -17,6 +19,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (!hasDb) return;
   await prisma.adsWorkspace.deleteMany({ where: { id: wsId } });
   await prisma.user.deleteMany({ where: { id: userId } });
   await prisma.$disconnect();
@@ -27,7 +30,7 @@ async function ledgerSum() {
   return agg._sum.delta ?? 0;
 }
 
-describe("credit ledger (dev DB)", () => {
+describe.skipIf(!hasDb)("credit ledger (dev DB)", () => {
   it("top-up is idempotent per stripeRef", async () => {
     await grantTopup(wsId, `${tag}:cs_1`, 50);
     const replay = await grantTopup(wsId, `${tag}:cs_1`, 50);
@@ -88,7 +91,7 @@ describe("credit ledger (dev DB)", () => {
   });
 });
 
-describe("Unlimited week pass (dev DB)", () => {
+describe.skipIf(!hasDb)("Unlimited week pass (dev DB)", () => {
   it("grants 7 days once per checkout, stacks a second week, leaves credits alone, and a refund ends it", async () => {
     const { grantUnlimitedWeek, endUnlimitedWeek } = await import("../credits");
     const before = await getBalance(wsId);

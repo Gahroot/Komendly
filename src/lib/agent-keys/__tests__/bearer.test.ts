@@ -20,7 +20,10 @@ function bearer(key: string, route = "GET /api/ads/runs") {
   state.headers = new Headers({ authorization: `Bearer ${key}`, "x-kmd-route": route });
 }
 
+const hasDb = Boolean(process.env.DATABASE_URL);
+
 beforeAll(async () => {
+  if (!hasDb) return;
   const a = await prisma.user.create({ data: { email: `${tag}-a@example.com`, passwordHash: "x", name: "Cookie" } });
   const b = await prisma.user.create({ data: { email: `${tag}-b@example.com`, passwordHash: "x", name: "Agent" } });
   ids.a = a.id;
@@ -37,12 +40,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (!hasDb) return;
   await prisma.adsEvent.deleteMany({ where: { userId: { in: [ids.a, ids.b] } } });
   await prisma.user.deleteMany({ where: { id: { in: [ids.a, ids.b] } } });
   await prisma.$disconnect();
 });
 
-describe("bearer API key auth", () => {
+describe.skipIf(!hasDb)("bearer API key auth", () => {
   it("resolves a valid key to its user and tracks api_used once a day", async () => {
     state.cookie = null;
     bearer(liveKey);

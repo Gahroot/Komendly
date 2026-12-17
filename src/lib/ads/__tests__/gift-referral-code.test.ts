@@ -29,7 +29,10 @@ const workspace = { id: "w1", suspendedAt: null, adsPlan: "free" } as unknown as
 const input = { url: "https://joesbakery.com", senderName: "Sarah" } as Parameters<typeof createGift>[0];
 
 describe("createGift referral code", () => {
-  beforeEach(() => ensureReferralCode.mockClear());
+  beforeEach(() => {
+    process.env.ADS_HASH_SALT ??= "test-salt";
+    ensureReferralCode.mockClear();
+  });
   it("makes sure the sender has a referral code, so the gift CTA goes through /r/<code>", async () => {
     await expect(createGift(input, { user, workspace })).resolves.toEqual({ id: "g1", token: "tok" });
     expect(ensureReferralCode).toHaveBeenCalledWith(workspace, user);

@@ -12,8 +12,12 @@ export async function GET() {
     const user = await requireUser();
     const ws = await getOrCreateWorkspace(user);
     const isPaid = isPaidWorkspace(ws);
-    const balance = await getBalance(ws.id);
-    const bought = isPaid ? null : await loadPurchaseState(ws.id); // a $9 / $19 buyer is not "Free"
+    const trialCap = Number(process.env.ADS_TRIAL_STATIC_COUNT) || TRIAL_GRANT.static;
+    const [balance, bought, trialStatic] = await Promise.all([
+      getBalance(ws.id),
+      isPaid ? Promise.resolve(null) : loadPurchaseState(ws.id), // a $9 / $19 buyer is not "Free"
+      trialStaticCountFor(ws.id, trialCap),
+    ]);
     const view: WorkspaceView = {
       id: ws.id,
       name: ws.name,
@@ -23,7 +27,7 @@ export async function GET() {
       balance,
       emailVerified: Boolean(user.emailVerifiedAt),
       email: user.email,
-      trialStatic: await trialStaticCountFor(ws.id, Number(process.env.ADS_TRIAL_STATIC_COUNT) || TRIAL_GRANT.static),
+      trialStatic,
       expiring: await expiringCredits(ws.id, balance),
       unlimitedUntil: unlimitedPassActive(ws) && ws.unlimitedUntil ? ws.unlimitedUntil.toISOString() : null,
       packUnlocked: Boolean(bought?.unlockedPack),
