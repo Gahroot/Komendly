@@ -16,8 +16,9 @@ image:
   alt: "Illustration of facebook ads for restaurants with a food photo card, warm dining room, clock, and booking book."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads for restaurants"
 secondary_keywords:
   - "restaurant facebook ad examples"
