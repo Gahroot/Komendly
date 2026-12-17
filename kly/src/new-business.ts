@@ -10,7 +10,7 @@ import type { Prisma } from "@prisma/client";
 import { domainOfUrl, isSuppressed, registrableDomain, timezoneFor } from "../../src/lib/ads/outbound/policy";
 import { recordSystemRun, systemEnabled } from "../../src/lib/growth/systems";
 import type { Db } from "./db";
-import { blockedDomains, defaultHasMx, findOwnSiteEmail, newLeadToken, type PageFetcher, type Qualifier } from "./finder";
+import { blockedDomainsFor, defaultHasMx, findOwnSiteEmail, newLeadToken, type PageFetcher, type Qualifier } from "./finder";
 import { domainHash, ON_CLICK_NOTE, OUTBOUND_GIFT_SOURCE, senderWorkspace } from "./hook";
 import { errMsg, log } from "./log";
 import { isExcludedDomain, titleName } from "./sources";
@@ -195,8 +195,10 @@ async function findNew(d: NewBizDeps, rt: NewBizRuntime, k: { kw: string; niche:
   const recent = recentCtDomains(await fetchCt(ctQueryUrl(`%${k.kw}%`)), d.now);
   r.recent = recent.size;
   if (!recent.size) return;
-  const { suppressed, taken } = await blockedDomains(db);
-  const fresh = [...recent.keys()].filter((dom) => !rt.seen.has(dom) && !taken.has(dom) && !suppressed.has(dom)).slice(0, CHECK_PER_CYCLE);
+  const unseen = [...recent.keys()].filter((dom) => !rt.seen.has(dom));
+  if (!unseen.length) return;
+  const { suppressed, taken } = await blockedDomainsFor(db, unseen);
+  const fresh = unseen.filter((dom) => !taken.has(dom) && !suppressed.has(dom)).slice(0, CHECK_PER_CYCLE);
   const qualify = d.qualify?.(k.niche);
   for (const domain of fresh) {
     rt.seen.add(domain);

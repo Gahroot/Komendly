@@ -123,14 +123,18 @@ export async function pushLeads(d: VoiceDeps, b: BridgeConfig, cfg: OutboundEnv,
     orderBy: [{ score: "desc" }, { createdAt: "asc" }],
     take: room * 3,
   });
-  const sup = new Set((await db.outboundSuppression.findMany({ select: { value: true } })).map((x) => x.value.toLowerCase()));
-  const customers = await komendlyCustomers(db);
   type Lead = (typeof cold)[number];
   const batch: Array<{ lead: Lead; phone: string; reason: "cold" | "callback_requested" }> = [];
   const candidates: Array<{ lead: Lead; phone: string | null; reason: "cold" | "callback_requested" }> = [
     ...callbacks.filter((l) => wantsCall(l.replyIntent, l.sends.map((x) => x.replySnippet))).map((l) => ({ lead: l as Lead, phone: l.phone ?? l.sends.map((x) => (x.replySnippet ? extractSitePhone(x.replySnippet) : null)).find(Boolean) ?? null, reason: "callback_requested" as const })),
     ...cold.map((l) => ({ lead: l, phone: l.phone, reason: "cold" as const })),
   ];
+  if (!candidates.some((c) => Boolean(c.phone))) return out;
+  const [supRows, customers] = await Promise.all([
+    db.outboundSuppression.findMany({ select: { value: true } }),
+    komendlyCustomers(db),
+  ]);
+  const sup = new Set(supRows.map((x) => x.value.toLowerCase()));
   const seen = new Set<string>();
   for (const c of candidates) {
     if (batch.length >= room) break;
