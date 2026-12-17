@@ -98,33 +98,41 @@ function runRatios(ratios: string[]): Ratio[] {
   return r.length ? r : ["4:5"];
 }
 
+/** Extract templates, background fields, and asset keys used by sibling static ads in one query. */
+export function summarizeRunBriefs(rows: ReadonlyArray<{ visualBrief: unknown }>): { templates: string[]; fields: string[]; assets: string[] } {
+  const templates: string[] = [];
+  const fields: string[] = [];
+  const assets = new Set<string>();
+  for (const r of rows) {
+    const vb = r.visualBrief as { assetKeys?: unknown; render?: { template?: unknown; field?: unknown; assetKeys?: unknown } } | null;
+    const tpl = vb?.render?.template;
+    if (typeof tpl === "string") templates.push(tpl);
+    const fld = vb?.render?.field;
+    if (typeof fld === "string" && fld.length > 0) fields.push(fld);
+    const keys = Array.isArray(vb?.render?.assetKeys) ? vb.render.assetKeys : Array.isArray(vb?.assetKeys) ? vb.assetKeys : [];
+    for (const k of keys) if (typeof k === "string") assets.add(k);
+  }
+  return { templates: templates.sort(), fields: fields.sort(), assets: [...assets].sort() };
+}
+
+export async function runBriefUsage(db: JobContext["db"], runId: string, adId: string): Promise<{ templates: string[]; fields: string[]; assets: string[] }> {
+  const rows = await db.ad.findMany({ where: { runId, kind: "static", id: { not: adId } }, select: { visualBrief: true } });
+  return summarizeRunBriefs(rows);
+}
+
 /** Templates already used by the run's other static ads (from their render meta), for the per-set cap. */
 export async function runTemplatesUsed(db: JobContext["db"], runId: string, adId: string): Promise<string[]> {
-  const rows = await db.ad.findMany({ where: { runId, kind: "static", id: { not: adId } }, select: { visualBrief: true } });
-  return rows
-    .map((r) => (r.visualBrief as { render?: { template?: unknown } } | null)?.render?.template)
-    .filter((t): t is string => typeof t === "string")
-    .sort();
+  return (await runBriefUsage(db, runId, adId)).templates;
 }
 
 /** Real asset keys the run's other static ads show (rendered) or are planned to show, so this ad picks a different photo. */
 export async function runAssetsUsed(db: JobContext["db"], runId: string, adId: string): Promise<string[]> {
-  const rows = await db.ad.findMany({ where: { runId, kind: "static", id: { not: adId } }, select: { visualBrief: true } });
-  const keys = rows.flatMap((r) => {
-    const vb = r.visualBrief as { assetKeys?: unknown; render?: { assetKeys?: unknown } } | null;
-    const rendered = vb?.render?.assetKeys;
-    return Array.isArray(rendered) ? rendered : Array.isArray(vb?.assetKeys) ? vb.assetKeys : [];
-  });
-  return [...new Set(keys.filter((k): k is string => typeof k === "string"))].sort();
+  return (await runBriefUsage(db, runId, adId)).assets;
 }
 
 /** Background field families (accent/dark/page/photo) of the run's other ads, from their render meta. */
 export async function runFieldsUsed(db: JobContext["db"], runId: string, adId: string): Promise<string[]> {
-  const rows = await db.ad.findMany({ where: { runId, kind: "static", id: { not: adId } }, select: { visualBrief: true } });
-  return rows
-    .map((r) => (r.visualBrief as { render?: { field?: unknown } } | null)?.render?.field)
-    .filter((f): f is string => typeof f === "string" && f.length > 0)
-    .sort();
+  return (await runBriefUsage(db, runId, adId)).fields;
 }
 
 /** Perceptual hashes of the run's other composed ads, for the diversity check. */
@@ -240,11 +248,14 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
       if (composed?.files) files = composed.files;
       const m = composed?.files ? null : await loadStaticModule();
       if (m && !m.ok) throw new SnoozeJobError(m.error, MODULE_WAIT);
+      let briefUsage: { templates: string[]; fields: string[]; assets: string[] } | null = null;
+      const getBriefUsage = async () => (briefUsage ??= await runBriefUsage(db, run.id, ad.id));
       // Composed failed or was skipped: the template fallback still shows a real brand photo (or a generated
       // scene) instead of a text-only layout. Pure type stays only for the explicit typographic fallback.
       if (m?.ok && fallback !== "type" && !story) {
         const { imageLayoutsFor } = await import("../render/static/imagery");
-        const pf = photoFallbackSpec(spec, { assets: brand.assets, imageIds: imageLayoutsFor(brand), used: await runTemplatesUsed(db, run.id, ad.id), usedAssets: await runAssetsUsed(db, run.id, ad.id), rejected: rejectedAssetKeys(run.extraction) });
+        const usage = await getBriefUsage();
+        const pf = photoFallbackSpec(spec, { assets: brand.assets, imageIds: imageLayoutsFor(brand), used: usage.templates, usedAssets: usage.assets, rejected: rejectedAssetKeys(run.extraction) });
         if (pf.change) {
           spec = pf.spec;
           renderMeta = { ...(renderMeta ?? {}), photoFallback: pf.change };
@@ -255,7 +266,7 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
       let cur = spec;
       for (let fit = 0; m?.ok; fit++) {
         try {
-          const [usedAll, usedFields, usedAssets] = await Promise.all([runTemplatesUsed(db, run.id, ad.id), runFieldsUsed(db, run.id, ad.id), runAssetsUsed(db, run.id, ad.id)]);
+          const { templates: usedAll, fields: usedFields, assets: usedAssets } = await getBriefUsage();
           // Typographic fallback / stories keep their layout (set-variety rotation could move them onto a photo layout).
           const usedTemplates = fallback === "type" || story || isEditedBrief(ad.visualBrief) ? [] : usedAll;
           const overrides = overridesOf(ad.visualBrief);

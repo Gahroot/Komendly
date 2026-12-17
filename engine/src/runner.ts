@@ -107,6 +107,8 @@ export interface RunnerDeps {
   /** Tests: container task budget reader (default: cgroup pids files) and process exit. */
   readBudget?: () => Promise<TaskBudget | null>;
   exit?: (code: number) => void;
+  /** Close idle shared render browser after this many ms of inactivity (default 120s; 0 disables). */
+  idleBrowserMs?: number;
 }
 
 export function isTransient(e: unknown): boolean {
@@ -173,24 +175,34 @@ export class Runner {
   private providerOk = false;
   private providerMsg: string | undefined;
   private browser: Promise<Browser> | null = null;
+  private browserUsedAt = 0;
+  private browserUsers = 0;
+  private browserReaper: NodeJS.Timeout | null = null;
+  private readonly idleBrowserMs: number;
   private readonly timers: NodeJS.Timeout[] = [];
   private stats = { done: 0, failed: 0 };
   private readonly shared: SharedResources;
   private readonly pages = new Limiter({ maxConcurrent: Math.max(1, Number(process.env.ENGINE_MAX_PAGES) || 6), maxPerWindow: 10_000, windowMs: 60_000 });
 
   constructor(private readonly d: RunnerDeps) {
+    const envIdle = Number(process.env.ENGINE_IDLE_BROWSER_MS);
+    this.idleBrowserMs = d.idleBrowserMs ?? (Number.isFinite(envIdle) && envIdle >= 0 ? envIdle : 120_000);
     this.shared = {
       renderBrowser: () => {
+        this.browserUsedAt = Date.now();
         this.browser ??= d.launchBrowser().then((b) => {
           b.on("disconnected", () => {
             this.browser = null;
           });
+          this.ensureBrowserReaper();
           return b;
         });
         return this.browser;
       },
       withRenderBrowser: async (fn, signal) =>
         this.pages.run(async () => {
+          this.browserUsers++;
+          this.browserUsedAt = Date.now();
           try {
             return await fn(await this.shared.renderBrowser());
           } catch (e) {
@@ -198,10 +210,43 @@ export class Runner {
             const old = this.browser;
             this.browser = null;
             await old?.then((b) => b.close()).catch(() => undefined);
-            return fn(await this.shared.renderBrowser());
+            return await fn(await this.shared.renderBrowser());
+          } finally {
+            this.browserUsers--;
+            this.browserUsedAt = Date.now();
           }
         }, signal),
     };
+  }
+
+  private ensureBrowserReaper(): void {
+    if (this.idleBrowserMs <= 0 || this.browserReaper || this.stopping) return;
+    const every = Math.max(20, Math.min(30_000, Math.floor(this.idleBrowserMs / 2)));
+    this.browserReaper = setInterval(() => void this.reapIdleBrowser(), every);
+    this.browserReaper.unref?.();
+  }
+
+  private async reapIdleBrowser(): Promise<void> {
+    if (this.stopping || !this.browser || this.active.size > 0 || this.browserUsers > 0) return;
+    if (Date.now() - this.browserUsedAt < this.idleBrowserMs) return;
+    const pending = this.browser;
+    let b: Browser;
+    try {
+      b = await pending;
+    } catch {
+      if (this.browser === pending) this.browser = null;
+      return;
+    }
+    if (this.stopping || this.browser !== pending || this.active.size > 0 || this.browserUsers > 0) return;
+    if (Date.now() - this.browserUsedAt < this.idleBrowserMs) return;
+    if (typeof b.contexts === "function" && b.contexts().length > 0) return;
+    this.browser = null;
+    if (this.browserReaper) {
+      clearInterval(this.browserReaper);
+      this.browserReaper = null;
+    }
+    log("info", "closing idle render browser", { idleMs: this.idleBrowserMs });
+    await b.close().catch(() => undefined);
   }
 
   get providerHealthy(): boolean {
@@ -487,6 +532,10 @@ export class Runner {
     if (this.stopping) return;
     this.stopping = true;
     for (const t of this.timers) clearInterval(t);
+    if (this.browserReaper) {
+      clearInterval(this.browserReaper);
+      this.browserReaper = null;
+    }
     log("info", "shutting down", { active: this.active.size });
     const all = Promise.allSettled([...this.active.values()]);
     const timedOut = await Promise.race([all.then(() => false), sleep(graceMs).then(() => true)]);
