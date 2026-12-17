@@ -28,10 +28,13 @@ export function qcObj(v: unknown): Record<string, unknown> {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
-/** True when a replacement was queued; otherwise the ad's credits are released. */
+/** True when a replacement is queued or already covers the failed ad. */
 export async function requestReplacement(db: Db, adId: string, feedback: string, now: Date = new Date()): Promise<boolean> {
   const ad = await db.ad.findUnique({ where: { id: adId }, include: { run: true } });
   if (!ad) return false;
+  // A late render/QC death can reach onDead after QC committed success. Don't hide
+  // a ready trial ad by adopting its hedge or marking a new replacement pending.
+  if (ad.status === "ready" && ad.run.isTrial && ad.run.kind === "standard" && ad.run.creditsReserved === 0) return false;
   // Locked bonus ads hold no credits and are never replaced.
   if (isLocked(ad.visualBrief)) return false;
   const report = qcObj(ad.qcReport);

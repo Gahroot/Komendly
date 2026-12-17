@@ -66,6 +66,8 @@ export interface Scorecard {
   ledger: { total: number; measuring: number; due: number; measured: number; improved: number; worse: number; flat: number; insufficient: number; notExecuted: number };
   currentMetrics: Record<string, MetricReading>;
   revenueSnapshotDay: string | null; stage: string | null; constraints: ScorecardInput["constraints"];
+  acquisition?: ReturnType<typeof import("./acquisition").entryCohorts>;
+  packTest?: import("./pack-outcomes").PackReport;
   briefLine: string; lines: string[];
 }
 

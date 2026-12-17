@@ -12,6 +12,7 @@ import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import { galleryCtaHref } from "@/lib/ads/industries";
+import { tradePackHref } from "@/lib/growth/free-ads-trades";
 import { IG_SLUGS, IG_SPECS, IG_SPECS_CHECKED, IG_TRADES, igTradePage, instagramPath } from "@/lib/growth/instagram-trade-pages";
 import { templatePath } from "@/lib/growth/organic/templates";
 import { absoluteUrl } from "@/lib/site";
@@ -141,7 +142,7 @@ export default async function Page({ params }: Props) {
         </section>
 
         <div className="mt-16 px-4 sm:px-6">
-          <CtaBlock title={`Get 10 free ads for your ${i.singular} business`} campaign={campaign} content="mid" label="Make my free ads" href={galleryCtaHref(campaign, "mid")} />
+          <CtaBlock title={`Get 10 free ads for your ${i.singular} business`} campaign={campaign} content="mid" label="Make my free ads" href={tradePackHref(i.slug, galleryCtaHref(campaign, "mid"))} />
         </div>
         <PaidNote />
 

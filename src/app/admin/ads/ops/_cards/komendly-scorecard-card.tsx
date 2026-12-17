@@ -19,6 +19,17 @@ export async function KomendlyScorecardCard() {
       <CardHeader><CardTitle className="text-base">Komendly runs on Ozzy: scorecard ({s.day}{s.period ? `, completed week ${s.period.label}` : ""})</CardTitle></CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p>{s.unattended.claim}. Operating cycles {s.unattended.operatingCycles} in {s.unattended.windowDays} days; current unattended streak {s.unattended.currentStreak}.</p>
+        {s.acquisition && <section aria-labelledby="entry-cohorts" className="space-y-2 border-t pt-3">
+          <h3 id="entry-cohorts" className="font-medium">Where buyers came from · signups in the last 28 days</h3>
+          <p className="text-muted-foreground">First visit attribution. Each account gets a full week before we count downloads and qualifying first payments. Returns are second-week downloads, not renewals.</p>
+          {s.acquisition.map(c => <p key={c.label} className="tabular-nums"><strong>{c.label}</strong>: {c.signups} signed up · {c.observed ? `${c.observed} finished week one, ${c.downloads} downloaded, ${c.paid} paid` : "No complete first weeks"} · {c.eligible ? `${c.returned} of ${c.eligible} downloaded again` : "No eligible returns yet"}</p>)}
+        </section>}
+        {s.packTest && <section aria-labelledby="pack-outcomes" className="space-y-2 border-y py-3">
+          <h3 id="pack-outcomes" className="font-medium">Free downloads to paid unlocks · {s.packTest.stop ? "Test paused" : "Testing"}</h3>
+          <p className="text-muted-foreground">First 7 days after download. Only live, fulfilled pack purchases count. Refunded accounts are excluded from sales.</p>
+          {s.packTest.counts.map(c => <p key={c.variantId} className="tabular-nums"><strong>{c.variantId === "guide" ? "Posting guide" : "Guide with preview link"}</strong>: {c.conversions} paid out of {c.exposures} · {c.checkouts} started checkout · {c.pending} still in the first week</p>)}
+          <p>{s.packTest.best ? `Stronger result: ${s.packTest.best === "guide" ? "posting guide" : "guide with preview link"}. No automatic rollout.` : "Not enough evidence to pick a winner."}</p>
+        </section>}
         <table><thead><tr className="text-left text-xs text-muted-foreground"><th className="pr-4">Metric</th><th className="pr-4">This week</th><th className="pr-4">Previous week</th><th>Baseline</th></tr></thead><tbody>
           {s.comparison.map((m) => (
             <tr key={m.key}><td className="py-0.5 pr-4 text-muted-foreground">{m.label}</td>

@@ -66,7 +66,7 @@ export function BonusSection({ runId, ads, bonus, ratio, offerOpen, remainingMs,
     <section ref={shownRef} className="space-y-4" aria-labelledby="bonus-title">
       <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
-          <h3 id="bonus-title" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+          <h3 id="bonus-title" tabIndex={-1} className="scroll-mt-56 flex items-center gap-2 text-lg font-semibold tracking-tight">
             {locked && <Lock className="size-4 text-primary" aria-hidden />}
             {bonus ? `${bonusLabel(bonus)} ${bonus.stories + bonus.videos + (bonus.fresh ?? 0) === 1 ? "is" : "are"} ready for you` : "Your bonus ads are on the way"}
           </h3>

@@ -4,6 +4,8 @@
 import { prisma } from "@/lib/prisma";
 import { loadFirst10Progress } from "@/lib/exec/first10";
 import { settleGrowthActions } from "@/lib/exec/growth-action";
+import { loadEntryCohorts } from "./acquisition";
+import { loadPackReport } from "./pack-outcomes-server";
 import { completedWork } from "./execution";
 import { EXP_EVENTS } from "@/lib/revenue/experiments";
 import { loadScoreboard } from "@/lib/ads/scoreboard-queries";
@@ -23,7 +25,17 @@ export async function buildLiveScorecard(now = new Date()): Promise<Scorecard> {
     scoreboardWeeks: board ? board.weeks.map((w: any) => ({ week: w.week, signupTotal: w.signupTotal, paymentTotal: w.paymentTotal, revenueCents: w.revenueCents, signups: w.signups, payments: w.payments })) : null,
     first10: first10 ? { verified: first10.verified, target: first10.target, excluded: first10.excluded.length } : null,
   });
-  return buildScorecard(input);
+  const scorecard = buildScorecard(input);
+  if (first10) {
+    const sources = await loadEntryCohorts(prisma, first10.customers, now).catch(() => null);
+    if (sources) scorecard.acquisition = sources;
+  }
+  const packTest = await loadPackReport(prisma, now).catch(() => null);
+  if (packTest) {
+    scorecard.packTest = packTest;
+    scorecard.briefLine += ` Pack unlocks within 7 days: ${packTest.counts.map(c=>`${c.variantId} ${c.conversions}/${c.exposures}`).join(", ")} (${packTest.stop ? "paused" : packTest.verdict}).`;
+  } else scorecard.briefLine += " Pack data unavailable; preview test paused.";
+  return scorecard;
 }
 
 export async function runScorecard(now = new Date(), opts: { apply: boolean } = { apply: true }): Promise<{ scorecard: Scorecard; recorded: boolean; baselineRecorded: boolean; settled: number }> {

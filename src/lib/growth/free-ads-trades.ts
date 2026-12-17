@@ -41,6 +41,12 @@ export const NICHE_TRADE_SLUGS: readonly string[] = [
 /** Trades with a generated /free-ads/<slug> page (roofers has its own hand-written page). Also feeds the sitemap. */
 export const GENERATED_TRADE_SLUGS: readonly string[] = [...FREE_ADS_TRADES.filter((t) => t.slug !== "roofers").map((t) => t.slug), ...NICHE_TRADE_SLUGS];
 
+/** Keep the system's campaign and placement intact. Only exact, published trade pages replace the generic pack. */
+export function tradePackHref(trade: string, packHref: string): string {
+  if (trade !== "roofers" && !GENERATED_TRADE_SLUGS.includes(trade)) return packHref;
+  return packHref.replace(/^\/free-ads(?=\?|$)/, `/free-ads/${trade}`);
+}
+
 /** Picker options: top trades, then "other". */
 export function pickerOptions(): Array<{ value: string; label: string }> {
   return [...FREE_ADS_TRADES.map((t) => ({ value: t.slug, label: t.label })), { value: OTHER_TRADE, label: OTHER_LABEL }];

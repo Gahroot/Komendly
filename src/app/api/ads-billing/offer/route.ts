@@ -1,4 +1,5 @@
 // Post-trial offer: GET = Launch Quarter eligibility for the signed-in workspace; POST = record a shown/declined step.
+import { recordPackView } from "@/lib/ops/self/pack-outcomes-server";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { trackAdsEvent } from "@/lib/ads/events";
@@ -49,7 +50,7 @@ export async function GET() {
 }
 
 const Body = z.object({
-  name: z.enum(["upsell_shown", "upsell_declined", "downsell_shown", "offer_nudge_shown", "offer_modal_shown", "offer_dismissed", "offer_clicked", "locked_bonus_shown"]),
+  name: z.enum(["pack_guide_seen", "upsell_shown", "upsell_declined", "downsell_shown", "offer_nudge_shown", "offer_modal_shown", "offer_dismissed", "offer_clicked", "locked_bonus_shown"]),
   props: z.record(z.string(), z.union([z.string().max(80), z.number(), z.boolean()])).optional(),
 });
 
@@ -59,6 +60,11 @@ export async function POST(request: NextRequest) {
     const parsed = Body.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "Invalid request", code: "invalid" }, { status: 400 });
     const ws = await getOrCreateWorkspace(user);
+    if (parsed.data.name === "pack_guide_seen") {
+      const id=parsed.data.props?.runId;
+      if (typeof id === "string" && ws.ownerId===user.id) await recordPackView(prisma,ws.id,user.id,id);
+      return NextResponse.json({ok:true});
+    }
     const trade = await workspaceTrade(ws.id);
     const props: Record<string, string | number | boolean> = { ...(parsed.data.props ?? {}), ...(trade ? { trade } : {}) };
     const runId = typeof props.runId === "string" ? props.runId : undefined;

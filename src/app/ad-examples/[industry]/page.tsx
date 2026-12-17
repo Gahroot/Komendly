@@ -16,6 +16,7 @@ import { HeroFreePack, MakeYoursUrlBox } from "@/components/ad-examples/url-box"
 import { SearchAdsGuide } from "@/components/ad-examples/search-ads";
 import { searchGuide } from "@/lib/growth/local-search-ads";
 import { galleryCtaHref } from "@/lib/ads/industries";
+import { tradePackHref } from "@/lib/growth/free-ads-trades";
 import { MIN_INDEXABLE_SAMPLES } from "@/lib/growth/industry-examples";
 import { loadIndustryExample } from "@/lib/growth/industry-examples-server";
 import { comboForIndustry, galleryPage } from "@/lib/growth/ad-pages";
@@ -111,6 +112,7 @@ export default async function IndustryPage({ params }: PageProps) {
   const h1 = trade?.h1 ?? `Facebook ad examples for ${i.plural}`;
   const adlib = await loadAdlibReport();
   const adlibTrades = adlib.byTrade.filter((t) => t.playbook === i.slug);
+  const packHref = (content: string) => tradePackHref(i.slug, galleryCtaHref(i.slug, content));
   const igPath = instagramPathFor(i.slug);
   const example = tradeServiceExample(i.slug);
   const offerId = i.slug === "plumbers" ? "plumbing-offer" : "service-offer";
@@ -145,7 +147,7 @@ export default async function IndustryPage({ params }: PageProps) {
           {igPath && <p className="mt-4 text-sm text-muted-foreground">On Instagram? See <Link href={igPath} className="text-[var(--studio-gold)] hover:underline">Instagram ad examples for {i.plural}</Link>: feed, Story and Reel ideas.</p>}
           {ads.length > 0 && <p className="mt-4 font-mono text-xs uppercase tracking-[0.14em] text-[var(--studio-gold)]">{ads.length} real {ads.length === 1 ? "ad" : "ads"} · shared with permission</p>}
           {ads.length === 0 && <HeroFreePack href={galleryCtaHref(i.slug, "hero")} />}
-          {ads.length > 0 && <div className="mt-6 flex justify-center"><CtaButton href={galleryCtaHref(i.slug, "hero")}>Make mine free</CtaButton></div>}
+          {ads.length > 0 && <div className="mt-6 flex justify-center"><CtaButton href={packHref("hero")}>Make mine free</CtaButton></div>}
         </header>
 
         <section className="mx-auto mt-12 max-w-6xl px-4 sm:px-6" aria-label={`Ad examples for ${i.plural}`}>
@@ -174,7 +176,7 @@ export default async function IndustryPage({ params }: PageProps) {
               {example.jobs.map(([label, copy]) => (
                 <p key={label} className="mt-3"><strong>{label}:</strong> {copy}</p>
               ))}
-              <p className="mt-4"><Link href={galleryCtaHref(i.slug, "service-examples")} className="text-[var(--studio-gold)] underline">{example.cta}</Link></p>
+              <p className="mt-4"><Link href={packHref("service-examples")} className="text-[var(--studio-gold)] underline">{example.cta}</Link></p>
             </div>
           </section>
         )}
@@ -245,11 +247,11 @@ export default async function IndustryPage({ params }: PageProps) {
           <h2 id="url-title" className="font-display text-2xl font-medium tracking-[-0.02em] sm:text-3xl">Make yours from your website</h2>
           <p className="mt-3 text-muted-foreground">Paste your {i.singular} website. Ozzy reads it and makes ads with your brand, offers and photos. 10 free ads, no card.</p>
           <div className="mt-6"><MakeYoursUrlBox href={galleryCtaHref(i.slug, "url_box")} /></div>
-          <p className="mt-4 text-sm text-muted-foreground">Or try the free <Link href="/tools/ad-copy-generator" className="text-[var(--studio-gold)] hover:underline">ad copy generator</Link> and <Link href="/tools/ad-copy-grader" className="text-[var(--studio-gold)] hover:underline">ad copy grader</Link>.</p>
+          <p className="mt-4 text-sm text-muted-foreground">Or try the free <Link href="/tools/ad-copy-generator" className="text-[var(--studio-gold)] hover:underline">ad copy generator</Link> and <Link href="/tools/ad-score" className="text-[var(--studio-gold)] hover:underline">ad copy grader</Link>.</p>
         </section>
 
         <div className="mt-16 px-4 sm:px-6">
-          <CtaBlock title={`Get 10 free ads for your ${i.singular} business`} campaign={i.slug} content="mid" label="Get my 10 free ads" />
+          <CtaBlock title={`Get 10 free ads for your ${i.singular} business`} campaign={i.slug} content="mid" href={packHref("mid")} label="Get my 10 free ads" />
         </div>
         <PaidNote />
 
@@ -325,7 +327,7 @@ export default async function IndustryPage({ params }: PageProps) {
         )}
 
         <div className="px-4 py-20 sm:px-6">
-          <CtaBlock title={`Your ${i.singular} ads, made from your website`} campaign={i.slug} content="end" label="Get my 10 free ads" />
+          <CtaBlock title={`Your ${i.singular} ads, made from your website`} campaign={i.slug} content="end" href={packHref("end")} label="Get my 10 free ads" />
         <p className="mt-4 text-center text-sm text-muted-foreground">More ideas: <Link href={ideasPath(cat?.slug ?? "home-services")} className="text-[var(--studio-gold)] hover:underline">{cat?.label ?? "Home service"} ad ideas</Link></p>
         </div>
       </main>

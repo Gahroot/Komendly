@@ -8,6 +8,7 @@ export type OfferEventName =
   | "offer_nudge_shown"
   | "offer_modal_shown"
   | "offer_dismissed"
+  | "pack_guide_seen"
   | "offer_clicked"
   | "locked_bonus_shown";
 

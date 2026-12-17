@@ -49,7 +49,7 @@ const alwaysFalse = () => false;
 
 /** `unlockCredit` = the $9 unlock counts toward the first Starter month (server: coupon set, never subscribed). */
 /** `returnState` = what the server found when it checked the Stripe session on this page load (only set on a ?checkout=success return). */
-export function RunScreen({ initial, unlockCredit = false, returnState }: { initial: RunView; unlockCredit?: boolean; returnState?: CheckoutReturnState }) {
+export function RunScreen({ initial, packArm = null, unlockCredit = false, returnState }: { packArm?: import("@/lib/ads/pack-path").PackArm | null; initial: RunView; unlockCredit?: boolean; returnState?: CheckoutReturnState }) {
   const { data, mutate } = useAdRun(initial.id, initial);
   const { data: ws, mutate: mutateWs } = useAdsWorkspace();
   const recheckWs = useCallback(() => void mutateWs(), [mutateWs]);
@@ -169,7 +169,7 @@ export function RunScreen({ initial, unlockCredit = false, returnState }: { init
         <CardFooter><Button asChild variant="ghost"><Link href="/ads/app">Back to home</Link></Button></CardFooter>
       </Card>
     );
-  } else body = <AdGallery run={run} offerOpen={offerOpen && !oneOffer} remainingMs={offer.remainingMs} unlockPack={stage === "unlock_pack" || oneOffer} offerReady={offerReady} unlockAvailable={trialUnpaid && unlockNow} lockedUpsell={stage !== "autopilot" && !oneOffer} openEditAdId={openEditAdId} />;
+  } else body = <AdGallery run={run} packArm={oneOffer && !shopifyBilled ? packArm : null} offerOpen={offerOpen && !oneOffer} remainingMs={offer.remainingMs} unlockPack={stage === "unlock_pack" || oneOffer} offerReady={offerReady} unlockAvailable={trialUnpaid && unlockNow} lockedUpsell={stage !== "autopilot" && !oneOffer} openEditAdId={openEditAdId} />;
   // Black Friday to Cyber Monday (server state, real deadline): the $9 unlock + bonus is the first step once the pack is
   // done, then annual prepay. While its $9 is on screen the older $9 card steps aside; the plan cards stay.
   const bfcm = offerReady && done && trialUnpaid && stage !== "autopilot" && !oneOffer && !justUnlocked ? offer.bfcm : null;

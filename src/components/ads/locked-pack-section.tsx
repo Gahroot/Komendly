@@ -55,7 +55,7 @@ export function LockedPackSection({ runId, ads, unlockAvailable, freeAds, upsell
     <section ref={shownRef} className="space-y-4" aria-labelledby="locked-pack-title">
       <div className="flex flex-col gap-4 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
-          <h3 id="locked-pack-title" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+          <h3 id="locked-pack-title" tabIndex={-1} className="scroll-mt-56 flex items-center gap-2 text-lg font-semibold tracking-tight">
             <Lock className="size-4 text-primary" aria-hidden /> {n} more {n === 1 ? "ad is" : "ads are"} ready
           </h3>
           <p className="text-sm text-muted-foreground">

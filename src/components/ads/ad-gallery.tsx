@@ -25,6 +25,7 @@ import { BonusSection } from "./locked-bonus-section";
 import { LockedPackSection } from "./locked-pack-section";
 import { AdFailedCard } from "./ad-failed-card";
 import { openLaunchGuide } from "./launch-guide-card";
+import { packPath, type PackArm } from "@/lib/ads/pack-path";
 import { PostNextCard } from "./post-next-card";
 import { AwarenessGroupHeader } from "./awareness-group-header";
 import { AdSkeletonCard } from "./ad-skeleton-card";
@@ -131,7 +132,7 @@ function ExpiredPack({ unlock }: { unlock: boolean }) {
   );
 }
 
-export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPack = false, offerReady = true, unlockAvailable = false, lockedUpsell = true, openEditAdId = null, stickyStacked = false }: { run: RunView; offerOpen?: boolean; remainingMs?: number | null; unlockPack?: boolean; offerReady?: boolean; unlockAvailable?: boolean; lockedUpsell?: boolean; openEditAdId?: string | null; /** Another fixed bar (the buy bar) sits at the bottom of phones: the Download all bar rides above it. */ stickyStacked?: boolean }) {
+export function AdGallery({ run, packArm = null, offerOpen = false, remainingMs = null, unlockPack = false, offerReady = true, unlockAvailable = false, lockedUpsell = true, openEditAdId = null, stickyStacked = false }: { run: RunView; packArm?: PackArm | null; offerOpen?: boolean; remainingMs?: number | null; unlockPack?: boolean; offerReady?: boolean; unlockAvailable?: boolean; lockedUpsell?: boolean; openEditAdId?: string | null; /** Another fixed bar (the buy bar) sits at the bottom of phones: the Download all bar rides above it. */ stickyStacked?: boolean }) {
   const ratios = RATIOS.filter((r) => run.ratios.includes(r));
   const [ratio, setRatio] = useState<Ratio>(ratios.includes("4:5") ? "4:5" : (ratios[0] ?? "4:5"));
   // Trial bonus ads (locked or unlocked) live in their own section; without them everything below is unchanged.
@@ -199,7 +200,7 @@ export function AdGallery({ run, offerOpen = false, remainingMs = null, unlockPa
           </Button>
         )}
       </div>
-      {!expired && <PostNextCard runId={run.id} />}
+      {!expired && <PostNextCard key={run.id} runId={run.id} path={packPath(packArm, run.isTrial && offerReady && unlockAvailable && done, run.ads)} />}
       {expired && <ExpiredPack unlock={offerReady && unlockAvailable} />}
       {restoring > 0 && (
         <div role="status" className="flex items-start gap-3 rounded-2xl border bg-primary/5 p-4 text-sm">

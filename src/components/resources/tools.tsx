@@ -6,7 +6,7 @@ import { PLAYBOOKS } from "@/lib/growth/trade-playbooks-data";
 import { OFFER_GOALS, discountMath, generateOffers, type OfferGoal } from "@/lib/growth/organic/offers";
 import { buildCalendar, calendarCsv, calendarIcs } from "@/lib/growth/organic/calendar";
 import { SIZE_PRESETS, cropLoss, fitRect, presetFilename, type FitMode } from "@/lib/growth/organic/sizes";
-import { QUIZ_BUDGETS, QUIZ_GOALS, buildPlan, type QuizAnswers } from "@/lib/growth/organic/playbook-quiz";
+import { QUIZ_BUDGETS, QUIZ_GOALS, buildPlan, quizStepHref, type QuizAnswers } from "@/lib/growth/organic/playbook-quiz";
 import { CATEGORY_OPTIONS, buildInspirationIndex, searchInspiration, type InspirationKind } from "@/lib/growth/organic/inspiration";
 import type { TradeCategory } from "@/lib/growth/trade-playbooks-data";
 
@@ -169,7 +169,7 @@ export function QuizTool() {
       <p className="rounded-xl border border-border p-4 text-sm"><strong>Starting budget:</strong> {plan.testBudget}</p>
       <ol className="space-y-3">{plan.steps.map((s, i) => (
         <li key={s.title} className="rounded-xl border border-border p-4"><p className="font-medium">{i + 1}. {s.title}</p><p className="mt-1 text-sm text-muted-foreground">{s.why}</p>
-          {s.href && <Link href={s.href} className="mt-2 inline-block text-sm text-[var(--studio-gold)] hover:underline" target="_top">{s.cta} →</Link>}</li>))}</ol>
+          {s.href && <Link href={quizStepHref(s.href, a.trade)} className="mt-2 inline-block text-sm text-[var(--studio-gold)] hover:underline" target="_top">{s.cta} →</Link>}</li>))}</ol>
       <button type="button" className={btn} onClick={() => setDone(false)}>Change my answers</button>
     </div>
   );

@@ -27,6 +27,8 @@ import { completedWork } from "@/lib/ops/self/execution";
 import { unattendedFrom } from "@/lib/ops/self/scorecard";
 
 // Pure simulation: supplied receipts only; never expose owner data via a test adapter.
+import {summarizePackTest} from '@/lib/ops/self/pack-outcomes';
+const packCohort=z.object({cases:z.array(z.object({arm:z.enum(['guide','preview']),ageDays:z.number().int().min(0).max(365),checkout:z.boolean(),paid:z.boolean(),refunded:z.boolean()})).max(500)});
 const desk = z.object({ workspace: z.string().min(1).max(128).optional() });
 import { comparePlans,creditEstimate } from '@/lib/owner-growth/plan-tools';
 import { matchQuestionDemo } from '@/lib/owner-growth/question-demo';
@@ -49,6 +51,11 @@ const credentials = z.object({ email: z.email(), password: z.string().min(1).max
 export const workbench = createWorkbench({
   app: "komendly",
   actions: [
+    action({name:'growth.packOutcomes',kind:'query',auth:'none',description:'Compute the saved-pack test verdict using synthetic receipts only.',
+      input:{parse:packCohort.parse,jsonSchema:schema(packCohort)},run:async ({cases})=>{
+        const now=Date.now();
+        return summarizePackTest(cases.map(({ageDays,...r})=>({...r,enrolledAt:now-ageDays*86400000})),now);
+      }}),
     action({name:'growth.planPreview',kind:'query',auth:'none',description:'Compare public plans, estimate a workload and select the contextual walkthrough.',
       input:{parse:planning.parse,jsonSchema:schema(planning)},run:async ({counts,balance,question,plans})=>({estimate:creditEstimate(counts,balance),comparison:comparePlans(plans),demo:matchQuestionDemo(question)})}),
     action({name:'growth.rehearse',kind:'query',auth:'none',description:'Preview history, themes and buyer feedback with synthetic questions only.',

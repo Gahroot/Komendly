@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { CalendarTool, InspirationTool, OfferTool, QuizTool, ResizerTool } from "./tools";
 import { Faq, PageShell, RelatedLinks, linkCls } from "./shell";
 import { TEMPLATE_LAYOUTS, TEMPLATE_SIZES, templatePath } from "@/lib/growth/organic/templates";
-import { RESOURCE_TOOLS, embedPath, getResource, resourcePath, type ResourceSlug } from "@/lib/growth/organic/registry";
+import { RESOURCE_TOOLS, embedPath, getResource, organicCtaHref, resourcePath, type ResourceSlug } from "@/lib/growth/organic/registry";
 import { absoluteUrl, SITE_URL } from "@/lib/site";
 import { breadcrumbJsonLd, faqJsonLd, freeToolJsonLd, graph } from "@/lib/seo/jsonld";
 
@@ -70,7 +70,7 @@ export function TemplateGrid() {
           </ul>
         </section>
       ))}
-      <p className="text-sm text-muted-foreground">Prefer finished ads? <Link href="/free-ads" className={linkCls}>Ozzy makes them from your website</Link>.</p>
+      <p className="text-sm text-muted-foreground">Prefer finished ads? <Link href={organicCtaHref("ad-templates", "plain_templates")} className={linkCls}>Ozzy makes them from your website</Link>.</p>
     </div>
   );
 }

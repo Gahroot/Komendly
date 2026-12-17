@@ -1,5 +1,15 @@
 // Interactive marketing playbook (/tools/marketing-playbook-quiz): 5 answers -> an ordered plan with links to the free tools.
 // Budget guidance is a starting-test range, not a benchmark or a promise.
+import { tradePackHref } from "../free-ads-trades";
+import { PLAYBOOKS } from "../trade-playbooks-data";
+import { copyFor } from "./copy-library";
+import { COPY_LIBRARY_BASE, organicCtaHref } from "./registry";
+
+/** Plans store canonical paths; attribute only the free-pack handoff, not internal discovery links. */
+export function quizStepHref(href: string, trade: string): string {
+  return href === "/free-ads" ? tradePackHref(trade, organicCtaHref("marketing-playbook-quiz", "result")) : href;
+}
+
 export type QuizGoal = "calls" | "bookings" | "online-sales" | "awareness";
 export type QuizBudget = "none" | "small" | "medium" | "large";
 export type QuizReviews = "none" | "some" | "many";
@@ -24,7 +34,11 @@ export function buildPlan(a: QuizAnswers): Plan {
   if (a.reviews === "none") steps.push({ title: "Ask your last 10 happy customers for a review", why: "Reviews are the proof most buyers look for before they call. Ask every customer, never only the happy ones." });
   else steps.push({ title: "Put your reviews inside your ads", why: "Real customer words are the best proof you have.", href: "/tools/testimonial-generator", cta: "Turn a review into an ad" });
   if (a.budget !== "none") {
-    steps.push({ title: "Write ad copy that fits", why: "Short headline, one benefit, one call to action.", href: `/ad-copy-library/${a.trade}`, cta: "Browse copy for your trade" });
+    // The copy library is a subset of the quiz trades. Every playbook also has editable example ads.
+    const copy = copyFor(a.trade);
+    const copyHref = copy ? `${COPY_LIBRARY_BASE}/${copy.slug}`
+      : PLAYBOOKS.some((p) => p.slug === a.trade) ? `/ad-examples/${a.trade}` : COPY_LIBRARY_BASE;
+    steps.push({ title: "Write ad copy that fits", why: "Short headline, one benefit, one call to action.", href: copyHref, cta: "Browse copy for your trade" });
     steps.push({ title: "Make the ads in every size", why: "Feed, Stories and Reels each need their own crop.", href: "/tools/ad-image-resizer", cta: "Resize your image" });
     steps.push({ title: "Check what the budget can buy", why: "Do the maths before spending: cost per lead and break-even.", href: "/tools/ad-budget-calculator", cta: "Open the budget calculator" });
   }
