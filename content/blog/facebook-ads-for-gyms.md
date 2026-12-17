@@ -16,8 +16,9 @@ image:
   alt: "Illustration of facebook ads for gyms shown as cards beside doors to a welcome desk, class space and lockers."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads for gyms"
 secondary_keywords:
   - "gym facebook ad examples"
