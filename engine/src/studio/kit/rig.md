@@ -27,3 +27,5 @@ For surface markings: draw the shell as a path or rect and put its markings in a
 Check just before, during and after contact, then seek backwards. A joint passing does not validate the rest of the story. Check every transfer of force and whether the viewer sees a result.
 
 For a tool traveling over a **flat** surface, put the tool in an untransformed wrapper. Call `const move = OzRig.ride('tool',108)` once (108 is the tool's bottom edge in the wrapper). Inside the clock, compute the surface height once: `const y = 400 + 50*OzRig.phase(t,1,3);` Set the surface top to that y, then `move(x,y)` while touching or `move(x,y,lift)` for positive clearance. Keep the contact patch horizontally over the surface. This is vertical contact in shared coordinates, not a simulation of slopes or bouncing.
+
+Frame the entire sweep. A centered pivot can still swing the tip offscreen. Inspect the opening and the widest poses, leaving clearance for the stroke. If the tip clips, shift the camera or the entire assembly, not the pin alone. Studio reports sustained edge crossings as suggestions only; mark a deliberate close crop on the assembly with `data-oz-allow-crop`.

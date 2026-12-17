@@ -70,3 +70,24 @@ it.runIf(available)('a rolling tool stays on a deforming surface through backwar
     expect(gaps.map(g=>Math.round(g*10)/10)).toEqual([0,0,0,0,0,14]);
   } finally {await browser.close()}
 });
+
+it('advises only on sustained overhang at one edge, preserving intentional entrances and hard QA priority',()=>{
+  const frame={width:1280,height:720};
+  const samples:QaSample[]=[0,.25,.5].map((t,i)=>({t,dense:true,els:[],texts:[],covers:[],media:[],decor:[],overhang:[{part:'#tip',side:'top',px:[29,38,11][i]!}]}));
+  expect(sampleFindings(samples.slice(0,1),frame)).toEqual([]);
+  expect(sampleFindings(samples,frame,{},[[0,.25]])).toEqual([]);
+  const notes=qaRework({findings:sampleFindings(samples,frame),candidates:[]});
+  expect(notes.hard).toEqual([]);expect(notes.advisory[0]).toMatch(/0.25.*#tip.*38px.*top/);
+});
+it.runIf(available)('flags a cropped arm with a sound pivot, not a reframed arm or deliberate closeup', async()=>{
+  const root=await mkdtemp(join(tmpdir(),'studio-edge-'));
+  try {
+    await copyFile(join(KIT_DIR,'rig.js'),join(root,'rig.js'));
+    await writeFile(join(root,'index.html'),`<!doctype html><html><head><script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script><script src="./rig.js"></script><style>body{margin:0}</style></head><body>
+      <div data-composition-id="main" data-start="0" data-width="600" data-height="360" data-duration="1"><svg width="600" height="360">
+      ${['cropped','normal','detail'].map((id,i)=>`<g id="support${i}" transform="translate(${i*190} ${i===1?100:0})" ${i===2?'data-oz-allow-crop':''}><g id="${id}"><rect x="10" y="20" width="135" height="24"/></g></g>`).join('')}
+      </svg></div><script>const tl=gsap.timeline({paused:true});const joints=['cropped','normal','detail'].map(id=>OzRig.joint(id,10,32));OzRig.clock(tl,1,t=>joints.forEach(move=>move({degrees:-25-10*t})));window.__timelines={main:tl};</script></body></html>`);
+    const qa=await frameQa(root,{step:.25});
+    expect(qa?.findings.filter(f=>f.kind.startsWith('joint-'))).toEqual([expect.objectContaining({kind:'joint-edge',level:'advisory',target:'#cropped'})]);
+  } finally {await rm(root,{recursive:true,force:true})}
+},30000);

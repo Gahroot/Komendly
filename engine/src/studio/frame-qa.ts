@@ -19,7 +19,7 @@ import { gsapPath } from "../modules/ezmotion/runtime";
 import { type BrandAsset, bakedText, imageTextStats, loadImageMeta, placeImage } from "../render/static/imagery";
 import { wordsFiles } from "./photo-words";
 
-export type QaKind = "joint-drift" | "text-cut" | "text-edge" | "text-covered" | "decor-over-subject" | "scene-change" | "image-upscale" | "image-crop" | "motion-still" | "motion-low" | "sound-missing";
+export type QaKind = "joint-edge" | "joint-drift" | "text-cut" | "text-edge" | "text-covered" | "decor-over-subject" | "scene-change" | "image-upscale" | "image-crop" | "motion-still" | "motion-low" | "sound-missing";
 export type QaLevel = "hard" | "advisory" | "candidate";
 export interface QaFinding { kind: QaKind; level: QaLevel; target: string; times: number[]; what: string; fix: string }
 export interface QaCandidate { finding: QaFinding; at: number; jpeg: Buffer }
@@ -48,7 +48,7 @@ export interface QaText { sel: string; text: string; px: number; issue: "frame" 
 export interface QaCover { sel: string; text: string; px: number; share: number; opaque: number; by: string }
 export interface QaMedia { sel: string; key: string; up: number; loss: number; cover: boolean; focalOut: boolean; bw: number; bh: number; nw: number; nh: number; /** a graphic with words in it (banner, flyer, finished ad, page capture) */ words?: boolean }
 export interface QaDecor { mediaSel: string; decoSel: string; share: number; r: Rect; pic?: boolean }
-export interface QaSample { joints?: { part: string; support: string; gap: number }[]; t: number; dense: boolean; els: QaEl[]; texts: QaText[]; covers: QaCover[]; media: QaMedia[]; decor: QaDecor[] }
+export interface QaSample { overhang?: {part:string; side:string; px:number}[]; joints?: { part: string; support: string; gap: number }[]; t: number; dense: boolean; els: QaEl[]; texts: QaText[]; covers: QaCover[]; media: QaMedia[]; decor: QaDecor[] }
 export interface ImgMeta { w: number; h: number; focal: { x: number; y: number } | null; words?: boolean }
 
 /** Thresholds (owner calibration: hard rules only where a defect is never intentional). */
@@ -131,6 +131,16 @@ export function sampleFindings(samples: QaSample[], frame: { width: number; heig
     out.push({kind:"joint-drift",level:"hard",target:part,times:[r2(worst.t)],
       what:`fixed pin separated from ${support} by ${Math.round(gap)}px`,
       fix:"Keep the pin in the support's coordinates. Remove competing CSS/GSAP transforms from the joint. Put travel on the parent, use OzRig.joint on a fresh child and verify at this time"});
+  }
+  // A stationary pivot does not guarantee its swinging tip stays in shot. Bounds can
+  // include unpainted corners, so advise, never force a repair or reject a draft.
+  for (const [, hits] of group(s => inTransition(s.t) ? [] : s.overhang ?? [], x => `${x.part}|${x.side}`)) {
+    if (!persists(times(hits))) continue;
+    const worst = hits.reduce((a,b) => a.x.px >= b.x.px ? a : b);
+    const {part,side,px} = worst.x;
+    out.push({kind:"joint-edge",level:"advisory",target:part,times:[r2(worst.t)],
+      what:`moving part bounds extend ${Math.ceil(px)}px past the ${side} edge`,
+      fix:"Check the actual tip at this time. If cropped unintentionally, pull the camera back or move the whole assembly inward, not its pivot. Check the full sweep again"});
   }
   // 1. cut off text
   for (const [, l] of group((s) => s.texts, (x) => `${x.issue === "margin" ? "m" : "c"}|${x.sel}|${x.text}`)) {
@@ -664,7 +674,8 @@ const PAGE_JS = String.raw`(() => {
       }
       for (const [decoSel, v] of found) if (v.share >= ${QA.decorShare}) decor.push({ mediaSel: sel(el), decoSel, share: Math.round(v.share * 100) / 100, r: v.r, pic: v.pic });
     }
-    const joints = [];
+    const joints = [], overhang = [];
+    let geometryBudget=512;
     for (const el of Array.from(document.querySelectorAll('svg [data-oz-joint]')).slice(0,64)) {
       const raw = el.getAttribute('data-oz-joint');
       if (!raw || raw.length > 200 || !(el instanceof SVGGraphicsElement) || op(el) < 0.05) continue;
@@ -677,10 +688,40 @@ const PAGE_JS = String.raw`(() => {
         const pin = new DOMPoint(x,y);
         const a = pin.matrixTransform(childMatrix), b = pin.matrixTransform(parentMatrix);
         const gap = Math.hypot(a.x-b.x,a.y-b.y);
+        if (b.x>=0 && b.x<=W && b.y>=0 && b.y<=H && !el.closest('[data-oz-allow-crop], [clip-path], [mask]')) {
+          const bounds = el.getBoundingClientRect();
+          const edges = {top:-bounds.top, bottom:bounds.bottom-H, left:-bounds.left, right:bounds.right-W};
+          if (Object.values(edges).some(d => d>2)) {
+            // A rotated group rectangle includes empty corners. Only report an edge
+            // crossed by actual SVG geometry. Bound the extra work per sample.
+            const shapeEdges = {top:0,bottom:0,left:0,right:0};
+            const shapes = el instanceof SVGGeometryElement ? [el] : el.querySelectorAll('path,rect,ellipse,circle,line,polygon,polyline');
+            for (const shape of shapes) {
+              if (geometryBudget<=0) break;
+              if (shape.closest('defs, clipPath, mask, [clip-path], [mask], [data-oz-allow-crop]') || op(shape)<0.05) continue;
+              const rect=shape.getBoundingClientRect();
+              if (rect.left>=0 && rect.top>=0 && rect.right<=W && rect.bottom<=H) continue;
+              const length=shape.getTotalLength(), matrix=shape.getScreenCTM();
+              if (!matrix || !length) continue;
+              const steps=Math.min(32,Math.max(4,Math.ceil(length/20)));
+              geometryBudget-=steps+1;
+              for (let i=0; i<=steps; i++) {
+                const point=shape.getPointAtLength(i*length/steps).matrixTransform(matrix);
+                shapeEdges.left=Math.max(shapeEdges.left,-point.x);
+                shapeEdges.right=Math.max(shapeEdges.right,point.x-W);
+                shapeEdges.top=Math.max(shapeEdges.top,-point.y);
+                shapeEdges.bottom=Math.max(shapeEdges.bottom,point.y-H);
+              }
+            }
+            for (const [side,px] of Object.entries(shapeEdges)) {
+              if (px>2 && Number.isFinite(px)) overhang.push({part:sel(el),side,px});
+            }
+          }
+        }
         if (Number.isFinite(gap) && gap > 2) joints.push({part:sel(el),support:sel(support),gap});
       } catch { /* Malformed optional metadata is not evidence of drift. */ }
     }
-    return { els, texts, covers, media, decor, joints };
+    return { els, texts, covers, media, decor, joints, overhang };
   };
 })();`;
 
