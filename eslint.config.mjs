@@ -14,9 +14,12 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Separate packages with their own tooling.
     "engine/**",
+    "kly/**",
     "blog-engine/**",
     "ops-coder/**",
     "packages/**",
+    // Generated browser bundle.
+    "public/ozzy/sdf-worker.js",
   ]),
   {
     rules: {

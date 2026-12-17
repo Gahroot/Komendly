@@ -211,7 +211,27 @@ function toMeta(post: BlogPost): BlogPostMeta {
   return meta
 }
 
-// ---------- file access ----------
+// ---------- file access & stat-validated cache ----------
+
+interface CachedFile {
+  sig: string
+  post: BlogPost
+}
+
+interface BlogIndex {
+  sig: string
+  minuteBucket: number
+  posts: BlogPostMeta[]
+  slugs: string[]
+  allTags: string[]
+  tagNames: Map<string, string>
+  byTag: Map<string, BlogPostMeta[]>
+  byAuthor: Map<string, BlogPostMeta[]>
+  popularTags: { tag: string; count: number }[]
+}
+
+const fileCache = new Map<string, CachedFile>()
+let indexCache: BlogIndex | null = null
 
 function postFiles(): string[] {
   if (!fs.existsSync(BLOG_DIR)) return []
@@ -221,18 +241,89 @@ function postFiles(): string[] {
     .sort()
 }
 
-function readPost(file: string): BlogPost {
+function readPostWithStat(file: string, preSig?: string): { sig: string; post: BlogPost } {
+  const full = path.join(BLOG_DIR, file)
+  let sig = preSig
+  if (!sig) {
+    const st = fs.statSync(full)
+    sig = `${st.ctimeMs}:${st.mtimeMs}:${st.size}`
+  }
+  const hit = fileCache.get(file)
+  if (hit && hit.sig === sig) return hit
   const slug = file.replace(/\.mdx?$/, '')
-  return parsePostFile(slug, fs.readFileSync(path.join(BLOG_DIR, file), 'utf-8'))
+  const post = parsePostFile(slug, fs.readFileSync(full, 'utf-8'))
+  const entry = { sig, post }
+  fileCache.set(file, entry)
+  return entry
+}
+
+function getIndex(): BlogIndex {
+  const files = postFiles()
+  const sigParts: string[] = new Array(files.length)
+  const fileSigs: string[] = new Array(files.length)
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]!
+    const st = fs.statSync(path.join(BLOG_DIR, file))
+    const s = `${st.ctimeMs}:${st.mtimeMs}:${st.size}`
+    fileSigs[i] = s
+    sigParts[i] = `${file}=${s}`
+  }
+  const sig = sigParts.join('|')
+  const minuteBucket = Math.floor(Date.now() / 60_000)
+  if (indexCache && indexCache.sig === sig && indexCache.minuteBucket === minuteBucket) {
+    return indexCache
+  }
+
+  // Drop stale file entries if posts were deleted or renamed.
+  const fileSet = new Set(files)
+  for (const key of fileCache.keys()) {
+    if (!fileSet.has(key)) fileCache.delete(key)
+  }
+
+  const posts: BlogPostMeta[] = []
+  for (let i = 0; i < files.length; i++) {
+    const { post } = readPostWithStat(files[i]!, fileSigs[i])
+    if (post.published) posts.push(toMeta(post))
+  }
+  posts.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || a.slug.localeCompare(b.slug))
+
+  const slugs = posts.map((p) => p.slug)
+  const tagNames = new Map<string, string>()
+  const byTag = new Map<string, BlogPostMeta[]>()
+  const byAuthor = new Map<string, BlogPostMeta[]>()
+  const counts = new Map<string, { tag: string; count: number }>()
+
+  for (const post of posts) {
+    let authList = byAuthor.get(post.authorSlug)
+    if (!authList) byAuthor.set(post.authorSlug, (authList = []))
+    authList.push(post)
+
+    const seenPostTags = new Set<string>()
+    for (const tag of post.tags) {
+      const s = tagSlug(tag)
+      if (!tagNames.has(s)) tagNames.set(s, tag)
+      if (seenPostTags.has(s)) continue
+      seenPostTags.add(s)
+
+      let tagList = byTag.get(s)
+      if (!tagList) byTag.set(s, (tagList = []))
+      tagList.push(post)
+
+      const cur = counts.get(s)
+      counts.set(s, { tag: cur?.tag ?? tag, count: (cur?.count ?? 0) + 1 })
+    }
+  }
+
+  const allTags = Array.from(tagNames.values()).sort((a, b) => a.localeCompare(b))
+  const popularTags = Array.from(counts.values()).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+
+  indexCache = { sig, minuteBucket, posts, slugs, allTags, tagNames, byTag, byAuthor, popularTags }
+  return indexCache
 }
 
 /** All published posts (metadata only), newest first. */
 export function getBlogPosts(): BlogPostMeta[] {
-  return postFiles()
-    .map(readPost)
-    .filter((post) => post.published)
-    .map(toMeta)
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || a.slug.localeCompare(b.slug))
+  return getIndex().posts.slice()
 }
 
 /** A single published post with content, or null (missing or draft). */
@@ -240,13 +331,13 @@ export function getBlogPost(slug: string): BlogPost | null {
   if (!/^[a-z0-9][a-z0-9-]*$/i.test(slug)) return null
   const file = [`${slug}.mdx`, `${slug}.md`].find((f) => fs.existsSync(path.join(BLOG_DIR, f)))
   if (!file) return null
-  const post = readPost(file)
+  const { post } = readPostWithStat(file)
   return post.published ? post : null
 }
 
 /** Slugs of published posts, for static generation. */
 export function getBlogSlugs(): string[] {
-  return getBlogPosts().map((p) => p.slug)
+  return getIndex().slugs.slice()
 }
 
 /** Tag pages with fewer posts than this are thin: noindex and kept out of the sitemap. */
@@ -263,42 +354,30 @@ export function tagSlug(tag: string): string {
 
 export function getBlogPostsByTag(slug: string): BlogPostMeta[] {
   const wanted = tagSlug(decodeURIComponent(slug))
-  return getBlogPosts().filter((post) => post.tags.some((t) => tagSlug(t) === wanted))
+  return getIndex().byTag.get(wanted)?.slice() ?? []
 }
 
 /** Tags with at least `min` posts, most-used first (ties alphabetical). */
 export function getPopularTags(min = MIN_INDEXABLE_TAG_POSTS, limit = 8): { tag: string; count: number }[] {
-  const counts = new Map<string, { tag: string; count: number }>()
-  for (const post of getBlogPosts())
-    for (const slug of new Set(post.tags.map(tagSlug))) {
-      const tag = post.tags.find((t) => tagSlug(t) === slug)!
-      const cur = counts.get(slug)
-      counts.set(slug, { tag: cur?.tag ?? tag, count: (cur?.count ?? 0) + 1 })
-    }
-  return Array.from(counts.values())
-    .filter((t) => t.count >= min)
-    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
-    .slice(0, limit)
+  return getIndex().popularTags.filter((t) => t.count >= min).slice(0, limit)
 }
 
 /** Unique tags (first-seen spelling per slug), sorted. */
 export function getAllTags(): string[] {
-  const bySlug = new Map<string, string>()
-  for (const post of getBlogPosts()) for (const tag of post.tags) if (!bySlug.has(tagSlug(tag))) bySlug.set(tagSlug(tag), tag)
-  return Array.from(bySlug.values()).sort((a, b) => a.localeCompare(b))
+  return getIndex().allTags.slice()
 }
 
 export function getTagName(slug: string): string | undefined {
   const wanted = tagSlug(decodeURIComponent(slug))
-  return getAllTags().find((t) => tagSlug(t) === wanted)
+  return getIndex().tagNames.get(wanted)
 }
 
 export function getPostsByCategory(category: Category): BlogPostMeta[] {
-  return getBlogPosts().filter((p) => category.types.includes(p.type))
+  return getIndex().posts.filter((p) => category.types.includes(p.type))
 }
 
 export function getPostsByAuthor(authorSlug: string): BlogPostMeta[] {
-  return getBlogPosts().filter((p) => p.authorSlug === authorSlug)
+  return getIndex().byAuthor.get(authorSlug)?.slice() ?? []
 }
 
 /** Related posts: same type and shared tags rank highest; ties broken by recency. */
