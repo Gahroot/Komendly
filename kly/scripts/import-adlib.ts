@@ -1,12 +1,12 @@
 // Import Meta Ad Library advertisers (businesses already running Meta ads) into KlyPlace (source "adlib",
 // release "adlib-<YYYY-MM-DD>"); the finder hands them out before every other source (src/adlib.ts).
-//   set -a; . ../.env.local; set +a; npx tsx scripts/import-adlib.ts [--dir /path/to/adlib] [--dry] [--no-retag] [--evidence-prefix adlib-]
+//   set -a; . ../.env.local; set +a; npx tsx scripts/import-adlib.ts [--dir /path/to/adlib] [--dry] [--no-retag] [--evidence-prefix adlib-] [--incremental --max-lines 200000]
 // Reads every <dir>/*.jsonl (default ~/.ezcoder/goals/paying-custys/adlib; one advertiser per line; a half-written last
 // line of a growing file is skipped), maps niche/state, drops rows without an own-site domain or with a directory /
 // platform one (isExcludedDomain), keeps one row per domain (most active ads), skips domains already in KlyPlace or
 // OutboundLead, then inserts new ids only (createMany skipDuplicates). --dry still reads the DB (read-only) to report
 // what would be inserted, but writes nothing; without DATABASE_URL it skips the DB check.
-import { readdirSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { toAdlibPlace, type AdlibRow } from "../src/adlib";
@@ -27,6 +27,35 @@ const noRetag = process.argv.includes("--no-retag");
 const evidencePrefix = arg("--evidence-prefix");
 const dir = arg("--dir") ?? join(homedir(), ".ezcoder/goals/paying-custys/adlib");
 const release = `adlib-${new Date().toISOString().slice(0, 10)}`;
+// --incremental --max-lines N: bulk lists grow to millions of lines. Read only the lines added since the last successful run (byte offsets in
+// <dir>/.kly-import-state.json, written only after the DB insert), at most N per run, so memory stays small. Run it again until "lines" is 0.
+const incremental = process.argv.includes("--incremental");
+const maxLines = Number(arg("--max-lines") ?? "0") || Number.POSITIVE_INFINITY;
+const statePath = join(dir, ".kly-import-state.json");
+const state: Record<string, number> = incremental && existsSync(statePath) ? (JSON.parse(readFileSync(statePath, "utf8")) as Record<string, number>) : {};
+const newState: Record<string, number> = { ...state };
+function takeLines(f: string, budget: number): string[] {
+  const path = join(dir, f);
+  if (!incremental) return readFileSync(path, "utf8").split("\n");
+  const size = statSync(path).size;
+  let off = state[f] ?? 0;
+  if (off > size) off = 0; // the file was rewritten smaller: start again (known domains are skipped anyway)
+  if (off >= size || budget <= 0) { newState[f] = off; return []; }
+  const len = Math.min(size - off, 48 * 1024 * 1024);
+  const buf = Buffer.alloc(len);
+  const fd = openSync(path, "r");
+  readSync(fd, buf, 0, len, off);
+  closeSync(fd);
+  const cut = buf.lastIndexOf(10); // only whole lines: a worker may be mid-write
+  if (cut < 0) { newState[f] = off; return []; }
+  let lines = buf.subarray(0, cut + 1).toString("utf8").split("\n");
+  lines.pop();
+  if (lines.length > budget) {
+    lines = lines.slice(0, budget);
+    newState[f] = off + Buffer.byteLength(lines.join("\n") + "\n");
+  } else newState[f] = off + cut + 1;
+  return lines;
+}
 
 const files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort();
 type Place = Exclude<ReturnType<typeof toAdlibPlace>, { skip: unknown }>;
@@ -36,7 +65,7 @@ const skipped: Record<string, number> = {};
 let lines = 0;
 for (const f of files) {
   const hasAdEvidence = evidencePrefix === undefined || f.startsWith(evidencePrefix);
-  for (const line of readFileSync(join(dir, f), "utf8").split("\n")) {
+  for (const line of takeLines(f, maxLines - lines)) {
     if (!line.trim()) continue;
     lines++;
     let r: AdlibRow;
@@ -90,6 +119,7 @@ if (!process.env.DATABASE_URL) {
     const fresh = sigDomains.filter((d) => !known.has(d));
     if (fresh.length) await db.adsEvent.createMany({ data: fresh.map((d) => ({ name: LEAD_SIGNAL_EVENT, props: { domain: d, release, signals: signalsByDomain.get(d) } as never })) });
     console.log(JSON.stringify({ ...counts, inserted, retagged, signalEvents: fresh.length }, null, 1));
+    if (incremental) writeFileSync(statePath, JSON.stringify(newState));
   }
   await db.$disconnect();
 }
