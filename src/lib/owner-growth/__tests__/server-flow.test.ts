@@ -611,7 +611,9 @@ describe('internal first-reply pilot, no paid entitlement',()=>{
         expect(validPilotRule(p!)).toBe(true);
       }
       expect(ws).toMatchObject({adsPlan:'trial',subscriptionStatus:'none'});
-      tables.adsFeatureFlag.push({id:'switch',key:'sys_inquiry_reply',enabled:scenario!=='switch off'});
+      // With only the global switch on, no pilot mail. With only the pilot on, no general send permission.
+      tables.adsFeatureFlag.push({id:'switch',key:'sys_inquiry_reply',enabled:scenario==='switch off'},
+        {id:'internal',key:'sys_komendly_website_first_reply',enabled:scenario!=='switch off'});
       if(scenario==='other desk') vi.stubEnv('KOMENDLY_INQUIRY_WORKSPACE_ID','other');
       if(scenario==='different owner') ws.ownerId='other';
       if(scenario==='over cap') tables.growthPolicy[0].stopTriggers={maxSendsPerDay:20,maxRecentFailures:3};

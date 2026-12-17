@@ -4,13 +4,13 @@
 // Everything a run needs from the outside (AI, mail, flag, URLs, secret) is injected.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { GrowthActionAttempt, GrowthOpportunity, GrowthPolicy, Prisma, PrismaClient } from "@prisma/client";
-import { FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_WORKFLOW, KOMENDLY_SITE_SOURCE, OPEN_STATES, REACHED_STATES, parseBrief, type NormalizedOpportunity } from "./contracts";
+import { FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_WORKFLOW, KOMENDLY_SITE_SOURCE, PILOT_SEND_FLAG, OPEN_STATES, REACHED_STATES, parseBrief, type NormalizedOpportunity } from "./contracts";
 import { DRAFT_JSON_SCHEMA, DRAFT_SYSTEM, draftProblems, draftPrompt, holdingReply, parseDraft, ruleHandoff, WORKSPACE_NAME } from "./draft";
 import { enforce, replyLimits, REASON_TEXT, type EnforcementResult, type PolicySnapshot, type Reason } from "./enforce";
 import { pilotEligible, validPilotRule } from "./internal-pilot";
 import { findCanonical, MERGE_WINDOW_MS, type PersonRow } from "./person";
 
-type GrowthTables = Pick<PrismaClient, "growthOpportunity" | "growthActionAttempt" | "growthService" | "growthPolicy" | "marketingAction" | "adsWorkspace" | "user" | "brandProfile">;
+type GrowthTables = Pick<PrismaClient, "adsFeatureFlag" | "growthOpportunity" | "growthActionAttempt" | "growthService" | "growthPolicy" | "marketingAction" | "adsWorkspace" | "user" | "brandProfile">;
 
 export type GrowthDb = GrowthTables & Pick<PrismaClient, "$transaction">;
 
@@ -254,7 +254,13 @@ async function prepareDispatch(db: GrowthTables, a: GrowthActionAttempt, followU
   const payload = a.payload as { subject: string; text: string };
   const ev = (a.evidence ?? {}) as { aiRequests?: string[]; handoffReason?: string | null; aiFallback?: boolean; firstReplySentAt?: number };
   // A real send needs: the kill switch on, a real (not test) inquiry, and a working opt-out link.
-  const sendLive = live && opp?.mode === "live" && hasSecret;
+  // Only choose the internal switch after re-reading workspace ownership, trial status and site.
+  // A missing or disabled pilot switch cannot inherit platform sending permission, or vice versa.
+  const candidate = a.workflow === INQUIRY_WORKFLOW && opp?.sourceAccountId === KOMENDLY_SITE_SOURCE;
+  const desk = candidate ? await db.adsWorkspace.findUnique({ where:{ id:a.workspaceId }, select:{ownerId:true,adsPlan:true,subscriptionStatus:true,suspendedAt:true} }) : null;
+  const internal = desk && pilotEligible(a.workspaceId,desk,service);
+  const channelEnabled = internal ? (await db.adsFeatureFlag.findUnique({where:{key:PILOT_SEND_FLAG},select:{enabled:true}}))?.enabled === true : live;
+  const sendLive = channelEnabled && opp?.mode === "live" && hasSecret;
   let result: EnforcementResult = enforce({
     policy: exact && standing
       ? { ...snapshot(exact), stopTriggers: replyLimits(standing.stopTriggers, exact.stopTriggers) }
@@ -275,7 +281,7 @@ async function prepareDispatch(db: GrowthTables, a: GrowthActionAttempt, followU
       ownSite = url.protocol === "https:" && !url.port && ["komendly.com", "www.komendly.com"].includes(url.hostname);
     } catch { /* missing or invalid site cannot qualify */ }
     if (sitePilotWorkspace || ownSite || opp?.sourceAccountId === KOMENDLY_SITE_SOURCE) {
-      const workspace = await db.adsWorkspace.findUnique({ where: { id: a.workspaceId }, select: { ownerId:true, adsPlan:true, subscriptionStatus:true, suspendedAt:true } });
+      const workspace = desk;
       // Exact approvals cannot widen the pilot, turn on a follow-up or bypass quiet hours.
       const pilot = workspace && pilotEligible(a.workspaceId,workspace,service);
       const verifiedPricing = pilot && standing && validPilotRule(standing) && opp?.sourceObjectId.startsWith("s_pricing-")

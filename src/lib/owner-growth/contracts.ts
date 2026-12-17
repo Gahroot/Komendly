@@ -162,6 +162,7 @@ export const standingPolicyInputSchema = z.object({
 });
 export type StandingPolicyInput = z.infer<typeof standingPolicyInputSchema>;
 
+export const PILOT_SEND_FLAG = "sys_komendly_website_first_reply";
 export const PILOT_DAILY_LIMIT = 5;
 export const PILOT_SCOPE = 'komendly:pricing:first:v1';
 export function pilotApprovalText(cap:number, expiresOn:string, quiet:QuietHours|null) {

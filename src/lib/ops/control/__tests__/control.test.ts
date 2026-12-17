@@ -107,6 +107,7 @@ describe("capacity, emergency, brief", () => {
     expect(EMERGENCY_FLAGS).toContain("ops_coder");
     expect(EMERGENCY_FLAGS).toContain("sys_team_ops");
     expect(EMERGENCY_FLAGS).toContain("sys_lead_alerts");
+    expect(planStop({sys_komendly_website_first_reply:true}).turnOff).toEqual(["sys_komendly_website_first_reply"]);
     expect(planResume(null)).toEqual([]);
     // turning the team loop off alone doesn't pause running campaigns: the stop raises team_ops_kill, resume lowers only what it raised
     expect(planRaise({})).toEqual(["team_ops_kill"]);

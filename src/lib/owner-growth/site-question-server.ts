@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { AdsHttpError } from '@/lib/ads/workspace';
 import { hashIdentity, rateLimit } from '@/lib/ads/abuse';
 import { inboundToken, ingestInbound } from './server';
-import { INQUIRY_REPLY_FLAG } from './contracts';
+import { PILOT_SEND_FLAG } from './contracts';
 import { pilotEligible, validPilotRule } from './internal-pilot';
 import { activeStanding } from './pipeline';
 
@@ -35,7 +35,7 @@ async function liveTarget(workspaceId:string, visitorId:string) {
   if (!ws || ws.ownerId === visitorId || !service?.briefConfirmedAt || service.status !== 'active' || !pilotEligible(workspaceId,ws,service)) closed();
   const policy = await activeStanding(prisma,workspaceId);
   if (!policy?.expiresAt || +policy.expiresAt <= Date.now() || policy.approvedByUserId !== ws.ownerId || policy.approvedAt < service.briefConfirmedAt || !validPilotRule(policy)) closed();
-  const flag = await prisma.adsFeatureFlag.findUnique({where:{key:INQUIRY_REPLY_FLAG},select:{enabled:true}});
+  const flag = await prisma.adsFeatureFlag.findUnique({where:{key:PILOT_SEND_FLAG},select:{enabled:true}});
   if (!flag?.enabled) closed();
   return service;
 }

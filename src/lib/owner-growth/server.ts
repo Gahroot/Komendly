@@ -14,7 +14,7 @@ import { loadResultsBlock, type ResultsBlock } from "./results-server";
 import { providerConnectionsView, type ProviderConnectionsView } from "./providers-server";
 import {
   FOLLOW_UP_FLAG, FOLLOW_UP_WORKFLOW, GROWTH_ACTION_KINDS as K, INQUIRY_REPLY_FLAG, KOMENDLY_SITE_SOURCE, INQUIRY_WORKFLOW, OPEN_STATES, parseBrief, briefSchema,
-  PILOT_DAILY_LIMIT, PILOT_SCOPE, pilotApprovalText, standingApprovalText, standingPolicyInputSchema, quietHoursSchema, stopTriggersSchema, type Brief, ownerPaidSchema, type OwnerProof,
+  PILOT_DAILY_LIMIT, PILOT_SCOPE, PILOT_SEND_FLAG, pilotApprovalText, standingApprovalText, standingPolicyInputSchema, quietHoursSchema, stopTriggersSchema, type Brief, ownerPaidSchema, type OwnerProof,
 } from "./contracts";
 import { REASON_TEXT, type Reason } from "./enforce";
 import { followUpApprovalText, FOLLOW_UP_MAX_AGE_MINUTES } from "./followup";
@@ -417,7 +417,7 @@ export async function loadGrowthView(a: TeamAccess, origin: string, now = Date.n
   const since = new Date(now - 30 * DAY);
   const [policy, live, pending, done, opps, businessName] = await Promise.all([
     activeStanding(ws.id),
-    flagOn(INQUIRY_REPLY_FLAG),
+    flagOn(pilotEligible(ws.id,ws,service) ? PILOT_SEND_FLAG : INQUIRY_REPLY_FLAG),
     db.growthActionAttempt.findMany({ where: { workspaceId: ws.id, state: { in: ["needs_approval", "unconfirmed", "drafted"] } }, include: { opportunity: true }, orderBy: { createdAt: "desc" }, take: 50 }),
     db.growthActionAttempt.findMany({ where: { workspaceId: ws.id, state: { in: ["approved", "sent", "confirmed", "failed", "rejected", "denied"] }, NOT: { payloadHash: "cancelled" } }, include: { opportunity: true }, orderBy: { updatedAt: "desc" }, take: 30 }),
     db.growthOpportunity.findMany({ where: { workspaceId: ws.id, mergedIntoId: null, receivedAt: { gte: since } }, include: { attempts: { select: { state: true, sentAt: true, workflow: true } } }, orderBy: { receivedAt: "desc" }, take: 1000 }),
