@@ -350,3 +350,111 @@ describe("cancel / stop behaviour of delegated campaigns", () => {
     expect(w.dels[0]).toMatchObject({ status: "revoked", state: "gone" });
   });
 });
+
+// ---------- Captain stop request on a delegated campaign (delegation_pause_requested) ----------
+it('keeps the selected campaign stopped across cycles, including after a budget hold',async()=>{
+  const w=world();
+  w.store.stopRequested=async del=>del.metaCampaignId==='3001';
+  await w.tick();
+  expect(w.dels[0]!.state).toBe('owner_paused');
+  expect(w.meta.campaigns.get('3001')!.status).toBe('PAUSED');
+  w.dels[0]!.state='held';
+  await w.tick();
+  expect(w.meta.wroteTo('3001').map(c=>c.params.status)).toEqual(['PAUSED']);
+  expect(w.meta.campaigns.get('2001')!.status).toBe('ACTIVE');
+  expect(undelegatedTouched(w.meta)).toEqual([]);
+});
+
+// ---------- Captain hard daily maximum on a delegated campaign (src/lib/ads/team/captain-max.ts) ----------
+import { dailyMaxReachedReason, type CaptainDailyMax } from "../../src/lib/ads/team/captain-max";
+import { CAPTAIN_MAX_REQUIRED_REASON } from "../src/jobs/team-delegation";
+
+describe("captain hard daily maximum: delegated campaign", () => {
+  const rec = (over: Partial<CaptainDailyMax> = {}): CaptainDailyMax => ({
+    v: 1, scope: "campaign", adAccountId: "act_1", metaCampaignId: "3001", dailyMaxMinor: 2000, currency: "USD", totalCapMinor: null, proposalId: "p1", setByUserId: "u1", at: NOW.toISOString(), ...over,
+  });
+  const mandateRec = rec({ scope: "mandate", metaCampaignId: null, dailyMaxMinor: 5000 });
+  function governed(records: unknown[], o: Parameters<typeof world>[0] = {}) {
+    const w = world({ m: mandate({ leadEmail: "joe@example.com" }), ...o });
+    const notices: string[] = [];
+    let pausedAt: Date | null = null;
+    w.store.captainMaxRecords = async () => records;
+    w.store.lastActionAt = async (_w, kind, obj) => (obj === "3001" && (kind === "capped" || kind === "service_paused") ? pausedAt : null);
+    const run = (at: Date) => teamOpsTick({ ...w.deps(), now: () => at, notify: async (n) => { notices.push(n.reason); } });
+    return { ...w, notices, run, setPausedAt: (d: Date | null) => { pausedAt = d; } };
+  }
+
+  it("clamps the daily budget to floor(max / 1.75) even when the agreed ceiling is higher", async () => {
+    const w = governed([rec()]);
+    await w.run(NOW);
+    expect(w.meta.budgetWrites("3001")).toEqual([Math.floor(2000 / 1.75)]);
+    expect(w.dels[0]!.state).toBe("running");
+  });
+
+  it("pauses at the max on today's measured spend, records it and notifies the owner once", async () => {
+    const w = governed([rec()]);
+    w.meta.campaigns.get("3001")!.dailyRows!.push({ day: TODAY, spend: 2100 });
+    await w.run(NOW);
+    expect(w.meta.paused("3001")).toBe(true);
+    expect(w.dels[0]).toMatchObject({ state: "held", stateReason: dailyMaxReachedReason(2000, "USD") });
+    expect([...w.actions.values()].filter((a) => a.kind === "capped" && a.metaObjectId === "3001")).toHaveLength(1);
+    expect(w.notices).toHaveLength(1);
+    expect(w.notices[0]).toContain("Spring promo");
+    w.setPausedAt(NOW);
+    await w.run(new Date(NOW.getTime() + 3_600_000)); // same account day
+    expect(w.meta.activated("3001")).toBe(false);
+    expect(w.notices).toHaveLength(1);
+  });
+
+  it("unknown spend holds: nothing resumes on a missing measurement", async () => {
+    const w = governed([rec()], { dels: [deleg({ state: "held", stateReason: "Meta didn't report spend clearly." })] });
+    w.meta.campaigns.get("3001")!.status = "PAUSED";
+    w.meta.failInsights = true;
+    await w.run(NOW);
+    expect(w.meta.activated("3001")).toBe(false);
+    w.meta.failInsights = false; // Meta answers, but no row for today and no proof it was paused before today
+    await w.run(NOW);
+    expect(w.meta.activated("3001")).toBe(false);
+  });
+
+  it("resumes the next account day when nothing else holds it", async () => {
+    const reason = dailyMaxReachedReason(2000, "USD");
+    const w = governed([rec()], { dels: [deleg({ state: "held", stateReason: reason })] });
+    w.meta.campaigns.get("3001")!.status = "PAUSED";
+    w.setPausedAt(new Date(NOW.getTime() - 86_400_000)); // paused at the max yesterday
+    await w.run(NOW);
+    expect(w.meta.activated("3001")).toBe(true);
+    expect(w.dels[0]!.state).toBe("running");
+
+    const same = governed([rec()], { dels: [deleg({ state: "held", stateReason: reason })] });
+    same.meta.campaigns.get("3001")!.status = "PAUSED";
+    same.setPausedAt(new Date(NOW.getTime() - 3_600_000)); // paused earlier today
+    await same.run(NOW);
+    expect(same.meta.activated("3001")).toBe(false);
+  });
+
+  it("Ad Department: a delegated campaign without its own Captain record is not operated", async () => {
+    const m = mandate({ workspace: { ownerId: "u1", adsPlan: "ad_department", subscriptionStatus: "active", suspendedAt: null } });
+    const w = governed([mandateRec], { m });
+    w.meta.campaigns.get("3001")!.daily = 9000;
+    await w.run(NOW);
+    expect(w.meta.wroteTo("3001")).toEqual([]);
+    expect(w.meta.wroteTo("3101")).toEqual([]);
+    expect(w.dels[0]).toMatchObject({ state: "blocked", stateReason: CAPTAIN_MAX_REQUIRED_REASON });
+
+    const ok = governed([mandateRec, rec()], { m: mandate({ workspace: { ...m.workspace } }) });
+    await ok.run(NOW);
+    expect(ok.meta.budgetWrites("3001")).toEqual([Math.floor(2000 / 1.75)]);
+  });
+
+  it("team plan without records is unchanged", async () => {
+    const plain = world();
+    plain.meta.campaigns.get("3001")!.daily = 5000;
+    await plain.tick();
+    const w = governed([]);
+    w.meta.campaigns.get("3001")!.daily = 5000;
+    await w.run(NOW);
+    expect(w.meta.budgetWrites("3001")).toEqual(plain.meta.budgetWrites("3001"));
+    expect(w.dels[0]!.state).toBe(plain.dels[0]!.state);
+  });
+});

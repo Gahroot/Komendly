@@ -181,6 +181,8 @@ export const STUDIO_EVENT_TYPES = [
   "reset", // { text?, label? } — the turn started again (the worker restarted): clear the earlier attempt's text, steps, previews and live preview
   "error", // { message, code? }
   "done", // { messageId } — the turn finished (assistant message content is final)
+  "captain_step", // CaptainStep (src/lib/captain/contracts.ts) — one line of Captain Ozzy's live progress, upserted by id
+  "captain_blocks", // { blocks: CaptainBlock[] } — structured cards for the reply in progress
 ] as const;
 export type StudioEventType = (typeof STUDIO_EVENT_TYPES)[number];
 

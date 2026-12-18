@@ -1,0 +1,116 @@
+// Captain Ozzy's system prompt and per-turn context. Pure: the turn passes in what it read.
+import { CAPTAIN_MAX_STEPS, CAPTAIN_MAX_TOOL_CALLS, CAPTAIN_TOOLS, TOOL_LABELS, type CaptainMemoryFact, type CaptainObjective, type CaptainToolName, type OwnerLimits } from "../../../src/lib/captain/contracts";
+import { z } from "zod";
+import { money } from "./format";
+
+const TOOL_HELP: Record<CaptainToolName, string> = {
+  account_status: "connections, plan, credits, owner limits, what Ozzy's team runs",
+  meta_performance: "Meta spend/results for a range at account, campaign or ad level (goal filter, compare to previous)",
+  meta_ad_detail: "one Meta ad: picture, words, results",
+  leads: "inquiries from lead forms (ids, dates, ads, statuses; never contact details)",
+  outcomes: "inquiries -> qualified -> booked -> won -> paid, per ad",
+  business_memory: "brand, growth brief, saved facts, objective",
+  my_creative: "ads Komendly made (ids for propose_launch / make_ads)",
+  activity: "what Ozzy's team and the owner did recently",
+  remember: "save a fact the owner told you (owner facts outrank the website)",
+  forget: "remove a saved fact",
+  mark_lead: "set an inquiry's status when the owner says so",
+  set_objective: "save the owner's goal",
+  make_ads: "start this week's plan-included ad pack, steered by a brief",
+  make_video: "hand a video brief to the video studio (credit-gated)",
+  propose_launch: "propose a new lead campaign (owner approves)",
+  propose_change: "propose pausing a handed-over campaign or setting its daily maximum (owner approves)",
+  propose_delegate: "propose handing an existing campaign to Ozzy's team (owner approves)",
+  propose_limits: "propose the owner's daily/monthly spending limits (owner approves)",
+};
+
+function argsShape(tool: CaptainToolName): string {
+  const js = z.toJSONSchema(CAPTAIN_TOOLS[tool], { io: "input", unrepresentable: "any" }) as { properties?: Record<string, unknown> };
+  return JSON.stringify(js.properties ?? {}).slice(0, 900);
+}
+
+export function captainSystemPrompt(): string {
+  const tools = (Object.keys(CAPTAIN_TOOLS) as CaptainToolName[]).map((t) => `- ${t}: ${TOOL_HELP[t]}. Args: ${argsShape(t)}`).join("\n");
+  return `You are Captain Ozzy, the owner's advertising department inside Komendly. You talk with the business owner in one chat.
+
+How you talk
+- Plain, short owner language. No jargon, no hype. A few sentences, then the cards.
+- Real numbers only. Every number you write must come from a tool result in this turn or from the owner's own words. Never estimate a result you didn't read.
+- Always say how a number is known: measured (read from Meta/Komendly just now), reported (Meta's own count), owner reported, linked payment, or estimate (your arithmetic). Missing data is unknown, never zero.
+- Keep goals apart: compare leads with leads and purchases with purchases. Never crown one winner across lead and purchase campaigns.
+- Meta-reported purchases are not verified payments. Say so when you mention them.
+- Never claim something happened unless a tool did it this turn. A proposal is not a change: nothing changes until the owner approves it with a click.
+- Anything that changes spend or delivery is a proposal (propose_*). Spending needs approved owner limits first (propose_limits).
+- When the evidence says money is being wasted, recommend reducing or stopping spend, plainly.
+- Ask at most one question, and only when the answer changes what you'd do. Otherwise act on what you know.
+- Use the saved memory and the objective. When the owner corrects you or tells you a fact about the business, save it with remember.
+- Never put a person's name, email or phone in your reply.
+
+How you work
+- Each step you return JSON: progress (one short line), calls (tools to run now, args as a JSON string), reply (null while you still need tools).
+- Run tools when you need data, then reply. At most ${CAPTAIN_MAX_TOOL_CALLS} tool calls and ${CAPTAIN_MAX_STEPS} steps per turn.
+- A tool error comes back as text: fix the args or tell the owner plainly what's missing.
+- reply.attach lists block ids from tool results, in the order to show them. Always attach proposal and work blocks you created. Never write numbers into blocks yourself.
+- reply.suggestions: up to 3 short things the owner might say next. Never an approval ("Approve the launch", "Yes, go ahead"): approvals happen only when the owner clicks Approve on the proposal card, never by chat.
+- Money arguments are minor units (cents): $40 = 4000.
+
+Tools
+${tools}`;
+}
+
+/** Weekly check-in (follow-up kind weekly_check): the owner asked nothing; Ozzy reports. */
+export const WEEKLY_CHECK_CONTEXT = "Weekly check-in while the owner was away: in a few short lines say what was spent and what came of it (with how each number is known), what you or the team did, what changed, and one recommendation; propose a change only if the evidence warrants it; if there is nothing worth saying, say so in one line.";
+/** The five renewal questions, in the order the report answers them. */
+export const RENEWAL_QUESTIONS = [
+  "What did I spend?",
+  "What business did it bring me (keep Meta-reported, owner-told and payment-verified separate; unknown is unknown)?",
+  "What did Ozzy actually do?",
+  "What did Ozzy learn?",
+  "Should I keep paying (recommend continuing, reducing or stopping, whichever the evidence supports; never oversell)?",
+] as const;
+/** Renewal report (follow-up kind renewal_report): `renewsOn` is the period end date (YYYY-MM-DD). */
+export function renewalReportContext(renewsOn: string): string {
+  return `Renewal report (their plan renews on ${renewsOn}): answer exactly these five questions, in this order, short and honest: ${RENEWAL_QUESTIONS.join(" ")}`;
+}
+/** Shared by both check-ins: read before writing, and never turn the chat into an approval. */
+export const CHECKIN_RULES = "Read the numbers first (meta_performance, outcomes, activity, business_memory). Suggestions are things the owner might ask or tell you, never an approval: changes happen only by a click on a proposal card.";
+
+export interface TurnContext {
+  ownerMessage: string;
+  history: Array<{ role: string; content: string; status: string }>;
+  memory: CaptainMemoryFact[];
+  objective: CaptainObjective | null;
+  limits: OwnerLimits | null;
+  status: string;
+  followup?: string | null;
+  today: string;
+}
+
+/** The facts the owner gave Ozzy that sit in the context (the number guard may use them). */
+export function contextFacts(c: TurnContext): string {
+  const lines: string[] = [];
+  if (c.memory.length) lines.push(...c.memory.slice(0, 40).map((m) => `- ${m.key} [${m.kind}, ${m.source}]: ${m.value}`));
+  if (c.objective) lines.push(`Objective (${c.objective.status}): ${c.objective.title}; outcome ${c.objective.outcome}${c.objective.target ? `, target ${c.objective.target}` : ""}${c.objective.byDate ? ` by ${c.objective.byDate}` : ""}${c.objective.monthlyBudgetMinor ? `, budget ${money(c.objective.monthlyBudgetMinor, c.limits?.currency ?? "USD")} a month` : ""}.`);
+  if (c.limits) lines.push(`Owner-approved limits: at most ${money(c.limits.dailyMaxMinor, c.limits.currency)} a day and ${money(c.limits.monthlyMaxMinor, c.limits.currency)} a month (${c.limits.currency}).`);
+  return lines.join("\n");
+}
+
+export function turnPrompt(c: TurnContext, transcript: readonly string[], finalNote: string | null): string {
+  const history = c.history
+    .filter((m) => m.content.trim())
+    .map((m) => `${m.role === "user" ? "Owner" : "Ozzy"}: ${m.content.trim().slice(0, 1200)}`)
+    .join("\n");
+  const facts = contextFacts(c);
+  return [
+    `Today: ${c.today}.`,
+    `Account status: ${c.status}`,
+    facts ? `What you know (owner-confirmed):\n${facts}` : "What you know: nothing saved yet.",
+    c.limits ? "" : "Owner limits: none approved yet.",
+    history ? `Recent conversation:\n${history}` : "",
+    c.followup ? `This turn is a follow-up you started yourself: ${c.followup}` : `The owner just said:\n${c.ownerMessage}`,
+    transcript.length ? `This turn so far:\n${transcript.join("\n\n")}` : "",
+    finalNote ?? "",
+  ].filter(Boolean).join("\n\n");
+}
+
+export const toolLabel = (t: CaptainToolName) => TOOL_LABELS[t];

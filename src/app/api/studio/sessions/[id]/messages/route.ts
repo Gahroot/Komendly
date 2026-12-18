@@ -11,6 +11,8 @@ import { messageView, requireStudioSession, sessionSummary } from "@/lib/studio/
 import { trackAdsEvent } from "@/lib/ads/events";
 import { concurrentLimit, isUnlimitedPlan, UNLIMITED_BUSY_MESSAGE } from "@/lib/ads/billing-config";
 import { forwardStudioFirstRender } from "@/lib/studio/analytics";
+import { CAPTAIN_TURN_JOB_TYPE, CaptainTurnPayloadSchema } from "@/lib/captain/contracts";
+import { routesToCaptain } from "@/lib/captain/server";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -40,6 +42,29 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     const autopilot = session.autopilotWeek !== null;
     if (session.status === "queued" || session.status === "working") throw new AdsHttpError(409, "busy", "Ozzy is still working on the last message.");
     if (!(await rateLimit(`studio-turns:${user.id}`, TURNS_PER_HOUR, 3600))) throw new AdsHttpError(429, "rate_limited", "That's a lot of messages this hour. Give Ozzy a breather and try again soon.");
+
+    // Captain Ozzy (flag on, owner signed in by cookie, plain text): one Captain turn answers. It reads and talks for free;
+    // video work it hands to the Studio turn goes through the credit gate in the engine.
+    if (await routesToCaptain({ user, workspace, hasText: Boolean(content), uploads: uploadIds.length, retry, authorization: request.headers.get("authorization"), sessionId: session.id })) {
+      const result = await prisma.$transaction(async (tx) => {
+        const claimed = await tx.studioSession.updateMany({
+          where: { id: session.id, status: { notIn: ["queued", "working"] } },
+          data: { status: "queued", lastActivityAt: new Date() },
+        });
+        if (claimed.count !== 1) throw new AdsHttpError(409, "busy", "Ozzy is still working on the last message.");
+        const userMessage = await tx.studioMessage.create({ data: { sessionId: session.id, role: "user", content, attachments: [], status: "done" } });
+        const assistant = await tx.studioMessage.create({ data: { sessionId: session.id, role: "assistant", status: "queued" } });
+        const payload = CaptainTurnPayloadSchema.parse({ sessionId: session.id, userMessageId: userMessage.id, assistantMessageId: assistant.id, userId: user.id });
+        const job = await tx.adJob.create({
+          data: { type: CAPTAIN_TURN_JOB_TYPE, workspaceId: workspace.id, payload, priority: isPaidWorkspace(workspace) ? PRIORITY.paid : PRIORITY.trial, maxAttempts: 2 },
+        });
+        const assistantWithJob = await tx.studioMessage.update({ where: { id: assistant.id }, data: { jobId: job.id } });
+        const s = await tx.studioSession.findUniqueOrThrow({ where: { id: session.id } });
+        return { userMessage, assistant: assistantWithJob, session: s };
+      });
+      await trackAdsEvent("studio_message_sent", { workspaceId: workspace.id, userId: user.id, props: { sessionId: session.id, uploads: 0, captain: true } });
+      return NextResponse.json({ userMessage: messageView(result.userMessage), assistantMessage: messageView(result.assistant), session: sessionSummary(result.session) }, { status: 201 });
+    }
 
     if (uploadIds.length > 0) {
       const ok = await prisma.studioUpload.count({ where: { id: { in: uploadIds }, workspaceId: workspace.id, status: { in: ["uploaded", "ready"] } } });

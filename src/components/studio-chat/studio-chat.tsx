@@ -15,8 +15,11 @@ import type { SessionSummary, ThreadData } from "./types";
 import { useStickToBottom } from "./use-stick-to-bottom";
 import { useStudioThread } from "./use-studio-thread";
 import { useUploads } from "./use-uploads";
+import { AwayStrip, CaptainBar, KnowsDrawer } from "./captain/captain-bar";
+import { CaptainStarters } from "./captain/suggestions";
+import { useCaptainState } from "./captain/use-captain-state";
 
-export function StudioChat({ initial, sessions }: { initial: ThreadData; sessions: SessionSummary[] }) {
+export function StudioChat({ initial, sessions, captain }: { initial: ThreadData; sessions: SessionSummary[]; captain?: boolean }) {
   const [line, setLine] = useState<string | null>(null);
   const t = useStudioThread(initial, { onLine: setLine });
   const [value, setValue] = useState("");
@@ -26,6 +29,13 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
   const { scrollRef, contentRef, atBottom, scrollToBottom } = useStickToBottom();
   const sentPending = useRef(false);
   const draftKey = `studio-draft:${initial.session.id}`;
+  // Captain Ozzy (owner + flag): goal/Meta/approvals bar, memory drawer, away strip. Re-read when a turn starts or ends.
+  const cs = useCaptainState(!!captain, t.active);
+  const captainOn = cs.result.status !== "off";
+  // Once a video is made in this chat, the next message goes to the video director (and may use credits), not to Captain.
+  const videoChat = t.renders.length > 0 || t.messages.some((m) => m.role === "assistant" && !m.captain && m.status !== "queued");
+  const captainComposer = captainOn && !videoChat;
+  const [drawer, setDrawer] = useState<{ open: boolean; focus?: "approvals" }>({ open: false });
 
   // Paid at the paywall and came back: the request she typed is still in the box.
   useEffect(() => {
@@ -106,8 +116,14 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
   return (
     <StudioShell sessions={sessions} activeId={t.session.id} activeSession={t.session} title={t.session.title} account={t.account}>
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {captainOn && (
+          <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-3">
+            <CaptainBar result={cs.result} onOpen={(focus) => setDrawer({ open: true, focus })} onRetry={() => void cs.reload()} />
+          </div>
+        )}
         <div ref={scrollRef} className="studio-scroll flex-1 overflow-y-auto" role="log" aria-label="Conversation with Ozzy" aria-live="off">
           <div ref={contentRef} className="mx-auto w-full max-w-3xl space-y-8 px-4 pb-8 pt-6">
+            {cs.result.status === "ready" && <AwayStrip away={cs.result.state.away} />}
             {t.renders.length > 0 && (
               <nav aria-label="Versions" className="flex gap-2 overflow-x-auto pb-1">
                 {t.renders.map((r) => (
@@ -115,9 +131,15 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
                 ))}
               </nav>
             )}
-            {t.messages.length === 0 && (
+            {t.messages.length === 0 && (captainOn ? (
+              <div className="space-y-5 pt-12 text-center" data-testid="captain-empty">
+                <p className="font-display text-2xl text-[oklch(0.9_0.03_80)]">Ask Ozzy about your ads, or tell him what to make.</p>
+                <p className="mx-auto max-w-md text-[15px] leading-6 text-[oklch(0.84_0.03_80)]">He reads your real results, makes new ads and videos, and plans your next month. Anything that spends money waits for your OK.</p>
+                <CaptainStarters variant="chips" onPick={prefill} />
+              </div>
+            ) : (
               <p className="pt-16 text-center font-display text-2xl text-[oklch(0.9_0.03_80)]">Tell Ozzy what to make.</p>
-            )}
+            ))}
             {t.messages.map((m, i) => (
               <div key={m.id} className="studio-msg-in">
                 {m.role === "user" ? (
@@ -156,13 +178,25 @@ export function StudioChat({ initial, sessions }: { initial: ThreadData; session
             onRemoveChip={uploads.remove}
             uploading={uploads.busy}
             textareaRef={textareaRef}
-            placeholder={t.messages.length ? "Ask for changes, or a new version…" : undefined}
+            placeholder={captainComposer ? "Ask Ozzy about your ads, or for a new ad or video…" : t.messages.length ? "Ask for changes, or a new version…" : undefined}
           />
           <p className="mt-1.5 text-center text-[11px] text-[oklch(0.7_0.03_290)]">
-            {t.connection === "reconnecting" ? "Reconnecting to Ozzy…" : studioPriceLine(price)}
+            {t.connection === "reconnecting" ? "Reconnecting to Ozzy…" : captainComposer && !uploads.chips.length ? "Questions, plans and approvals are free. A video uses credits only when Ozzy makes one. Ad spend is separate." : studioPriceLine(price)}
           </p>
         </div>
       </div>
+      {captainOn && (
+        <KnowsDrawer
+          open={drawer.open}
+          focus={drawer.focus}
+          onOpenChange={(open) => setDrawer((d) => ({ ...d, open }))}
+          result={cs.result}
+          sessionId={t.session.id}
+          onForget={cs.forget}
+          onAsk={prefill}
+          onRetry={() => void cs.reload()}
+        />
+      )}
     </StudioShell>
   );
 }

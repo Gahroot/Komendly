@@ -64,6 +64,7 @@ export const TOOL_HINTS: Record<string, Hints> = {
   // Growth workspace (src/lib/growth-workspace): reads are redacted; status/results/activity/pending ask Meta live for health.
   growth_status: { ...READ, openWorldHint: true },
   growth_results: { ...READ, openWorldHint: true },
+  ads_report: { ...READ, openWorldHint: true }, // reads the workspace's own Meta ad account; changes nothing
   growth_activity: { ...READ, openWorldHint: true },
   growth_pending: { ...READ, openWorldHint: true },
   growth_preview_action: { ...READ, openWorldHint: true }, // drafts and validates; changes nothing

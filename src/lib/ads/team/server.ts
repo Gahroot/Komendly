@@ -5,7 +5,7 @@ import { getCookieUser } from "@/lib/auth";
 import { currentAgent } from "@/lib/agent-keys/context";
 import { trackAdsEvent } from "@/lib/ads/events";
 import { redactMirroredLeads, type LeadRetentionDb } from "@/lib/ads/leads/retention";
-import { hasTeam } from "@/lib/ads/billing-config";
+import { canSelfManage, hasTeam } from "@/lib/ads/billing-config";
 import { metaAccess } from "@/lib/ads/meta/access";
 import { isMetaLeadReviewWorkspace } from "@/lib/ads/meta/review-policy";
 import { publisherForWorkspace } from "@/lib/ads/meta/connection";
@@ -175,14 +175,17 @@ export async function loadTeamStatus(a: TeamAccess, d: Partial<TeamDeps> = {}): 
   };
 }
 
-/** POST /api/ads/team/authorize: the owner hires the team (or re-hires after a stop). */
-export async function authorizeTeam(a: TeamAccess, body: unknown, d: Partial<TeamDeps> = {}): Promise<MandateView> {
+/**
+ * POST /api/ads/team/authorize: the owner hires the team (or re-hires after a stop). `selfService` is set ONLY by Captain's
+ * approve path (src/lib/captain/server.ts) after the owner clicked the exact text: then an Ad Department owner qualifies too.
+ */
+export async function authorizeTeam(a: TeamAccess, body: unknown, d: Partial<TeamDeps> = {}, o: { selfService?: boolean } = {}): Promise<MandateView> {
   const deps = { ...defaults(), ...d };
   const { db } = deps;
   const ws = a.workspace;
   if (isMetaLeadReviewWorkspace(ws.id)) throw new AdsHttpError(403, "review_no_ads", "This workspace only tests lead delivery and cannot run ads.");
   if (a.role !== "owner") throw new AdsHttpError(403, "owner_only", "Only the account owner can hire the team.");
-  if (!hasTeam(ws)) throw new AdsHttpError(402, "needs_plan", "Hiring the team needs an active Growth Autopilot plan.");
+  if (!hasTeam(ws) && !(o.selfService && canSelfManage(ws))) throw new AdsHttpError(402, "needs_plan", "Hiring the team needs an active Growth Autopilot plan.");
   const existing = await db.marketingMandate.findUnique({ where: { workspaceId: ws.id }, select: { status: true } });
   if (existing?.status === "active") throw new AdsHttpError(409, "already_hired", "Your team is already working. Change your budget or ZIP codes below.");
   const parsed = parseMandateInput(body);

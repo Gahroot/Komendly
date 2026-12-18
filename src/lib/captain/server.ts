@@ -1,0 +1,545 @@
+// Captain Ozzy, web side: owner-only reads (state, proposal), owner-only decisions on Captain's proposals, memory edits.
+// Next/Prisma glue; the shared contract is ./contracts.ts (the engine Captain turn WRITES proposals, memory, objective).
+//
+// Hard rules (each covered by src/lib/captain/__tests__/server.test.ts):
+//  - Only the workspace OWNER signed in by cookie decides. Bearer (kmd_ CLI / MCP) requests and connected assistants are refused.
+//  - A decision is claimed once (MarketingAction.dedupeKey unique): a double click can never execute twice.
+//  - Approve re-validates everything fresh (plan, Meta connection, ad account, currency, limits, hardDailyPlan, the campaign on
+//    Meta), then executes ONLY through existing machinery: authorizeTeam (mandate), createDelegation (delegation), the delegated
+//    stop request (pause), and CAPTAIN_DAILY_MAX_EVENT records the engine applies. A campaign that isn't delegated is never touched.
+//  - Purchase launches fail closed (Komendly's own account: src/lib/exec/komendly-self.ts; EXEC_AUTHORITY.metaSpendCents is 0).
+import { Prisma, type AdsWorkspace, type PrismaClient, type User } from "@prisma/client";
+import type { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getCookieUser } from "@/lib/auth";
+import { currentAgent } from "@/lib/agent-keys/context";
+import { AdsHttpError, getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { canSelfManage } from "@/lib/ads/billing-config";
+import { loadMetaToken } from "@/lib/ads/meta/connection";
+import { graphVersion } from "@/lib/ads/meta/config";
+import { GraphClient, readAccount, readCampaignInfo, type MetaCampaignSummary } from "@/lib/ads/meta/core/team-graph";
+import { authorizeTeam, type TeamAccess } from "@/lib/ads/team/server";
+import { createDelegation } from "@/lib/ads/team/delegation-server";
+import { delegatedStopKey, stripAct } from "@/lib/ads/team/delegation";
+import { adAccountNameFromText } from "@/lib/ads/team/rules";
+import { formatMoney, MAX_MONTHLY_LIMIT_MINOR, MIN_MONTHLY_LIMIT_MINOR } from "@/lib/ads/team/contracts";
+import { CAPTAIN_DAILY_MAX_EVENT, captainDailyMaxSchema, foldCaptainMaxima, type CaptainDailyMax } from "@/lib/ads/team/captain-max";
+import { checkSelfAdChange, effectiveSelfAdCap, foldSelfMandate, SELF_AD_ACCOUNT, SELF_MANDATE_EVENT } from "@/lib/exec/komendly-self";
+import { STUDIO_TURN_JOB_TYPE } from "@/lib/studio/contracts";
+import {
+  CAPTAIN_ADMINS_FLAG, captainOnFor, CAPTAIN_ACTIONS_FLAG, CAPTAIN_DECISION_EVENT, CAPTAIN_FLAG, CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_LIMITS_EVENT, CAPTAIN_MEMORY_EVENT,
+  CAPTAIN_OBJECTIVE_EVENT, CAPTAIN_PROPOSAL_EVENT, CAPTAIN_PROPOSAL_TTL_HOURS, CAPTAIN_TOOLS, captainDecisionSchema, captainObjectiveSchema,
+  captainProposalSchema, foldMemory, hardDailyPlan, memoryEditInput, ownerLimitsSchema, proposalDecisionInput, proposalStatus,
+  type CaptainDecision, type CaptainFollowup, type CaptainMemoryFact, type CaptainProposal, type CaptainProposalView, type CaptainStateView,
+  type OwnerLimits, type ProposalDecisionResult, type ProposalStatus,
+} from "./contracts";
+
+type Db = PrismaClient;
+const json = (v: unknown) => v as Prisma.InputJsonValue;
+export interface CaptainDeps {
+  db: Db;
+  now: () => Date;
+  /** AdsFeatureFlag enabled? Missing = off. */
+  flag: (key: string) => Promise<boolean>;
+  /** Read one campaign from Meta (network). */
+  campaign: (workspaceId: string, campaignId: string) => Promise<MetaCampaignSummary>;
+  /** The ad account's billing currency, read from Meta now (network). */
+  accountCurrency: (workspaceId: string, adAccountId: string) => Promise<string>;
+  authorize: typeof authorizeTeam;
+  delegate: typeof createDelegation;
+}
+const defaults = (): CaptainDeps => ({
+  db: prisma,
+  now: () => new Date(),
+  flag: async (key) => Boolean((await prisma.adsFeatureFlag.findUnique({ where: { key } }))?.enabled),
+  campaign: async (workspaceId, id) => {
+    const token = await loadMetaToken(workspaceId);
+    return readCampaignInfo(new GraphClient({ accessToken: token.accessToken, version: graphVersion() }), id);
+  },
+  accountCurrency: async (workspaceId, adAccountId) => {
+    const token = await loadMetaToken(workspaceId);
+    return (await readAccount(new GraphClient({ accessToken: token.accessToken, version: graphVersion() }), adAccountId)).currency;
+  },
+  authorize: authorizeTeam,
+  delegate: createDelegation,
+});
+
+const REFUSED = "Only you can do this, signed in on komendly.com. Assistants and API keys can't.";
+
+/** A Bearer request (kmd_ API key, MCP token) or a connected assistant: never allowed to act for the owner here.
+ * `authorization` = the request's Authorization header when the caller has the request (else read through next/headers). */
+async function isAgentRequest(authorization?: string | null): Promise<boolean> {
+  if (currentAgent()) return true;
+  if (authorization === undefined) {
+    const { headers } = await import("next/headers");
+    authorization = (await headers()).get("authorization");
+  }
+  return /^bearer\s/i.test(authorization ?? "");
+}
+
+/** Cookie user who OWNS their workspace, not suspended. Bearer/MCP requests are refused (403). */
+export async function requireCaptainOwner(): Promise<TeamAccess> {
+  if (await isAgentRequest()) throw new AdsHttpError(403, "api_key_refused", REFUSED);
+  const user = await getCookieUser();
+  if (!user) throw new AdsHttpError(401, "unauthenticated", "Please sign in to continue.");
+  const workspace = await getOrCreateWorkspace(user);
+  if (workspace.ownerId !== user.id) throw new AdsHttpError(403, "owner_only", "Only the account owner can do this.");
+  if (workspace.suspendedAt) throw new AdsHttpError(403, "suspended", "This workspace is suspended.");
+  return { user, workspace, role: "owner" };
+}
+
+/** Captain on for this user: CAPTAIN_FLAG (everyone) or CAPTAIN_ADMINS_FLAG for platform admins (canary). Unreadable = off. */
+export async function captainOnForUser(user: Pick<User, "id"> & { isAdmin?: boolean }, flag: CaptainDeps["flag"] = defaults().flag): Promise<boolean> {
+  const read = (k: string) => flag(k).catch((e) => { console.error("[captain] flag read failed", e); return false; });
+  const all = await read(CAPTAIN_FLAG);
+  if (all) return true;
+  return captainOnFor({ all, admins: user.isAdmin ? await read(CAPTAIN_ADMINS_FLAG) : false }, user.isAdmin === true);
+}
+
+/**
+ * A chat that already has video work (a Studio video turn answered in it) stays on the video path, so revisions like
+ * "make it faster" go straight to the video director as before. Captain answers new chats and ad conversations.
+ */
+export async function isVideoChat(sessionId: string, db: Db = prisma): Promise<boolean> {
+  const jobIds = (await db.studioMessage.findMany({ where: { sessionId, role: "assistant", jobId: { not: null } }, select: { jobId: true }, take: 200 }))
+    .flatMap((m) => (m.jobId ? [m.jobId] : []));
+  if (!jobIds.length) return false;
+  return (await db.adJob.count({ where: { id: { in: jobIds }, type: STUDIO_TURN_JOB_TYPE } })) > 0;
+}
+
+/**
+ * Messages route: does this chat message go to Captain? Captain is on for this user, the sender is the workspace owner signed in
+ * by cookie (not a Bearer/MCP request), the message is plain text (no uploads, not a retry), and the chat isn't a video chat.
+ */
+export async function routesToCaptain(
+  o: { user: Pick<User, "id"> & { isAdmin?: boolean }; workspace: Pick<AdsWorkspace, "ownerId">; hasText: boolean; uploads: number; retry: boolean; authorization?: string | null; sessionId?: string },
+  d: Partial<Pick<CaptainDeps, "flag">> & { videoChat?: (sessionId: string) => Promise<boolean> } = {},
+): Promise<boolean> {
+  if (!o.hasText || o.uploads > 0 || o.retry || o.workspace.ownerId !== o.user.id) return false;
+  // Flag first: off (or unreadable) = the old Studio path, untouched (no header or cookie reads).
+  if (!(await captainOnForUser(o.user, d.flag ?? defaults().flag))) return false;
+  if (await isAgentRequest(o.authorization)) return false;
+  if ((await getCookieUser())?.id !== o.user.id) return false;
+  if (o.sessionId && (await (d.videoChat ?? ((id: string) => isVideoChat(id)))(o.sessionId).catch(() => true))) return false;
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------------------------------------------
+
+const NEWEST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+
+async function newestProps(db: Db, workspaceId: string, name: string): Promise<unknown> {
+  return (await db.adsEvent.findFirst({ where: { workspaceId, name }, orderBy: NEWEST, select: { props: true } }))?.props ?? null;
+}
+async function ownerLimits(db: Db, workspaceId: string): Promise<OwnerLimits | null> {
+  const p = ownerLimitsSchema.safeParse(await newestProps(db, workspaceId, CAPTAIN_LIMITS_EVENT));
+  return p.success ? p.data : null;
+}
+async function decisionsFor(db: Db, workspaceId: string, proposalId: string): Promise<CaptainDecision[]> {
+  const rows = await db.adsEvent.findMany({ where: { workspaceId, name: CAPTAIN_DECISION_EVENT, props: { path: ["proposalId"], equals: proposalId } }, orderBy: NEWEST, select: { props: true } });
+  return rows.flatMap((r) => { const p = captainDecisionSchema.safeParse(r.props); return p.success && p.data.proposalId === proposalId ? [p.data] : []; });
+}
+async function loadProposal(db: Db, workspaceId: string, id: string): Promise<{ id: string; p: CaptainProposal }> {
+  const row = await db.adsEvent.findFirst({ where: { id, workspaceId, name: CAPTAIN_PROPOSAL_EVENT }, select: { id: true, props: true } });
+  if (!row) throw new AdsHttpError(404, "not_found", "We couldn't find that proposal.");
+  const p = captainProposalSchema.safeParse(row.props);
+  if (!p.success) throw new AdsHttpError(409, "invalid_proposal", "This proposal can't be used. Ask Ozzy for a fresh one. Nothing changed.");
+  return { id: row.id, p: p.data };
+}
+
+const STATUS_LINE: Record<ProposalStatus, string> = {
+  pending: "Waiting for your OK", approved: "Approved", declined: "You declined it", expired: "Expired", executed: "Done", failed: "Couldn't be done",
+};
+
+/** Owner-facing detail lines from the proposal's validated arguments (money in the proposal's currency). */
+export function proposalDetails(p: CaptainProposal): Array<{ label: string; value: string }> {
+  // The engine stores the detail rows it showed (account and campaign names, not just ids) with the proposal.
+  const stored = Array.isArray(p.checks.details) ? p.checks.details.flatMap((d) =>
+    d && typeof d === "object" && typeof (d as { label?: unknown }).label === "string" && typeof (d as { value?: unknown }).value === "string"
+      ? [{ label: (d as { label: string }).label.slice(0, 60), value: (d as { value: string }).value.slice(0, 160) }] : []) : [];
+  if (stored.length) return stored.slice(0, 10);
+  const a = p.args as Record<string, unknown>;
+  const money = (v: unknown) => (typeof v === "number" ? formatMoney(v, p.currency) : null);
+  const out: Array<{ label: string; value: string }> = [];
+  const add = (label: string, v: string | null | undefined) => { if (v) out.push({ label, value: v.slice(0, 160) }); };
+  add("Goal", typeof a.goal === "string" ? a.goal : null);
+  add("Campaign", typeof a.metaCampaignId === "string" ? `#${a.metaCampaignId}` : null);
+  add("Change", typeof a.change === "string" ? a.change.replace(/_/g, " ") : null);
+  add("Hard daily maximum", money(a.dailyMaxMinor));
+  if (typeof a.dailyMaxMinor === "number") {
+    const plan = hardDailyPlan(a.dailyMaxMinor, typeof a.days === "number" ? a.days : 1);
+    if (plan.ok) add("Daily budget set on Meta", formatMoney(plan.dailyBudgetMinor, p.currency));
+    if (plan.ok && typeof a.days === "number") add("Campaign spending limit", formatMoney(plan.campaignSpendCapMinor, p.currency));
+  }
+  add("Monthly maximum", money(a.monthlyMaxMinor));
+  add("Days", typeof a.days === "number" ? String(a.days) : null);
+  add("Area", typeof a.area === "string" ? a.area : null);
+  add("Ads", Array.isArray(a.adIds) ? `${a.adIds.length}` : null);
+  add("Stop rule", typeof a.stopRule === "string" ? a.stopRule : null);
+  add("Ad account", p.adAccountId);
+  return out.slice(0, 10);
+}
+
+export async function getProposal(a: TeamAccess, id: string, d: Partial<CaptainDeps> = {}): Promise<CaptainProposalView> {
+  const deps = { ...defaults(), ...d };
+  const { p } = await loadProposal(deps.db, a.workspace.id, id);
+  const decisions = await decisionsFor(deps.db, a.workspace.id, id);
+  const latest = decisions[0];
+  return {
+    id, status: proposalStatus(p, decisions, deps.now()), action: p.action, title: p.title, summary: p.summary, consentText: p.consentText,
+    details: proposalDetails(p), expiresAt: p.expiresAt, decision: latest ? { status: latest.status, at: latest.at, note: latest.note } : null,
+  };
+}
+
+const AWAY_GAP_MS = 30 * 60_000;
+const AWAY_FALLBACK_MS = 7 * 86_400_000;
+
+export async function getCaptainState(a: TeamAccess, d: Partial<CaptainDeps> = {}): Promise<CaptainStateView> {
+  const deps = { ...defaults(), ...d };
+  const { db } = deps;
+  const ws = a.workspace;
+  const now = deps.now();
+  const ttlStart = new Date(now.getTime() - CAPTAIN_PROPOSAL_TTL_HOURS * 3_600_000);
+  const [enabled, objectiveProps, limits, memoryRows, proposalRows, lastVisit, conn, mandate] = await Promise.all([
+    captainOnForUser(a.user, deps.flag),
+    newestProps(db, ws.id, CAPTAIN_OBJECTIVE_EVENT),
+    ownerLimits(db, ws.id),
+    db.adsEvent.findMany({ where: { workspaceId: ws.id, name: CAPTAIN_MEMORY_EVENT }, orderBy: NEWEST, take: 500, select: { props: true } }),
+    db.adsEvent.findMany({ where: { workspaceId: ws.id, name: CAPTAIN_PROPOSAL_EVENT, createdAt: { gte: ttlStart } }, orderBy: NEWEST, take: 50, select: { id: true, props: true, createdAt: true } }),
+    // "Previous" Studio activity: the owner's last message before this visit (messages in the last 30 minutes are this visit).
+    db.studioMessage.findFirst({ where: { role: "user", createdAt: { lt: new Date(now.getTime() - AWAY_GAP_MS) }, session: { workspaceId: ws.id } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+    db.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { adAccountId: true, tokenExpiresAt: true } }),
+    db.marketingMandate.findUnique({ where: { workspaceId: ws.id }, select: { state: true, currency: true, authorizationText: true, adAccountId: true } }),
+  ]);
+  const objective = captainObjectiveSchema.safeParse(objectiveProps);
+  const proposals = proposalRows.flatMap((r) => { const p = captainProposalSchema.safeParse(r.props); return p.success ? [{ id: r.id, p: p.data, createdAt: r.createdAt }] : []; });
+  const oldest = proposals.reduce<Date | null>((t, x) => (!t || x.createdAt < t ? x.createdAt : t), null);
+  const since = new Date(Math.max(lastVisit?.createdAt.getTime() ?? 0, now.getTime() - AWAY_FALLBACK_MS));
+  const decisionFrom = oldest && oldest < since ? oldest : since;
+  const [decisionRows, actions] = await Promise.all([
+    db.adsEvent.findMany({ where: { workspaceId: ws.id, name: CAPTAIN_DECISION_EVENT, createdAt: { gte: decisionFrom } }, orderBy: NEWEST, take: 200, select: { props: true, createdAt: true } }),
+    db.marketingAction.findMany({ where: { workspaceId: ws.id, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, take: 20, select: { role: true, summary: true, outcome: true, createdAt: true } }),
+  ]);
+  const decisions = decisionRows.flatMap((r) => { const p = captainDecisionSchema.safeParse(r.props); return p.success ? [{ ...p.data, createdAt: r.createdAt }] : []; });
+  const byProposal = new Map<string, CaptainDecision[]>();
+  for (const x of decisions) byProposal.set(x.proposalId, [...(byProposal.get(x.proposalId) ?? []), x]);
+  const titles = new Map(proposals.map((x) => [x.id, x.p.title]));
+  const away = [
+    ...actions.map((x) => ({ at: x.createdAt.toISOString(), role: x.role, summary: x.summary, outcome: x.outcome })),
+    ...decisions.filter((x) => x.createdAt >= since && x.status !== "approved")
+      .map((x) => ({ at: x.at, role: "captain", summary: x.note ?? `${titles.get(x.proposalId) ?? "A proposal"}: ${STATUS_LINE[x.status]}`, outcome: x.status })),
+  ].sort((x, y) => (x.at < y.at ? 1 : -1)).slice(0, 20);
+  return {
+    enabled,
+    objective: objective.success ? objective.data : null,
+    limits,
+    memory: foldMemory(memoryRows),
+    pendingProposals: proposals.filter((x) => proposalStatus(x.p, byProposal.get(x.id) ?? [], now) === "pending")
+      .map((x) => ({ id: x.id, title: x.p.title, action: x.p.action, expiresAt: x.p.expiresAt, sessionId: x.p.sessionId })),
+    away: { since: since.toISOString(), items: away },
+    meta: {
+      connected: !!conn,
+      accountName: mandate ? adAccountNameFromText(mandate.authorizationText) : null,
+      currency: mandate?.currency ?? limits?.currency ?? null,
+      needsReconnect: mandate?.state === "needs_reconnect" || (!!conn?.tokenExpiresAt && conn.tokenExpiresAt <= now),
+    },
+    canSelfManage: canSelfManage(ws),
+  };
+}
+
+/** POST /api/studio/captain/memory { forget }: tombstone (newest row per key wins in foldMemory). */
+export async function forgetMemory(a: TeamAccess, input: unknown, d: Partial<CaptainDeps> = {}): Promise<{ memory: CaptainMemoryFact[] }> {
+  const deps = { ...defaults(), ...d };
+  const parsed = memoryEditInput.safeParse(input);
+  if (!parsed.success) throw new AdsHttpError(400, "invalid_input", "Pick something Ozzy remembers.");
+  const key = parsed.data.forget;
+  const rows = await deps.db.adsEvent.findMany({ where: { workspaceId: a.workspace.id, name: CAPTAIN_MEMORY_EVENT }, orderBy: NEWEST, take: 500, select: { props: true } });
+  const current = foldMemory(rows).find((f) => f.key === key);
+  if (current) {
+    const tomb: CaptainMemoryFact = { key, value: "", kind: current.kind, source: "owner", sessionId: null, deleted: true, at: deps.now().toISOString() };
+    await deps.db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_MEMORY_EVENT, props: json(tomb) } });
+  }
+  return { memory: foldMemory(rows).filter((f) => f.key !== key) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Decisions
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Execution refused with an owner-facing reason (recorded as a failed decision). */
+class Refuse extends Error {}
+
+function argsOf<S extends z.ZodObject>(schema: S, args: Record<string, unknown>): z.infer<S> {
+  const picked = Object.fromEntries(Object.keys(schema.shape).filter((k) => k in args).map((k) => [k, args[k]]));
+  const r = schema.safeParse(picked);
+  if (!r.success) throw new Refuse("This proposal's details didn't check out. Ask Ozzy for a fresh one. Nothing changed.");
+  return r.data;
+}
+
+const sameAccount = (x: string | null | undefined, y: string | null | undefined) => !!x && !!y && stripAct(x) === stripAct(y);
+
+async function captainMaxima(db: Db, workspaceId: string, adAccountId: string, currency: string) {
+  const rows = await db.adsEvent.findMany({ where: { workspaceId, name: CAPTAIN_DAILY_MAX_EVENT }, orderBy: NEWEST, take: 200, select: { props: true } });
+  return foldCaptainMaxima(rows.map((r) => r.props), adAccountId, currency);
+}
+
+/** Owner limits must exist, be in the proposal's currency, and leave room for this daily max next to Captain's other maximums. */
+async function withinLimits(db: Db, ws: AdsWorkspace, p: CaptainProposal, dailyMaxMinor: number, target: { mandate: true } | { campaignId: string }): Promise<OwnerLimits> {
+  const limits = await ownerLimits(db, ws.id);
+  if (!limits) throw new Refuse("You haven't approved spending limits with Ozzy yet, so nothing can spend. Ask Ozzy to propose limits first. Nothing changed.");
+  if (limits.currency !== p.currency) throw new Refuse(`Your approved limits are in ${limits.currency}, but this proposal is in ${p.currency}. Nothing changed.`);
+  if (dailyMaxMinor > limits.dailyMaxMinor) throw new Refuse(`${formatMoney(dailyMaxMinor, p.currency)} a day is above your approved daily maximum of ${formatMoney(limits.dailyMaxMinor, p.currency)}. Nothing changed.`);
+  if (p.adAccountId) {
+    const max = await captainMaxima(db, ws.id, p.adAccountId, p.currency);
+    let others = "mandate" in target ? 0 : max.mandate?.dailyMaxMinor ?? 0;
+    for (const [id, r] of max.campaigns) if ("mandate" in target || id !== target.campaignId) others += r.dailyMaxMinor;
+    if (others + dailyMaxMinor > limits.dailyMaxMinor) {
+      throw new Refuse(`With what Ozzy already runs (${formatMoney(others, p.currency)} a day at most), this would go over your approved daily maximum of ${formatMoney(limits.dailyMaxMinor, p.currency)}. Nothing changed.`);
+    }
+  }
+  return limits;
+}
+
+function dailyPlan(dailyMaxMinor: number, days = 1) {
+  const plan = hardDailyPlan(dailyMaxMinor, days);
+  if (!plan.ok) throw new Refuse(`${plan.reason} Nothing changed.`);
+  return plan;
+}
+
+async function readCampaign(deps: CaptainDeps, ws: AdsWorkspace, campaignId: string, adAccountId: string): Promise<MetaCampaignSummary> {
+  let camp: MetaCampaignSummary;
+  try {
+    camp = await deps.campaign(ws.id, campaignId);
+  } catch (e) {
+    throw new Refuse(e instanceof AdsHttpError ? `${e.message} Nothing changed.` : `I couldn't read campaign #${campaignId} from Meta just now. Nothing changed.`);
+  }
+  if (camp.id !== campaignId || !sameAccount(camp.accountId, adAccountId)) throw new Refuse(`Campaign #${campaignId} isn't in the ad account you connected. Nothing changed.`);
+  if (camp.status === "DELETED" || camp.status === "ARCHIVED") throw new Refuse(`Campaign #${campaignId} is ${camp.status.toLowerCase()} on Meta. Nothing changed.`);
+  return camp;
+}
+
+function maxRecord(o: Omit<CaptainDailyMax, "v">): Prisma.InputJsonValue {
+  return json(captainDailyMaxSchema.parse({ v: 1, ...o }));
+}
+
+type Outcome = { note: string; receipts: Record<string, unknown> };
+
+async function executeLimits(deps: CaptainDeps, a: TeamAccess, id: string, p: CaptainProposal): Promise<Outcome> {
+  const { db } = deps;
+  const args = argsOf(CAPTAIN_TOOLS.propose_limits, p.args);
+  if (args.dailyMaxMinor > args.monthlyMaxMinor) throw new Refuse("The daily maximum can't be above the monthly maximum. Nothing changed.");
+  dailyPlan(args.dailyMaxMinor);
+  const mandate = await db.marketingMandate.findUnique({ where: { workspaceId: a.workspace.id }, select: { currency: true, adAccountId: true } });
+  if (mandate && mandate.currency !== p.currency) throw new Refuse(`Your ad account is billed in ${mandate.currency}, but these limits are in ${p.currency}. Nothing changed.`);
+  const now = deps.now();
+  const limits: OwnerLimits = { dailyMaxMinor: args.dailyMaxMinor, monthlyMaxMinor: args.monthlyMaxMinor, currency: p.currency, preapproved: [], setAt: now.toISOString(), setByUserId: a.user.id };
+  await db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_LIMITS_EVENT, props: json({ ...limits, proposalId: id }) } });
+  // Lowering the limits lowers every running Captain maximum above it (never raises one).
+  let lowered = 0;
+  const account = p.adAccountId ?? mandate?.adAccountId;
+  if (account) {
+    const max = await captainMaxima(db, a.workspace.id, account, p.currency);
+    for (const r of [max.mandate, ...max.campaigns.values()]) {
+      if (!r || r.dailyMaxMinor <= limits.dailyMaxMinor) continue;
+      await db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_DAILY_MAX_EVENT, props: maxRecord({ ...r, dailyMaxMinor: limits.dailyMaxMinor, proposalId: id, setByUserId: a.user.id, at: now.toISOString() }) } });
+      lowered++;
+    }
+  }
+  return {
+    note: `Your limits are set: at most ${formatMoney(limits.dailyMaxMinor, p.currency)} a day and ${formatMoney(limits.monthlyMaxMinor, p.currency)} a month across everything Ozzy runs.${lowered ? ` ${lowered} running maximum${lowered === 1 ? " was" : "s were"} lowered to fit.` : ""}`,
+    receipts: { limits, lowered },
+  };
+}
+
+/** Mandate + Meta connection on the proposal's account, in its currency. */
+async function activeMandateFor(db: Db, ws: AdsWorkspace, p: CaptainProposal) {
+  const [m, conn] = await Promise.all([
+    db.marketingMandate.findUnique({ where: { workspaceId: ws.id } }),
+    db.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { adAccountId: true } }),
+  ]);
+  if (!conn) throw new Refuse("Meta isn't connected anymore. Reconnect it, then ask Ozzy again. Nothing changed.");
+  if (!m || m.status !== "active") throw new Refuse("You don't have an active ad budget with Ozzy's team yet. Approve a launch with Ozzy first, then I can look after existing campaigns. Nothing changed.");
+  if (!sameAccount(p.adAccountId, m.adAccountId) || !sameAccount(conn.adAccountId, m.adAccountId)) throw new Refuse("This proposal was made for a different ad account than the one you authorized. Nothing changed.");
+  if (m.currency !== p.currency) throw new Refuse(`Your ad account is billed in ${m.currency}, but this proposal is in ${p.currency}. Nothing changed.`);
+  return m;
+}
+
+async function executeDelegate(deps: CaptainDeps, a: TeamAccess, id: string, p: CaptainProposal): Promise<Outcome> {
+  const { db } = deps;
+  const ws = a.workspace;
+  const args = argsOf(CAPTAIN_TOOLS.propose_delegate, p.args);
+  const m = await activeMandateFor(db, ws, p);
+  await withinLimits(db, ws, p, args.dailyMaxMinor, { campaignId: args.metaCampaignId });
+  const plan = dailyPlan(args.dailyMaxMinor);
+  await readCampaign(deps, ws, args.metaCampaignId, m.adAccountId);
+  const now = deps.now();
+  // The engine's monitor and budget clamp read this record; written first so the campaign is never run without it.
+  await db.adsEvent.create({ data: { workspaceId: ws.id, userId: a.user.id, name: CAPTAIN_DAILY_MAX_EVENT, props: maxRecord({
+    scope: "campaign", adAccountId: m.adAccountId, metaCampaignId: args.metaCampaignId, dailyMaxMinor: args.dailyMaxMinor, currency: p.currency, totalCapMinor: null,
+    proposalId: id, setByUserId: a.user.id, at: now.toISOString() }) } });
+  let view;
+  try {
+    view = await deps.delegate(a, { metaCampaignId: args.metaCampaignId, dailyBudgetCeiling: plan.dailyBudgetMinor / 100, keepRunningOnCancel: false, agreed: true }, {}, { consentText: p.consentText });
+  } catch (e) {
+    if (e instanceof AdsHttpError) throw new Refuse(`${e.message} Nothing changed.`);
+    throw e;
+  }
+  return {
+    note: `Ozzy's team now looks after campaign #${args.metaCampaignId}: daily budget at most ${formatMoney(plan.dailyBudgetMinor, p.currency)}, paused if today's spend reaches ${formatMoney(args.dailyMaxMinor, p.currency)}.`,
+    receipts: { delegationId: view.id, metaCampaignId: args.metaCampaignId, dailyBudgetCeilingMinor: view.dailyBudgetCeilingMinor, dailyMaxMinor: args.dailyMaxMinor, state: view.state },
+  };
+}
+
+async function executeChange(deps: CaptainDeps, a: TeamAccess, id: string, p: CaptainProposal): Promise<Outcome> {
+  const { db } = deps;
+  const ws = a.workspace;
+  const args = argsOf(CAPTAIN_TOOLS.propose_change, p.args);
+  const notMine = `Campaign #${args.metaCampaignId} isn't handed to Ozzy, so I won't touch it. Nothing changed.`;
+  const del = await db.marketingDelegation.findFirst({ where: { workspaceId: ws.id, metaCampaignId: args.metaCampaignId, status: "active" } });
+  if (!del) throw new Refuse(notMine);
+  const m = await activeMandateFor(db, ws, p);
+  if (!sameAccount(del.adAccountId, m.adAccountId)) throw new Refuse(notMine);
+  const camp = await readCampaign(deps, ws, args.metaCampaignId, m.adAccountId);
+  if (args.change === "pause") {
+    // A stop request for this delegation only: the engine's next team check (team-delegation.ts stopRequested) pauses and confirms it.
+    const dedupeKey = delegatedStopKey(del);
+    await db.marketingAction.upsert({ where: { dedupeKey }, update: {}, create: { workspaceId: ws.id, dedupeKey, role: "director", kind: "delegation_pause_requested",
+      summary: `You asked to pause only campaign #${args.metaCampaignId}. Check the latest Meta status before assuming spend has stopped.`,
+      metaObjectId: args.metaCampaignId, evidence: { ownerId: a.user.id, delegationId: del.id, proposalId: id, consentedAt: del.consentedAt.toISOString() } } });
+    return { note: `Pause requested for campaign #${args.metaCampaignId} only. Ozzy's team pauses it on its next check (within 15 minutes); until Meta confirms, it may still spend.`, receipts: { delegationId: del.id, request: "pause", metaStatus: camp.status } };
+  }
+  if (args.change === "resume") {
+    throw new Refuse(camp.status === "ACTIVE"
+      ? `Campaign #${args.metaCampaignId} is already running on Meta. Nothing changed.`
+      : `I can't restart a paused campaign from chat. Turn it on in Ads Manager and Ozzy's team keeps it inside your daily maximum (if you asked Ozzy to pause it, take it back on your team page first). Nothing changed.`);
+  }
+  if (!args.dailyMaxMinor) throw new Refuse("This change has no daily maximum. Ask Ozzy for a fresh one. Nothing changed.");
+  await withinLimits(db, ws, p, args.dailyMaxMinor, { campaignId: args.metaCampaignId });
+  const plan = dailyPlan(args.dailyMaxMinor);
+  const now = deps.now();
+  await db.adsEvent.create({ data: { workspaceId: ws.id, userId: a.user.id, name: CAPTAIN_DAILY_MAX_EVENT, props: maxRecord({
+    scope: "campaign", adAccountId: m.adAccountId, metaCampaignId: args.metaCampaignId, dailyMaxMinor: args.dailyMaxMinor, currency: p.currency, totalCapMinor: null,
+    proposalId: id, setByUserId: a.user.id, at: now.toISOString() }) } });
+  await db.marketingAction.create({ data: { workspaceId: ws.id, role: "director", kind: "limit_changed", metaObjectId: args.metaCampaignId, dedupeKey: `captain-max:${id}`,
+    summary: `You set a hard daily maximum of ${formatMoney(args.dailyMaxMinor, p.currency)} for campaign #${args.metaCampaignId}.`,
+    evidence: { proposalId: id, delegationId: del.id, dailyMaxMinor: args.dailyMaxMinor, dailyBudgetMinor: plan.dailyBudgetMinor } } });
+  const capped = plan.dailyBudgetMinor > del.dailyBudgetCeilingMinor;
+  return {
+    note: `Campaign #${args.metaCampaignId} now has a hard daily maximum of ${formatMoney(args.dailyMaxMinor, p.currency)}: the team keeps its daily budget at or under ${formatMoney(Math.min(plan.dailyBudgetMinor, del.dailyBudgetCeilingMinor), p.currency)} and pauses it if today's spend reaches the maximum.${capped ? ` The team never raises a budget, so it stays under the ${formatMoney(del.dailyBudgetCeilingMinor, p.currency)} a day you agreed when you handed it over.` : ""}`,
+    receipts: { delegationId: del.id, dailyMaxMinor: args.dailyMaxMinor, dailyBudgetMinor: plan.dailyBudgetMinor, ceilingMinor: del.dailyBudgetCeilingMinor },
+  };
+}
+
+/** Komendly's own account only, under komendly-self.ts rules. No Purchase-objective launcher exists, so this always refuses today. */
+async function executePurchaseLaunch(deps: CaptainDeps, a: TeamAccess, p: CaptainProposal, dailyBudgetMinor: number): Promise<never> {
+  if (!sameAccount(p.adAccountId, SELF_AD_ACCOUNT.id)) throw new Refuse("I can't launch purchase campaigns for your account yet, only lead campaigns. Nothing changed.");
+  const rows = await deps.db.adsEvent.findMany({ where: { name: SELF_MANDATE_EVENT }, orderBy: NEWEST, take: 1, select: { props: true } });
+  const check = checkSelfAdChange(dailyBudgetMinor, effectiveSelfAdCap(foldSelfMandate(rows)));
+  if (!check.allowed) throw new Refuse(`Komendly's own purchase campaigns are closed for spending (${check.reason}). Nothing changed.`);
+  throw new Refuse("Purchase campaigns can't be launched by code yet; Komendly's ads team launches them by hand after your OK. Nothing changed.");
+}
+
+const AUTH_TEXT = /I authorize Komendly[\s\S]*?Results are not guaranteed\./;
+
+async function executeLaunch(deps: CaptainDeps, a: TeamAccess, id: string, p: CaptainProposal): Promise<Outcome> {
+  const { db } = deps;
+  const ws = a.workspace;
+  const args = argsOf(CAPTAIN_TOOLS.propose_launch, p.args);
+  const plan = dailyPlan(args.dailyMaxMinor, args.days);
+  if (args.goal === "purchases") return executePurchaseLaunch(deps, a, p, plan.dailyBudgetMinor);
+  const limits = await withinLimits(db, ws, p, args.dailyMaxMinor, { mandate: true });
+  const [conn, existing, ads] = await Promise.all([
+    db.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { adAccountId: true, pageId: true } }),
+    db.marketingMandate.findUnique({ where: { workspaceId: ws.id }, select: { status: true, campaignId: true, leadEmail: true, privacyUrl: true } }),
+    db.ad.count({ where: { workspaceId: ws.id, id: { in: args.adIds } } }),
+  ]);
+  if (!conn?.adAccountId || !conn.pageId) throw new Refuse("Connect Meta and pick your ad account and Facebook Page first. Nothing changed.");
+  if (!sameAccount(conn.adAccountId, p.adAccountId)) throw new Refuse("This proposal was made for a different ad account than the one connected now. Nothing changed.");
+  if (existing?.status === "active") throw new Refuse("Ozzy's team is already running your lead campaign. Ask Ozzy to change it instead. Nothing changed.");
+  if (ads !== new Set(args.adIds).size) throw new Refuse("One of the ads in this proposal isn't in your workspace anymore. Nothing changed.");
+  const zips = [...new Set((args.area ?? "").match(/\b\d{5}\b/g) ?? [])];
+  if (!zips.length) throw new Refuse("A lead campaign needs the ZIP codes you serve. Tell Ozzy your ZIP codes and ask again. Nothing changed.");
+  const monthlyLimitMinor = Math.min(limits.monthlyMaxMinor, plan.campaignSpendCapMinor, MAX_MONTHLY_LIMIT_MINOR);
+  if (monthlyLimitMinor < MIN_MONTHLY_LIMIT_MINOR) {
+    throw new Refuse(`Lead campaigns need at least ${formatMoney(MIN_MONTHLY_LIMIT_MINOR, p.currency)} to spend so Meta can learn; this one allows ${formatMoney(monthlyLimitMinor, p.currency)}. Raise the days or the daily maximum. Nothing changed.`);
+  }
+  const shown = AUTH_TEXT.exec(p.consentText)?.[0];
+  if (!shown) throw new Refuse("This launch didn't include the monthly authorization you agree to. Ask Ozzy for a fresh proposal. Nothing changed.");
+  // Confirm the account's billing currency with Meta BEFORE anything is written: a mismatch must leave no record and no mandate.
+  let accountCurrency: string;
+  try { accountCurrency = await deps.accountCurrency(ws.id, conn.adAccountId); }
+  catch { throw new Refuse("Meta didn't confirm your ad account's currency just now. Check your Meta connection and try again. Nothing changed."); }
+  if (accountCurrency !== p.currency) throw new Refuse(`Your ad account is billed in ${accountCurrency}, but this proposal is in ${p.currency}. Ask Ozzy for a fresh proposal. Nothing changed.`);
+  const now = deps.now();
+  // Written before the mandate exists, so the team never runs this campaign without the hard daily maximum.
+  await db.adsEvent.create({ data: { workspaceId: ws.id, userId: a.user.id, name: CAPTAIN_DAILY_MAX_EVENT, props: maxRecord({
+    scope: "mandate", adAccountId: conn.adAccountId, metaCampaignId: null, dailyMaxMinor: args.dailyMaxMinor, currency: p.currency,
+    // The lifetime backstop only fits a campaign created from zero spend (a fresh one).
+    totalCapMinor: existing?.campaignId ? null : plan.campaignSpendCapMinor, proposalId: id, setByUserId: a.user.id, at: now.toISOString() }) } });
+  let mandate;
+  try {
+    mandate = await deps.authorize(a, {
+      monthlyLimit: monthlyLimitMinor / 100, zips, leadEmail: existing?.leadEmail ?? a.user.email, privacyUrl: existing?.privacyUrl ?? null, agreed: true, authorizationText: shown,
+    }, {}, { selfService: true });
+  } catch (e) {
+    if (e instanceof AdsHttpError) throw new Refuse(`${e.message} Nothing changed.`);
+    throw e;
+  }
+  if (mandate.currency !== p.currency) throw new Refuse(`Your ad account is billed in ${mandate.currency}, not ${p.currency}. Pause on your team page and ask Ozzy again.`);
+  return {
+    note: `Approved: Ozzy's team launches your lead campaign with a daily budget of ${formatMoney(plan.dailyBudgetMinor, p.currency)}, pauses it if a day's spend reaches ${formatMoney(args.dailyMaxMinor, p.currency)}, and spends at most ${formatMoney(monthlyLimitMinor, p.currency)} a month. Meta confirms the launch within about 15 minutes.`,
+    receipts: { mandateStatus: mandate.status, monthlyLimitMinor, dailyBudgetMinor: plan.dailyBudgetMinor, dailyMaxMinor: args.dailyMaxMinor, campaignSpendCapMinor: plan.campaignSpendCapMinor, zips: zips.length },
+  };
+}
+
+async function writeDecision(db: Db, a: TeamAccess, d: CaptainDecision, at: Date): Promise<void> {
+  await db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_DECISION_EVENT, props: json(d), createdAt: at } });
+}
+
+/** POST /api/studio/captain/proposals/[id]/decision. Owner cookie only (route: requireCaptainOwner). */
+export async function decideProposal(a: TeamAccess, id: string, input: unknown, d: Partial<CaptainDeps> = {}): Promise<ProposalDecisionResult> {
+  const deps = { ...defaults(), ...d };
+  const { db } = deps;
+  if (a.role !== "owner" || a.workspace.ownerId !== a.user.id) throw new AdsHttpError(403, "owner_only", "Only the account owner can decide this.");
+  const parsed = proposalDecisionInput.safeParse(input);
+  if (!parsed.success) throw new AdsHttpError(400, "invalid_input", "Choose approve or decline.");
+  const approve = parsed.data.decision === "approve";
+  const { p } = await loadProposal(db, a.workspace.id, id);
+  const status = proposalStatus(p, await decisionsFor(db, a.workspace.id, id), deps.now());
+  if (status !== "pending") throw new AdsHttpError(409, `proposal_${status}`, status === "expired" ? "This proposal expired. Ask Ozzy for a fresh one. Nothing changed." : `This proposal was already decided (${STATUS_LINE[status].toLowerCase()}). Nothing changed.`, { status });
+  if (parsed.data.consentText !== p.consentText) throw new AdsHttpError(409, "consent_mismatch", "The text you agreed to doesn't match this proposal. Read it again and confirm. Nothing changed.");
+  if (approve && !(await deps.flag(CAPTAIN_ACTIONS_FLAG))) throw new AdsHttpError(409, "actions_paused", "Ozzy's campaign actions are switched off right now. Nothing changed; try again later.");
+
+  // Claim the decision once: a double click (or two tabs) can't execute twice.
+  try {
+    await db.marketingAction.create({ data: { workspaceId: a.workspace.id, role: "director", kind: approve ? "authorization_resolved" : "approval_declined", dedupeKey: `captain-decision:${id}`,
+      summary: approve ? `You approved "${p.title}".` : `You declined "${p.title}". Nothing changed.`, evidence: { proposalId: id, action: p.action, decision: parsed.data.decision } } });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw new AdsHttpError(409, "already_decided", "This proposal was already decided. Nothing changed.");
+    throw e;
+  }
+  const at = deps.now();
+  if (!approve) {
+    await writeDecision(db, a, { proposalId: id, status: "declined", byUserId: a.user.id, at: at.toISOString(), note: "You declined this. Nothing changed.", receipts: {} }, at);
+    return { status: "declined", note: "You declined this. Nothing changed." };
+  }
+  await writeDecision(db, a, { proposalId: id, status: "approved", byUserId: a.user.id, at: at.toISOString(), note: null, receipts: {} }, at);
+
+  let final: { status: "executed" | "failed"; note: string; receipts: Record<string, unknown> };
+  try {
+    if (!canSelfManage(a.workspace)) throw new Refuse("Managing campaigns with Ozzy needs an active Ozzy Ad Department or Growth Autopilot plan. Nothing changed.");
+    const run = { limits: executeLimits, delegate: executeDelegate, change: executeChange, launch: executeLaunch }[p.action];
+    const out = await run(deps, a, id, p);
+    final = { status: "executed", ...out };
+  } catch (e) {
+    if (!(e instanceof Refuse)) console.error("[captain] decision failed", e);
+    final = { status: "failed", note: e instanceof Refuse ? e.message : "Something went wrong while doing this. Check your team page before assuming anything changed.", receipts: {} };
+  }
+  const done = new Date(Math.max(deps.now().getTime(), at.getTime() + 1));
+  await writeDecision(db, a, { proposalId: id, status: final.status, byUserId: a.user.id, at: done.toISOString(), note: final.note.slice(0, 400), receipts: final.receipts }, done);
+  const followup: CaptainFollowup = { kind: "proposal_done", sessionId: p.sessionId, ref: id, postedMessageId: null, at: done.toISOString() };
+  await db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_FOLLOWUP_EVENT, props: json(followup), createdAt: done } });
+  return { status: final.status, note: final.note.slice(0, 400) };
+}

@@ -39,6 +39,8 @@ import { startMetaResultsLoop } from "./growth/meta-results";
 import { startRevenueSnapshotLoop } from "./revenue/snapshot";
 import { startProductEngineLoop } from "./productintel/run";
 import { startTeamOpsLoop } from "./jobs/team-ops";
+import { startCaptainCheckinLoop } from "./captain/checkins";
+import { startCaptainFollowupLoop } from "./captain/followup";
 import { startLeadBackfillLoop } from "./jobs/lead-backfill";
 import { startOpsLoop } from "./ops/loop";
 import { startExecLoop } from "./exec/coordinate";
@@ -127,6 +129,10 @@ async function main(): Promise<void> {
   const stopMetaResults = safeStart("startMetaResultsLoop", () => startMetaResultsLoop({ db, provider }));
   // Ozzy's team campaign operations (sys_team_ops; team_ops_kill pauses everything): launch, budget guard, daily analyst.
   const stopTeamOps = safeStart("startTeamOpsLoop", () => startTeamOpsLoop({ db, storage }));
+  // Captain Ozzy follow-ups (flag sys_ozzy_captain, missing = off): one chat message when delegated work finishes.
+  const stopCaptainFollowup = safeStart("startCaptainFollowupLoop", () => startCaptainFollowupLoop({ db }));
+  // Captain Ozzy check-ins (sys_ozzy_captain + sys_ozzy_captain_checkins, missing = off): hourly; weekly check-in + renewal report turns.
+  const stopCaptainCheckins = safeStart("startCaptainCheckinLoop", () => startCaptainCheckinLoop({ db }));
   // Lead reconciliation (sys_lead_alerts for emails): stores leads the Meta webhook missed from the team lead forms; old ones silently.
   const stopLeadBackfill = safeStart("startLeadBackfillLoop", () => startLeadBackfillLoop({ db, send }));
   // Revenue intelligence (sys_revenue_intel): one revenue_snapshot AdsEvent per UTC day (economics, #1 constraint, stage).
@@ -194,6 +200,8 @@ async function main(): Promise<void> {
       stopMonitor();
       stopMetaResults();
       stopTeamOps();
+      stopCaptainFollowup();
+      stopCaptainCheckins();
       stopLeadBackfill();
       await runner.stop();
       await db.$disconnect();

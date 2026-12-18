@@ -12,11 +12,12 @@ import { OzzyPerch } from "./ozzy-perch";
 import { StudioShell } from "./shell";
 import type { SessionSummary } from "./types";
 import { useUploads } from "./use-uploads";
+import { CaptainStarters } from "./captain/suggestions";
 
 /** sessionStorage handoff: the new chat page sends this once on mount. */
 export const pendingKey = (id: string) => `studio-send:${id}`;
 
-export function StudioHome({ sessions, account, initialPrompt, initialRemix = null, initialSource }: { sessions: SessionSummary[]; account: StudioAccountView; initialPrompt: string | null; initialRemix?: string | null; initialSource?: string }) {
+export function StudioHome({ captain, sessions, account, initialPrompt, initialRemix = null, initialSource }: { captain?: boolean; sessions: SessionSummary[]; account: StudioAccountView; initialPrompt: string | null; initialRemix?: string | null; initialSource?: string }) {
   const router = useRouter();
   const [value, setValue] = useState("");
   const [starterId, setStarterId] = useState<string | undefined>();
@@ -24,6 +25,16 @@ export function StudioHome({ sessions, account, initialPrompt, initialRemix = nu
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploads = useUploads({ onError: (m) => toast.error(m) });
   const once = useRef(false);
+  const fill = (prompt: string, starter?: string) => {
+    setValue(prompt);
+    setStarterId(starter);
+    ozzy.emit({ type: "goal:select" });
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      el?.focus();
+      el?.setSelectionRange(prompt.length, prompt.length);
+    });
+  };
 
   const start = async (content: string, uploadIds: string[], starter?: string, source?: string) => {
     setBusy(true);
@@ -50,13 +61,13 @@ export function StudioHome({ sessions, account, initialPrompt, initialRemix = nu
   }, []);
 
   return (
-    <StudioShell sessions={sessions} account={account} title="New video">
+    <StudioShell sessions={sessions} account={account} title={captain ? "New chat" : "New video"}>
       <main className="studio-scroll flex flex-1 flex-col overflow-y-auto">
         <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 py-10">
           <p className="studio-rise text-center font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--studio-gold)]">Ozzy Studio</p>
-          <h2 className="studio-rise mt-3 text-balance text-center font-display text-4xl text-[oklch(0.97_0.03_80)] sm:text-5xl">What shall we make <em>today</em>?</h2>
+          <h2 className="studio-rise mt-3 text-balance text-center font-display text-4xl text-[oklch(0.97_0.03_80)] sm:text-5xl">{captain ? "What shall we work on " : "What shall we make "}<em>today</em>?</h2>
           <p className="studio-rise mx-auto mt-3 max-w-md text-center text-[15px] text-[oklch(0.84_0.03_80)]">
-            Promos, launch videos, motion graphics, or your own footage cut into an ad. Just tell Ozzy.
+            {captain ? "Ask how your ads are doing, have Ozzy make new ads or videos, or plan next month. Anything that spends money waits for your OK." : "Promos, launch videos, motion graphics, or your own footage cut into an ad. Just tell Ozzy."}
             {!account.paid && account.freeVideosLeft > 0 && <> Your first {account.freeVideosLeft === 1 ? "video is" : `${account.freeVideosLeft} videos are`} free.</>}
           </p>
           <div className="mt-8">
@@ -73,8 +84,15 @@ export function StudioHome({ sessions, account, initialPrompt, initialRemix = nu
               onRemoveChip={uploads.remove}
               uploading={uploads.busy}
               textareaRef={textareaRef}
+              placeholder={captain ? "Ask about your ads, or describe a video…" : undefined}
             />
           </div>
+          {captain && (
+            <div className="mt-6" data-testid="captain-starters">
+              <p className="mb-2 text-center text-sm font-medium text-[oklch(0.84_0.03_80)]">Ask about your ads</p>
+              <CaptainStarters variant="chips" onPick={(p) => fill(p)} />
+            </div>
+          )}
           <RemixCard initialUrl={initialRemix} account={account} />
           <ul className="mt-4 flex flex-wrap justify-center gap-1.5 opacity-90" aria-label="Ideas to start with (fills the box)">
             {STUDIO_STARTERS.map((s) => (

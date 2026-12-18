@@ -11,6 +11,15 @@ import { previewInputSchema } from "@/lib/growth-workspace/contracts";
 import { redactForModel } from "@/lib/growth-workspace/redact";
 import { AUTH_REQUEST_KINDS } from "@/lib/growth-workspace/workspace";
 import { loadWorkspaceView, pauseGrowth, previewForAccess, requestAuthorization, requireEntitlement } from "@/lib/growth-workspace/workspace-server";
+import { prisma } from "@/lib/prisma";
+import { loadMetaToken } from "@/lib/ads/meta/connection";
+import { graphVersion } from "@/lib/ads/meta/config";
+import { GraphClient } from "@/lib/ads/meta/core/graph-publisher";
+import { readMetaReport } from "@/lib/ads/meta/core/reporting";
+import { isMetaAuthError } from "@/lib/ads/meta/core/team-graph";
+import { MetaApiError } from "@/lib/ads/meta/core/types";
+import { RANGE_PRESETS, rangeSchema, type CaptainRange, type MetaReport } from "@/lib/captain/contracts";
+import type { TeamAccess } from "@/lib/ads/team/server";
 import { currentAgent } from "./context";
 import { linkForAgent } from "./assistant";
 
@@ -30,6 +39,65 @@ const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 export function modelOut<T>(data: T): Structured {
   const walk = (v: unknown): unknown => Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [snake(k), walk(x)])) : v;
   return walk(redactForModel(data)) as Structured;
+}
+
+// ---------- ads_report: read-only Meta results for the workspace's own selected ad account ----------
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const adsReportInput = {
+  range: z.union([z.enum(RANGE_PRESETS), z.object({ since: isoDay, until: isoDay }).strict()]).optional()
+    .describe(`A preset (${RANGE_PRESETS.join(", ")}; default last_30d) or { since, until } as YYYY-MM-DD in the ad account's time zone.`),
+  level: z.enum(["account", "campaign", "ad"]).optional().describe("account (default): one total; campaign or ad: rows by spend, highest first."),
+  limit: z.number().int().min(1).max(50).optional().describe("Rows to return at campaign or ad level (default 10)."),
+};
+/** How each number is known (src/lib/captain/contracts.ts EVIDENCE_LEVELS). Missing numbers are null = unknown, never zero. */
+export const ADS_REPORT_EVIDENCE = {
+  spend: "measured", impressions: "measured", clicks: "measured",
+  leads: "reported", purchases: "reported", purchase_value: "reported", results: "reported",
+  cost_per_result: "estimate", ctr: "estimate", missing: "unknown",
+} as const;
+type AdsReportArgs = { range?: (typeof RANGE_PRESETS)[number] | { since: string; until: string }; level?: "account" | "campaign" | "ad"; limit?: number };
+
+/** Meta results for the access's workspace, from its own encrypted connection and selected ad account only. No writes. */
+export async function adsReport(a: TeamAccess, args: AdsReportArgs, o: { fetch?: typeof fetch; now?: Date } = {}) {
+  const range: CaptainRange = typeof args.range === "object" ? args.range : { preset: args.range ?? "last_30d" };
+  const parsedRange = rangeSchema.safeParse(range);
+  if (!parsedRange.success) throw new AdsHttpError(400, "invalid_input", "The start date must be on or before the end date.");
+  const level = args.level ?? "account";
+  const limit = args.limit ?? 10;
+  const conn = await prisma.metaConnection.findUnique({ where: { workspaceId: a.workspace.id }, select: { workspaceId: true, adAccountId: true } });
+  if (!conn || conn.workspaceId !== a.workspace.id) throw new AdsHttpError(409, "meta_not_connected", "Connect Meta on komendly.com first.");
+  if (!conn.adAccountId) throw new AdsHttpError(409, "meta_selection", "Pick the ad account Ozzy should read on komendly.com first.");
+  const selected = conn.adAccountId.replace(/^act_/, "");
+  let report: MetaReport;
+  try {
+    const token = await loadMetaToken(a.workspace.id);
+    const graph = new GraphClient({ accessToken: token.accessToken, version: graphVersion(), ...(o.fetch ? { fetch: o.fetch } : {}) });
+    report = await readMetaReport(graph, { adAccountId: `act_${selected}`, range: parsedRange.data, level, now: o.now, creatives: level === "ad" ? limit : 0 });
+  } catch (e) {
+    if (e instanceof AdsHttpError) throw e.code === "meta_expired" ? new AdsHttpError(409, "needs_reconnect", e.message) : e;
+    if (isMetaAuthError(e)) throw new AdsHttpError(409, "needs_reconnect", "Meta asked to reconnect. Reconnect Meta on komendly.com, then ask again.");
+    if (e instanceof MetaApiError) throw new AdsHttpError(502, "meta_unreachable", "Meta didn't answer clearly just now, so there are no numbers to show (unknown, not zero). Try again soon.");
+    throw e;
+  }
+  if (report.accountId.replace(/^act_/, "") !== selected) throw new AdsHttpError(409, "meta_selection", "Meta answered for a different ad account than the one selected. Nothing is shown.");
+  const row = (r: MetaReport["rows"][number]) => ({
+    level: r.level, id: r.level === "account" ? `act_${r.id.replace(/^act_/, "")}` : r.id, label: r.name, campaign_id: r.campaignId ?? null, campaign_name: r.campaignName ?? null, goal: r.goal, status: r.status ?? null,
+    spend_minor: r.spendMinor, impressions: r.impressions, clicks: r.clicks, leads: r.leads, purchases: r.purchases, purchase_value_minor: r.purchaseValueMinor,
+    results: r.results, cost_per_result_minor: r.costPerResultMinor, ctr: r.ctr, headline: r.headline ?? null,
+  });
+  return {
+    ad_account_id: `act_${selected}`, ad_account_name: report.accountName, currency: report.currency, timezone: report.timezone,
+    since: report.since, until: report.until, level: report.level,
+    totals: {
+      spend_minor: report.totals.spendMinor, impressions: report.totals.impressions, clicks: report.totals.clicks, leads: report.totals.leads,
+      purchases: report.totals.purchases, purchase_value_minor: report.totals.purchaseValueMinor,
+    },
+    rows: report.rows.slice(0, limit).map(row),
+    rows_total: report.rows.length,
+    coverage: { complete: report.complete, notes: report.notes },
+    evidence: ADS_REPORT_EVIDENCE,
+    money: "Amounts are minor units (cents) in the account currency.",
+  };
 }
 
 export function registerGrowthTools(server: McpServer, h: GrowthToolHelpers): void {
@@ -75,6 +143,17 @@ export function registerGrowthTools(server: McpServer, h: GrowthToolHelpers): vo
       guard(async () => {
         const v = await loadWorkspaceView(await readAccess(), h.origin, { link });
         return h.ok(`${v.results.metrics.length} results over ${v.results.windowDays} days. Each has an evidence class; only "verified" is proven by a payment.`, modelOut({ window_days: v.results.windowDays, metrics: v.results.metrics, pipeline: v.results.pipeline, spend: v.spend }));
+      }),
+  );
+
+  server.registerTool(
+    "ads_report",
+    { title: "Meta ad results", description: "Read-only Meta Ads results for the workspace's own connected, selected ad account: spend, impressions, clicks, leads, purchases, results and cost per result, at account, campaign or ad level for a date range in the ad account's time zone. Every number has an evidence label (measured = read from Meta now; reported = Meta's own attribution; estimate = arithmetic) and coverage.complete=false means the totals are a minimum. Missing numbers are null (unknown), never zero. Money is minor units in the account currency. No lead names or contact details, and it changes nothing.", inputSchema: adsReportInput, annotations: { readOnlyHint: true, openWorldHint: true } },
+    (args: AdsReportArgs) =>
+      guard(async () => {
+        const out = await adsReport(await readAccess(), args);
+        const line = `${out.ad_account_name ?? out.ad_account_id}, ${out.since} to ${out.until}: ${out.rows_total} ${out.level} row${out.rows_total === 1 ? "" : "s"}${out.coverage.complete ? "" : " (incomplete: totals are a minimum)"}. Spend is measured; leads and purchases are what Meta reports.`;
+        return h.ok(line, modelOut(out));
       }),
   );
 

@@ -1,6 +1,7 @@
 // Ozzy Studio chat thread: client-safe view types + the pure fold of StudioEvent rows into messages.
 import type { OzzyEvent } from "@/components/ozzy/types";
 import type { StudioPhase } from "./contracts";
+import { applyCaptainEvent, type ThreadCaptain } from "./captain-thread";
 
 export type MessageStatus = "queued" | "streaming" | "done" | "error" | "cancelled";
 
@@ -60,6 +61,8 @@ export interface ThreadMessage {
   error: string | null;
   /** Content came from the DB final write: text deltas must not be appended again. */
   final: boolean;
+  /** Captain Ozzy's live steps, cards and suggestions (absent on video turns). */
+  captain?: ThreadCaptain | null;
 }
 
 export interface ThreadEvent {
@@ -177,8 +180,15 @@ export function applyEvent(messages: readonly ThreadMessage[], e: ThreadEvent): 
     case "reset":
       // The worker restarted mid-turn and the turn runs again: never leave the dead attempt's "your ad is ready" or its preview standing.
       if (m.final) return messages as ThreadMessage[];
-      next = { ...m, status: live, content: str(d.text) ?? "", steps: [], previews: [], question: null, questions: [], live: null, progress: null, phase: "thinking", phaseLabel: str(d.label) ?? "Starting again" };
+      next = { ...m, status: live, content: str(d.text) ?? "", steps: [], previews: [], question: null, questions: [], live: null, progress: null, phase: "thinking", phaseLabel: str(d.label) ?? "Starting again", ...(m.captain ? { captain: null } : {}) };
       break;
+    case "captain_step":
+    case "captain_blocks": {
+      const c = applyCaptainEvent(m.captain, e.type, d);
+      if (!c) return messages as ThreadMessage[];
+      next = { ...m, status: live, captain: c };
+      break;
+    }
     case "error":
       next = { ...m, status: str(d.code) === "cancelled" ? "cancelled" : "error", error: str(d.message) ?? "Something went wrong.", phase: "error", progress: null };
       break;
@@ -218,6 +228,7 @@ export function ozzyEventFor(e: ThreadEvent): { event: OzzyEvent; line?: string 
     return null;
   }
   if (e.type === "progress") return { event: { type: "edit:start" } };
+  if (e.type === "captain_step") return e.data.status === "running" && str(e.data.label) ? { event: { type: "analysis:start" }, line: str(e.data.label) } : null;
   if (e.type === "render") return { event: { type: "generation:done" }, line: "Ta-da! Your video's ready." };
   if (e.type === "live") return { event: { type: "generation:done" }, line: "Here's a live preview!" };
   if (e.type === "question") return { event: { type: "goal:select" }, line: "Quick question for you." };

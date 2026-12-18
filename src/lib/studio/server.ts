@@ -8,6 +8,7 @@ import { arbitrateStudioOffer } from "./bridge";
 import { canBuyUnlimitedWeek, isUnlimitedPlan, unlimitedPassActive } from "@/lib/ads/billing-config";
 import type { MessageStatus, RenderView, StudioAccountView, ThreadEvent, ThreadMessage, UploadView } from "./thread";
 import { renderAttachments } from "./contracts";
+import { captainFromAttachments } from "./captain-thread";
 
 export interface StudioAccess {
   user: User;
@@ -83,6 +84,8 @@ const STATUSES: readonly string[] = ["queued", "streaming", "done", "error", "ca
 export function messageView(m: StudioMessage): ThreadMessage {
   const status = (STATUSES.includes(m.status) ? m.status : "done") as MessageStatus;
   const final = status !== "queued" && status !== "streaming";
+  // Captain answers carry their steps/cards/suggestions in attachments; video replies get no `captain` key at all.
+  const captain = m.role === "assistant" ? captainFromAttachments(m.attachments) : null;
   return {
     id: m.id,
     role: m.role === "user" ? "user" : "assistant",
@@ -99,6 +102,7 @@ export function messageView(m: StudioMessage): ThreadMessage {
     phaseLabel: null,
     error: m.error,
     final: final && m.role === "assistant",
+    ...(captain ? { captain } : {}),
   };
 }
 

@@ -1,0 +1,166 @@
+/* Captain Ozzy cards inside the Studio chat. Reuses the Studio tokens (studio.css, studio-chat.css); the one addition is a
+   "good" status ink for deltas and finished work. Evidence uses the ink-and-mark treatment: words first, outline style second. */
+.studio {
+  /* Surface tokens the Captain cards use; main's Studio chat doesn't define them, so they live here (values match studio-chat.css). */
+  --ozzy-surface: oklch(1 0 0 / 5%);
+  --ozzy-line: oklch(0.88 0.08 70 / 16%);
+  --ozzy-hover: oklch(1 0 0 / 8%);
+  --ozzy-chip-line-hover: oklch(0.88 0.1 75 / 35%);
+  --ozzy-error: oklch(0.8 0.12 30);
+  --ozzy-error-panel: oklch(0.35 0.12 25 / 0.35);
+  --cpt-good: oklch(0.85 0.12 160);
+  --cpt-bad: var(--ozzy-error);
+  --cpt-wait: var(--studio-gold);
+  --cpt-rule: var(--border);
+  --cpt-cell: var(--ozzy-surface);
+}
+
+.cpt-card {
+  border: 1px solid var(--cpt-rule);
+  border-radius: 1rem;
+  background: var(--background);
+  color: var(--foreground);
+  min-width: 0;
+}
+.cpt-num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+/* Evidence chip: how a number is known. Estimate/unknown are dashed so they never pass for a measurement. */
+.cpt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 7px 3px;
+  border: 1px solid var(--ozzy-chip-line-hover);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.cpt-chip[data-soft] { border-style: dashed; }
+.cpt-chip[data-level="linked_payment"], .cpt-chip[data-level="measured"] { color: var(--foreground); }
+
+/* Status words with a tone. Colour is never alone: every badge also has an icon and a word. */
+.cpt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 3px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.cpt-tone-good { color: var(--cpt-good); }
+.cpt-tone-bad { color: var(--cpt-bad); }
+.cpt-tone-wait { color: var(--cpt-wait); }
+.cpt-tone-quiet { color: var(--muted-foreground); }
+.cpt-badge--solid {
+  border-color: transparent;
+  background: var(--studio-gold);
+  color: var(--studio-gold-ink);
+}
+.cpt-badge--plate {
+  background: var(--studio-ink);
+  color: var(--foreground);
+  border-color: var(--ozzy-chip-line-hover);
+}
+
+/* Metric tiles share hairlines instead of separate boxes. */
+.cpt-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--cpt-rule);
+  border-radius: 0.75rem;
+  background: var(--cpt-rule);
+  color: var(--foreground);
+}
+.cpt-metrics > div {
+  background: var(--cpt-cell);
+  color: var(--foreground);
+}
+
+.cpt-notice {
+  border-inline-start: 2px solid var(--cpt-tone, var(--muted-foreground));
+  background: var(--cpt-cell);
+  color: var(--foreground);
+}
+.cpt-notice[data-tone="warning"] { --cpt-tone: var(--cpt-wait); }
+.cpt-notice[data-tone="blocked"] { --cpt-tone: var(--cpt-bad); }
+
+.cpt-table th, .cpt-table td { line-height: 1.35; }
+.cpt-table tbody tr + tr { border-top: 1px solid var(--cpt-rule); }
+
+.cpt-thumb {
+  background: var(--studio-ink);
+  color: var(--muted-foreground);
+}
+
+.cpt-consent {
+  border: 1px solid var(--cpt-rule);
+  border-radius: 0.75rem;
+  background: var(--cpt-cell);
+  color: var(--foreground);
+  white-space: pre-wrap;
+}
+.cpt-confirm {
+  border: 1px solid var(--studio-gold);
+  border-radius: 0.75rem;
+  background: var(--studio-ink);
+  color: var(--foreground);
+}
+
+.cpt-away {
+  border: 1px solid var(--cpt-rule);
+  border-inline-start: 2px solid var(--studio-gold);
+  border-radius: 0.75rem;
+  background: var(--ozzy-surface);
+  color: var(--foreground);
+}
+
+.cpt-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--ozzy-line);
+  border-radius: 0.75rem;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+}
+.cpt-ghost-btn:hover { background: var(--ozzy-hover); color: var(--foreground); border-color: var(--ozzy-chip-line-hover); }
+.cpt-ghost-btn:focus-visible { outline: 2px solid var(--studio-gold); outline-offset: 2px; }
+.cpt-ghost-btn:disabled { opacity: .5; pointer-events: none; }
+
+.cpt-link { color: var(--studio-gold); text-decoration: underline; text-underline-offset: 4px; border-radius: 2px; }
+.cpt-link:focus-visible { outline: 2px solid var(--studio-gold); outline-offset: 2px; }
+
+.cpt-spin { animation: cpt-spin 900ms linear infinite; }
+@keyframes cpt-spin { to { transform: rotate(360deg); } }
+.cpt-step-in { animation: cpt-step-in 180ms var(--ease-out) both; }
+@keyframes cpt-step-in { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cpt-spin, .cpt-step-in { animation: none; }
+  .cpt-ghost-btn { transition: none; }
+}
+@media (forced-colors: active) {
+  .cpt-chip, .cpt-badge, .cpt-notice { border-color: CanvasText; }
+}
+
+/* Phone: the status chips stay on one row and slide sideways instead of stacking above the conversation. */
+.cpt-bar { scrollbar-width: none; }
+.cpt-bar::-webkit-scrollbar { display: none; }
+.cpt-bar > * { flex-shrink: 0; }

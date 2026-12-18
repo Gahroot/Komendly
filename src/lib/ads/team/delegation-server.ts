@@ -4,7 +4,7 @@
 // assistant can never create, change or read a delegation, and the owner role is checked again here.
 import type { PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { hasTeam } from "@/lib/ads/billing-config";
+import { canSelfManage, hasTeam } from "@/lib/ads/billing-config";
 import { loadMetaToken } from "@/lib/ads/meta/connection";
 import { graphVersion } from "@/lib/ads/meta/config";
 import { GraphClient, listCampaigns, readCampaignInfo, type MetaCampaignSummary } from "@/lib/ads/meta/core/team-graph";
@@ -45,11 +45,11 @@ function ownerOnly(a: TeamAccess): void {
   if (a.role !== "owner") throw new AdsHttpError(403, "owner_only", "Only the account owner can hand a campaign to the team.");
 }
 
-async function activeMandate(db: Db, a: TeamAccess) {
+async function activeMandate(db: Db, a: TeamAccess, selfService = false) {
   const m = await db.marketingMandate.findUnique({ where: { workspaceId: a.workspace.id } });
   if (!m) throw new AdsHttpError(404, "not_hired", "Hire the team first, then you can hand it an existing campaign.");
   if (m.status !== "active") throw new AdsHttpError(409, "not_active", "Your team is paused or stopped. Turn it back on before delegating a campaign.");
-  if (!hasTeam(a.workspace)) throw new AdsHttpError(402, "needs_plan", "Delegating a campaign needs an active Growth Autopilot plan.");
+  if (!hasTeam(a.workspace) && !(selfService && canSelfManage(a.workspace))) throw new AdsHttpError(402, "needs_plan", "Delegating a campaign needs an active Growth Autopilot plan.");
   return m;
 }
 
@@ -76,12 +76,16 @@ export async function loadDelegations(a: TeamAccess, d: Partial<DelegationDeps> 
   }
 }
 
-/** POST: the owner consents. Human-only (route) + owner-only (here). The consent text is built here and stored verbatim. */
-export async function createDelegation(a: TeamAccess, body: unknown, d: Partial<DelegationDeps> = {}): Promise<DelegationView> {
+/**
+ * POST: the owner consents. Human-only (route) + owner-only (here). The consent text is built here and stored verbatim.
+ * `captain` is set ONLY by Captain's approve path (src/lib/captain/server.ts): the owner clicked Captain's exact consent text,
+ * which is stored instead, and an Ad Department owner qualifies (self-service).
+ */
+export async function createDelegation(a: TeamAccess, body: unknown, d: Partial<DelegationDeps> = {}, captain: { consentText: string } | null = null): Promise<DelegationView> {
   const deps = { ...defaults(), ...d };
   const { db } = deps;
   ownerOnly(a);
-  const m = await activeMandate(db, a);
+  const m = await activeMandate(db, a, !!captain);
   const parsed = parseDelegationInput(body);
   if (!parsed.ok) throw new AdsHttpError(400, "invalid", parsed.error);
   const v = parsed.value;
@@ -105,11 +109,11 @@ export async function createDelegation(a: TeamAccess, body: unknown, d: Partial<
     campaignName: camp.name || v.metaCampaignId, campaignId: v.metaCampaignId, adAccountName: adAccountNameFromText(m.authorizationText) ?? m.adAccountId,
     businessName: await businessNameFor(db, a.workspace), dailyBudgetCeilingMinor: v.dailyBudgetCeilingMinor, monthlyLimitMinor: m.monthlyLimitMinor, currency: m.currency, keepRunningOnCancel: v.keepRunningOnCancel,
   });
-  if (v.consentText !== null && v.consentText !== text) throw new AdsHttpError(409, "text_changed", "The consent text changed. Please read it again and confirm.", { consentText: text });
+  if (!captain && v.consentText !== null && v.consentText !== text) throw new AdsHttpError(409, "text_changed", "The consent text changed. Please read it again and confirm.", { consentText: text });
 
   const now = deps.now();
   const fields = {
-    adAccountId: m.adAccountId, campaignName: camp.name || null, status: "active", state: "pending", stateReason: null, consentText: text, consentVersion: DELEGATION_CONSENT_VERSION,
+    adAccountId: m.adAccountId, campaignName: camp.name || null, status: "active", state: "pending", stateReason: null, consentText: captain?.consentText ?? text, consentVersion: captain ? `captain:${DELEGATION_CONSENT_VERSION}` : DELEGATION_CONSENT_VERSION,
     consentedByUserId: a.user.id, consentedAt: now, dailyBudgetCeilingMinor: v.dailyBudgetCeilingMinor, keepRunningOnCancel: v.keepRunningOnCancel,
     revokeRequestedAt: null, revokedAt: null, revokedByUserId: null, lastCheckedAt: null, lastAnalyzedOn: null, lastSpendMinor: null, lastSpendMonth: null,
   };

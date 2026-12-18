@@ -161,3 +161,8 @@ export const DELEGATION_REASONS = {
   gone: "This campaign no longer exists in Meta, so the team stopped looking after it.",
   accountChanged: "This campaign isn't in the ad account you authorized, so the team won't touch it.",
 } as const;
+
+/** A new delegation has its own consent timestamp. Old stop instructions never jump to another mandate. */
+export function delegatedStopKey(row:{id:string;consentedAt:Date;metaCampaignId:string}) {
+  return `owner-stop:${row.id}:${row.metaCampaignId}:${row.consentedAt.getTime()}`;
+}

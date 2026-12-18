@@ -23,7 +23,7 @@ export const TEAM_ACTION_KINDS = [
   // "Needs your OK" (src/lib/ads/running/approvals.ts): Ozzy asked, the owner said not now, the owner took an OK back.
   "approval_requested", "approval_declined", "approval_undone",
   // delegated external campaigns (./delegation.ts)
-  "delegated", "delegation_ended",
+  "delegated", "delegation_ended", "delegation_pause_requested",
   // an assistant asks the owner to approve something, and the owner's answer (src/lib/growth-workspace/workspace.ts)
   "authorization_requested", "authorization_resolved",
 ] as const;

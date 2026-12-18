@@ -8,6 +8,9 @@ import { Markdown } from "./markdown";
 import { LiveCard } from "./live-card";
 import { RenderCard } from "./render-card";
 import { useSmoothText } from "./use-smooth-text";
+import { CaptainBlocks } from "./captain/blocks";
+import { CaptainSteps } from "./captain/steps";
+import { CaptainSuggestions } from "./captain/suggestions";
 
 const PHASE_LABEL: Record<string, string> = {
   thinking: "Ozzy is thinking",
@@ -132,8 +135,8 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
   const mine = renders.filter((r) => m.renderIds.includes(r.id) || r.messageId === m.id);
   return (
     <div className="flex flex-col gap-3" aria-busy={live}>
-      <Steps m={m} live={live} />
-      {live && waitLine && !m.progress && <p className="text-sm text-[oklch(0.84_0.03_80)]" data-testid="wait-line">{waitLine}</p>}
+      {m.captain?.steps.length ? <CaptainSteps steps={m.captain.steps} live={live} /> : <Steps m={m} live={live} />}
+      {live && waitLine && !m.progress && !m.captain && <p className="text-sm text-[oklch(0.84_0.03_80)]" data-testid="wait-line">{waitLine}</p>}
       {live && stalled && (
         <div className="flex flex-col items-start gap-2 rounded-xl bg-white/5 px-3 py-3 text-sm text-[oklch(0.92_0.03_80)]" role="status" data-testid="stalled">
           <p>This is taking longer than usual. Nothing is charged until your video is done.</p>
@@ -153,6 +156,7 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
         </div>
       )}
       {m.status !== "error" && (text || (live && m.steps.length === 0 && !m.phase)) && <Markdown text={text} caret={live} />}
+      {m.captain && m.captain.blocks.length > 0 && <CaptainBlocks blocks={m.captain.blocks} />}
       {(m.questions?.length || m.question) && (
         <QuestionCard questions={m.questions?.length ? m.questions : [m.question!]} disabled={!isLast || busy} onSend={onSend} onPrefill={onPrefill} />
       )}
@@ -166,9 +170,9 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
       )}
       {m.status === "error" && (
         <div className="flex flex-col items-start gap-3 rounded-xl bg-[oklch(0.35_0.12_25/0.35)] px-3 py-3 text-[15px] text-[oklch(0.94_0.05_40)]" role="alert" data-testid="failure">
-          <p className="flex items-start gap-2"><AlertTriangle className="mt-1 size-4 shrink-0" aria-hidden />{failureText(m)}</p>
+          <p className="flex items-start gap-2"><AlertTriangle className="mt-1 size-4 shrink-0" aria-hidden />{m.captain && !m.content.trim() ? "Ozzy couldn't finish that answer." : failureText(m)}</p>
           {isLast && retryLabel && onRetry && mine.length === 0 && (
-            <button type="button" disabled={busy} onClick={onRetry} className="spellbar__cta min-h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-50">{retryLabel}</button>
+            <button type="button" disabled={busy} onClick={onRetry} className="spellbar__cta min-h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-50">{m.captain ? "Try again" : retryLabel}</button>
           )}
         </div>
       )}
@@ -196,6 +200,7 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
           )}
         </div>
       )}
+      {!live && isLast && m.status === "done" && m.captain && m.captain.suggestions.length > 0 && <CaptainSuggestions items={m.captain.suggestions} disabled={busy} onSend={onSend} />}
     </div>
   );
 });

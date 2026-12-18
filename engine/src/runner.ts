@@ -43,6 +43,8 @@ import { sleep } from "./util/sleep";
 import { TESTIMONIAL_JOB_TYPE, TESTIMONIAL_RECOMMEND_JOB_TYPE } from "../../src/lib/testimonial/contracts";
 import { onTestimonialDeadDb, recommendActorsJob, sweepDeadTestimonials, testimonialJob } from "./testimonial/job";
 import { STUDIO_INGEST_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_TURN_JOB_TYPE, StudioTurnPayloadSchema } from "../../src/lib/studio/contracts";
+import { CAPTAIN_TURN_JOB_TYPE } from "../../src/lib/captain/contracts";
+import { createCaptainTurnHandler } from "./captain/turn";
 import { failStudioTurn, sweepStuckStudioTurns } from "./studio/stuck";
 import { STUDIO_CAPTURE_JOB_TYPE } from "../../src/lib/studio/contracts";
 import { studioCaptureJob } from "./studio/capture";
@@ -82,6 +84,7 @@ export const HANDLERS: Record<string, JobHandler> = {
   [TESTIMONIAL_JOB_TYPE]: testimonialJob,
   [TESTIMONIAL_RECOMMEND_JOB_TYPE]: recommendActorsJob,
   [STUDIO_TURN_JOB_TYPE]: createStudioTurnHandler(),
+  [CAPTAIN_TURN_JOB_TYPE]: createCaptainTurnHandler(),
   [STUDIO_PROBE_JOB_TYPE]: studioProbeJob,
   [STUDIO_INGEST_JOB_TYPE]: studioIngestJob,
   [STUDIO_CAPTURE_JOB_TYPE]: studioCaptureJob,
@@ -91,7 +94,7 @@ export const HANDLERS: Record<string, JobHandler> = {
 /** Job types that need the AI provider. */
 // convert_flat ("Make this ad editable") calls the image + vision model, so it waits while the provider is down.
 // brand_refresh ("Update from my website") reads the site with the same model calls as extract (not an ad run: no credits).
-export const AI_TYPES = ["extract", "plan", "render_static", "render_motion", "qc", "bonus", BONUS_JOB_TYPE, STUDIO_TURN_JOB_TYPE, COACH_JOB_TYPE, CONVERT_JOB_TYPE, BRAND_REFRESH_JOB_TYPE];
+export const AI_TYPES = ["extract", "plan", "render_static", "render_motion", "qc", "bonus", BONUS_JOB_TYPE, STUDIO_TURN_JOB_TYPE, CAPTAIN_TURN_JOB_TYPE, COACH_JOB_TYPE, CONVERT_JOB_TYPE, BRAND_REFRESH_JOB_TYPE];
 // Testimonial jobs degrade to the free template without Codex, so they never wait on provider health.
 // edit_static re-renders from a stored layout spec with no AI call (like cleanup/publish it must run while the provider is down).
 export const NON_AI_TYPES = ["cleanup", EDIT_JOB_TYPE, STYLE_PREVIEW_JOB_TYPE, "publish_meta", "activate_meta", "publish_google", "activate_google", "sync_google", TEAM_PAUSE_JOB, TESTIMONIAL_JOB_TYPE, TESTIMONIAL_RECOMMEND_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_INGEST_JOB_TYPE, STUDIO_CAPTURE_JOB_TYPE, REVIEW_QUOTE_JOB_TYPE, PREVIEW_JOB, FOLLOW_UP_LIVE.SYNC_JOB, FOLLOW_UP_LIVE.ACTION_JOB];
@@ -154,7 +157,7 @@ export function classifyFailure(e: unknown, stopped = false): FailureKind {
 export function jobTimeoutMs(type: string, env: NodeJS.ProcessEnv = process.env): number {
   const own = Number(env[`ENGINE_JOB_TIMEOUT_MS_${type.toUpperCase()}`]);
   if (own > 0) return own;
-  const defaults: Record<string, number> = { render_motion: 45 * 60_000, studio_turn: 50 * 60_000, studio_capture: 8 * 60_000, extract: 15 * 60_000 };
+  const defaults: Record<string, number> = { render_motion: 45 * 60_000, studio_turn: 50 * 60_000, studio_capture: 8 * 60_000, extract: 15 * 60_000, [CAPTAIN_TURN_JOB_TYPE]: 8 * 60_000 };
   return defaults[type] ?? 30 * 60_000;
 }
 
@@ -361,6 +364,7 @@ export class Runner {
           render_motion: Math.max(1, this.d.config.maxMotion ?? 3),
           studio_turn: Math.max(1, Number(process.env.STUDIO_MAX_CONCURRENT) || 3),
           review_quote_video: Math.max(1, Number(process.env.ENGINE_MAX_REVIEW_VIDEO) || 2),
+          [CAPTAIN_TURN_JOB_TYPE]: Math.max(1, Number(process.env.CAPTAIN_MAX_CONCURRENT) || 4),
         };
         const activeList = [...this.activeTypes.values()];
         const level = await this.taskBudgetLevel();

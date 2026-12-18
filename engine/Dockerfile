@@ -153,6 +153,10 @@ COPY src/lib/ads/billing-gates.ts src/lib/ads/billing-gates.ts
 COPY src/lib/ads/results/insights.ts src/lib/ads/results/insights.ts
 # Ozzy's AI marketing team (prd.md): shared rules, report wording, lead forms/alerts/retention.
 COPY src/lib/ads/team/ src/lib/ads/team/
+# Captain Ozzy (engine/src/captain): the shared contract only; src/lib/captain/server.ts is web-only (Prisma/Next).
+COPY src/lib/captain/contracts.ts src/lib/captain/contracts.ts
+# src/lib/ads/team/outcomes.ts (Captain outcomes tool) reads lead statuses from here.
+COPY src/lib/ads/running/lead-inbox.ts src/lib/ads/running/lead-inbox.ts
 COPY src/lib/ads/leads/ src/lib/ads/leads/
 COPY src/lib/ops/ src/lib/ops/
 COPY docs/ops/fixed-costs.json docs/ops/obligations.json docs/ops/

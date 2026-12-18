@@ -372,3 +372,151 @@ describe("team owner notices", () => {
     expect(patches[0]!.stateReason).toMatch(/refunded/);
   });
 });
+
+// ---------- Captain hard daily maximum (src/lib/ads/team/captain-max.ts) ----------
+import { dailyMaxReachedReason, type CaptainDailyMax } from "../../src/lib/ads/team/captain-max";
+import { TEAM_ADSET_NAMES } from "../../src/lib/ads/meta/core/team-graph";
+import { DAILY_MAX_TOO_SMALL_REASON, UNVERIFIED_REASON } from "../src/jobs/team-ops";
+
+const NEXT_DAY = new Date("2026-11-23T17:00:00Z");
+const maxRec = (over: Partial<CaptainDailyMax> = {}): CaptainDailyMax => ({
+  v: 1, scope: "mandate", adAccountId: "act_1", metaCampaignId: null, dailyMaxMinor: 2000, currency: "USD", totalCapMinor: null, proposalId: "p1", setByUserId: "u1", at: NOW.toISOString(), ...over,
+});
+/** A world whose store has Captain records, timestamps every recorded action, and collects owner notices. */
+function captainWorld(m: TeamMandate, records: unknown[], o: Parameters<typeof world>[1] = {}) {
+  const w = world(m, o);
+  const stamps: Array<{ kind: string; obj: string | null; at: Date }> = [];
+  const notices: Array<{ state: string; reason: string }> = [];
+  let clock = NOW;
+  const action = w.store.action;
+  w.store.action = async (a) => { const ok = await action(a); if (ok) stamps.push({ kind: a.kind, obj: a.metaObjectId ?? null, at: clock }); return ok; };
+  w.store.captainMaxRecords = async () => records;
+  w.store.lastActionAt = async (_w, kind, obj) => stamps.filter((s) => s.kind === kind && (!obj || s.obj === obj)).reduce<Date | null>((x, s) => (!x || s.at > x ? s.at : x), null);
+  const run = (at: Date) => { clock = at; return teamOpsTick({ store: w.store, fetch: w.meta.fetch, now: () => at, graphVersion: "v25.0", appUrl: "https://app.example", notify: async (n) => { notices.push(n); } }); };
+  const todayRow = (day: string, spendMinor: number) => ({ campaign_id: "2001", campaign_name: "Ozzy", spend: (spendMinor / 100).toFixed(2), date_start: day, impressions: "100", inline_link_clicks: "1" });
+  return { ...w, stamps, notices, run, todayRow };
+}
+
+describe("captain hard daily maximum: mandate", () => {
+  it("launch: ad set budgets sum to at most floor(max / 1.75), and the fresh campaign's spending limit is the approved total", async () => {
+    const m = mandate();
+    const w = captainWorld(m, [maxRec({ totalCapMinor: 45000 })], { ready: READY });
+    const r = await w.run(NOW);
+    expect(r.errors).toBe(0);
+    const sets = w.meta.writes((c) => c.path === "act_1/adsets").map((c) => Number(c.params.daily_budget));
+    expect(sets).toHaveLength(2);
+    expect(sets.reduce((t, x) => t + x, 0)).toBeLessThanOrEqual(Math.floor(2000 / 1.75));
+    expect(w.meta.writes((c) => c.path === "act_1/campaigns")[0]!.params.spend_cap).toBe("45000");
+    expect(m).toMatchObject({ state: "live", spendCapMinor: 45000 });
+  });
+
+  it("live: lowers our ad sets to their share every tick and sets the spending-limit backstop to <= the approved total", async () => {
+    const m = live();
+    const w = captainWorld(m, [maxRec({ totalCapMinor: 45000 })]);
+    w.meta.campaigns.set("2001", { status: "ACTIVE", spend: 1000, spend_cap: 60000 });
+    w.meta.adsets.push({ id: "2101", name: TEAM_ADSET_NAMES.feed, campaign_id: "2001", daily_budget: 900, status: "ACTIVE" }, { id: "2102", name: TEAM_ADSET_NAMES.stories_reels, campaign_id: "2001", daily_budget: 900, status: "ACTIVE" });
+    await w.run(NOW);
+    expect(w.meta.writes((c) => c.path === "2001" && c.params.spend_cap !== undefined).map((c) => Number(c.params.spend_cap))).toEqual([45000]);
+    const budgets = w.meta.writes((c) => /^210[12]$/.test(c.path)).map((c) => Number(c.params.daily_budget));
+    expect(budgets.length).toBeGreaterThan(0);
+    expect(budgets.every((b) => b <= Math.floor(Math.floor(2000 / 1.75) / 2))).toBe(true);
+    expect(m.state).toBe("live");
+  });
+
+  it("a maximum too small for the ad sets holds the campaign instead of overshooting", async () => {
+    const m = live();
+    const w = captainWorld(m, [maxRec({ dailyMaxMinor: 200 })]);
+    w.meta.campaigns.set("2001", { status: "ACTIVE", spend: 1000, spend_cap: 60000 });
+    w.meta.adsets.push({ id: "2101", name: TEAM_ADSET_NAMES.feed, campaign_id: "2001", daily_budget: 900, status: "ACTIVE" }, { id: "2102", name: TEAM_ADSET_NAMES.stories_reels, campaign_id: "2001", daily_budget: 900, status: "ACTIVE" });
+    await w.run(NOW);
+    expect(w.meta.statusCalls("PAUSED")).toEqual(["2001"]);
+    expect(m).toMatchObject({ state: "paused", stateReason: DAILY_MAX_TOO_SMALL_REASON });
+  });
+
+  it("pauses when today's measured spend reaches the max: confirmed pause, one action, one owner notice, no resume the same day", async () => {
+    const m = live({ leadEmail: "joe@example.com" });
+    const w = captainWorld(m, [maxRec()]);
+    w.meta.campaigns.set("2001", { status: "ACTIVE", spend: 5000, spend_cap: 60000 });
+    w.meta.insights = [w.todayRow(TODAY, 2000)];
+    await w.run(NOW);
+    const reason = dailyMaxReachedReason(2000, "USD");
+    expect(w.meta.statusCalls("PAUSED")).toEqual(["2001"]);
+    expect(m).toMatchObject({ state: "paused", stateReason: reason });
+    const capped = [...w.actions.values()].filter((a) => a.kind === "capped");
+    expect(capped).toHaveLength(1);
+    expect(capped[0]!.evidence).toMatchObject({ todaySpendMinor: 2000, dailyMaxMinor: 2000, day: TODAY, evidence: "measured" });
+    expect(w.notices).toEqual([expect.objectContaining({ state: "paused", reason })]);
+    w.meta.insights = []; // later the same day: nothing measured, still the same account day
+    await w.run(new Date(NOW.getTime() + 3 * 3_600_000));
+    expect(w.meta.statusCalls("ACTIVE")).toEqual([]);
+    expect(m.state).toBe("paused");
+    expect(w.notices).toHaveLength(1);
+  });
+
+  it("unknown spend holds: a failed read pauses a running campaign, and a held campaign without a measurement is never resumed", async () => {
+    const m = live();
+    const w = captainWorld(m, [maxRec()]);
+    w.meta.campaigns.set("2001", { status: "ACTIVE", spend: 5000, spend_cap: 60000 });
+    w.meta.fail = (c) => (c.method === "GET" && c.path === "act_1/insights" ? { status: 400, code: 100, message: "Invalid parameter" } : null);
+    await w.run(NOW);
+    expect(w.meta.statusCalls("PAUSED")).toEqual(["2001"]);
+    expect(m).toMatchObject({ state: "paused", stateReason: UNVERIFIED_REASON });
+    w.meta.fail = null;
+    w.meta.insights = []; // Meta answers, but has no row for today: unknown, not zero
+    await w.run(new Date(NOW.getTime() + 3_600_000));
+    expect(w.meta.statusCalls("ACTIVE")).toEqual([]);
+    expect(m.state).toBe("paused");
+  });
+
+  it("resumes on the next account day, only when nothing else holds it", async () => {
+    const m = live({ leadEmail: "joe@example.com" });
+    const w = captainWorld(m, [maxRec()]);
+    w.meta.campaigns.set("2001", { status: "ACTIVE", spend: 5000, spend_cap: 60000 });
+    w.meta.insights = [w.todayRow(TODAY, 2500)];
+    await w.run(NOW);
+    expect(m.state).toBe("paused");
+    await w.run(NEXT_DAY); // yesterday's row only: the campaign was paused all of today
+    expect(w.meta.statusCalls("ACTIVE")).toEqual(["2001"]);
+    expect(m).toMatchObject({ state: "live", stateReason: null });
+
+    const held = live({ leadEmail: "joe@example.com" });
+    const h = captainWorld(held, [maxRec()]);
+    h.meta.campaigns.set("2001", { status: "ACTIVE", spend: 5000, spend_cap: 60000 });
+    h.meta.insights = [h.todayRow(TODAY, 2500)];
+    await h.run(NOW);
+    h.meta.campaigns.get("2001")!.spend = 59000; // next day the monthly limit is used up: that still holds it
+    await h.run(NEXT_DAY);
+    expect(h.meta.statusCalls("ACTIVE")).toEqual([]);
+    expect(held.state).toBe("capped");
+  });
+
+  it("Ad Department without a Captain record is not operated; with one it launches", async () => {
+    const ws = { ownerId: "u1", adsPlan: "ad_department", subscriptionStatus: "active", suspendedAt: null };
+    const bare = mandate({ workspace: ws });
+    const a = captainWorld(bare, [], { ready: READY });
+    await a.run(NOW);
+    expect(a.meta.writes(() => true)).toEqual([]);
+    expect(bare.launchedAt).toBeNull();
+    expect(bare.state).not.toBe("live");
+
+    const governed = mandate({ workspace: { ...ws } });
+    const b = captainWorld(governed, [maxRec()], { ready: READY });
+    const r = await b.run(NOW);
+    expect(r.errors).toBe(0);
+    expect(governed.state).toBe("live");
+    // A record for another ad account (or currency) doesn't govern it.
+    const other = mandate({ workspace: { ...ws } });
+    const c = captainWorld(other, [maxRec({ adAccountId: "act_9" }), maxRec({ currency: "EUR" })], { ready: READY });
+    await c.run(NOW);
+    expect(c.meta.writes(() => true)).toEqual([]);
+  });
+
+  it("team plan without records is unchanged: same Meta writes as a store without Captain support", async () => {
+    const plain = world(mandate(), { ready: READY });
+    await plain.tick();
+    const withCaptain = captainWorld(mandate(), [], { ready: READY });
+    await withCaptain.run(NOW);
+    const shape = (w: { meta: FakeMeta }) => w.meta.writes(() => true).map((c) => [c.path.replace(/^\d+$/, "#"), c.params.daily_budget ?? null, c.params.spend_cap ?? null, c.params.status ?? null]);
+    expect(shape(withCaptain)).toEqual(shape(plain));
+  });
+});

@@ -4,10 +4,11 @@
 // src/lib/ads/team/contracts.ts. Every Meta write is recorded as a MarketingAction (dedupeKey makes retried ticks quiet).
 // Only objects in the mandate's ad account that Komendly created (mandate ids / MetaPublish rows) are ever touched.
 // The monthly limit is read-only here: nothing in this file writes monthlyLimitMinor.
+import { delegatedStopKey } from "../../../src/lib/ads/team/delegation";
 import { accountReadiness } from "../../../src/lib/ads/meta/readiness";
 import {
-  createLeadAd, createLeadAdSet, createLeadCampaign, createLeadForm, fetchAdStatuses, fetchDailyAdInsights, GraphClient,
-  isMetaAuthError, listCampaignAdSets, pageToken, readAccount, readCampaign, setDailyBudget, setSpendCap, setStatus,
+  createLeadAd, createLeadAdSet, createLeadCampaign, createLeadForm, fetchAccountInsights, fetchAdStatuses, fetchDailyAdInsights, GraphClient,
+  isMetaAuthError, listCampaignAdSets, pageToken, readAccount, readCampaign, readCampaignInfo, setDailyBudget, setSpendCap, setStatus,
   TEAM_ADSET_NAMES, type DailyAdRow, type TeamAccount,
 } from "../../../src/lib/ads/meta/core/team-graph";
 import { placementGroupForRatio, type PlacementGroup } from "../../../src/lib/ads/meta/core/mapping";
@@ -21,7 +22,10 @@ import {
   type AdStats, type MandateState, type StopCode, type TeamActionKind, type TeamRole,
 } from "../../../src/lib/ads/team/contracts";
 import { runDelegations, stopDelegations, type DelegationEnv, type DelegationStore } from "./team-delegation";
-import { hasTeam } from "../../../src/lib/ads/billing-config";
+import { canSelfManage } from "../../../src/lib/ads/billing-config";
+import {
+  CAPTAIN_DAILY_MAX_EVENT, captainDailyBudgetMinor, dailyMaxReachedReason, foldCaptainMaxima, managementAllowed, NO_CAPTAIN_MAXIMA, splitWithin, type CaptainDailyMax, type CaptainMaxima,
+} from "../../../src/lib/ads/team/captain-max";
 import { classifyIndustry } from "../../../src/lib/ads/industries";
 import { isoWeekKey } from "../../../src/lib/ads/weekly-drop";
 import { recordSystemRun, systemEnabled } from "../../../src/lib/growth/systems";
@@ -41,6 +45,8 @@ const VIDEO_URL_TTL_SECONDS = 3600;
 export const OWNER_PAUSED_REASON = TEAM_OWNER_PAUSED_REASON;
 export const NO_ADS_REASON = "Creative Studio is making your first ads. The team launches as soon as they're ready.";
 export const UNVERIFIED_REASON = "The team couldn't verify your ad spend with Meta just now, so it paused your ads to be safe. They turn back on by themselves as soon as Meta answers. Meta's spend cap still protects your budget.";
+/** The Captain daily maximum can't be split over the campaign's ad sets at Meta's minimum budget each. */
+export const DAILY_MAX_TOO_SMALL_REASON = "Your hard daily maximum is too small to run this campaign's ad sets at Meta's minimum budget, so the team paused it. Ask Ozzy for a higher daily maximum.";
 const RECONNECT_REASON = "Meta asked us to reconnect. Reconnect Meta on your team page so the team can keep working. Meta's spend cap still protects your budget.";
 
 // ---------- store (Prisma in production, in-memory in tests) ----------
@@ -75,7 +81,10 @@ export interface TeamStore extends Partial<DelegationStore> {
   updateMandate(id: string, patch: MandatePatch): Promise<void>;
   /** Insert unless dedupeKey exists; true when inserted. */
   action(a: ActionInput): Promise<boolean>;
-  lastActionAt(workspaceId: string, kind: TeamActionKind): Promise<Date | null>;
+  /** Newest action of this kind (for one Meta object when given). */
+  lastActionAt(workspaceId: string, kind: TeamActionKind, metaObjectId?: string): Promise<Date | null>;
+  /** Captain hard daily maximum records (AdsEvent CAPTAIN_DAILY_MAX_EVENT props), newest first. Missing = no records. */
+  captainMaxRecords?(workspaceId: string): Promise<unknown[]>;
   event(name: string, workspaceId: string, userId: string | null, props: Record<string, unknown>): Promise<void>;
   publishRows(workspaceId: string, campaignId: string): Promise<PublishRow[]>;
   recordPublish(r: { adId: string; ratio: string; metaAdId: string | null; campaignId: string; adSetId: string; adAccountId: string; status: "published" | "failed"; error?: string | null }): Promise<void>;
@@ -139,6 +148,8 @@ class Ctx {
   /** Set by operate(): the ad account and this month's spend of the Komendly campaign (delegations share the same limit). */
   account: TeamAccount | null = null;
   komendly: { mtdMinor: number; known: boolean } | null = null;
+  /** Captain hard daily maximums for this mandate's ad account (src/lib/ads/team/captain-max.ts), read once per tick. */
+  maxima: CaptainMaxima = NO_CAPTAIN_MAXIMA;
   constructor(readonly d: TeamDeps, readonly m: TeamMandate, readonly now: Date) {}
   /** Per-tick key: a retried tick (same lastCheckedAt) dedupes; the next tick gets new keys. */
   get tickKey(): string {
@@ -214,16 +225,26 @@ async function runMandate(c: Ctx, kill: boolean): Promise<void> {
     tokenBad = true;
   }
   const ws = m.workspace;
+  // Captain records decide whether a self-managing plan (Ad Department) may be operated at all, and cap every daily budget.
+  let maximaError: unknown = null;
+  try {
+    c.maxima = await loadCaptainMaxima(d, m);
+  } catch (e) {
+    maximaError = e;
+  }
+  const plan = { adsPlan: ws.adsPlan, subscriptionStatus: ws.subscriptionStatus, suspendedAt: null };
   const verdict = stopVerdict({
     killSwitch: kill,
     mandateStatus: m.status === "paused" || m.status === "stopped" ? m.status : "active",
-    subscriptionLive: hasTeam({ adsPlan: ws.adsPlan, subscriptionStatus: ws.subscriptionStatus, suspendedAt: null }),
+    // Team plan: unchanged. Ad Department: only while a Captain daily maximum governs the mandate (unreadable = don't stop, don't operate).
+    subscriptionLive: maximaError ? canSelfManage(plan) : managementAllowed(plan, !!c.maxima.mandate),
     suspended: !!ws.suspendedAt,
     metaConnected: !!token || tokenBad,
   });
   try {
     if (tokenBad) throw new NeedsReconnect();
     if (verdict.stop) return await stopMandate(c, verdict, token);
+    if (maximaError) throw maximaError; // never operate without knowing the owner's hard daily maximum
     const graph = graphFor(d, token!.accessToken);
     let primary: unknown = null;
     try {
@@ -283,8 +304,32 @@ async function stopDelegationsFor(c: Ctx, graph: GraphClient, code: string): Pro
 }
 
 function delegationEnv(c: Ctx, graph: GraphClient): DelegationEnv {
-  return { m: c.m, now: c.now, signal: c.d.signal, graph, store: c.d.store as DelegationStore, act: (a) => c.act(a), tickKey: c.tickKey };
+  return { m: c.m, now: c.now, signal: c.d.signal, graph, store: c.d.store as DelegationStore, act: (a) => c.act(a), tickKey: c.tickKey,
+    captain: c.maxima, notify: (reason) => notifyOwner(c.d, c.m, "paused", reason) };
 }
+
+async function loadCaptainMaxima(d: TeamDeps, m: TeamMandate): Promise<CaptainMaxima> {
+  if (!d.store.captainMaxRecords) return NO_CAPTAIN_MAXIMA;
+  return foldCaptainMaxima(await d.store.captainMaxRecords(m.workspaceId), m.adAccountId, m.currency);
+}
+
+/** The mandate's total daily budget: the monthly pacing, never above the Captain budget for the hard daily maximum. */
+function teamDailyTotal(c: Ctx): number {
+  const base = dailyBudgetMinor(c.m.monthlyLimitMinor);
+  const max = c.maxima.mandate;
+  return max ? Math.min(base, captainDailyBudgetMinor(max.dailyMaxMinor)) : base;
+}
+/** Per ad set budgets. Under a Captain maximum the split never goes over the total (null = it can't fit at Meta's minimum). */
+function adSetBudgets(c: Ctx, n: number): number[] | null {
+  return c.maxima.mandate ? splitWithin(teamDailyTotal(c), n) : splitDailyBudget(teamDailyTotal(c), n);
+}
+/** Meta campaign spending limit (lifetime): this month's cap, and never above the total Captain approved for a fresh launch. */
+function teamSpendCap(c: Ctx, spendBeforeMonthMinor: number): number {
+  const cap = campaignSpendCap(spendBeforeMonthMinor, c.m.monthlyLimitMinor);
+  const total = c.maxima.mandate?.totalCapMinor;
+  return total ? Math.min(cap, total) : cap;
+}
+
 
 /** Existing campaigns the owner delegated (MarketingDelegation rows): the only external objects the team ever touches. */
 async function operateDelegations(c: Ctx, graph: GraphClient): Promise<unknown> {
@@ -371,7 +416,7 @@ async function launch(c: Ctx, graph: GraphClient, token: StoredMetaToken): Promi
   // Campaign with the Meta-enforced spend cap (R3.1).
   const month = monthKey(now, account.timezone);
   if (!m.campaignId) {
-    const cap = campaignSpendCap(0, m.monthlyLimitMinor);
+    const cap = teamSpendCap(c, 0);
     const campaignId = await createLeadCampaign(graph, m.adAccountId, { name: `Ozzy's team · Leads · ${brand.name ?? "Komendly"}`, spendCapMinor: cap }, d.signal);
     await c.patch({ campaignId, capMonth: month, spendBeforeMonthMinor: 0, spendCapMinor: cap });
     await c.act({ role: "launch", kind: "spend_cap_set", summary: `Set Meta's spend cap so this month can't go over ${formatMoney(m.monthlyLimitMinor, m.currency)}.`, metaObjectId: campaignId, evidence: { spendCapMinor: cap, month }, dedupeKey: `${m.id}:cap:${campaignId}:${month}` });
@@ -384,14 +429,28 @@ async function launch(c: Ctx, graph: GraphClient, token: StoredMetaToken): Promi
   for (const r of existing) if (r.ratio === "9:16") groups.add("stories_reels");
   const current = await listCampaignAdSets(graph, campaignId, d.signal);
   const adSets = new Map<PlacementGroup, string>();
-  const groupList = [...groups];
-  const budgets = splitDailyBudget(dailyBudgetMinor(m.monthlyLimitMinor), groupList.length);
+  let groupList = [...groups];
+  let budgets = adSetBudgets(c, groupList.length);
+  // A small hard daily maximum fits one ad set only: run the feed alone rather than overshoot the maximum.
+  if (!budgets && groupList.length > 1 && !current.some((s) => s.name === TEAM_ADSET_NAMES.stories_reels)) {
+    groupList = ["feed"];
+    budgets = adSetBudgets(c, 1);
+  }
+  if (!budgets) {
+    await c.setState("blocked", DAILY_MAX_TOO_SMALL_REASON, { role: "launch", kind: "blocked", evidence: { dailyMaxMinor: c.maxima.mandate?.dailyMaxMinor ?? null } });
+    return;
+  }
   for (const [i, g] of groupList.entries()) {
     const found = current.find((s) => s.name === TEAM_ADSET_NAMES[g]);
     if (found) { adSets.set(g, found.id); continue; }
     const id = await createLeadAdSet(graph, m.adAccountId, { name: TEAM_ADSET_NAMES[g], campaignId, pageId: m.pageId, dailyBudgetMinor: budgets[i]!, zips: m.zips, group: g }, d.signal);
     adSets.set(g, id);
     await c.act({ role: "launch", kind: "budget_set", summary: `${g === "feed" ? "Feed" : "Stories & Reels"} ad set: ${formatMoney(budgets[i]!, m.currency)} a day, people 18+ in your ${m.zips.length} ZIP code${m.zips.length === 1 ? "" : "s"}.`, metaObjectId: id, evidence: { dailyBudgetMinor: budgets[i]!, zips: m.zips.length }, dedupeKey: `${m.id}:adset:${id}` });
+  }
+
+  if (c.maxima.mandate && !(await clampDailyBudgets(c, graph, campaignId))) {
+    await c.setState("blocked", DAILY_MAX_TOO_SMALL_REASON, { role: "launch", kind: "blocked", evidence: { dailyMaxMinor: c.maxima.mandate.dailyMaxMinor } });
+    return;
   }
 
   // Ads (PAUSED until everything exists).
@@ -510,7 +569,7 @@ async function operate(c: Ctx, graph: GraphClient): Promise<void> {
   }
   if (camp.lifetimeSpendMinor !== m.lastLifetimeSpendMinor) await c.patch({ lastLifetimeSpendMinor: camp.lifetimeSpendMinor });
 
-  const cap = campaignSpendCap(before, m.monthlyLimitMinor);
+  const cap = teamSpendCap(c, before);
   if (m.capMonth !== month || m.spendCapMinor !== cap) {
     await setSpendCap(graph, campaignId, cap, d.signal);
     const rollover = m.capMonth !== month;
@@ -530,6 +589,17 @@ async function operate(c: Ctx, graph: GraphClient): Promise<void> {
     }
     return;
   }
+
+  // Captain hard daily maximum: budgets stay inside it every tick, and today's measured spend decides pause/resume.
+  const max = c.maxima.mandate;
+  if (max) {
+    if (!(await clampDailyBudgets(c, graph, campaignId))) {
+      await holdClosed(c, graph, "paused", DAILY_MAX_TOO_SMALL_REASON, { dailyMaxMinor: max.dailyMaxMinor });
+      return;
+    }
+    if ((await dailyMaxMonitor(c, graph, account, camp, max)) === "stop") return;
+  }
+
   if (m.state !== "live") {
     await setStatus(graph, campaignId, "ACTIVE", d.signal);
     const wasCapped = m.state === "capped";
@@ -550,13 +620,99 @@ async function syncDailyBudgets(c: Ctx, graph: GraphClient, campaignId: string):
   const { m, d } = c;
   const ours = (await listCampaignAdSets(graph, campaignId, d.signal)).filter((s) => Object.values(TEAM_ADSET_NAMES).includes(s.name));
   if (!ours.length) return;
-  const budgets = splitDailyBudget(dailyBudgetMinor(m.monthlyLimitMinor), ours.length);
+  const budgets = adSetBudgets(c, ours.length);
+  if (!budgets) return; // can't fit under the Captain maximum: clampDailyBudgets holds the campaign
   for (const [i, s] of ours.entries()) {
     if (s.dailyBudgetMinor === budgets[i]) continue;
     await setDailyBudget(graph, s.id, budgets[i]!, d.signal);
     await c.act({ role: "launch", kind: "budget_set", metaObjectId: s.id, dedupeKey: `${m.id}:budget:${s.id}:${budgets[i]}`,
       summary: `Daily budget for "${s.name}" set to ${formatMoney(budgets[i]!, m.currency)} to stay inside your monthly limit.`, evidence: { fromMinor: s.dailyBudgetMinor, toMinor: budgets[i]! } });
   }
+}
+
+/** Lower (never raise) our ad sets to their share of the Captain daily budget. False = the maximum can't fit them. */
+async function clampDailyBudgets(c: Ctx, graph: GraphClient, campaignId: string): Promise<boolean> {
+  const { m, d } = c;
+  const ours = (await listCampaignAdSets(graph, campaignId, d.signal)).filter((s) => Object.values(TEAM_ADSET_NAMES).includes(s.name));
+  if (!ours.length) return true;
+  const budgets = adSetBudgets(c, ours.length);
+  if (!budgets) return false;
+  for (const [i, s] of ours.entries()) {
+    const to = budgets[i]!;
+    if (s.dailyBudgetMinor > 0 && s.dailyBudgetMinor <= to) continue; // an unreadable budget is unbounded, not free: set it
+    await setDailyBudget(graph, s.id, to, d.signal);
+    await c.act({ role: "launch", kind: "budget_set", metaObjectId: s.id, dedupeKey: `${m.id}:budget:${s.id}:${to}`,
+      summary: `Daily budget for "${s.name}" set to ${formatMoney(to, m.currency)} to stay inside your hard daily maximum.`,
+      evidence: { fromMinor: s.dailyBudgetMinor, toMinor: to, dailyMaxMinor: c.maxima.mandate?.dailyMaxMinor ?? null } });
+  }
+  return true;
+}
+
+/** Account day (YYYY-MM-DD) of the team's newest pause of this campaign, or null when none is on record. */
+async function lastPauseDay(d: TeamDeps, workspaceId: string, campaignId: string, timezone: string): Promise<string | null> {
+  const at = (await Promise.all((["capped", "service_paused"] as const).map((k) => d.store.lastActionAt(workspaceId, k, campaignId))))
+    .reduce<Date | null>((x, y) => (y && (!x || y > x) ? y : x), null);
+  return at ? dayKey(at, timezone) : null;
+}
+
+/**
+ * Today's MEASURED spend (account time zone) against the Captain hard daily maximum.
+ *  - at or over the max: confirmed pause, one MarketingAction + owner notice (stable reason), resume the next account day at the earliest;
+ *  - unknown (Meta failed or answered nothing usable): never read as zero. A failed read pauses a running campaign (holdClosed);
+ *    no row yet today leaves a running campaign as it is (its daily budget already keeps Meta's worst case under the max) and
+ *    never resumes a paused one, unless the team paused it on an earlier day and Meta confirms it is still paused.
+ * "stop" = don't resume or change anything else this tick.
+ */
+async function dailyMaxMonitor(c: Ctx, graph: GraphClient, account: TeamAccount, camp: { status: string }, max: CaptainDailyMax): Promise<"stop" | "continue"> {
+  const { m, d, now } = c;
+  const campaignId = m.campaignId!;
+  const tz = account.timezone;
+  const today = dayKey(now, tz);
+  const reason = dailyMaxReachedReason(max.dailyMaxMinor, m.currency);
+  if (m.state === "paused" && m.stateReason === reason) {
+    const on = await lastPauseDay(d, m.workspaceId, campaignId, tz);
+    if (!on || on >= today) return "stop"; // paused at the max today (or we can't tell when): not before tomorrow
+  }
+  let spent: number | null = null;
+  let failed = false;
+  try {
+    const ins = await fetchAccountInsights(graph, m.adAccountId, { since: today, until: today, level: "campaign", daily: true, campaignIds: [campaignId], currency: account.currency }, d.signal);
+    const rows = ins.rows.filter((r) => r.id === campaignId && r.day === today);
+    if (rows.length) spent = rows.reduce((t, r) => t + r.spendMinor, 0);
+  } catch (e) {
+    if (isMetaAuthError(e)) throw e;
+    failed = true;
+  }
+  const ours = m.state !== "live" && m.stateReason !== OWNER_PAUSED_REASON;
+  if (spent === null && !failed && ours && camp.status === "PAUSED") {
+    // Paused by the team on an earlier account day and still paused on Meta: it can't have spent today.
+    const on = await lastPauseDay(d, m.workspaceId, campaignId, tz);
+    if (on && on < today) spent = 0;
+  }
+  if (spent !== null && spent >= max.dailyMaxMinor) {
+    if (camp.status !== "PAUSED") {
+      try {
+        await setStatus(graph, campaignId, "PAUSED", d.signal);
+        if ((await readCampaignInfo(graph, campaignId, d.signal)).status !== "PAUSED") throw new Error("Meta has not confirmed the pause.");
+      } catch (e) {
+        if (isMetaAuthError(e)) throw e;
+        await c.act({ role: "launch", kind: "service_paused", outcome: "failed", metaObjectId: campaignId, evidence: { todaySpendMinor: spent, dailyMaxMinor: max.dailyMaxMinor, error: errMsg(e).slice(0, 200) },
+          summary: `Today's spend reached your hard daily maximum, but Meta didn't confirm the pause (${errMsg(e).slice(0, 100)}). I'll try again in 15 minutes.`, dedupeKey: `${c.tickKey}:daily_max_failed` });
+        throw e;
+      }
+    }
+    await c.setState("paused", reason, { role: "launch", kind: "capped", metaObjectId: campaignId,
+      evidence: { todaySpendMinor: spent, dailyMaxMinor: max.dailyMaxMinor, day: today, timezone: tz, evidence: "measured", proposalId: max.proposalId } });
+    return "stop";
+  }
+  if (spent === null) {
+    if (failed) {
+      await holdClosed(c, graph, "paused", UNVERIFIED_REASON, { dailyMaxMinor: max.dailyMaxMinor, day: today, todaySpend: "unknown" });
+      return "stop";
+    }
+    return m.state === "live" ? "continue" : "stop";
+  }
+  return "continue";
 }
 
 async function analyze(c: Ctx, graph: GraphClient, account: TeamAccount, day: string): Promise<void> {
@@ -601,7 +757,7 @@ async function analyze(c: Ctx, graph: GraphClient, account: TeamAccount, day: st
     summary: `Read the last 14 days from Meta: ${formatMoney(total.spendMinor, m.currency)} spent, ${total.leads} lead${total.leads === 1 ? "" : "s"} reported by Meta.`,
     evidence: { since, until: day, ...total, ads: stats.length, active: stats.filter((s) => s.active).length } });
 
-  const decisions = decideOptimizations(stats, { now, dailyBudgetMinor: dailyBudgetMinor(m.monthlyLimitMinor), currency: m.currency, freshAvailable: fresh.length });
+  const decisions = decideOptimizations(stats, { now, dailyBudgetMinor: teamDailyTotal(c), currency: m.currency, freshAvailable: fresh.length });
   for (const dec of decisions) {
     if (dec.kind === "pause") {
       const g = groups.get(dec.adId ?? "");
@@ -718,6 +874,9 @@ export function prismaTeamStore(db: Db, storage: Storage): TeamStore {
     async mandate(workspaceId) {
       return db.marketingMandate.findUnique({ where: { workspaceId }, include: mandateSelect });
     },
+    async stopRequested(del) {
+      return !!(await db.marketingAction.findFirst({ where: { workspaceId: del.workspaceId, metaObjectId: del.metaCampaignId, kind: "delegation_pause_requested", dedupeKey: delegatedStopKey(del) }, select: { id: true } }));
+    },
     async delegations(workspaceId) {
       return db.marketingDelegation.findMany({ where: { workspaceId, status: { in: ["active", "revoking"] } }, orderBy: { consentedAt: "asc" }, take: 50 });
     },
@@ -772,8 +931,12 @@ export function prismaTeamStore(db: Db, storage: Storage): TeamStore {
         throw e;
       }
     },
-    async lastActionAt(workspaceId, kind) {
-      return (await db.marketingAction.findFirst({ where: { workspaceId, kind }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }))?.createdAt ?? null;
+    async captainMaxRecords(workspaceId) {
+      const rows = await db.adsEvent.findMany({ where: { workspaceId, name: CAPTAIN_DAILY_MAX_EVENT }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 200, select: { props: true } });
+      return rows.map((r) => r.props);
+    },
+    async lastActionAt(workspaceId, kind, metaObjectId) {
+      return (await db.marketingAction.findFirst({ where: { workspaceId, kind, ...(metaObjectId ? { metaObjectId } : {}) }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }))?.createdAt ?? null;
     },
     async event(name, workspaceId, userId, props) {
       await db.adsEvent.create({ data: { name, workspaceId, userId, props: props as object } }).catch(() => undefined);

@@ -17,6 +17,7 @@ import {
   DELEGATION_REASONS, delegationStopPlan, effectiveCeilingMinor, planBudgetCeiling, spendSince, stripAct, type DelegationState,
 } from "../../../src/lib/ads/team/delegation";
 import { errMsg } from "../log";
+import { captainDailyBudgetMinor, dailyMaxReachedReason, managementAllowed, type CaptainMaxima } from "../../../src/lib/ads/team/captain-max";
 import type { ActionInput, TeamMandate } from "./team-ops";
 
 export interface TeamDelegation {
@@ -27,10 +28,17 @@ export interface TeamDelegation {
 export type DelegationPatch = Partial<Pick<TeamDelegation, "status" | "state" | "stateReason" | "revokedAt" | "lastAnalyzedOn" | "lastSpendMinor" | "lastSpendMonth" | "campaignName">> & { lastCheckedAt?: Date; revokedByUserId?: string | null };
 
 export interface DelegationStore {
+  /** The owner asked Captain to pause this delegated campaign (MarketingAction delegation_pause_requested, delegatedStopKey). */
+  stopRequested?(del: TeamDelegation): Promise<boolean>;
   /** Delegations in status active or revoking for the workspace. */
   delegations(workspaceId: string): Promise<TeamDelegation[]>;
   updateDelegation(id: string, patch: DelegationPatch): Promise<void>;
+  /** Newest team action of this kind for one Meta object (the daily-maximum resume waits for the next account day). */
+  lastActionAt?(workspaceId: string, kind: ActionInput["kind"], metaObjectId?: string): Promise<Date | null>;
 }
+
+/** Ad Department (self-managing) campaigns are operated only under an owner-approved Captain daily maximum. */
+export const CAPTAIN_MAX_REQUIRED_REASON = "Ozzy only looks after this campaign once you approve a hard daily maximum for it in chat. Until then it runs exactly as you set it in Ads Manager.";
 
 export interface DelegationEnv {
   m: TeamMandate;
@@ -40,6 +48,10 @@ export interface DelegationEnv {
   store: DelegationStore;
   act(a: Omit<ActionInput, "workspaceId">): Promise<void>;
   tickKey: string;
+  /** Captain hard daily maximums (per delegated campaign). Missing = none. */
+  captain?: CaptainMaxima;
+  /** Owner notice (same email as the team's own pauses). */
+  notify?(reason: string): Promise<void>;
 }
 
 /** Every write of this module goes through here: only ids of the delegated campaign itself. */
@@ -73,8 +85,9 @@ async function endDelegation(env: DelegationEnv, del: TeamDelegation, state: Del
 // ---------- spend ----------
 
 export interface DelegatedSpend {
-  /** Best number per delegation (measured, or the last measured one when Meta's answer contradicts it). */
-  byId: Map<string, { spendMinor: number; known: boolean }>;
+  /** Best number per delegation (measured, or the last measured one when Meta's answer contradicts it).
+   * todayMinor: today's measured spend (account time zone); null/missing = Meta has no row for today (unknown, not zero). */
+  byId: Map<string, { spendMinor: number; known: boolean; todayMinor?: number | null }>;
   totalMinor: number;
 }
 
@@ -92,7 +105,8 @@ export async function readDelegatedSpend(env: DelegationEnv, account: TeamAccoun
     const hadSpend = del.lastSpendMonth === month && (del.lastSpendMinor ?? 0) > 0;
     const known = rows.length > 0 || !hadSpend; // empty after measured spend this month is a contradiction, not a zero
     const spendMinor = known ? spend : Math.max(0, del.lastSpendMinor ?? 0);
-    out.byId.set(del.id, { spendMinor, known });
+    const todayRows = rows.filter((r) => r.day === today);
+    out.byId.set(del.id, { spendMinor, known, todayMinor: todayRows.length ? todayRows.reduce((t, r) => t + r.spendMinor, 0) : null });
     out.totalMinor += spendMinor;
     if (known && (del.lastSpendMonth !== month || del.lastSpendMinor !== spend)) {
       del.lastSpendMinor = spend; del.lastSpendMonth = month;
@@ -148,9 +162,22 @@ export async function runDelegations(env: DelegationEnv, dels: TeamDelegation[],
   return errors;
 }
 
+/** Pause and read it back: a Captain stop request is only reported done once Meta confirms PAUSED. */
+async function confirmedPause(env: DelegationEnv, id: string) {
+  await setStatus(env.graph, id, "PAUSED", env.signal);
+  const actual = await readCampaignInfo(env.graph, id, env.signal);
+  if (actual.id !== id || actual.status !== "PAUSED") throw new Error("Meta has not confirmed the pause. This campaign may still spend.");
+}
+
 async function operateOne(env: DelegationEnv, del: TeamDelegation, ctx: DelegationRunCtx): Promise<void> {
   const { m, now, graph } = env;
   const label = del.campaignName ?? del.metaCampaignId;
+  // Team plan: unchanged. Ad Department: only a campaign the owner put under a Captain hard daily maximum is operated.
+  const max = env.captain?.campaigns.get(del.metaCampaignId) ?? null;
+  if (!managementAllowed(m.workspace, !!max)) {
+    await setDState(env, del, "blocked", CAPTAIN_MAX_REQUIRED_REASON, { kind: "blocked", outcome: "skipped", summary: `"${label}": ${CAPTAIN_MAX_REQUIRED_REASON}` });
+    return;
+  }
   if (stripAct(del.adAccountId) !== stripAct(m.adAccountId)) {
     await setDState(env, del, "blocked", DELEGATION_REASONS.accountChanged, { kind: "blocked", outcome: "skipped", summary: `"${label}": ${DELEGATION_REASONS.accountChanged}` });
     return;
@@ -176,6 +203,20 @@ async function operateOne(env: DelegationEnv, del: TeamDelegation, ctx: Delegati
 
   // Owner in charge: a campaign the owner paused (or we never saw running) is left alone until they turn it on.
   const metaPaused = info.status === "PAUSED";
+  // The owner asked Captain to pause this campaign: pause it (confirmed by Meta) and keep it paused while we manage it.
+  if (await env.store.stopRequested?.(del)) {
+    if (!metaPaused) {
+      const fresh = (await env.store.delegations(m.workspaceId)).find((d) => d.id === del.id);
+      if (!fresh || fresh.status !== "active" || fresh.metaCampaignId !== del.metaCampaignId || fresh.adAccountId !== del.adAccountId || fresh.consentedAt.getTime() !== del.consentedAt.getTime()) return;
+      fence.allow(del.metaCampaignId);
+      await confirmedPause(env, del.metaCampaignId);
+    }
+    await setDState(env, del, "owner_paused", "You asked Ozzy to keep this campaign paused. Take it back before restarting it.", {
+      kind: "owner_paused", summary: `Meta confirmed the pause for "${label}". Your stop stays in effect while I manage it.`,
+      evidence: { campaignId: del.metaCampaignId, metaStatus: "PAUSED", source: "studio" },
+    });
+    return;
+  }
   const ours = del.state === "capped" || del.state === "held";
   if (metaPaused && !ours) {
     await setDState(env, del, "owner_paused", DELEGATION_REASONS.ownerPaused, { kind: "owner_paused", summary: `You paused "${label}" in Ads Manager, so I'm leaving it alone.`, evidence: { metaStatus: info.status } });
@@ -188,7 +229,9 @@ async function operateOne(env: DelegationEnv, del: TeamDelegation, ctx: Delegati
   // Fence: the campaign's own ad sets (+ ads, below) are the only other ids this module may write to.
   const adSets = await listAdSets(graph, { campaignId: del.metaCampaignId }, env.signal);
   fence.add(...adSets.map((a) => a.id));
-  const ceiling = effectiveCeilingMinor(del.dailyBudgetCeilingMinor, m.monthlyLimitMinor);
+  // A Captain hard daily maximum lowers the ceiling so Meta's documented worst case (budget x 1.75) stays under it.
+  const ceiling = max ? Math.min(effectiveCeilingMinor(del.dailyBudgetCeilingMinor, m.monthlyLimitMinor), captainDailyBudgetMinor(max.dailyMaxMinor))
+    : effectiveCeilingMinor(del.dailyBudgetCeilingMinor, m.monthlyLimitMinor);
   const plan = planBudgetCeiling({ ceilingMinor: ceiling, campaignDailyBudgetMinor: info.dailyBudgetMinor, campaignLifetimeBudgetMinor: info.lifetimeBudgetMinor, adSets: adSets.map((a) => ({ id: a.id, dailyBudgetMinor: a.dailyBudgetMinor, lifetimeBudgetMinor: a.lifetimeBudgetMinor, active: a.status === "ACTIVE" })) });
 
   const pause = async (state: DelegationState, reason: string, summary: string, kind: ActionInput["kind"], evidence?: Record<string, unknown>) => {
@@ -226,6 +269,37 @@ async function operateOne(env: DelegationEnv, del: TeamDelegation, ctx: Delegati
   if (guard.action === "cap") {
     await pause("capped", DELEGATION_REASONS.capped, `Paused "${label}": this month's ad budget is used up (${money(m, total)} of ${money(m, m.monthlyLimitMinor)} across all your campaigns).`, "capped", { monthToDateMinor: total, monthlyLimitMinor: m.monthlyLimitMinor });
     return;
+  }
+
+  // Captain hard daily maximum: today's MEASURED spend (account time zone) at or over it pauses until the next account day.
+  if (max) {
+    const tz = ctx.account.timezone;
+    const today = dayKey(now, tz);
+    const maxReason = dailyMaxReachedReason(max.dailyMaxMinor, m.currency);
+    const atMax = del.state === "held" && del.stateReason === maxReason;
+    const pauseDay = async () => {
+      const at = (await Promise.all((["capped", "service_paused"] as const).map((k) => env.store.lastActionAt?.(m.workspaceId, k, del.metaCampaignId) ?? null)))
+        .reduce<Date | null>((x, y) => (y && (!x || y > x) ? y : x), null);
+      return at ? dayKey(at, tz) : null;
+    };
+    if (atMax) {
+      const on = await pauseDay();
+      if (!on || on >= today) return; // not before the next account day (or we can't tell when it was paused)
+    }
+    let spent = mine.todayMinor ?? null;
+    // Paused by the team on an earlier account day and Meta confirms it is still paused: it can't have spent today.
+    if (spent === null && metaPaused && ours) {
+      const on = await pauseDay();
+      if (on && on < today) spent = 0;
+    }
+    if (spent !== null && spent >= max.dailyMaxMinor) {
+      await pause("held", maxReason, `Paused "${label}": today's measured spend (${money(m, spent)}) reached your hard daily maximum of ${money(m, max.dailyMaxMinor)}. It starts again tomorrow (ad account time zone).`, "capped",
+        { todaySpendMinor: spent, dailyMaxMinor: max.dailyMaxMinor, day: today, timezone: tz, evidence: "measured", proposalId: max.proposalId });
+      if (!atMax) await env.notify?.(`"${label}": ${maxReason}`);
+      return;
+    }
+    // Unknown today: never read as zero. A paused campaign stays paused; a running one keeps its (already bounded) budget.
+    if (spent === null && metaPaused) return;
   }
 
   await lower(); // before a paused campaign is switched on, and every tick for a running one
