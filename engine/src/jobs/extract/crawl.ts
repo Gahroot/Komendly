@@ -705,167 +705,331 @@ export async function downloadImages(
   return out.filter((x): x is CrawledImage => x !== null).slice(0, limits.maxImages);
 }
 
+const CRAWL_BROWSER_ARGS = ["--disable-dev-shm-usage", "--no-sandbox", "--disable-blink-features=AutomationControlled"];
+
+let crawlBrowser: Promise<Browser> | null = null;
+let crawlBrowserUsers = 0;
+let crawlBrowserUsedAt = 0;
+let crawlBrowserReaper: NodeJS.Timeout | null = null;
+let crawlBrowserIdleMs = (() => {
+  const n = Number(process.env.ENGINE_IDLE_CRAWL_BROWSER_MS);
+  return Number.isFinite(n) && n >= 0 ? n : 90_000;
+})();
+let launchCrawlBrowserFn: () => Promise<Browser> = () => chromium.launch({ args: CRAWL_BROWSER_ARGS });
+
+function ensureCrawlBrowserReaper(): void {
+  if (crawlBrowserIdleMs <= 0 || crawlBrowserReaper) return;
+  const every = Math.max(20, Math.min(30_000, Math.floor(crawlBrowserIdleMs / 2)));
+  crawlBrowserReaper = setInterval(() => void reapIdleCrawlBrowser(), every);
+  crawlBrowserReaper.unref?.();
+}
+
+async function reapIdleCrawlBrowser(): Promise<void> {
+  if (!crawlBrowser || crawlBrowserUsers > 0) return;
+  if (Date.now() - crawlBrowserUsedAt < crawlBrowserIdleMs) return;
+  const pending = crawlBrowser;
+  let b: Browser;
+  try {
+    b = await pending;
+  } catch {
+    if (crawlBrowser === pending) crawlBrowser = null;
+    return;
+  }
+  if (crawlBrowser !== pending || crawlBrowserUsers > 0) return;
+  if (Date.now() - crawlBrowserUsedAt < crawlBrowserIdleMs) return;
+  if (typeof b.contexts === "function" && b.contexts().length > 0) return;
+  crawlBrowser = null;
+  if (crawlBrowserReaper) {
+    clearInterval(crawlBrowserReaper);
+    crawlBrowserReaper = null;
+  }
+  await b.close().catch(() => undefined);
+}
+
+function acquireCrawlBrowser(): Promise<Browser> {
+  crawlBrowserUsedAt = Date.now();
+  if (!crawlBrowser) {
+    const pending = launchCrawlBrowserFn().then(
+      (b) => {
+        b.on?.("disconnected", () => {
+          if (crawlBrowser === pending) crawlBrowser = null;
+        });
+        ensureCrawlBrowserReaper();
+        return b;
+      },
+      (err) => {
+        if (crawlBrowser === pending) crawlBrowser = null;
+        throw err;
+      },
+    );
+    crawlBrowser = pending;
+  }
+  return crawlBrowser;
+}
+
+/** Close the pooled crawler Chromium browser (e.g. on worker shutdown or test teardown). */
+export async function closeCrawlBrowser(): Promise<void> {
+  if (crawlBrowserReaper) {
+    clearInterval(crawlBrowserReaper);
+    crawlBrowserReaper = null;
+  }
+  const pending = crawlBrowser;
+  crawlBrowser = null;
+  if (!pending) return;
+  const b = await pending.catch(() => null);
+  await b?.close().catch(() => undefined);
+}
+
+/** Test-only hook to swap the crawler browser launcher and idle timeout without launching Chromium. */
+export async function __configureCrawlBrowserForTest(opts?: { launch?: () => Promise<Browser>; idleMs?: number }): Promise<void> {
+  await closeCrawlBrowser();
+  crawlBrowserUsers = 0;
+  crawlBrowserUsedAt = 0;
+  launchCrawlBrowserFn = opts?.launch ?? (() => chromium.launch({ args: CRAWL_BROWSER_ARGS }));
+  crawlBrowserIdleMs = opts?.idleMs ?? (() => {
+    const n = Number(process.env.ENGINE_IDLE_CRAWL_BROWSER_MS);
+    return Number.isFinite(n) && n >= 0 ? n : 90_000;
+  })();
+}
+
+async function openCrawlContext(opts: Parameters<Browser["newContext"]>[0], signal?: AbortSignal): Promise<BrowserContext> {
+  let pending = acquireCrawlBrowser();
+  let browser = await pending;
+  if (typeof browser.isConnected === "function" && !browser.isConnected()) {
+    if (crawlBrowser === pending) crawlBrowser = null;
+    await browser.close().catch(() => undefined);
+    pending = acquireCrawlBrowser();
+    browser = await pending;
+  }
+  try {
+    return await browser.newContext(opts);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (signal?.aborted || !/closed|disconnected|crashed/i.test(msg)) throw err;
+    if (crawlBrowser === pending) crawlBrowser = null;
+    await browser.close().catch(() => undefined);
+    pending = acquireCrawlBrowser();
+    browser = await pending;
+    return await browser.newContext(opts);
+  }
+}
+
+export async function withCrawlContext<T>(
+  opts: Parameters<Browser["newContext"]>[0],
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+  fn: (ctx: BrowserContext) => Promise<T>,
+): Promise<T> {
+  signal?.throwIfAborted();
+  crawlBrowserUsers++;
+  crawlBrowserUsedAt = Date.now();
+  let ctx: BrowserContext | null = null;
+  let killer: NodeJS.Timeout | null = null;
+  const onAbort = () => {
+    void ctx?.close().catch(() => undefined);
+  };
+  try {
+    ctx = await openCrawlContext(opts, signal);
+    if (signal?.aborted) {
+      await ctx.close().catch(() => undefined);
+      throw signal.reason ?? new Error("aborted");
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    // Hard total deadline: close ONLY this crawl's isolated context (never the shared browser).
+    killer = setTimeout(() => void ctx?.close().catch(() => undefined), timeoutMs);
+    return await fn(ctx);
+  } finally {
+    if (killer) clearTimeout(killer);
+    signal?.removeEventListener("abort", onAbort);
+    await ctx?.close().catch(() => undefined);
+    crawlBrowserUsers = Math.max(0, crawlBrowserUsers - 1);
+    crawlBrowserUsedAt = Date.now();
+  }
+}
+
 async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, signal?: AbortSignal): Promise<CrawlResult> {
   const deadline = Date.now() + limits.totalTimeoutMs;
-  const browser: Browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--no-sandbox", "--disable-blink-features=AutomationControlled"] });
-  const onAbort = () => void browser.close();
-  signal?.addEventListener("abort", onAbort, { once: true });
-  // Hard total deadline: kill the browser (any pending call rejects) a little after the budget.
-  const killer = setTimeout(() => void browser.close().catch(() => undefined), limits.totalTimeoutMs + 15_000);
-  try {
-    const ctx: BrowserContext = await browser.newContext({
+  const fontFiles = new Map<string, { bytes: Buffer; mime: string }>();
+
+  const browserPass = await withCrawlContext(
+    {
       userAgent: UA,
       viewport: { width: 1280, height: 800 },
       serviceWorkers: "block",
       acceptDownloads: false,
       javaScriptEnabled: true,
-    });
-    // tsx/esbuild (keepNames) wraps functions in __name(); define it in the page so
-    // page.evaluate of our in-page functions works under both tsx and plain tsc output.
-    await ctx.addInitScript({ content: "globalThis.__name = globalThis.__name || ((f) => f);" });
-    await ctx.route("**/*", guardRoute);
-    const fontFiles = new Map<string, { bytes: Buffer; mime: string }>();
-    ctx.on("response", async (r) => {
-      try {
+    },
+    limits.totalTimeoutMs + 15_000,
+    signal,
+    async (ctx) => {
+      // tsx/esbuild (keepNames) wraps functions in __name(); define it in the page so
+      // page.evaluate of our in-page functions works under both tsx and plain tsc output.
+      await ctx.addInitScript({ content: "globalThis.__name = globalThis.__name || ((f) => f);" });
+      await ctx.route("**/*", guardRoute);
+      const fontLoads = new Set<Promise<void>>();
+      ctx.on("response", (r) => {
         if (r.request().resourceType() !== "font" || fontFiles.size >= 8) return;
-        const b = await r.body();
-        if (b.length < 2_000_000) fontFiles.set(r.url(), { bytes: b, mime: r.headers()["content-type"] ?? "font/woff2" });
-      } catch {
-        /* ignore */
-      }
-    });
-
-    const visit = (page: Page, target: string, shot = true) => within(visitInner(page, target, shot), limits.pageTimeoutMs + 3_000, `page ${target}`);
-    const visitInner = async (page: Page, target: string, shot = true) => {
-      await page.goto(target, { waitUntil: "domcontentloaded", timeout: limits.pageTimeoutMs });
-      await page.waitForLoadState("networkidle", { timeout: shot ? 5_000 : 2_500 }).catch(() => undefined);
-      // Trigger lazy images
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2)).catch(() => undefined);
-      await page.waitForTimeout(500);
-      await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
-      const info = await page.evaluate(EXTRACT_PAGE_JS, limits.maxTextChars);
-      const screenshot = shot ? await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => undefined) : undefined;
-      return { info, screenshot };
-    };
-
-    const page = await ctx.newPage();
-    let home = await visit(page, url);
-    // JS challenges (SiteGround sgcaptcha, Cloudflare "Just a moment") solve themselves in a real browser and
-    // redirect back: wait for that once (bounded), then read the real page. Never hammer: one extra load at most.
-    if (isChallengePage({ ...home.info, url: page.url() })) {
-      const cleared = await page
-        .waitForFunction(() => !/sgcaptcha|challenge-platform/i.test(location.href) && !/checking (the site|your browser|if the site)|just a moment|verify(ing)? you are/i.test(`${document.title} ${(document.body?.innerText ?? "").slice(0, 600)}`), undefined, { timeout: CHALLENGE_WAIT_MS, polling: 500 })
-        .then(() => true, () => false);
-      if (cleared) home = await within((async () => {
-        await page.waitForLoadState("domcontentloaded", { timeout: limits.pageTimeoutMs }).catch(() => undefined);
-        await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => undefined);
-        const info = await page.evaluate(EXTRACT_PAGE_JS, limits.maxTextChars);
-        const screenshot = await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => undefined);
-        return { info, screenshot };
-      })(), limits.pageTimeoutMs + 8_000, "challenge reload");
-    }
-    const finalUrl = page.url();
-    // A load that ended on Chrome's own error page (chrome-error://chromewebdata/) is a failed load, not a blocked address:
-    // let the next attempt (plain fetch) read the site (1 Dec: a roofing site's gift failed "blocked scheme chrome-error:").
-    if (/^chrome-error:/i.test(finalUrl)) throw new Error(`page did not load (browser error page for ${url})`);
-    await assertPublicUrl(finalUrl);
-    const brand = await within(page.evaluate(BRAND_JS), 8_000, "brand scan");
-    const pages: CrawledPage[] = [
-      { url: finalUrl, title: home.info.title, description: home.info.description, og: home.info.og, text: home.info.text, screenshot: home.screenshot },
-    ];
-    const allImages = [...brand.images];
-    // Key pages in parallel (3 tabs), results kept in rank order.
-    const targets = rankKeyLinks(finalUrl, home.info.links, limits.maxPages - 1);
-    const results: Array<{ page: CrawledPage; images: typeof brand.images } | null> = new Array(targets.length).fill(null);
-    let next = 0;
-    await Promise.all(
-      Array.from({ length: Math.min(tabs, targets.length) }, async () => {
-        const tab = await ctx.newPage();
-        try {
-          for (;;) {
-            const i = next++;
-            const target = targets[i];
-            if (!target || Date.now() > deadline || signal?.aborted) break;
-            try {
-              const p = await visit(tab, target, false);
-              const extra = await within(tab.evaluate(BRAND_JS), 6_000, "brand scan");
-              results[i] = { page: { url: tab.url(), title: p.info.title, description: p.info.description, og: p.info.og, text: p.info.text }, images: extra.images };
-            } catch {
-              /* skip page */
-            }
+        const p = (async () => {
+          try {
+            const b = await r.body();
+            if (b.length < 2_000_000) fontFiles.set(r.url(), { bytes: b, mime: r.headers()["content-type"] ?? "font/woff2" });
+          } catch {
+            /* ignore */
           }
-        } finally {
-          await tab.close().catch(() => undefined);
+        })();
+        fontLoads.add(p);
+        void p.finally(() => fontLoads.delete(p));
+      });
+
+      const visit = (page: Page, target: string, shot = true) => within(visitInner(page, target, shot), limits.pageTimeoutMs + 3_000, `page ${target}`);
+      const visitInner = async (page: Page, target: string, shot = true) => {
+        await page.goto(target, { waitUntil: "domcontentloaded", timeout: limits.pageTimeoutMs });
+        await page.waitForLoadState("networkidle", { timeout: shot ? 5_000 : 2_500 }).catch(() => undefined);
+        // Trigger lazy images
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2)).catch(() => undefined);
+        await page.waitForTimeout(500);
+        await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
+        const info = await page.evaluate(EXTRACT_PAGE_JS, limits.maxTextChars);
+        const screenshot = shot ? await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => undefined) : undefined;
+        return { info, screenshot };
+      };
+
+      const page = await ctx.newPage();
+      let finalUrl = "";
+      let homeInfo: Awaited<ReturnType<typeof visitInner>>["info"];
+      let homeScreenshot: Buffer | undefined;
+      let brand!: {
+        images: ImageCandidate[];
+        logos: Array<{ src: string; svg?: string | null }>;
+        icons: string[];
+        colors: Array<{ hex: string; weight: number; where: string }>;
+        headingFont: string;
+        bodyFont: string;
+      };
+      try {
+        let home = await visit(page, url);
+        // JS challenges (SiteGround sgcaptcha, Cloudflare "Just a moment") solve themselves in a real browser and
+        // redirect back: wait for that once (bounded), then read the real page. Never hammer: one extra load at most.
+        if (isChallengePage({ ...home.info, url: page.url() })) {
+          const cleared = await page
+            .waitForFunction(() => !/sgcaptcha|challenge-platform/i.test(location.href) && !/checking (the site|your browser|if the site)|just a moment|verify(ing)? you are/i.test(`${document.title} ${(document.body?.innerText ?? "").slice(0, 600)}`), undefined, { timeout: CHALLENGE_WAIT_MS, polling: 500 })
+            .then(() => true, () => false);
+          if (cleared) home = await within((async () => {
+            await page.waitForLoadState("domcontentloaded", { timeout: limits.pageTimeoutMs }).catch(() => undefined);
+            await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => undefined);
+            const info = await page.evaluate(EXTRACT_PAGE_JS, limits.maxTextChars);
+            const screenshot = await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => undefined);
+            return { info, screenshot };
+          })(), limits.pageTimeoutMs + 8_000, "challenge reload");
         }
-      }),
-    );
-    for (const r of results) {
-      if (!r) continue;
-      pages.push(r.page);
-      allImages.push(...r.images);
+        finalUrl = page.url();
+        // A load that ended on Chrome's own error page (chrome-error://chromewebdata/) is a failed load, not a blocked address:
+        // let the next attempt (plain fetch) read the site (1 Dec: a roofing site's gift failed "blocked scheme chrome-error:").
+        if (/^chrome-error:/i.test(finalUrl)) throw new Error(`page did not load (browser error page for ${url})`);
+        await assertPublicUrl(finalUrl);
+        brand = await within(page.evaluate(BRAND_JS), 8_000, "brand scan");
+        homeInfo = home.info;
+        homeScreenshot = home.screenshot;
+      } finally {
+        await page.close().catch(() => undefined);
+      }
+
+      const pages: CrawledPage[] = [
+        { url: finalUrl, title: homeInfo.title, description: homeInfo.description, og: homeInfo.og, text: homeInfo.text, screenshot: homeScreenshot },
+      ];
+      const allImages = [...brand.images];
+      // Key pages in parallel (3 tabs), results kept in rank order.
+      const targets = rankKeyLinks(finalUrl, homeInfo.links, limits.maxPages - 1);
+      const results: Array<{ page: CrawledPage; images: typeof brand.images } | null> = new Array(targets.length).fill(null);
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(tabs, targets.length) }, async () => {
+          const tab = await ctx.newPage();
+          try {
+            for (;;) {
+              const i = next++;
+              const target = targets[i];
+              if (!target || Date.now() > deadline || signal?.aborted) break;
+              try {
+                const p = await visit(tab, target, false);
+                const extra = await within(tab.evaluate(BRAND_JS), 6_000, "brand scan");
+                results[i] = { page: { url: tab.url(), title: p.info.title, description: p.info.description, og: p.info.og, text: p.info.text }, images: extra.images };
+              } catch {
+                /* skip page */
+              }
+            }
+          } finally {
+            await tab.close().catch(() => undefined);
+          }
+        }),
+      );
+      for (const r of results) {
+        if (!r) continue;
+        pages.push(r.page);
+        allImages.push(...r.images);
+      }
+      if (fontLoads.size > 0) {
+        await Promise.race([Promise.allSettled([...fontLoads]), new Promise((r) => setTimeout(r, 500))]);
+      }
+      return { finalUrl, pages, allImages, brand, homeOg: homeInfo.og };
+    },
+  );
+
+  // Browser context is already closed above before pure HTTP image/logo downloads begin.
+  const { finalUrl, pages, allImages, brand, homeOg } = browserPass;
+  // Images: dedupe (ignoring CDN size params), biggest first; download 4 at a time, measure
+  // real pixels and thumbnail with sharp (no page round-trips).
+  const images = await downloadImages(allImages, limits, deadline + 4_000, signal);
+
+  // Logo: best candidate, then apple-touch/icon, then og:image.
+  let logo: CrawlResult["logo"] = null;
+  for (const c of brand.logos) {
+    if (c.svg) {
+      logo = { sourceUrl: finalUrl, bytes: Buffer.from(c.svg), mime: "image/svg+xml" };
+      break;
     }
-
-    // Images: dedupe (ignoring CDN size params), biggest first; download 4 at a time, measure
-    // real pixels and thumbnail with sharp (no page round-trips).
-    const images = await downloadImages(allImages, limits, deadline + 4_000, signal);
-
-    // Logo: best candidate, then apple-touch/icon, then og:image.
-    let logo: CrawlResult["logo"] = null;
-    for (const c of brand.logos) {
-      if (c.svg) {
-        logo = { sourceUrl: finalUrl, bytes: Buffer.from(c.svg), mime: "image/svg+xml" };
+    try {
+      const f = await fetchImageOrRelay(c.src, { maxBytes: 2_000_000 });
+      if (f) {
+        logo = { sourceUrl: c.src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png", ...(f.from !== c.src ? { fetchedFrom: f.from } : {}) };
         break;
       }
+    } catch {
+      /* next */
+    }
+  }
+  if (!logo) {
+    const fallbacks = [...brand.icons.filter((i) => /apple-touch|\.svg|\.png/i.test(i)), homeOg["og:image"] ?? ""].filter(Boolean);
+    for (const src of fallbacks) {
       try {
-        const f = await fetchImageOrRelay(c.src, { maxBytes: 2_000_000 });
+        const f = await fetchImageOrRelay(src, { maxBytes: 2_000_000 });
         if (f) {
-          logo = { sourceUrl: c.src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png", ...(f.from !== c.src ? { fetchedFrom: f.from } : {}) };
+          logo = { sourceUrl: src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png", ...(f.from !== src ? { fetchedFrom: f.from } : {}) };
           break;
         }
       } catch {
         /* next */
       }
     }
-    if (!logo) {
-      const fallbacks = [...brand.icons.filter((i) => /apple-touch|\.svg|\.png/i.test(i)), home.info.og["og:image"] ?? ""].filter(Boolean);
-      for (const src of fallbacks) {
-        try {
-          const f = await fetchImageOrRelay(src, { maxBytes: 2_000_000 });
-          if (f) {
-            logo = { sourceUrl: src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png", ...(f.from !== src ? { fetchedFrom: f.from } : {}) };
-            break;
-          }
-        } catch {
-          /* next */
-        }
-      }
-    }
-
-    const fontFamilies = (css: string) => css.split(",")[0]?.replace(/["']/g, "").trim() ?? "";
-    const matchFiles = (fam: string) =>
-      [...fontFiles.entries()]
-        .filter(([u]) => u.toLowerCase().replace(/[-_ ]/g, "").includes(fam.toLowerCase().replace(/[-_ ]/g, "")))
-        .map(([u, v]) => ({ url: u, ...v }));
-    const fonts: CrawlResult["fonts"] = [];
-    const hf = fontFamilies(brand.headingFont);
-    const bf = fontFamilies(brand.bodyFont);
-    if (hf) fonts.push({ family: hf, role: "heading", files: matchFiles(hf) });
-    if (bf && bf !== hf) fonts.push({ family: bf, role: "body", files: matchFiles(bf) });
-
-    return {
-      finalUrl,
-      pages,
-      colors: brand.colors.sort((a, b) => b.weight - a.weight).slice(0, 12),
-      fonts,
-      logo,
-      images,
-    };
-  } catch (e) {
-    if (e instanceof BlockedUrlError) throw e;
-    throw e;
-  } finally {
-    clearTimeout(killer);
-    signal?.removeEventListener("abort", onAbort);
-    await browser.close().catch(() => undefined);
   }
+
+  const fontFamilies = (css: string) => css.split(",")[0]?.replace(/["']/g, "").trim() ?? "";
+  const matchFiles = (fam: string) =>
+    [...fontFiles.entries()]
+      .filter(([u]) => u.toLowerCase().replace(/[-_ ]/g, "").includes(fam.toLowerCase().replace(/[-_ ]/g, "")))
+      .map(([u, v]) => ({ url: u, ...v }));
+  const fonts: CrawlResult["fonts"] = [];
+  const hf = fontFamilies(brand.headingFont);
+  const bf = fontFamilies(brand.bodyFont);
+  if (hf) fonts.push({ family: hf, role: "heading", files: matchFiles(hf) });
+  if (bf && bf !== hf) fonts.push({ family: bf, role: "body", files: matchFiles(bf) });
+
+  return {
+    finalUrl,
+    pages,
+    colors: brand.colors.sort((a, b) => b.weight - a.weight).slice(0, 12),
+    fonts,
+    logo,
+    images,
+  };
 }

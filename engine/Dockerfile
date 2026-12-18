@@ -22,6 +22,7 @@ FROM node:22-bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive \
     NODE_ENV=production \
     PORT=4100 \
+    MALLOC_ARENA_MAX=2 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     HYPERFRAMES_NO_TELEMETRY=1 \
     HYPERFRAMES_NO_UPDATE_CHECK=1 \

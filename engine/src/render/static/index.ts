@@ -1,7 +1,7 @@
 // Static ad renderer: HTML/CSS templates -> Playwright Chromium screenshots at exact pixel sizes.
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import type { AdSpec, Ratio } from "../../../../src/lib/ads/contracts";
 import { RATIO_PIXELS } from "../../../../src/lib/ads/contracts";
 import type { UsageMeter } from "../../providers/types";
@@ -248,9 +248,13 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
   if (!matchTemplate(spec) && imageIds.length && spec.index % 2 === 0) {
     requested = (imageIds[Math.floor(spec.index / 2) % imageIds.length] ?? requested) as TemplateId;
   }
+  const specQuote = quoteFrom(spec);
+  const specStat = statFrom(spec);
+  const specBullets = toBullets(spec.body);
+  const specProbe = bodyProbe(spec.body);
   const caps = {
-    hasNumber: statFrom(spec) !== null,
-    hasQuote: quoteFrom(spec) !== null,
+    hasNumber: specStat !== null,
+    hasQuote: specQuote !== null,
     hasVisual: anyVisual !== null,
     hasSceneVisual: sceneVisual !== null,
     hasPlate: plateAsset !== undefined,
@@ -279,47 +283,58 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
   const domain = siteDomain(brand);
   const visual = template === "problem_scene" || template === "notification" ? sceneVisual : anyVisual;
   const logoUri = logoInfo?.uri ?? (brand.logoPath ? await dataUri(brand.logoPath) : null);
+  const computedFullFields = fullFields(input.usedFields ?? []);
+  const avoid = new Set(input.usedAssets ?? []);
+  const overrideFlags = ctxFlags(input.overrides);
+  const usableAssets = isImageTemplateId(template) ? await usableImageAssets(brand.assets, loadMeta) : null;
 
   await mkdir(workDir, { recursive: true });
   const files: RenderedFile[] = [];
   const reports: RatioReport[] = [];
-  for (const ratio of ratios) {
-    signal?.throwIfAborted();
-    const { width, height } = RATIO_PIXELS[ratio];
-    let rid: TemplateId = template;
-    let images: ImageMeta[] = [];
-    if (isImageTemplateId(template)) {
-      const usable = await usableImageAssets(brand.assets, loadMeta);
-      const avoid = new Set(input.usedAssets ?? []);
-      let choice = chooseImages(template, usable, ratio, spec.visual.assetKeys, spec.index, avoid);
-      // Downgrades (e.g. faces -> photo_split) can still saturate a template; try the other image layouts.
-      for (const alt of imageIds) {
-        if (!full(choice.template)) break;
-        const c = chooseImages(alt as typeof template, usable, ratio, spec.visual.assetKeys, spec.index, avoid);
-        if (!full(c.template)) choice = c;
+  let page: Page | null = null;
+  let prevWidth = 0;
+  let prevHeight = 0;
+  try {
+    for (const ratio of ratios) {
+      signal?.throwIfAborted();
+      const { width, height } = RATIO_PIXELS[ratio];
+      let rid: TemplateId = template;
+      let images: ImageMeta[] = [];
+      if (isImageTemplateId(template) && usableAssets) {
+        let choice = chooseImages(template, usableAssets, ratio, spec.visual.assetKeys, spec.index, avoid);
+        // Downgrades (e.g. faces -> photo_split) can still saturate a template; try the other image layouts.
+        for (const alt of imageIds) {
+          if (!full(choice.template)) break;
+          const c = chooseImages(alt as typeof template, usableAssets, ratio, spec.visual.assetKeys, spec.index, avoid);
+          if (!full(c.template)) choice = c;
+        }
+        // No image layout fits (or all are saturated): spread across text templates when a set is tracked.
+        if (full(choice.template) || (used.length && !isImageTemplateId(choice.template))) choice = { ...choice, template: textFallback(), assets: [] };
+        images = (await Promise.all(choice.assets.map(loadMeta))).filter((m): m is ImageMeta => m !== null);
+        rid = choice.template;
+        if (isImageTemplateId(rid) && images.length < choice.assets.length) rid = images.length ? "photo_split" : "quote_thought";
+        if (!isImageTemplateId(rid)) rid = resolveTemplate(rid, caps);
       }
-      // No image layout fits (or all are saturated): spread across text templates when a set is tracked.
-      if (full(choice.template) || (used.length && !isImageTemplateId(choice.template))) choice = { ...choice, template: textFallback(), assets: [] };
-      images = (await Promise.all(choice.assets.map(loadMeta))).filter((m): m is ImageMeta => m !== null);
-      rid = choice.template;
-      if (isImageTemplateId(rid) && images.length < choice.assets.length) rid = images.length ? "photo_split" : "quote_thought";
-      if (!isImageTemplateId(rid)) rid = resolveTemplate(rid, caps);
-    }
-    let plate: PlateRender | undefined;
-    if (rid === PLATE_TEMPLATE_ID && plateAsset) {
-      plate = await preparePlate({ path: plateAsset.path, width: plateAsset.width, height: plateAsset.height, plate: brand.plates?.[plateAsset.key] }, { width, height }, { palette, hasBody: Boolean(spec.body) });
-    }
-    const ctx: TemplateCtx = {
-      id: rid, images, domain, variant: spec.index, fullFields: fullFields(input.usedFields ?? []), ratio, palette, fonts, brandName: brand.brandName, logoUri, logoInfo,
-      headline: spec.headline, hook: spec.hook, body: spec.body ?? null, cta: spec.cta ?? null,
-      bullets: toBullets(spec.body), quote: quoteFrom(spec), stat: statFrom(spec), visual, ...(plate ? { plate } : {}),
-      ...ctxFlags(input.overrides),
-      ...(input.pinField ? { pinField: input.pinField } : {}),
-    };
-    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-    try {
-      // tsx/esbuild may inject __name() into serialised functions.
-      await page.addInitScript("globalThis.__name = (f) => f;");
+      let plate: PlateRender | undefined;
+      if (rid === PLATE_TEMPLATE_ID && plateAsset) {
+        plate = await preparePlate({ path: plateAsset.path, width: plateAsset.width, height: plateAsset.height, plate: brand.plates?.[plateAsset.key] }, { width, height }, { palette, hasBody: Boolean(spec.body) });
+      }
+      const ctx: TemplateCtx = {
+        id: rid, images, domain, variant: spec.index, fullFields: computedFullFields, ratio, palette, fonts, brandName: brand.brandName, logoUri, logoInfo,
+        headline: spec.headline, hook: spec.hook, body: spec.body ?? null, cta: spec.cta ?? null,
+        bullets: specBullets, quote: specQuote, stat: specStat, visual, ...(plate ? { plate } : {}),
+        ...overrideFlags,
+        ...(input.pinField ? { pinField: input.pinField } : {}),
+      };
+      if (!page) {
+        page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+        // tsx/esbuild may inject __name() into serialised functions.
+        await page.addInitScript("globalThis.__name = (f) => f;");
+      } else if (prevWidth !== width || prevHeight !== height) {
+        await page.setViewportSize({ width, height });
+      }
+      prevWidth = width;
+      prevHeight = height;
       await page.setContent(renderTemplateHtml(ctx), { waitUntil: "load", timeout: 30_000 });
       await page.evaluate("globalThis.__name = globalThis.__name || ((f) => f);");
       const fit = await page.evaluate(inPageFit, fonts.families);
@@ -330,9 +345,8 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
       // Photos are cropped (or framed) for the box they really got, after the text settled the layout.
       const placements = await placeImages(page);
       const contrast = (plate ? await ensurePlateContrast(page, width, height, plate.zone, plate.treatment.scrim.strength) : await ensureImageContrast(page, width, height)) ?? undefined;
-      const probe = bodyProbe(spec.body);
-      const pageText = probe ? String(await page.evaluate("document.body.innerText")) : "";
-      const bodyShown = probe ? pageText.toLowerCase().replace(/[^a-z0-9]+/g, " ").includes(probe) : null;
+      const pageText = specProbe ? String(await page.evaluate("document.body.innerText")) : "";
+      const bodyShown = specProbe ? pageText.toLowerCase().replace(/[^a-z0-9]+/g, " ").includes(specProbe) : null;
       reports.push({ ratio, template: rid, fit, contrast, assetKeys: plate && plateAsset ? [plateAsset.key] : images.map((m) => m.key), field: fieldOf(ctx), bodyShown, ...(placements.length ? { placements } : {}) });
       if (contrast && !contrast.ok) {
         throw new StaticRenderError("low_contrast", `Ad ${spec.index} (${rid}, ${ratio}) text over image below AA even at full scrim: ${JSON.stringify(contrast.contrast)}`, { ratio, template: rid });
@@ -348,9 +362,9 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
         if (bytes >= MAX_FILE_BYTES) throw new StaticRenderError("file_too_large", `${path} is ${bytes} bytes`, { ratio, template: rid });
         files.push({ ratio, path, mime, width, height, bytes });
       }
-    } finally {
-      await page.close();
     }
+  } finally {
+    await page?.close().catch(() => undefined);
   }
   return { files, usage, template, reports, ...(imageError ? { imageError } : {}) };
 }

@@ -16,6 +16,7 @@ import { cleanupJob } from "./jobs/cleanup";
 import { sweepConfirmations } from "./jobs/confirm-sweeper";
 import { PermanentJobError, type JobHandler, type SharedResources } from "./jobs/context";
 import { abandonReplacement, requestReplacement } from "./jobs/replace";
+import { closeCrawlBrowser } from "./jobs/extract/crawl";
 import { extractJob } from "./jobs/extract/index";
 import { failRun, maybeFinalizeRun, syncRunCost } from "./jobs/finalize";
 import { planJob } from "./jobs/plan";
@@ -546,6 +547,7 @@ export class Runner {
     await this.heartbeat().catch(() => undefined);
     const b = this.browser;
     if (b) await (await b).close().catch(() => undefined);
+    await closeCrawlBrowser().catch(() => undefined);
   }
 
   status(): { providerOk: boolean; providerMsg?: string; active: number } {
