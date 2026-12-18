@@ -4,7 +4,7 @@
 // MiMo failure (outage, bad JSON twice) falls back to Codex for that one call, so jobs never stall on MiMo.
 import { stream } from "@prestyj/ai";
 import type { AIProvider, ImageRequest, TextRequest, UsageMeter } from "./types";
-import { jsonInstruction, parseModelJson } from "./json";
+import { jsonInstruction, tryParseModelJson } from "./json";
 import { Limiter } from "./limiter";
 import { ProviderUnavailableError } from "./errors";
 
@@ -71,13 +71,15 @@ export class MimoTextProvider {
       let tokens = { inputTokens: r.inputTokens, outputTokens: r.outputTokens };
       let json: unknown;
       if (req.jsonSchema) {
-        try {
-          json = parseModelJson(r.text);
-        } catch {
-          // Harness: one stricter re-ask before giving up on MiMo for this call.
-          r = await ask(`${base}\n\nIMPORTANT: your whole reply must be one valid JSON value and nothing else. No prose, no markdown, no comments.`);
+        const p1 = tryParseModelJson(r.text);
+        if (p1.ok) {
+          json = p1.value;
+        } else {
+          // Harness: one stricter re-ask with the concrete syntax error before giving up on MiMo for this call.
+          r = await ask(`${base}\n\nIMPORTANT: your previous reply was not valid JSON (${p1.error.slice(0, 300)}). Return one valid JSON value only (no prose, no markdown, no comments; use numeric digits like 60, not words).`);
           tokens = { inputTokens: tokens.inputTokens + r.inputTokens, outputTokens: tokens.outputTokens + r.outputTokens };
-          json = parseModelJson(r.text);
+          const p2 = tryParseModelJson(r.text);
+          json = p2.ok ? p2.value : undefined;
         }
       }
       // Token Plan is a flat monthly fee: no per-call cash cost.
@@ -101,9 +103,28 @@ export class HybridProvider implements AIProvider {
     this.agentCredentials = codex.agentCredentials;
   }
 
-  async text(req: TextRequest): Promise<{ text: string; json?: unknown; usage: UsageMeter }> {
+  /** MiMo first for structured() repair loop (falls back on transport errors, delays Codex fallback until schema repair runs). */
+  readonly primaryText = async (req: TextRequest): Promise<{ text: string; json?: unknown; usage: UsageMeter }> => {
     try {
       return await this.mimo.text(req);
+    } catch (e) {
+      if (req.signal?.aborted) throw e;
+      this.fallbacks++;
+      warn("mimo text failed, using codex", { by: this.by, model: this.mimo.model, error: (e instanceof Error ? e.message : String(e)).slice(0, 200) });
+      try {
+        return await this.codex.text(req);
+      } catch (c) {
+        if (c instanceof ProviderUnavailableError) throw c;
+        throw e;
+      }
+    }
+  };
+
+  async text(req: TextRequest): Promise<{ text: string; json?: unknown; usage: UsageMeter }> {
+    try {
+      const r = await this.mimo.text(req);
+      if (req.jsonSchema && r.json === undefined) throw new Error("mimo returned invalid JSON");
+      return r;
     } catch (e) {
       if (req.signal?.aborted) throw e;
       this.fallbacks++;

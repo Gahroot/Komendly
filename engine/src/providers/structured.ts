@@ -9,13 +9,16 @@ export async function structured<S extends z.ZodType>(
   usage: UsageMeter[],
 ): Promise<z.infer<S>> {
   const jsonSchema = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+  const primary = (provider as { primaryText?: AIProvider["text"] }).primaryText ?? provider.text.bind(provider);
   let prompt = req.prompt;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await provider.text({ ...req, prompt, jsonSchema });
+    const r = await primary({ ...req, prompt, jsonSchema });
     usage.push(r.usage);
     const parsed = parseLenient(schema, r.json);
     if (parsed.success) return parsed.data;
-    prompt = `${req.prompt}\n\nYour previous answer did not match the schema: ${parsed.error.message.slice(0, 1500)}\nReturn corrected JSON only.`;
+    prompt = r.json === undefined
+      ? `${req.prompt}\n\nYour previous answer was not valid JSON${r.text.trim() ? `: ${r.text.trim().slice(0, 400)}` : ""}. Return valid JSON only (use JSON numeric digits like 60, not words like sixty, and double-quoted strings) matching the schema.`
+      : `${req.prompt}\n\nYour previous answer did not match the schema: ${parsed.error.message.slice(0, 1500)}\nReturn corrected JSON only.`;
   }
   // MiMo text with a Codex fallback (providers/mimo.ts): one last try on Codex before failing the call.
   const fallback = (provider as { fallbackText?: AIProvider["text"] }).fallbackText;

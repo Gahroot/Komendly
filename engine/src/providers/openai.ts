@@ -3,7 +3,7 @@ import type { AIProvider, ImageRequest, TextRequest, UsageMeter } from "./types"
 import { imageCostMicros, textCostMicros, type PriceTable } from "./cost";
 import { ProviderUnavailableError } from "./errors";
 import { imageSize } from "./image-size";
-import { parseModelJson } from "./json";
+import { tryParseModelJson } from "./json";
 import type { Limiter } from "./limiter";
 
 export interface OpenAIProviderOptions {
@@ -62,9 +62,10 @@ export class OpenAIProvider implements AIProvider {
       const u = (r.usage ?? {}) as { input_tokens?: number; output_tokens?: number };
       const inTok = u.input_tokens ?? 0;
       const outTok = u.output_tokens ?? 0;
+      const parsed = req.jsonSchema ? tryParseModelJson(text) : null;
       return {
         text,
-        json: req.jsonSchema ? parseModelJson(text) : undefined,
+        json: parsed?.ok ? parsed.value : undefined,
         usage: {
           latencyMs: Date.now() - started,
           inputTokens: inTok,
