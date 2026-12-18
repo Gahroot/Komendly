@@ -54,16 +54,20 @@ export default async function AdRunPage({ params, searchParams }: { params: Prom
       if (!seen) await prisma.adsEvent.create({ data: { name: "pack_opened", workspaceId: member.workspace.id, userId: member.user.id, runId: id, props: {} } });
     } catch { /* analytics must never break the page */ }
   }
-  const packArm = run.isTrial && member.workspace.ownerId === member.user.id
-    ? await activePackArm(prisma,member.workspace.id).catch(() => null) : null;
-  const next = await nextStepFor(member.workspace); // null unless sys_simplicity is on
+  const [packArm, next, checkoutPixel] = await Promise.all([
+    run.isTrial && member.workspace.ownerId === member.user.id
+      ? activePackArm(prisma, member.workspace.id).catch(() => null)
+      : Promise.resolve(null),
+    nextStepFor(member.workspace), // null unless sys_simplicity is on
+    checkout === "success" ? loadCheckoutPixel(session_id, member.workspace.id) : Promise.resolve(null),
+  ]);
   return (
     <div className="min-h-screen bg-background text-foreground">
       <AdsNav signedIn />
       <main className="mx-auto max-w-6xl px-4 py-10">
         {next && <NextStepBanner action={next} />}
         {/* The $9 unlock returns here: browser Purchase with the same event_id as the webhook's CAPI event (dedup). */}
-        {checkout === "success" && <CheckoutReturnTracker outcome="success" pixel={await loadCheckoutPixel(session_id, member.workspace.id)} />}
+        {checkout === "success" && <CheckoutReturnTracker outcome="success" pixel={checkoutPixel} />}
         <RunScreen initial={run} packArm={packArm} unlockCredit={Boolean(unlockPackCouponId()) && !member.workspace.stripeSubscriptionId} returnState={sync ? checkoutReturnState(sync) : undefined} />
         <RunShareCard runId={id} />
       </main>

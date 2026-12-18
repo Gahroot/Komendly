@@ -4,7 +4,7 @@ import { AdsHttpError } from '@/lib/ads/workspace';
 import { metaSetup } from '@/lib/ads/meta/setup-server';
 import { MetaSetup } from '@/components/ads/meta-setup';
 
-export const metadata = { title: 'Meta ads', robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: 'Meta ads' }, robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
 export default async function MetaAdsPage() {
