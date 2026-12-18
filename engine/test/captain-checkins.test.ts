@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CAPTAIN_CHECKINS_FLAG, CAPTAIN_FLAG, CaptainTurnPayloadSchema, captainAttachment, type CaptainProposal,
 } from "../../src/lib/captain/contracts";
-import { captainCheckinTick } from "../src/captain/checkins";
+import { captainCheckinTick, QUIET_MS } from "../src/captain/checkins";
 import { captainFollowupTick } from "../src/captain/followup";
 import { RENEWAL_QUESTIONS } from "../src/captain/prompt";
 import { runCaptainTurn } from "../src/captain/turn";
@@ -17,6 +17,8 @@ function home(o: { flags?: boolean; periodEnd?: Date | null; nothingToReport?: b
   const { state } = f;
   state.sessions.get("sess1")!.status = "idle";
   Object.assign(state.messages.get("a1")!, { status: "done", content: "Your ads spent $150.50 this month.", attachments: captainReply });
+  // The owner last talked to Captain 3 days ago (weekly check-ins wait for a quiet chat).
+  for (const id of ["u1", "a1"]) state.messages.get(id)!.createdAt = new Date(NOW.getTime() - 3 * DAY - (id === "u1" ? 1000 : 0));
   if (o.flags !== false) { state.flags.set(CAPTAIN_FLAG, true); state.flags.set(CAPTAIN_CHECKINS_FLAG, true); }
   if (o.periodEnd !== undefined) state.workspaces.get("ws1")!.currentPeriodEnd = o.periodEnd;
   if (o.nothingToReport) state.meta = { connected: false, needsReconnect: false, reason: "Meta isn't connected" };
@@ -60,6 +62,22 @@ describe("Captain check-ins: scheduler", () => {
     quiet.state.adsEvents.push({ id: "obj1", name: "captain_objective", workspaceId: "ws1", userId: "owner1", createdAt: NOW,
       props: { title: "More boiler jobs", outcome: "leads", status: "active", setAt: NOW.toISOString(), setByUserId: "owner1", sessionId: "sess1" } });
     expect((await captainCheckinTick(quiet.store, NOW))[0]).toMatchObject({ kind: "weekly_check", outcome: "started" });
+  });
+
+  it("waits for a quiet chat before a weekly check-in, but not before a renewal report", async () => {
+    const { store, state } = home();
+    // The owner just talked to Captain: no "while you were away" report an hour later.
+    for (const id of ["u1", "a1"]) state.messages.get(id)!.createdAt = new Date(NOW.getTime() - 3_600_000);
+    expect(await captainCheckinTick(store, NOW)).toEqual([]);
+    expect(state.jobs).toEqual([]);
+    // Still too soon a day later; due once the chat has been quiet for two days.
+    expect(await captainCheckinTick(store, new Date(NOW.getTime() + DAY))).toEqual([]);
+    expect(await captainCheckinTick(store, new Date(NOW.getTime() - 3_600_000 + QUIET_MS))).toEqual([{ workspaceId: "ws1", kind: "weekly_check", ref: "2026-W51", outcome: "started" }]);
+
+    // A renewal report inside its window doesn't wait for quiet.
+    const r = home({ periodEnd: new Date(NOW.getTime() + DAY) });
+    for (const id of ["u1", "a1"]) r.state.messages.get(id)!.createdAt = new Date(NOW.getTime() - 3_600_000);
+    expect(await captainCheckinTick(r.store, NOW)).toEqual([{ workspaceId: "ws1", kind: "renewal_report", ref: new Date(NOW.getTime() + DAY).toISOString().slice(0, 10), outcome: "started" }]);
   });
 
   it("starts the renewal report once per billing period inside the 3-day window, not outside it", async () => {

@@ -1,5 +1,6 @@
 // Captain Ozzy's check-ins: turns Captain starts itself while the owner is away, so every renewal is earned by an honest report.
-//   - weekly_check:   at most once per ISO week per workspace (ref "2026-W51"), only when there is something to report.
+//   - weekly_check:   at most once per ISO week per workspace (ref "2026-W51"), only when there is something to report and
+//                     the chat has been quiet for QUIET_MS (a "while you were away" report right after a conversation is noise).
 //   - renewal_report: once per billing period (ref = period end "YYYY-MM-DD"), inside the 3 days before an active plan renews.
 // Each one is a normal Captain turn (AdJob ozzy_captain_turn with followupId, no user message) in the owner's most recent
 // Captain chat, started only while that chat is idle (busy = retry next tick). store.startCheckin is locked per
@@ -21,6 +22,8 @@ const DAY_MS = 86_400_000;
 export const RENEWAL_WINDOW_MS = 3 * DAY_MS;
 /** Both refs are created within days of now (same ISO week / inside the 3-day window), so this look-back covers the pre-check. */
 const LOOKBACK_MS = 10 * DAY_MS;
+/** The weekly check-in waits until the owner's Captain chat has been quiet this long (renewal reports don't wait). */
+export const QUIET_MS = 2 * DAY_MS;
 
 /** On a paid plan and not suspended: self-managed Captain plans, or any active paid plan. */
 export function paidWorkspace(ws: CaptainWorkspaceRow): boolean {
@@ -70,7 +73,8 @@ export async function captainCheckinTick(store: CaptainStore, now: Date): Promis
       const renewal = renewalRef(ws, now);
       if (renewal && !has("renewal_report", renewal)) due.push({ kind: "renewal_report", ref: renewal });
       const week = isoWeekKey(now, await store.autopilotTimezone(ws.id).catch(() => null));
-      if (!has("weekly_check", week) && (await hasSomethingToReport(store, ws, now))) due.push({ kind: "weekly_check", ref: week });
+      const quiet = now.getTime() - new Date(home.lastActivityAt).getTime() >= QUIET_MS;
+      if (quiet && !has("weekly_check", week) && (await hasSomethingToReport(store, ws, now))) due.push({ kind: "weekly_check", ref: week });
       for (const d of due) {
         if (home.status === "queued" || home.status === "working") {
           out.push({ workspaceId: ws.id, ...d, outcome: "busy" });

@@ -30,7 +30,7 @@ export interface ActionRow { createdAt: Date; role: string; kind: string; summar
 export interface BrandRow { name: string | null; url: string | null; mainOffer: string | null; audience: string | null; voice: string | null }
 
 /** The owner's most recent non-archived Captain chat of a workspace (a session with at least one Captain reply). */
-export interface CaptainHomeRow { sessionId: string; workspaceId: string; status: string }
+export interface CaptainHomeRow { sessionId: string; workspaceId: string; status: string; lastActivityAt: Date }
 export type CheckinStart =
   | { started: true; followupId: string; assistantMessageId: string; jobId: string }
   | { started: false; reason: "exists" | "busy" | "gone" };

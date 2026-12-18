@@ -234,7 +234,7 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
     async captainHomes() {
       // Live subscriptions only (the check-in loop re-checks the plan); a Captain chat = an assistant message with a captain attachment.
       return db.$queryRaw<CaptainHomeRow[]>`
-        SELECT DISTINCT ON (s."workspaceId") s.id AS "sessionId", s."workspaceId" AS "workspaceId", s.status AS status
+        SELECT DISTINCT ON (s."workspaceId") s.id AS "sessionId", s."workspaceId" AS "workspaceId", s.status AS status, s."lastActivityAt" AS "lastActivityAt"
         FROM "StudioSession" s JOIN "AdsWorkspace" w ON w.id = s."workspaceId"
         WHERE s."archivedAt" IS NULL AND s."userId" = w."ownerId" AND w."suspendedAt" IS NULL
           AND w."subscriptionStatus" IN ('active', 'trialing', 'past_due')

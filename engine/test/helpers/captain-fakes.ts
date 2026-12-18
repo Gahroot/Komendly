@@ -162,7 +162,7 @@ export function fakeStore(over: Partial<FakeState> = {}) {
     },
     async captainHomes() {
       // Per workspace: the owner's non-archived session with a Captain reply, the one with the newest message.
-      const best = new Map<string, { sessionId: string; workspaceId: string; status: string; at: number }>();
+      const best = new Map<string, { sessionId: string; workspaceId: string; status: string; at: number; lastActivityAt: Date }>();
       for (const sess of s.sessions.values()) {
         const ws = s.workspaces.get(sess.workspaceId);
         if (!ws || sess.archivedAt || sess.userId !== ws.ownerId) continue;
@@ -170,7 +170,7 @@ export function fakeStore(over: Partial<FakeState> = {}) {
         if (!msgs.some((m) => m.role === "assistant" && captainAttachment(m.attachments))) continue;
         const at = Math.max(...msgs.map((m) => m.createdAt.getTime()));
         const cur = best.get(sess.workspaceId);
-        if (!cur || at > cur.at) best.set(sess.workspaceId, { sessionId: sess.id, workspaceId: sess.workspaceId, status: sess.status, at });
+        if (!cur || at > cur.at) best.set(sess.workspaceId, { sessionId: sess.id, workspaceId: sess.workspaceId, status: sess.status, at, lastActivityAt: new Date(at) });
       }
       return [...best.values()].map(({ at: _at, ...r }) => r);
     },
