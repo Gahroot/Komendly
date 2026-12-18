@@ -9,7 +9,7 @@ import { codexImage, ImageAccessError, ImageLimitError } from "./codex-images";
 import { imageCostMicros, textCostMicros, type PriceTable } from "./cost";
 import { ProviderUnavailableError } from "./errors";
 import { imageSize } from "./image-size";
-import { jsonInstruction, parseModelJson } from "./json";
+import { jsonInstruction, tryParseModelJson } from "./json";
 import { Limiter } from "./limiter";
 
 export interface CodexProviderOptions {
@@ -80,7 +80,8 @@ export class CodexProvider implements AIProvider {
         outputTokens: res.usage.outputTokens,
         costMicros: textCostMicros(this.o.prices, this.o.textModel, res.usage.inputTokens, res.usage.outputTokens),
       };
-      return { text, json: req.jsonSchema ? parseModelJson(text) : undefined, usage };
+      const parsed = req.jsonSchema ? tryParseModelJson(text) : null;
+      return { text, json: parsed?.ok ? parsed.value : undefined, usage };
     }, req.signal);
   }
 
