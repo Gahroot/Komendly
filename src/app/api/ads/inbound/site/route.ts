@@ -9,11 +9,13 @@ import { availableTo, siteQuestionMode, submitSiteQuestion } from '@/lib/owner-g
 // Public inbound prefix. This only records a question. The existing worker drafts
 // from the durable row and rechecks every sending rule before it can act.
 export async function GET() {
-  const workspace=process.env.KOMENDLY_INQUIRY_WORKSPACE_ID?.trim();
+  const workspace = process.env.KOMENDLY_INQUIRY_WORKSPACE_ID?.trim();
   const visitor = workspace && siteQuestionMode() ? await getCookieUser() : null;
-  const history=workspace && visitor?.emailVerifiedAt ? await visitorQuestions(workspace,visitor) : {};
-  const email = visitor?.emailVerifiedAt && await availableTo(visitor.id) ? visitor.email : null;
-  return NextResponse.json({email,...history},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie'}});
+  const [history, credit] = workspace && visitor?.emailVerifiedAt
+    ? await Promise.all([visitorQuestions(workspace, visitor), availableTo(visitor.id)])
+    : [{}, false];
+  const email = credit && visitor ? visitor.email : null;
+  return NextResponse.json({ email, ...history }, { headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie' } });
 }
 
 export async function POST(req:Request) { return submit(req,false); }
