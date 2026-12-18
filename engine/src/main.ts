@@ -1,5 +1,7 @@
 // Engine entrypoint.
+import os from "node:os";
 import { chromium } from "playwright";
+import sharp from "sharp";
 import { loadConfig } from "./config";
 import { createDb } from "./db";
 import { startHttp } from "./http/server";
@@ -56,6 +58,9 @@ function safeStart<T extends () => void>(name: string, start: () => T): () => vo
 }
 
 async function main(): Promise<void> {
+  // Bound libvips cache and worker threads so multithreaded image decoding/scaling does not inflate idle RSS or cgroup tasks.
+  sharp.cache(false);
+  sharp.concurrency(Math.max(1, Math.min(4, os.cpus().length || 2)));
   const config = loadConfig();
   const db = createDb();
   await db.$connect();

@@ -136,12 +136,16 @@ export async function runFieldsUsed(db: JobContext["db"], runId: string, adId: s
 }
 
 /** Perceptual hashes of the run's other composed ads, for the diversity check. */
-export async function runComposedHashes(db: JobContext["db"], runId: string, adId: string): Promise<string[]> {
-  const rows = await db.ad.findMany({ where: { runId, kind: "static", id: { not: adId } }, select: { visualBrief: true } });
+export function extractComposedHashes(rows: ReadonlyArray<{ visualBrief: unknown }>): string[] {
   return rows
     .map((r) => (r.visualBrief as { render?: { hash?: unknown } } | null)?.render?.hash)
     .filter((h): h is string => typeof h === "string" && h.length > 0)
     .sort();
+}
+
+export async function runComposedHashes(db: JobContext["db"], runId: string, adId: string): Promise<string[]> {
+  const rows = await db.ad.findMany({ where: { runId, kind: "static", id: { not: adId } }, select: { visualBrief: true } });
+  return extractComposedHashes(rows);
 }
 
 /** Runs fn on a pooled render browser, timing the wait for a page slot and the render itself. */
@@ -231,8 +235,10 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
       const timings = newComposedTimings();
       const tComposed = Date.now();
       // Diversity also against this brand's earlier runs, and rotate scenes per run (brand memory).
+      let briefRowsPromise: Promise<Array<{ visualBrief: unknown }>> | null = null;
+      const getBriefRows = () => (briefRowsPromise ??= db.ad.findMany({ where: { runId: run.id, kind: "static", id: { not: ad.id } }, select: { visualBrief: true } }));
       const history = await loadBrandHistory(db, run);
-      const avoidHashes = [...(await runComposedHashes(db, run.id, ad.id)), ...history.hashes.slice(0, 40)];
+      const avoidHashes = [...extractComposedHashes(await getBriefRows()), ...history.hashes.slice(0, 40)];
       const story = bonusKind === "story" ? await storySource(ctx, ad.visualBrief) : null;
       const ratios: Ratio[] = story ? ["9:16"] : runRatios(run.ratios);
       if (story) spec = { ...spec, visual: { ...spec.visual, ...(story.template ? { layout: story.template } : {}) } };
@@ -249,7 +255,7 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
       const m = composed?.files ? null : await loadStaticModule();
       if (m && !m.ok) throw new SnoozeJobError(m.error, MODULE_WAIT);
       let briefUsage: { templates: string[]; fields: string[]; assets: string[] } | null = null;
-      const getBriefUsage = async () => (briefUsage ??= await runBriefUsage(db, run.id, ad.id));
+      const getBriefUsage = async () => (briefUsage ??= summarizeRunBriefs(await getBriefRows()));
       // Composed failed or was skipped: the template fallback still shows a real brand photo (or a generated
       // scene) instead of a text-only layout. Pure type stays only for the explicit typographic fallback.
       if (m?.ok && fallback !== "type" && !story) {

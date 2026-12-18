@@ -4,7 +4,8 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { customerMemoryTick } from "../src/customerintel/tick";
-import { runBriefUsage, summarizeRunBriefs } from "../src/jobs/render";
+import { __configureCrawlBrowserForTest, closeCrawlBrowser, withCrawlContext } from "../src/jobs/extract/crawl";
+import { extractComposedHashes, runBriefUsage, runComposedHashes, summarizeRunBriefs } from "../src/jobs/render";
 import { loadImageMeta } from "../src/render/static/imagery";
 import { Runner } from "../src/runner";
 
@@ -131,6 +132,99 @@ describe("engine memory & query efficiency", () => {
       expect(mPng).toMatchObject({ width: 800, height: 800, alpha: true });
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("extractComposedHashes extracts and sorts composed render hashes consistently with runComposedHashes", async () => {
+    let queries = 0;
+    const rows = [
+      { visualBrief: { render: { hash: "z-hash", template: "hero" } } },
+      { visualBrief: { render: { hash: "a-hash", template: "quote" } } },
+      { visualBrief: { render: { template: "no_hash" } } },
+    ];
+    const db = { ad: { findMany: async () => { queries++; return rows; } } };
+    expect(extractComposedHashes(rows)).toEqual(["a-hash", "z-hash"]);
+    expect(await runComposedHashes(db as never, "r1", "ad0")).toEqual(["a-hash", "z-hash"]);
+    expect(queries).toBe(1);
+  });
+
+  it("crawl browser pool shares one browser across crawls, isolates context aborts, recovers from disconnects, and reaps when idle", async () => {
+    let launches = 0;
+    let browserCloses = 0;
+    let contextCloses = 0;
+    let openCtxs: Array<{ closed: boolean }> = [];
+    let connected = true;
+    const listeners = new Map<string, () => void>();
+    await __configureCrawlBrowserForTest({
+      idleMs: 50,
+      launch: async () => {
+        launches++;
+        connected = true;
+        return {
+          on: (ev: string, fn: () => void) => listeners.set(ev, fn),
+          isConnected: () => connected,
+          contexts: () => openCtxs.filter((c) => !c.closed),
+          newContext: async () => {
+            if (!connected) throw new Error("Browser has been closed");
+            const state = { closed: false };
+            openCtxs.push(state);
+            return {
+              close: async () => {
+                if (!state.closed) {
+                  state.closed = true;
+                  contextCloses++;
+                }
+              },
+              state,
+            };
+          },
+          close: async () => {
+            if (connected) {
+              connected = false;
+              browserCloses++;
+              listeners.get("disconnected")?.();
+            }
+          },
+        } as never;
+      },
+    });
+
+    try {
+      // Two concurrent crawls share 1 browser launch; aborting #1 closes only #1's context.
+      const ac1 = new AbortController();
+      const first = withCrawlContext({}, 5_000, ac1.signal, async (ctx) => {
+        const s = (ctx as unknown as { state: { closed: boolean } }).state;
+        ac1.abort(new Error("cancel crawl 1"));
+        await new Promise((r) => setTimeout(r, 10));
+        expect(s.closed).toBe(true);
+        return "one";
+      });
+      const second = withCrawlContext({}, 5_000, undefined, async (ctx) => {
+        const s = (ctx as unknown as { state: { closed: boolean } }).state;
+        await new Promise((r) => setTimeout(r, 25));
+        expect(s.closed).toBe(false);
+        return "two";
+      });
+      expect(await Promise.all([first, second])).toEqual(["one", "two"]);
+      expect(launches).toBe(1);
+      expect(browserCloses).toBe(0);
+      expect(contextCloses).toBe(2);
+
+      // Idle reaper closes browser once no crawl contexts remain active.
+      await new Promise((r) => setTimeout(r, 120));
+      expect(browserCloses).toBe(1);
+
+      // Next crawl launches cleanly and recovers automatically if browser crashes right before newContext.
+      await withCrawlContext({}, 5_000, undefined, async () => "three");
+      expect(launches).toBe(2);
+      connected = false;
+      await withCrawlContext({}, 5_000, undefined, async () => "four");
+      expect(launches).toBe(3);
+
+      await closeCrawlBrowser();
+      expect(browserCloses).toBeGreaterThanOrEqual(2);
+    } finally {
+      await __configureCrawlBrowserForTest();
     }
   });
 });
