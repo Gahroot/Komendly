@@ -15,8 +15,9 @@ image:
   alt: "Illustration of multi location Facebook ads paired with distinct shop fronts and booking calendars."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "multi location facebook ads"
 secondary_keywords:
   - "facebook ads for multiple locations"
