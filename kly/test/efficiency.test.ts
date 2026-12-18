@@ -91,4 +91,85 @@ describe("kly discovery & tick efficiency", () => {
       expect(f.calls.filter((c) => c.model === model)).toHaveLength(0);
     }
   });
+
+  it("refreshArmStats uses SQL aggregation without loading OutboundLead and skips unchanged arm writes", async () => {
+    const { refreshArmStats } = await import("../src/arms");
+    const existingArms = [
+      { id: "a1", dimension: "subject", assigned: 10, sends: 8, clicks: 2, replies: 1, positiveReplies: 1, signups: 0, paid: 0, revenueCents: 0, costMicros: 500n },
+      { id: "a2", dimension: "followup", assigned: 5, sends: 1, clicks: 0, replies: 0, positiveReplies: 0, signups: 0, paid: 0, revenueCents: 0, costMicros: 100n },
+      { id: "a3", dimension: "body", assigned: 3, sends: 3, clicks: 0, replies: 0, positiveReplies: 0, signups: 0, paid: 0, revenueCents: 0, costMicros: 0n },
+    ];
+    let leadFindManyCalls = 0;
+    const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
+    const sqlDb = {
+      klyArm: {
+        findMany: async () => existingArms,
+        update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+          updates.push({ id: args.where.id, data: args.data });
+          return {};
+        },
+      },
+      outboundLead: {
+        findMany: async () => { leadFindManyCalls++; return []; },
+      },
+      $queryRaw: async () => [
+        // a1 unchanged -> must NOT trigger update
+        { id: "a1", assigned: 10, sends: 8, clicks: 2, replies: 1, positiveReplies: 1, signups: 0, paid: 0, revenueCents: 0, costMicros: 500n },
+        // a2 gained a reply/cost -> MUST update
+        { id: "a2", assigned: 5, sends: 2, clicks: 1, replies: 1, positiveReplies: 1, signups: 0, paid: 0, revenueCents: 0, costMicros: 250n },
+        // a3 absent from leads -> reset to zeros
+      ],
+    };
+
+    const count = await refreshArmStats(sqlDb as never);
+    expect(count).toBe(3);
+    expect(leadFindManyCalls).toBe(0);
+    expect(updates.map((u) => u.id)).toEqual(["a2", "a3"]);
+    expect(updates[0]?.data).toMatchObject({ sends: 2, clicks: 1, replies: 1, costMicros: 250n });
+    expect(updates[1]?.data).toMatchObject({ assigned: 0, sends: 0, costMicros: 0n });
+  });
+
+  it("komendlyCustomersFor normalizes subdomains, skips webmail, and scopes User/BrandProfile queries", async () => {
+    const { komendlyCustomersFor, suppressionsFor } = await import("../src/finder");
+    const f = fakeDb({
+      user: { findMany: () => [{ email: "owner@sub.acme.com" }, { email: "user@gmail.com" }] },
+      brandProfile: { findMany: () => [{ domain: "www.beta.com" }] },
+      outboundSuppression: { findMany: () => [{ value: "blocked@cleanroof.com" }] },
+    });
+    const cust = await komendlyCustomersFor(f.db, ["acme.com", "beta.com"]);
+    expect([...cust.domains].sort()).toEqual(["acme.com", "beta.com"]);
+    expect(cust.emails.has("owner@sub.acme.com")).toBe(true);
+    expect(f.of("user", "findMany")[0]).toMatchObject({ where: { OR: expect.any(Array) } });
+    expect(f.of("brandProfile", "findMany")[0]).toMatchObject({ where: { OR: expect.any(Array) } });
+    const sup = await suppressionsFor(f.db, ["cleanroof.com"]);
+    expect(sup.has("blocked@cleanroof.com")).toBe(true);
+    expect(f.of("outboundSuppression", "findMany")[0]).toMatchObject({ where: { OR: expect.any(Array) } });
+  });
+
+  it("stockFor uses parallel groupBy queries when supported by Prisma", async () => {
+    const { stockFor } = await import("../src/refill");
+    let countCalls = 0;
+    const db = {
+      klyPlace: {
+        groupBy: async () => [{ niche: "roofers", _count: { _all: 42 } }],
+        count: async () => { countCalls++; return 0; },
+      },
+      outboundLead: {
+        groupBy: async () => [{ niche: "roofers", _count: { _all: 7 } }, { niche: "hvac", _count: { _all: 3 } }],
+        count: async () => { countCalls++; return 0; },
+      },
+    };
+    const res = await stockFor(db as never, ["roofers", "hvac"]);
+    expect(countCalls).toBe(0);
+    expect(res).toEqual([
+      { niche: "roofers", unusedPlaces: 42, verifiedLeads: 7 },
+      { niche: "hvac", unusedPlaces: 0, verifiedLeads: 3 },
+    ]);
+  });
+
+  it("deobfuscate and extractEmails handle obfuscated addresses cleanly", async () => {
+    const { deobfuscate, extractEmails } = await import("../src/emails");
+    expect(deobfuscate("reach john [at] acme [dot] com or jane AT acme DOT com")).toBe("reach john@acme.com or jane@acme.com");
+    expect(extractEmails(`<div>logo@2x.png <a href="mailto:sales&#64;acme.com">email</a></div>`, "acme.com")).toEqual(["sales@acme.com"]);
+  });
 });

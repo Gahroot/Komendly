@@ -21,16 +21,28 @@ export function decodeEntities(s: string): string {
     .replace(/&([a-z]+);/gi, (m, n: string) => NAMED[n.toLowerCase()] ?? m);
 }
 
+const AT_SOURCE = String.raw`(?:\s*[\[({]\s*[aA][tT]\s*[\])}]\s*|\s+AT\s+)`;
+const DOT_SOURCE = String.raw`(?:\s*[\[({]\s*[dD][oO][tT]\s*[\])}]\s*|\s+DOT\s+)`;
+const AT_EMAIL_RE = new RegExp(String.raw`([A-Za-z0-9._%+-]+)${AT_SOURCE}([A-Za-z0-9-]+(?:(?:${DOT_SOURCE}|\.)[A-Za-z0-9-]+)+)`, "g");
+const DOT_RE = new RegExp(DOT_SOURCE, "g");
+const CF_EMAIL_RE = /(?:data-cfemail=["']|\/cdn-cgi\/l\/email-protection#)([0-9a-f]+)/gi;
+const ASSET_TOKEN_RE = /[a-z0-9._-]+@\d+x[a-z0-9._-]*/gi;
+
+const AT_GATE_RE = /[\[({]\s*[aA][tT]\s*[\])}]|\s+AT\s+/;
+
 /** Turn every obfuscated / encoded form we recognise into plain `local@domain.tld` text. */
 export function deobfuscate(html: string): string {
-  let s = html.replace(/(?:data-cfemail=["']|\/cdn-cgi\/l\/email-protection#)([0-9a-f]+)/gi, (m, hex: string) => ` ${decodeCfEmail(hex) ?? ""} `);
-  s = decodeEntities(s);
-  s = s.replace(/%40/gi, "@").replace(/\\u0040/gi, "@").replace(/\\u002e/gi, ".");
+  let s = html.includes("cfemail") || html.includes("email-protection")
+    ? html.replace(CF_EMAIL_RE, (_m, hex: string) => ` ${decodeCfEmail(hex) ?? ""} `)
+    : html;
+  if (s.includes("&")) s = decodeEntities(s);
+  if (s.includes("%40") || s.includes("\\u00") || s.includes("\\U00")) {
+    s = s.replace(/%40/gi, "@").replace(/\\u0040/gi, "@").replace(/\\u002e/gi, ".");
+  }
   // "name [at] domain [dot] com", "name (at) domain (dot) com", "name AT domain DOT com": bracketed any case, bare only uppercase.
-  const AT = String.raw`(?:\s*[\[({]\s*[aA][tT]\s*[\])}]\s*|\s+AT\s+)`;
-  const DOT = String.raw`(?:\s*[\[({]\s*[dD][oO][tT]\s*[\])}]\s*|\s+DOT\s+)`;
-  s = s.replace(new RegExp(String.raw`([A-Za-z0-9._%+-]+)${AT}([A-Za-z0-9-]+(?:(?:${DOT}|\.)[A-Za-z0-9-]+)+)`, "g"), (_, l: string, d: string) =>
-    `${l}@${d.replace(new RegExp(DOT, "g"), ".")}`);
+  if (AT_GATE_RE.test(s)) {
+    s = s.replace(AT_EMAIL_RE, (_, l: string, d: string) => `${l}@${d.replace(DOT_RE, ".")}`);
+  }
   return s;
 }
 
@@ -53,7 +65,7 @@ const PLATFORM = /(^|\.)(sentry\.io|sentry-next\.wixpress\.com|wixpress\.com|wix
 export function extractEmails(html: string, siteDomain: string): string[] {
   const s = deobfuscate(html);
   // Strip asset-like tokens ("logo@2x.png", "img@3x.webp") so they never look like emails.
-  const clean = s.replace(/[a-z0-9._-]+@\d+x[a-z0-9._-]*/gi, " ");
+  const clean = s.includes("@") ? s.replace(ASSET_TOKEN_RE, " ") : s;
   return extractOwnEmails(`${clean} ${structured(clean)}`, siteDomain).filter((e) => {
     const dom = e.split("@")[1] ?? "";
     return !PLATFORM.test(dom) && !/\.(png|jpe?g|gif|webp|svg|avif|ico|css|js|pdf)$/i.test(e);

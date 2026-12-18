@@ -278,17 +278,111 @@ export async function blockedDomains(db: Db): Promise<{ suppressed: Set<string>;
 }
 
 /** Candidate-scoped version of blockedDomains: queries OutboundLead only for the given normalized domains via the unique domain index. */
+/** Scoped suppression check for the given domains/emails (avoids loading the full OutboundSuppression table). */
+export async function suppressionsFor(db: Db, domains: readonly string[], emails: readonly string[] = []): Promise<Set<string>> {
+  const uniqDom = [...new Set(domains.map((d) => d.toLowerCase()).filter(Boolean))];
+  const uniqEmail = [...new Set(emails.map((e) => e.toLowerCase()).filter(Boolean))];
+  const vals = [...new Set([...uniqDom, ...uniqEmail])];
+  if (!vals.length) return new Set();
+  if (typeof (db as { $queryRaw?: unknown }).$queryRaw === "function") {
+    const raw = await db.$queryRaw<Array<{ value: string }>>`
+      SELECT lower(value) AS value FROM "OutboundSuppression"
+      WHERE lower(value) = ANY(${vals}::text[]) OR (${uniqDom.length > 0} AND split_part(lower(value), '@', 2) = ANY(${uniqDom}::text[]))
+    `.catch(() => null);
+    if (Array.isArray(raw)) return new Set(raw.map((r) => r.value));
+  }
+  const sup = await db.outboundSuppression.findMany({
+    where: {
+      OR: [
+        { value: { in: vals, mode: "insensitive" } },
+        ...uniqDom.map((d) => ({ value: { endsWith: `@${d}`, mode: "insensitive" as const } })),
+      ],
+    },
+    select: { value: true },
+  });
+  return new Set(sup.map((s) => s.value.toLowerCase()));
+}
+
+/** Scoped customer lookup for candidate domains/emails (avoids loading every User & BrandProfile row). */
+export async function komendlyCustomersFor(db: Db, domains: readonly string[], emails: readonly string[] = []): Promise<{ emails: Set<string>; domains: Set<string> }> {
+  const uniqDom = [...new Set(domains.map((d) => d.toLowerCase()).filter(Boolean))];
+  const uniqEmail = [...new Set(emails.map((e) => e.toLowerCase()).filter(Boolean))];
+  if (!uniqDom.length && !uniqEmail.length) return { emails: new Set(), domains: new Set() };
+  const subPatterns = uniqDom.map((d) => `%.${d}`);
+  let users: Array<{ email: string }>;
+  if (typeof (db as { $queryRaw?: unknown }).$queryRaw === "function") {
+    const raw = await db.$queryRaw<Array<{ email: string }>>`
+      SELECT lower(email) AS email FROM "User"
+      WHERE (${uniqEmail.length > 0} AND lower(email) = ANY(${uniqEmail}::text[]))
+         OR (${uniqDom.length > 0} AND (
+           split_part(lower(email), '@', 2) = ANY(${uniqDom}::text[])
+           OR split_part(lower(email), '@', 2) LIKE ANY(${subPatterns}::text[])
+         ))
+    `.catch(() => null);
+    users = Array.isArray(raw) ? raw : await db.user.findMany({
+      where: {
+        OR: [
+          ...(uniqEmail.length ? [{ email: { in: uniqEmail, mode: "insensitive" as const } }] : []),
+          ...uniqDom.flatMap((d) => [
+            { email: { endsWith: `@${d}`, mode: "insensitive" as const } },
+            { email: { endsWith: `.${d}`, mode: "insensitive" as const } },
+          ]),
+        ],
+      },
+      select: { email: true },
+    });
+  } else {
+    users = await db.user.findMany({
+      where: {
+        OR: [
+          ...(uniqEmail.length ? [{ email: { in: uniqEmail, mode: "insensitive" as const } }] : []),
+          ...uniqDom.flatMap((d) => [
+            { email: { endsWith: `@${d}`, mode: "insensitive" as const } },
+            { email: { endsWith: `.${d}`, mode: "insensitive" as const } },
+          ]),
+        ],
+      },
+      select: { email: true },
+    });
+  }
+  const brands = uniqDom.length
+    ? await db.brandProfile.findMany({
+        where: {
+          runs: { some: { kind: { not: "gift" } } },
+          OR: [
+            { domain: { in: uniqDom, mode: "insensitive" } },
+            ...uniqDom.map((d) => ({ domain: { endsWith: `.${d}`, mode: "insensitive" as const } })),
+          ],
+        },
+        select: { domain: true },
+      })
+    : [];
+  const custEmails = new Set<string>();
+  const custDomains = new Set<string>();
+  for (const u of users) {
+    const e = u.email.toLowerCase();
+    custEmails.add(e);
+    const d = e.split("@")[1];
+    if (d && !WEBMAIL.has(d)) custDomains.add(domainOfUrl(`https://${d}`) ?? d);
+  }
+  for (const b of brands) {
+    const d = b.domain.toLowerCase();
+    custDomains.add(domainOfUrl(`https://${d}`) ?? d);
+  }
+  return { emails: custEmails, domains: custDomains };
+}
+
 export async function blockedDomainsFor(db: Db, domains: readonly string[]): Promise<{ suppressed: Set<string>; taken: Set<string> }> {
-  const uniq = [...new Set(domains)];
+  const uniq = [...new Set(domains.map((d) => d.toLowerCase()).filter(Boolean))];
   if (!uniq.length) return { suppressed: new Set(), taken: new Set() };
-  const [sup, leads, customers] = await Promise.all([
-    db.outboundSuppression.findMany({ select: { value: true } }),
+  const [suppressed, leads, customers] = await Promise.all([
+    suppressionsFor(db, uniq),
     db.outboundLead.findMany({ where: { domain: { in: uniq } }, select: { domain: true } }),
-    komendlyCustomers(db),
+    komendlyCustomersFor(db, uniq),
   ]);
   const taken = new Set<string>(leads.map((l) => l.domain));
   for (const d of customers.domains) taken.add(d);
-  return { suppressed: new Set(sup.map((s) => s.value.toLowerCase())), taken };
+  return { suppressed, taken };
 }
 
 /** Existing Komendly users: their emails and business domains (user email domains + brands with non-gift runs). */
@@ -407,8 +501,9 @@ export async function findLeads(deps: FinderDeps, req: { runId: string | null; n
     if (!blocked) {
       blocked = await blockedDomainsFor(db, unseen);
     } else if (unseen.length) {
-      const more = await db.outboundLead.findMany({ where: { domain: { in: unseen } }, select: { domain: true } });
-      for (const l of more) blocked.taken.add(l.domain);
+      const more = await blockedDomainsFor(db, unseen);
+      for (const s of more.suppressed) blocked.suppressed.add(s);
+      for (const t of more.taken) blocked.taken.add(t);
     }
     return blocked;
   }
