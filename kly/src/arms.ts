@@ -337,33 +337,105 @@ export async function chooseArm(db: Db, dim: Dimension, rng: Rng, explorationPct
  * A trial = a contacted lead (step >= 1; follow-up arms: step >= 2). Segments also count assigned leads.
  */
 export async function refreshArmStats(db: Db): Promise<number> {
-  const leads = await db.outboundLead.findMany({
-    where: { NOT: { armIds: { isEmpty: true } } },
-    select: { armIds: true, step: true, clickedAt: true, repliedAt: true, replyIntent: true, signedUpAt: true, paidAt: true, status: true, revenueCents: true, costMicros: true },
+  type ArmRow = {
+    id: string; dimension: string; assigned: number; sends: number; clicks: number;
+    replies: number; positiveReplies: number; signups: number; paid: number; revenueCents: number; costMicros: bigint;
+  };
+  const arms = await db.klyArm.findMany({
+    select: {
+      id: true, dimension: true, assigned: true, sends: true, clicks: true,
+      replies: true, positiveReplies: true, signups: true, paid: true, revenueCents: true, costMicros: true,
+    },
   });
-  const arms = await db.klyArm.findMany({ select: { id: true, dimension: true } });
-  const dimOf = new Map(arms.map((a) => [a.id, a.dimension]));
   type Acc = { assigned: number; sends: number; clicks: number; replies: number; positiveReplies: number; signups: number; paid: number; revenueCents: number; costMicros: bigint };
-  const acc = new Map<string, Acc>(arms.map((a) => [a.id, { assigned: 0, sends: 0, clicks: 0, replies: 0, positiveReplies: 0, signups: 0, paid: 0, revenueCents: 0, costMicros: 0n }]));
-  for (const l of leads) {
-    for (const id of l.armIds) {
-      const a = acc.get(id);
-      if (!a) continue;
-      a.assigned++;
-      a.costMicros += l.costMicros;
-      if (l.step < (dimOf.get(id) === "followup" ? 2 : 1)) continue;
-      a.sends++;
-      const paid = Boolean(l.paidAt) || l.status === "paid";
-      const signed = paid || Boolean(l.signedUpAt) || l.status === "signed_up";
-      if (l.clickedAt || l.status === "clicked") a.clicks++;
-      if (l.repliedAt) a.replies++;
-      if (l.replyIntent === "interested" || l.replyIntent === "question") a.positiveReplies++;
-      if (signed) a.signups++;
-      if (paid) a.paid++;
-      a.revenueCents += l.revenueCents;
+  const zero = (): Acc => ({ assigned: 0, sends: 0, clicks: 0, replies: 0, positiveReplies: 0, signups: 0, paid: 0, revenueCents: 0, costMicros: 0n });
+  const prevById = new Map(arms.map((a) => [a.id, a]));
+  const acc = new Map<string, Acc>(arms.map((a) => [a.id, zero()]));
+
+  const sqlRows = typeof (db as { $queryRaw?: unknown }).$queryRaw === "function"
+    ? await db.$queryRaw<Array<{
+        id: string; assigned: number | bigint; sends: number | bigint; clicks: number | bigint;
+        replies: number | bigint; positiveReplies: number | bigint; signups: number | bigint;
+        paid: number | bigint; revenueCents: number | bigint; costMicros: bigint | number | string;
+      }>>`
+        SELECT arm_id AS "id",
+          COUNT(*)::int AS "assigned",
+          COALESCE(SUM(l."costMicros"), 0)::bigint AS "costMicros",
+          COUNT(*) FILTER (WHERE l.step >= CASE WHEN a.dimension = 'followup' THEN 2 ELSE 1 END)::int AS "sends",
+          COUNT(*) FILTER (WHERE l.step >= CASE WHEN a.dimension = 'followup' THEN 2 ELSE 1 END AND (l."clickedAt" IS NOT NULL OR l.status = 'clicked'))::int AS "clicks",
+          COUNT(*) FILTER (WHERE l.step >= CASE WHEN a.dimension = 'followup' THEN 2 ELSE 1 END AND l."repliedAt" IS NOT NULL)::int AS "replies",
+          COUNT(*) FILTER (WHERE l.step >= CASE WHEN a.dimension = 'followup' THEN 2 ELSE 1 END AND l."replyIntent" IN ('interested', 'question'))::int AS "positiveReplies",
+          COUNT(*) FILTER (WHERE l.step >= CASE WHEN a.dimension = 'followup' THEN 2 ELSE 1 END AND (l."paidAt" IS NOT NULL OR l.status = 'paid' OR l."signedUpAt" IS NOT NULL OR l.status = 'signed_up'))::int AS "signups",
+          COUNT(*) FILTER (WHERE l.step >= CASE WHEN a.dimension = 'followup' THEN 2 ELSE 1 END AND (l."paidAt" IS NOT NULL OR l.status = 'paid'))::int AS "paid",
+          COALESCE(SUM(l."revenueCents") FILTER (WHERE l.step >= CASE WHEN a.dimension = 'followup' THEN 2 ELSE 1 END), 0)::int AS "revenueCents"
+        FROM "OutboundLead" l
+        CROSS JOIN LATERAL unnest(l."armIds") AS arm_id
+        JOIN "KlyArm" a ON a.id = arm_id
+        GROUP BY arm_id
+      `.catch(() => null)
+    : null;
+
+  if (Array.isArray(sqlRows)) {
+    for (const r of sqlRows) {
+      if (!acc.has(r.id)) continue;
+      acc.set(r.id, {
+        assigned: Number(r.assigned),
+        sends: Number(r.sends),
+        clicks: Number(r.clicks),
+        replies: Number(r.replies),
+        positiveReplies: Number(r.positiveReplies),
+        signups: Number(r.signups),
+        paid: Number(r.paid),
+        revenueCents: Number(r.revenueCents),
+        costMicros: typeof r.costMicros === "bigint" ? r.costMicros : BigInt(r.costMicros ?? 0),
+      });
+    }
+  } else {
+    const dimOf = new Map(arms.map((a) => [a.id, a.dimension]));
+    const leads = await db.outboundLead.findMany({
+      where: { NOT: { armIds: { isEmpty: true } } },
+      select: { armIds: true, step: true, clickedAt: true, repliedAt: true, replyIntent: true, signedUpAt: true, paidAt: true, status: true, revenueCents: true, costMicros: true },
+    });
+    for (const l of leads) {
+      for (const id of l.armIds) {
+        const a = acc.get(id);
+        if (!a) continue;
+        a.assigned++;
+        a.costMicros += l.costMicros;
+        if (l.step < (dimOf.get(id) === "followup" ? 2 : 1)) continue;
+        a.sends++;
+        const paid = Boolean(l.paidAt) || l.status === "paid";
+        const signed = paid || Boolean(l.signedUpAt) || l.status === "signed_up";
+        if (l.clickedAt || l.status === "clicked") a.clicks++;
+        if (l.repliedAt) a.replies++;
+        if (l.replyIntent === "interested" || l.replyIntent === "question") a.positiveReplies++;
+        if (signed) a.signups++;
+        if (paid) a.paid++;
+        a.revenueCents += l.revenueCents;
+      }
     }
   }
-  for (const [id, a] of [...acc.entries()].sort(([x], [y]) => x.localeCompare(y))) await db.klyArm.update({ where: { id }, data: a });
+
+  const changed = ([...acc.entries()] as Array<[string, Acc]>)
+    .sort(([x], [y]) => x.localeCompare(y))
+    .filter(([id, a]) => {
+      const p: ArmRow | undefined = prevById.get(id);
+      return (
+        !p ||
+        p.assigned !== a.assigned ||
+        p.sends !== a.sends ||
+        p.clicks !== a.clicks ||
+        p.replies !== a.replies ||
+        p.positiveReplies !== a.positiveReplies ||
+        p.signups !== a.signups ||
+        p.paid !== a.paid ||
+        p.revenueCents !== a.revenueCents ||
+        p.costMicros !== a.costMicros
+      );
+    });
+  for (let i = 0; i < changed.length; i += 8) {
+    await Promise.all(changed.slice(i, i + 8).map(([id, a]) => db.klyArm.update({ where: { id }, data: a })));
+  }
   return acc.size;
 }
 

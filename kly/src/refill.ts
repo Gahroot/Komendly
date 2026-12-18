@@ -29,13 +29,29 @@ export function refillDue(lastRunAt: string | null, now: Date): boolean {
 }
 
 export async function stockFor(db: Db, niches: readonly string[] = TOP_NICHES): Promise<NicheStock[]> {
-  const out: NicheStock[] = [];
-  for (const niche of niches) {
-    const unusedPlaces = await db.klyPlace.count({ where: { source: "adlib", niche, usedAt: null } });
-    const verifiedLeads = await db.outboundLead.count({ where: { source: "adlib", niche, emailCheck: "valid", status: "found" } });
-    out.push({ niche, unusedPlaces, verifiedLeads });
+  const list = [...niches];
+  if (!list.length) return [];
+  const hasGroupBy = typeof (db.klyPlace as { groupBy?: unknown }).groupBy === "function" && typeof (db.outboundLead as { groupBy?: unknown }).groupBy === "function";
+  if (hasGroupBy) {
+    const [places, leads] = await Promise.all([
+      db.klyPlace.groupBy({ by: ["niche"], where: { source: "adlib", niche: { in: list }, usedAt: null }, _count: { _all: true } }).catch(() => null),
+      db.outboundLead.groupBy({ by: ["niche"], where: { source: "adlib", niche: { in: list }, emailCheck: "valid", status: "found" }, _count: { _all: true } }).catch(() => null),
+    ]);
+    if (Array.isArray(places) && Array.isArray(leads)) {
+      const pMap = new Map(places.map((r) => [r.niche, r._count._all]));
+      const lMap = new Map(leads.map((r) => [r.niche, r._count._all]));
+      return list.map((niche) => ({ niche, unusedPlaces: pMap.get(niche) ?? 0, verifiedLeads: lMap.get(niche) ?? 0 }));
+    }
   }
-  return out;
+  return Promise.all(
+    list.map(async (niche) => {
+      const [unusedPlaces, verifiedLeads] = await Promise.all([
+        db.klyPlace.count({ where: { source: "adlib", niche, usedAt: null } }),
+        db.outboundLead.count({ where: { source: "adlib", niche, emailCheck: "valid", status: "found" } }),
+      ]);
+      return { niche, unusedPlaces, verifiedLeads };
+    }),
+  );
 }
 
 /** Pure: the founder email for low trades: what is low and the exact refill step. */

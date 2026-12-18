@@ -10,7 +10,7 @@ import { z } from "zod";
 import { claimLink, cleanBusinessName, unsubscribeHeaders, unsubscribeLink } from "../../src/lib/ads/outbound/copy";
 import { isSuppressed, type MailboxEnv } from "../../src/lib/ads/outbound/policy";
 import type { Db } from "./db";
-import { komendlyCustomers, extractSitePhone } from "./finder";
+import { extractSitePhone, komendlyCustomersFor, suppressionsFor } from "./finder";
 import { isLegalLead } from "./legal";
 import { errMsg, log } from "./log";
 import { replyEmail, suppress, type AlertFn } from "./replies";
@@ -131,11 +131,12 @@ export async function pushLeads(d: VoiceDeps, b: BridgeConfig, cfg: OutboundEnv,
     ...cold.map((l) => ({ lead: l, phone: l.phone, reason: "cold" as const })),
   ];
   if (!candidates.some((c) => Boolean(c.phone))) return out;
-  const [supRows, customers] = await Promise.all([
-    db.outboundSuppression.findMany({ select: { value: true } }),
-    komendlyCustomers(db),
+  const candDomains = [...new Set(candidates.flatMap((c) => [c.lead.domain, ...(c.lead.email ? [c.lead.email.toLowerCase().split("@")[1] ?? ""] : [])]).filter(Boolean))];
+  const candEmails = [...new Set(candidates.map((c) => c.lead.email.toLowerCase()).filter(Boolean))];
+  const [sup, customers] = await Promise.all([
+    suppressionsFor(db, candDomains, candEmails),
+    komendlyCustomersFor(db, candDomains, candEmails),
   ]);
-  const sup = new Set(supRows.map((x) => x.value.toLowerCase()));
   const seen = new Set<string>();
   for (const c of candidates) {
     if (inMonthlyTest(c.lead.systemData)) continue;
@@ -318,7 +319,11 @@ export async function sendVoiceGifts(d: VoiceDeps, cfg: OutboundEnv, now: Date):
   // No gift yet (call-first leads): start one now; it is emailed on a later tick once judged.
   const giftless = leads.filter((l) => !l.giftId && l.status === "found").map((l) => l.id);
   if (giftless.length && d.startGift) await d.startGift(giftless);
-  const sup = new Set((await db.outboundSuppression.findMany({ select: { value: true } })).map((x) => x.value.toLowerCase()));
+  const sup = await suppressionsFor(
+    db,
+    leads.flatMap((l) => [l.domain, ...(l.email ? [l.email.toLowerCase().split("@")[1] ?? ""] : [])]),
+    leads.map((l) => l.email).filter(Boolean),
+  );
   const b = bridgeConfig(d.env ?? process.env);
   let sent = 0;
   for (const lead of leads) {
