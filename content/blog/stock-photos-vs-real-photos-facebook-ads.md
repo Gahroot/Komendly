@@ -16,8 +16,9 @@ image:
   alt: "Illustration of stock photos vs real photos for Facebook ads, with generic image cards beside fresh business snapshots."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "stock photos vs real photos facebook ads"
 secondary_keywords:
   - "photos for facebook ads"
