@@ -136,10 +136,57 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
     const prev = offerReadyBy.get(e.wid);
     if (at && (!prev || at < prev)) offerReadyBy.set(e.wid, at);
   }
+  type IndexedRow = { i: number; e: Row };
+  const evByUser = new Map<string, IndexedRow[]>();
+  const evByWs = new Map<string, IndexedRow[]>();
+  for (let i = 0; i < ev.length; i++) {
+    const e = ev[i]!;
+    if (typeof e.userId === "string") {
+      let list = evByUser.get(e.userId);
+      if (!list) {
+        list = [];
+        evByUser.set(e.userId, list);
+      }
+      list.push({ i, e });
+    }
+    if (typeof e.workspaceId === "string") {
+      let list = evByWs.get(e.workspaceId);
+      if (!list) {
+        list = [];
+        evByWs.set(e.workspaceId, list);
+      }
+      list.push({ i, e });
+    }
+  }
+  const mergeEvents = (byU: IndexedRow[] | undefined, byW: IndexedRow[] | undefined): Row[] => {
+    if (!byU?.length) return byW ? byW.map((x) => x.e) : [];
+    if (!byW?.length) return byU.map((x) => x.e);
+    const out: Row[] = [];
+    let a = 0;
+    let b = 0;
+    while (a < byU.length && b < byW.length) {
+      const ua = byU[a]!;
+      const wb = byW[b]!;
+      if (ua.i === wb.i) {
+        out.push(ua.e);
+        a++;
+        b++;
+      } else if (ua.i < wb.i) {
+        out.push(ua.e);
+        a++;
+      } else {
+        out.push(wb.e);
+        b++;
+      }
+    }
+    while (a < byU.length) out.push(byU[a++]!.e);
+    while (b < byW.length) out.push(byW[b++]!.e);
+    return out;
+  };
   return users.map((u): LifecycleCandidate => {
     const id = String(u.id);
     const wid = String(u.workspaceId);
-    const mine = ev.filter((e) => e.userId === id || e.workspaceId === wid);
+    const mine = mergeEvents(evByUser.get(id), evByWs.get(wid));
     const run = runBy.get(wid);
     const fail = failedBy.get(wid);
     const paidWs = str(u.adsPlan) !== "trial" && PAID_STATUSES.includes(str(u.subscriptionStatus) ?? "") && !u.suspendedAt;

@@ -132,6 +132,38 @@ describe("readMetaReport", () => {
     const { graph } = fakeGraph({ act_77: { name: "x" } });
     await expect(readMetaReport(graph, { adAccountId: "77", range: { preset: "today" }, level: "account", now: NOW })).rejects.toThrow(/currency/);
   });
+
+  it("fetches previous-period insights concurrently with status/creative enrichment", async () => {
+    const order: string[] = [];
+    let releaseObj!: () => void;
+    const objGate = new Promise<void>((res) => { releaseObj = res; });
+    const fetch = async (input: string | URL) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/v\d+\.\d+\/?/, "");
+      if (path === "act_77") return Response.json(ACCOUNT);
+      if (path === "act_77/insights") {
+        const since = (JSON.parse(url.searchParams.get("time_range")!) as { since: string }).since;
+        if (since === "2026-12-01") return Response.json({ data: [leadCampaign] });
+        order.push("prev:start");
+        releaseObj();
+        order.push("prev:end");
+        return Response.json({ data: [{ ...leadCampaign, spend: "80" }] });
+      }
+      if (path === "") {
+        order.push("obj:start");
+        await objGate;
+        order.push("obj:end");
+        return Response.json({ 111: { effective_status: "ACTIVE" } });
+      }
+      return Response.json({ error: { message: `unexpected ${path}` } }, { status: 400 });
+    };
+    const r = await readMetaReport(new GraphClient({ accessToken: "t", fetch }), {
+      adAccountId: "77", range: { preset: "this_month" }, level: "campaign", compareToPrevious: true, now: NOW,
+    });
+    expect(r.previous?.totals.spendMinor).toBe(8000);
+    expect(r.rows[0]?.status).toBe("ACTIVE");
+    expect(order.indexOf("prev:start")).toBeLessThan(order.indexOf("obj:end"));
+  });
 });
 
 describe("readAdDetail", () => {

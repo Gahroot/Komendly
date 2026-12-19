@@ -91,9 +91,11 @@ export async function requireCaptainOwner(): Promise<TeamAccess> {
 /** Captain on for this user: CAPTAIN_FLAG (everyone) or CAPTAIN_ADMINS_FLAG for platform admins (canary). Unreadable = off. */
 export async function captainOnForUser(user: Pick<User, "id"> & { isAdmin?: boolean }, flag: CaptainDeps["flag"] = defaults().flag): Promise<boolean> {
   const read = (k: string) => flag(k).catch((e) => { console.error("[captain] flag read failed", e); return false; });
-  const all = await read(CAPTAIN_FLAG);
-  if (all) return true;
-  return captainOnFor({ all, admins: user.isAdmin ? await read(CAPTAIN_ADMINS_FLAG) : false }, user.isAdmin === true);
+  if (user.isAdmin === true) {
+    const [all, admins] = await Promise.all([read(CAPTAIN_FLAG), read(CAPTAIN_ADMINS_FLAG)]);
+    return captainOnFor({ all, admins }, true);
+  }
+  return captainOnFor({ all: await read(CAPTAIN_FLAG), admins: false }, false);
 }
 
 /**
@@ -104,7 +106,7 @@ export async function isVideoChat(sessionId: string, db: Db = prisma): Promise<b
   const jobIds = (await db.studioMessage.findMany({ where: { sessionId, role: "assistant", jobId: { not: null } }, select: { jobId: true }, take: 200 }))
     .flatMap((m) => (m.jobId ? [m.jobId] : []));
   if (!jobIds.length) return false;
-  return (await db.adJob.count({ where: { id: { in: jobIds }, type: STUDIO_TURN_JOB_TYPE } })) > 0;
+  return Boolean(await db.adJob.findFirst({ where: { id: { in: jobIds }, type: STUDIO_TURN_JOB_TYPE }, select: { id: true } }));
 }
 
 /**
@@ -224,7 +226,14 @@ export async function getCaptainState(a: TeamAccess, d: Partial<CaptainDeps> = {
   ]);
   const decisions = decisionRows.flatMap((r) => { const p = captainDecisionSchema.safeParse(r.props); return p.success ? [{ ...p.data, createdAt: r.createdAt }] : []; });
   const byProposal = new Map<string, CaptainDecision[]>();
-  for (const x of decisions) byProposal.set(x.proposalId, [...(byProposal.get(x.proposalId) ?? []), x]);
+  for (const x of decisions) {
+    let list = byProposal.get(x.proposalId);
+    if (!list) {
+      list = [];
+      byProposal.set(x.proposalId, list);
+    }
+    list.push(x);
+  }
   const titles = new Map(proposals.map((x) => [x.id, x.p.title]));
   const away = [
     ...actions.map((x) => ({ at: x.createdAt.toISOString(), role: x.role, summary: x.summary, outcome: x.outcome })),
@@ -256,12 +265,13 @@ export async function forgetMemory(a: TeamAccess, input: unknown, d: Partial<Cap
   if (!parsed.success) throw new AdsHttpError(400, "invalid_input", "Pick something Ozzy remembers.");
   const key = parsed.data.forget;
   const rows = await deps.db.adsEvent.findMany({ where: { workspaceId: a.workspace.id, name: CAPTAIN_MEMORY_EVENT }, orderBy: NEWEST, take: 500, select: { props: true } });
-  const current = foldMemory(rows).find((f) => f.key === key);
+  const folded = foldMemory(rows);
+  const current = folded.find((f) => f.key === key);
   if (current) {
     const tomb: CaptainMemoryFact = { key, value: "", kind: current.kind, source: "owner", sessionId: null, deleted: true, at: deps.now().toISOString() };
     await deps.db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_MEMORY_EVENT, props: json(tomb) } });
   }
-  return { memory: foldMemory(rows).filter((f) => f.key !== key) };
+  return { memory: current ? folded.filter((f) => f.key !== key) : folded };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
