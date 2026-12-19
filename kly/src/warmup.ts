@@ -139,9 +139,11 @@ export function canaryVerdict(sent: number, seen: number): string | null {
   return seen / sent < CANARY_MIN_SEEN ? `receivers found only ${seen} of ${sent} warm-up emails sent 6-48h ago` : null;
 }
 
+const WARMUP_WINDOW_FORMAT = new Intl.DateTimeFormat("en-US", { timeZone: WARMUP_WINDOW_TZ, hour: "numeric", minute: "numeric", hourCycle: "h23" });
+
 /** Share of today's ET send window elapsed, in [0,1]. */
 export function windowElapsed(now: Date, window: readonly [number, number] = WARMUP_WINDOW): number {
-  const p = new Intl.DateTimeFormat("en-US", { timeZone: WARMUP_WINDOW_TZ, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(now);
+  const p = WARMUP_WINDOW_FORMAT.formatToParts(now);
   const h = Number(p.find((x) => x.type === "hour")?.value ?? "0") + Number(p.find((x) => x.type === "minute")?.value ?? "0") / 60;
   return Math.max(0, Math.min(1, (h - window[0]) / (window[1] - window[0])));
 }
@@ -179,24 +181,64 @@ export function planWarmupPairs(senders: readonly PairSender[], receivers: reado
   const got = new Map(receivers.map((r) => [r.id, r.receivedToday]));
   const left = new Map(senders.map((s) => [s.id, Math.max(0, s.want)]));
   const out: Array<{ senderId: string; recipientId: string }> = [];
-  const order = [...senders].sort((a, b) => tieRank(salt, a.id) - tieRank(salt, b.id));
+  const senderRank = new Map(senders.map((s) => [s.id, tieRank(salt, s.id)]));
+  const order = [...senders].sort((a, b) => (senderRank.get(a.id) ?? 0) - (senderRank.get(b.id) ?? 0));
+  const pairRankCache = new Map<string, number>();
+  const rankOf = (senderId: string, recipientId: string): number => {
+    const k = `${senderId}|${recipientId}`;
+    let v = pairRankCache.get(k);
+    if (v === undefined) {
+      v = tieRank(`${salt}:${senderId}`, recipientId);
+      pairRankCache.set(k, v);
+    }
+    return v;
+  };
   let progress = true;
   while (progress && out.length < max) {
     progress = false;
     for (const s of order) {
       if (out.length >= max || (left.get(s.id) ?? 0) <= 0) continue;
-      const ok = receivers.filter((r) => r.id !== s.id && !used.has(pairKey(s.id, r.id)) && (got.get(r.id) ?? 0) < r.cap);
-      const other = ok.filter((r) => r.domain !== s.domain);
-      const pool = other.length ? other : ok;
-      let best: PairReceiver | null = null;
-      let bestKey: [number, number] = [Infinity, Infinity];
-      for (const r of pool) {
-        const key: [number, number] = [(got.get(r.id) ?? 0) / Math.max(1, r.cap), tieRank(`${salt}:${s.id}`, r.id)];
-        if (key[0] < bestKey[0] || (key[0] === bestKey[0] && key[1] < bestKey[1])) {
-          best = r;
-          bestKey = key;
+      let bestOther: PairReceiver | null = null;
+      let bestOtherRatio = Infinity;
+      let bestOtherRank: number | null = null;
+      let bestSame: PairReceiver | null = null;
+      let bestSameRatio = Infinity;
+      let bestSameRank: number | null = null;
+      for (const r of receivers) {
+        if (r.id === s.id) continue;
+        const gotR = got.get(r.id) ?? 0;
+        if (gotR >= r.cap) continue;
+        if (used.has(pairKey(s.id, r.id))) continue;
+        const ratio = gotR / Math.max(1, r.cap);
+        if (r.domain !== s.domain) {
+          if (ratio < bestOtherRatio) {
+            bestOther = r;
+            bestOtherRatio = ratio;
+            bestOtherRank = null;
+          } else if (ratio === bestOtherRatio && bestOther !== null) {
+            bestOtherRank ??= rankOf(s.id, bestOther.id);
+            const rr = rankOf(s.id, r.id);
+            if (rr < bestOtherRank) {
+              bestOther = r;
+              bestOtherRank = rr;
+            }
+          }
+        } else if (bestOther === null) {
+          if (ratio < bestSameRatio) {
+            bestSame = r;
+            bestSameRatio = ratio;
+            bestSameRank = null;
+          } else if (ratio === bestSameRatio && bestSame !== null) {
+            bestSameRank ??= rankOf(s.id, bestSame.id);
+            const rr = rankOf(s.id, r.id);
+            if (rr < bestSameRank) {
+              bestSame = r;
+              bestSameRank = rr;
+            }
+          }
         }
       }
+      const best = bestOther ?? bestSame;
       if (!best) {
         left.set(s.id, 0);
         continue;
@@ -322,9 +364,16 @@ export const EARLY_PER_DOMAIN = 4;
 export const EARLY_MIN_DAYS = 8;
 export function earlyStarters(boxes: ReadonlyArray<{ id: string; domain: string; address: string }>): Set<string> {
   const byDomain = new Map<string, { id: string; address: string }[]>();
-  for (const b of boxes) byDomain.set(b.domain, [...(byDomain.get(b.domain) ?? []), b]);
+  for (const b of boxes) {
+    let list = byDomain.get(b.domain);
+    if (!list) {
+      list = [];
+      byDomain.set(b.domain, list);
+    }
+    list.push(b);
+  }
   const out = new Set<string>();
-  for (const list of byDomain.values()) for (const b of [...list].sort((a, z) => a.address.localeCompare(z.address)).slice(0, EARLY_PER_DOMAIN)) out.add(b.id);
+  for (const list of byDomain.values()) for (const b of list.sort((a, z) => a.address.localeCompare(z.address)).slice(0, EARLY_PER_DOMAIN)) out.add(b.id);
   return out;
 }
 
@@ -374,7 +423,9 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
   ]);
   const sentToday = new Map(sentG.map((g) => [g.senderId, g._count._all]));
   const recvToday = new Map(recvG.map((g) => [g.recipientId, g._count._all]));
-  const quota = new Map(senders.map((b) => [b.id, Math.min(WARMUP_PER_MAILBOX_PER_TICK, dueByNow(rampedTarget(s.warmupPerDay, b.row.warmupSince, now), now, tieRank(day.toISOString(), b.id) / 2 ** 32) - (sentToday.get(b.id) ?? 0))]));
+  const dayIso = day.toISOString();
+  const senderRank = new Map(senders.map((b) => [b.id, tieRank(dayIso, b.id)]));
+  const quota = new Map(senders.map((b) => [b.id, Math.min(WARMUP_PER_MAILBOX_PER_TICK, dueByNow(rampedTarget(s.warmupPerDay, b.row.warmupSince, now), now, (senderRank.get(b.id) ?? 0) / 2 ** 32) - (sentToday.get(b.id) ?? 0))]));
   // Domain ceiling: trim per-mailbox quotas so a whole domain never exceeds its age-based daily warm-up total.
   const senderDomains = [...new Set(senders.map((b) => b.domain))];
   const [domRows, domSent] = await Promise.all([
@@ -382,13 +433,21 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
     db.klyWarmupMessage.groupBy({ by: ["senderDomain"], where: { senderDomain: { in: senderDomains }, sentAt: { gte: day } }, _count: { _all: true } }),
   ]);
   const bornAt = new Map(domRows.filter((r) => r.createdAt instanceof Date).map((r) => [r.domain, r.createdAt as Date]));
+  const domSentMap = new Map((domSent as Array<{ senderDomain: string; _count: { _all: number } }>).map((g) => [g.senderDomain, g._count._all]));
+  const earliestByDomain = new Map<string, Date>();
+  for (const b of senders) {
+    const ws = b.row.warmupSince;
+    if (!(ws instanceof Date)) continue;
+    const prev = earliestByDomain.get(b.domain);
+    if (!prev || ws.getTime() < prev.getTime()) earliestByDomain.set(b.domain, ws);
+  }
   const domLeft = new Map(senderDomains.map((dn) => {
     // No domain row yet = brand new domain (day 1). Otherwise its age decides.
-    const since = bornAt.get(dn) ?? senders.filter((b) => b.domain === dn).map((b) => b.row.warmupSince).filter((x): x is Date => x instanceof Date).sort((x, y) => x.getTime() - y.getTime())[0] ?? null;
-    const used = (domSent as Array<{ senderDomain: string; _count: { _all: number } }>).find((g) => g.senderDomain === dn)?._count._all ?? 0;
+    const since = bornAt.get(dn) ?? earliestByDomain.get(dn) ?? null;
+    const used = domSentMap.get(dn) ?? 0;
     return [dn, domainWarmupCap(since, now) - used] as const;
   }));
-  for (const b of [...senders].sort((x, y) => tieRank(day.toISOString(), x.id) - tieRank(day.toISOString(), y.id))) {
+  for (const b of [...senders].sort((x, y) => (senderRank.get(x.id) ?? 0) - (senderRank.get(y.id) ?? 0))) {
     const left = Math.max(0, domLeft.get(b.domain) ?? 0);
     const q = Math.max(0, Math.min(quota.get(b.id) ?? 0, left));
     quota.set(b.id, q);

@@ -172,4 +172,50 @@ describe("kly discovery & tick efficiency", () => {
     expect(deobfuscate("reach john [at] acme [dot] com or jane AT acme DOT com")).toBe("reach john@acme.com or jane@acme.com");
     expect(extractEmails(`<div>logo@2x.png <a href="mailto:sales&#64;acme.com">email</a></div>`, "acme.com")).toEqual(["sales@acme.com"]);
   });
+
+  it("promoteAndRetire loads all arms in one findMany query across dimensions", async () => {
+    const { promoteAndRetire } = await import("../src/arms");
+    let findManyCalls = 0;
+    const f = fakeDb({
+      klyArm: {
+        findMany: () => {
+          findManyCalls++;
+          return [];
+        },
+      },
+    });
+    await promoteAndRetire(f.db, now);
+    expect(findManyCalls).toBe(1);
+    expect(f.of("klyArm", "findMany")[0]).toEqual({ orderBy: { id: "asc" } });
+  });
+
+  it("loadMailboxes decrypts sealed mailbox passwords with a single ADS_TOKEN_KEY decode", async () => {
+    const { randomBytes } = await import("node:crypto");
+    const { loadMailboxes, sealSecret } = await import("../src/mailboxes");
+    const key = randomBytes(32).toString("base64");
+    const rows = [
+      { id: "m1", address: "a@d1.com", displayName: "A", smtpHost: "s", smtpPort: 587, smtpUser: "a@d1.com", imapHost: "i", imapPort: 993, dailyCap: 15, provider: "maildoso", domain: "d1.com", secretEnc: sealSecret("pw1", key) },
+      { id: "m2", address: "b@d1.com", displayName: "B", smtpHost: "s", smtpPort: 587, smtpUser: "b@d1.com", imapHost: "i", imapPort: 993, dailyCap: 15, provider: "maildoso", domain: "d1.com", secretEnc: sealSecret("pw2", key) },
+    ];
+    const f = fakeDb({ outboundMailbox: { findMany: () => rows } });
+    const ok = await loadMailboxes(f.db, { ADS_TOKEN_KEY: key });
+    expect(ok.map((m) => m.appPassword)).toEqual(["pw1", "pw2"]);
+    expect(await loadMailboxes(f.db, {})).toEqual([]);
+  });
+
+  it("planWarmupPairs prefers cross-domain receivers, falls back to same domain, and respects caps", async () => {
+    const { pairKey, planWarmupPairs } = await import("../src/warmup");
+    const senders = [{ id: "a1", domain: "a.com", want: 2 }, { id: "b1", domain: "b.com", want: 1 }];
+    const receivers = [
+      { id: "a1", domain: "a.com", cap: 5, receivedToday: 0 },
+      { id: "a2", domain: "a.com", cap: 5, receivedToday: 0 },
+      { id: "b1", domain: "b.com", cap: 5, receivedToday: 0 },
+    ];
+    const cross = planWarmupPairs([{ id: "a1", domain: "a.com", want: 1 }], receivers, new Set(), "salt");
+    expect(cross).toEqual([{ senderId: "a1", recipientId: "b1" }]);
+    const same = planWarmupPairs([{ id: "a1", domain: "a.com", want: 1 }], receivers, new Set([pairKey("a1", "b1")]), "salt");
+    expect(same).toEqual([{ senderId: "a1", recipientId: "a2" }]);
+    const multi = planWarmupPairs(senders, receivers, new Set(), "salt");
+    expect(multi.length).toBe(3);
+  });
 });

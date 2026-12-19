@@ -441,8 +441,18 @@ export async function refreshArmStats(db: Db): Promise<number> {
 
 /** Mark champions and retire clearly worse arms, per dimension; logs each change. */
 export async function promoteAndRetire(db: Db, now: Date): Promise<void> {
+  const allArms = await db.klyArm.findMany({ orderBy: { id: "asc" } });
+  const byDim = new Map<string, typeof allArms>();
+  for (const a of allArms) {
+    let list = byDim.get(a.dimension);
+    if (!list) {
+      list = [];
+      byDim.set(a.dimension, list);
+    }
+    list.push(a);
+  }
   for (const dim of DIMENSIONS) {
-    const arms = await db.klyArm.findMany({ where: { dimension: dim }, orderBy: { id: "asc" } });
+    const arms = byDim.get(dim) ?? [];
     const v = judgeArms(arms);
     v.retire = v.retire.filter((id) => !isPinnedSegment(arms.find((x) => x.id === id) ?? { dimension: "", content: null }));
     for (const id of v.retire) {
