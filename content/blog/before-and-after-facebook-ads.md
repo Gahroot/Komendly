@@ -16,8 +16,9 @@ image:
   alt: "Illustration of before and after Facebook ads shown as matched house photos beside a paintbrush."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "before and after facebook ads"
 secondary_keywords:
   - "before and after ad examples"
