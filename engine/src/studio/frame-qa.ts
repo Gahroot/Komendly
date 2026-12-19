@@ -235,10 +235,13 @@ export function frameChange(a: Uint8Array, b: Uint8Array, delta = MOTION.delta, 
   const n = Math.floor(Math.min(a.length, b.length) / ch);
   if (!n) return 0;
   const moved = new Uint8Array(n);
+  const d = new Int16Array(n);
+  const sorted = new Int16Array(n);
   for (let k = 0; k < ch; k++) {
-    const d = new Int16Array(n);
     for (let i = 0; i < n; i++) d[i] = b[i * ch + k]! - a[i * ch + k]!;
-    const shift = [...d].sort((x, y) => x - y)[n >> 1]!;
+    sorted.set(d);
+    sorted.sort();
+    const shift = sorted[n >> 1]!;
     for (let i = 0; i < n; i++) if (Math.abs(d[i]! - shift) > delta) moved[i] = 1;
   }
   let c = 0;

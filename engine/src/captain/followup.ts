@@ -85,7 +85,8 @@ async function proposalPost(store: CaptainStore, row: AdsEventRow, f: CaptainFol
 /** One pass: post every finished follow-up once. Returns the posted message ids. */
 export async function captainFollowupTick(store: CaptainStore, now: Date): Promise<string[]> {
   // Captain on for everyone, or for admins during the canary (follow-ups only exist in chats where Captain already answered).
-  if ((await store.flag(CAPTAIN_FLAG)) !== true && (await store.flag(CAPTAIN_ADMINS_FLAG)) !== true) return [];
+  const [allOn, adminsOn] = await Promise.all([store.flag(CAPTAIN_FLAG), store.flag(CAPTAIN_ADMINS_FLAG)]);
+  if (allOn !== true && adminsOn !== true) return [];
   const rows = await store.followups(new Date(now.getTime() - WINDOW_MS));
   const done = new Set<string>();
   for (const r of rows) {

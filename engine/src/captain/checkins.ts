@@ -63,7 +63,10 @@ export async function captainCheckinTick(store: CaptainStore, now: Date): Promis
     try {
       const ws = await store.workspace(home.workspaceId);
       if (!ws || !paidWorkspace(ws)) continue;
-      const prior = await store.events(ws.id, [CAPTAIN_FOLLOWUP_EVENT], { since: new Date(now.getTime() - LOOKBACK_MS), take: 500 });
+      const [prior, tz] = await Promise.all([
+        store.events(ws.id, [CAPTAIN_FOLLOWUP_EVENT], { since: new Date(now.getTime() - LOOKBACK_MS), take: 500 }),
+        store.autopilotTimezone(ws.id).catch(() => null),
+      ]);
       const has = (kind: CaptainCheckinKind, ref: string) => prior.some((r) => {
         const f = captainFollowupSchema.safeParse(r.props);
         return f.success && f.data.kind === kind && f.data.ref === ref;
@@ -72,7 +75,7 @@ export async function captainCheckinTick(store: CaptainStore, now: Date): Promis
       const due: Array<{ kind: CaptainCheckinKind; ref: string }> = [];
       const renewal = renewalRef(ws, now);
       if (renewal && !has("renewal_report", renewal)) due.push({ kind: "renewal_report", ref: renewal });
-      const week = isoWeekKey(now, await store.autopilotTimezone(ws.id).catch(() => null));
+      const week = isoWeekKey(now, tz);
       const quiet = now.getTime() - new Date(home.lastActivityAt).getTime() >= QUIET_MS;
       if (quiet && !has("weekly_check", week) && (await hasSomethingToReport(store, ws, now))) due.push({ kind: "weekly_check", ref: week });
       for (const d of due) {
