@@ -54,6 +54,8 @@ export async function loadMailboxes(db: Db, env: NodeJS.ProcessEnv = process.env
   const rows = await db.outboundMailbox.findMany({ where: { OR: [{ address: { in: [...byAddress.keys()] } }, { secretEnc: { not: null } }] }, orderBy: { address: "asc" } });
   const out: StoredMailbox[] = [];
   let badKey = 0;
+  let key: Buffer | null = null;
+  let keyInvalid = false;
   for (const row of rows) {
     const e = byAddress.get(row.address);
     const domain = row.domain ?? mailDomain(row.address);
@@ -62,8 +64,21 @@ export async function loadMailboxes(db: Db, env: NodeJS.ProcessEnv = process.env
       continue;
     }
     if (!row.secretEnc) continue;
+    if (keyInvalid) {
+      badKey++;
+      continue;
+    }
+    if (!key) {
+      try {
+        key = tokenKey(env.ADS_TOKEN_KEY);
+      } catch {
+        keyInvalid = true;
+        badKey++;
+        continue;
+      }
+    }
     try {
-      const pass = openSecret(row.secretEnc, env.ADS_TOKEN_KEY);
+      const pass = decryptToken(row.secretEnc, key);
       out.push({ address: row.address, name: row.displayName, user: row.smtpUser || row.address, appPassword: pass, smtpHost: row.smtpHost, smtpPort: row.smtpPort, imapHost: row.imapHost, imapPort: row.imapPort, dailyCap: row.dailyCap, id: row.id, provider: row.provider, domain, row });
     } catch {
       badKey++;
