@@ -49,10 +49,24 @@ const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
 const addDays = (d: string, n: number) => isoDay(dayMs(d) + n * DAY_MS);
 
+const TZ_FORMAT_CACHE = new Map<string, Intl.DateTimeFormat>();
+const MAX_TZ_CACHE = 128;
+
+function dayFormatter(tz: string): Intl.DateTimeFormat {
+  let fmt = TZ_FORMAT_CACHE.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+    if (TZ_FORMAT_CACHE.size >= MAX_TZ_CACHE) TZ_FORMAT_CACHE.clear();
+    TZ_FORMAT_CACHE.set(tz, fmt);
+  }
+  return fmt;
+}
+
 function validTz(tz: string | null | undefined): string | null {
   if (!tz) return null;
+  if (TZ_FORMAT_CACHE.has(tz)) return tz;
   try {
-    new Intl.DateTimeFormat("en-CA", { timeZone: tz });
+    dayFormatter(tz);
     return tz;
   } catch {
     return null;
@@ -61,7 +75,7 @@ function validTz(tz: string | null | undefined): string | null {
 
 /** Today's date (YYYY-MM-DD) in a time zone (UTC when unknown). */
 export function localDay(now: Date, timeZone: string | null): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: validTz(timeZone) ?? "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  return dayFormatter(validTz(timeZone) ?? "UTC").format(now);
 }
 
 const PRESET_LABEL: Record<RangePreset, string> = {
@@ -355,6 +369,13 @@ export async function readMetaReport(graph: GraphClient, opts: ReportOptions): P
   }
   if (!paged.rows.length) notes.push("Meta reported no delivery for these dates.");
 
+  const prevWindow = opts.compareToPrevious && range.preset !== "maximum" ? previousWindow(range.since, range.until) : null;
+  const prevPromise = prevWindow
+    ? readPages(graph, `${account.id}/insights`, insightParams("campaign", prevWindow.since, prevWindow.until, opts.campaignIds), maxPages, opts.signal)
+    : null;
+  // Prevent unhandledRejection warnings if anything unexpected throws before prevPromise is awaited.
+  prevPromise?.catch(() => undefined);
+
   let rows: ReportRow[];
   if (opts.level === "account") {
     const goals = new Set(parsed.filter((r) => r.spendMinor > 0 || r.impressions > 0).map((r) => r.goal));
@@ -398,10 +419,9 @@ export async function readMetaReport(graph: GraphClient, opts: ReportOptions): P
   if (report.totals.purchaseValueMinor === null) notes.push("Meta reported purchases without a value for some rows, so purchase value is unknown.");
 
   if (opts.compareToPrevious) {
-    if (range.preset === "maximum") notes.push("All-time results have no earlier period to compare with.");
+    if (!prevWindow || !prevPromise) notes.push("All-time results have no earlier period to compare with.");
     else {
-      const prev = previousWindow(range.since, range.until);
-      const pp = await readPages(graph, `${account.id}/insights`, insightParams("campaign", prev.since, prev.until, opts.campaignIds), maxPages, opts.signal);
+      const pp = await prevPromise;
       let prevComplete = !pp.cutOff;
       const prevRows: ParsedRow[] = [];
       const prevSeen = new Set<string>();
@@ -412,7 +432,7 @@ export async function readMetaReport(graph: GraphClient, opts: ReportOptions): P
         if (!opts.goal || row.goal === opts.goal) prevRows.push(row);
       }
       if (!prevComplete) notes.push("The earlier period is incomplete, so the comparison is rough.");
-      report.previous = { since: prev.since, until: prev.until, totals: totalsOf(prevRows), complete: prevComplete };
+      report.previous = { since: prevWindow.since, until: prevWindow.until, totals: totalsOf(prevRows), complete: prevComplete };
     }
   }
   return report;
