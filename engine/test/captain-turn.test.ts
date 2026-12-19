@@ -118,4 +118,56 @@ describe("Captain turn", () => {
     expect(state.messages.get("a1")).toMatchObject({ status: "error", content: REFUSALS.error });
     expect(state.sessions.get("sess1")!.status).toBe("idle");
   });
+
+  it("recovers fenced and trailing-comma JSON text responses without wasting a step", async () => {
+    const { store, state } = fakeStore();
+    let calls = 0;
+    const provider = {
+      name: "fake",
+      text: async () => {
+        calls++;
+        return {
+          text: "Sure!\n```json\n{\"progress\":\"Done\",\"calls\":[],\"reply\":{\"text\":\"Everything looks quiet today.\",\"attach\":[],\"suggestions\":[],},}\n```",
+          json: undefined,
+          usage: { costMicros: 0, latencyMs: 1 },
+        };
+      },
+      image: async () => { throw new Error("no images"); },
+      health: async () => ({ ok: true }),
+    };
+    const r = await runCaptainTurn(payload, deps(store, provider as never));
+    expect(r).toMatchObject({ ok: true, toolCalls: 0 });
+    expect(calls).toBe(1);
+    expect(state.messages.get("a1")).toMatchObject({ status: "done", content: "Everything looks quiet today." });
+  });
+
+  it("runs consecutive read-only tool calls concurrently while keeping deterministic block IDs and order", async () => {
+    const { store, state } = fakeStore();
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((res) => { releaseFirst = res; });
+    const origDelegations = store.delegations.bind(store);
+    const origCreative = store.creative.bind(store);
+    store.delegations = async (...args) => {
+      order.push("delegations:start");
+      await firstGate;
+      order.push("delegations:end");
+      return origDelegations(...args);
+    };
+    store.creative = async (...args) => {
+      order.push("creative:start");
+      releaseFirst();
+      return origCreative(...args);
+    };
+    const p = scriptedProvider([
+      { calls: [call("account_status"), call("my_creative", { limit: 4, sinceDays: 30 })] },
+      reply("Checked both.", ["b1"]),
+    ]);
+    const r = await runCaptainTurn(payload, deps(store, p.provider));
+    expect(r).toMatchObject({ ok: true, toolCalls: 2 });
+    expect(order.indexOf("creative:start")).toBeLessThan(order.indexOf("delegations:end"));
+    expect(p.prompts[1]!.prompt.indexOf("[account_status]")).toBeLessThan(p.prompts[1]!.prompt.indexOf("[my_creative]"));
+    const cap = captainAttachment(state.messages.get("a1")!.attachments)!;
+    expect(cap.steps.map((s) => `${s.tool}:${s.status}`)).toEqual(["account_status:done", "my_creative:done"]);
+  });
 });

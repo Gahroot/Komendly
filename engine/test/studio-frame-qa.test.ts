@@ -274,3 +274,10 @@ it.skipIf(!browserOk)('keeps checking visible type inside a downscaled pixel ins
   const result = await frameQa(await comp('scaled-mask', body));
   expect(layoutHard(result).some(f => f.kind === 'text-cut')).toBe(true);
 }, 30000);
+
+it('frameChange preserves RGB per-cell spatial indexing when shifting channels', () => {
+  // 4 RGB pixels: pixel 0 changes only R, pixel 1 changes only G -> union is 2/4 = 0.5 (not 1/4 if sorted in place).
+  const a = new Uint8Array([10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10]);
+  const b = new Uint8Array([120, 10, 10, 10, 120, 10, 10, 10, 10, 10, 10, 10]);
+  expect(frameChange(a, b, 48, 3)).toBe(0.5);
+});
