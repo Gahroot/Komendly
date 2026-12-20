@@ -133,9 +133,20 @@ export interface HotFacts {
   suppressed: boolean;
 }
 
+const HOT_HOUR_CACHE = new Map<string, Intl.DateTimeFormat>();
+const HOT_HOUR_CACHE_MAX = 128;
+
 function localHour(d: Date, timeZone: string): number {
-  const p = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" }).formatToParts(d);
-  return Number(p.find((x) => x.type === "hour")?.value ?? "0");
+  let f = HOT_HOUR_CACHE.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" });
+    if (HOT_HOUR_CACHE.size >= HOT_HOUR_CACHE_MAX) {
+      const oldest = HOT_HOUR_CACHE.keys().next().value;
+      if (oldest !== undefined) HOT_HOUR_CACHE.delete(oldest);
+    }
+    HOT_HOUR_CACHE.set(timeZone, f);
+  }
+  return Number(f.formatToParts(d).find((x) => x.type === "hour")?.value ?? "0");
 }
 
 /** Why this lead may not get a hot follow-up right now, or null when it may. */

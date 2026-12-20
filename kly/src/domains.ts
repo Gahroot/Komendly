@@ -29,7 +29,7 @@ export const BLOCKLISTS: ReadonlyArray<{ name: string; zone: string; testName: s
 
 /** Blocklist lookups go to the list's own authoritative servers (public/cloud resolvers get refused or NXDOMAIN). */
 const LIST_NS_TTL_MS = 6 * 3600_000;
-const listServers = new Map<string, { at: number; ips: Promise<string[]> }>();
+const listServers = new Map<string, { at: number; ips: Promise<string[]>; resolver?: Promise<InstanceType<typeof dnsp.Resolver> | null> }>();
 async function authoritativeIps(zone: string): Promise<string[]> {
   const ns = (await dnsp.resolveNs(zone)).sort().slice(0, 4);
   const ips = await Promise.all(ns.map((h) => dnsp.resolve4(h).then((a) => a[0] ?? null, () => null)));
@@ -38,16 +38,21 @@ async function authoritativeIps(zone: string): Promise<string[]> {
 async function listResolve4(zone: string, name: string): Promise<string[]> {
   let e = listServers.get(zone);
   if (!e || Date.now() - e.at > LIST_NS_TTL_MS) {
-    e = { at: Date.now(), ips: authoritativeIps(zone) };
+    const ips = authoritativeIps(zone);
+    const resolver = ips.then((list) => {
+      if (!list.length) return null;
+      const r = new dnsp.Resolver({ timeout: 5000, tries: 2 });
+      r.setServers(list);
+      return r;
+    }, () => null);
+    e = { at: Date.now(), ips, resolver };
     listServers.set(zone, e);
   }
-  const ips = await e.ips.catch(() => [] as string[]);
-  if (!ips.length) {
+  const r = await e.resolver;
+  if (!r) {
     listServers.delete(zone);
     return dnsp.resolve4(name);
   }
-  const r = new dnsp.Resolver({ timeout: 5000, tries: 2 });
-  r.setServers(ips);
   return r.resolve4(name);
 }
 

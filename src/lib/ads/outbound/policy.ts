@@ -62,11 +62,34 @@ export const MAX_STEPS = 2;
 /** The sending day is the US Eastern calendar day (business hours are US): every quota resets at ET midnight. */
 export const SEND_DAY_TZ = "America/New_York";
 
+const SEND_DAY_FORMAT = new Intl.DateTimeFormat("en-US", { timeZone: SEND_DAY_TZ, hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" });
+const HOUR_FORMAT_CACHE = new Map<string, Intl.DateTimeFormat>();
+const HOUR_FORMAT_CACHE_MAX = 128;
+
+function hourFormatter(timeZone: string): Intl.DateTimeFormat {
+  let f = HOUR_FORMAT_CACHE.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" });
+    if (HOUR_FORMAT_CACHE.size >= HOUR_FORMAT_CACHE_MAX) {
+      const oldest = HOUR_FORMAT_CACHE.keys().next().value;
+      if (oldest !== undefined) HOUR_FORMAT_CACHE.delete(oldest);
+    }
+    HOUR_FORMAT_CACHE.set(timeZone, f);
+  }
+  return f;
+}
+
 /** The instant of the most recent ET midnight at or before `now` (off by <= 1h only on DST-change days). */
 export function sendDayStart(now: Date): Date {
-  const p = new Intl.DateTimeFormat("en-US", { timeZone: SEND_DAY_TZ, hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" }).formatToParts(now);
-  const get = (t: string) => Number(p.find((x) => x.type === t)?.value ?? "0");
-  return new Date(now.getTime() - ((get("hour") * 60 + get("minute")) * 60 + get("second")) * 1000 - now.getMilliseconds());
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (const x of SEND_DAY_FORMAT.formatToParts(now)) {
+    if (x.type === "hour") hour = Number(x.value);
+    else if (x.type === "minute") minute = Number(x.value);
+    else if (x.type === "second") second = Number(x.value);
+  }
+  return new Date(now.getTime() - ((hour * 60 + minute) * 60 + second) * 1000 - now.getMilliseconds());
 }
 
 /** 1-based warm-up day in ET calendar days (day 2 starts at the first ET midnight after the start). */
@@ -89,8 +112,7 @@ export function sendGapMs(rand: number): number {
 
 /** 9:00-16:59 in the lead's time zone, every day of the week (Nolan 26 Nov: small-business owners check email 7 days). */
 export function inBusinessHours(now: Date, timeZone: string): boolean {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" }).formatToParts(now);
-  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+  const hour = Number(hourFormatter(timeZone).formatToParts(now).find((p) => p.type === "hour")?.value ?? "0");
   return hour >= 9 && hour < 17;
 }
 

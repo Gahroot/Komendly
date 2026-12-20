@@ -95,6 +95,9 @@ async function smtpSession(host: string, steps: (send: (line: string) => Promise
     clearTimeout(timer);
     failer = null;
     if (!sock.destroyed) {
+      const closeTimer = setTimeout(() => sock.destroy(), 2_000);
+      closeTimer.unref();
+      sock.once("close", () => clearTimeout(closeTimer));
       sock.write("QUIT\r\n");
       sock.end();
     }

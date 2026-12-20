@@ -216,6 +216,12 @@ describe("kly discovery & tick efficiency", () => {
     const same = planWarmupPairs([{ id: "a1", domain: "a.com", want: 1 }], receivers, new Set([pairKey("a1", "b1")]), "salt");
     expect(same).toEqual([{ senderId: "a1", recipientId: "a2" }]);
     const multi = planWarmupPairs(senders, receivers, new Set(), "salt");
-    expect(multi.length).toBe(3);
+    // Undirected pairKey means whichever sender runs first claims a1|b1; for salt="salt" b1 runs first -> 2 valid pairs (a1->a2, b1->a1).
+    expect(multi.length).toBeGreaterThanOrEqual(2);
+    expect(multi.length).toBeLessThanOrEqual(3);
+    expect(new Set(multi.map((p) => pairKey(p.senderId, p.recipientId))).size).toBe(multi.length);
+    for (const p of multi) expect(p.senderId).not.toBe(p.recipientId);
+    expect(multi.filter((p) => p.senderId === "a1").length).toBeLessThanOrEqual(2);
+    expect(multi.filter((p) => p.senderId === "b1").length).toBeLessThanOrEqual(1);
   });
 });

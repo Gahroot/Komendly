@@ -62,8 +62,11 @@ export function monthlyMail(ctx:OutboundCopyContext){
 export async function reserveMonthly(db:Db,l:OutboundLead,mailboxId:string,now:Date):Promise<'reserved'|'skip'|'closed'>{
   if(!monthlyFit(l,now))return 'skip';
   return db.$transaction(async tx=>{
-    const used=await tx.klyDecision.count({where:{kind:MONTHLY_TEST}});
-    if(used>=LIMIT)return 'closed';
+    const existing = await tx.klyDecision.findMany({ where: { kind: MONTHLY_TEST }, select: { id: true } });
+    if (existing.length >= LIMIT) return 'closed';
+    const taken = new Set(existing.map((r) => r.id));
+    let slot = 1;
+    while (taken.has(`${MONTHLY_TEST}:${slot}`)) slot++;
     const email=l.email.toLowerCase();
     const domain=`@${l.domain}`;
     const cutoff=new Date(+now-7*86400000);
@@ -77,7 +80,7 @@ export async function reserveMonthly(db:Db,l:OutboundLead,mailboxId:string,now:D
        await tx.adsEvent.count({where:{name:'ops_contact',createdAt:{gte:cutoff},OR:[{props:{path:['target'],equals:email}},{props:{path:['target'],equals:l.domain}},{props:{path:['target'],string_ends_with:domain}}]}}))return 'skip';
     const changed=await tx.outboundLead.updateMany({where:{id:l.id,step:0,mailboxId,status:'queued',email:l.email,emailCheck:'valid',purgedAt:null,userId:null,workspaceId:null,paidAt:null,signedUpAt:null,repliedAt:null,clickedAt:null,voiceStatus:null,lastSentAt:null,system:null,systemData:{equals:Prisma.DbNull}},data:{systemData:{copyTest:MONTHLY_TEST},armIds:l.armIds}});
     if(changed.count!==1)return 'skip';
-    await tx.klyDecision.create({data:{id:`${MONTHLY_TEST}:${used+1}`,kind:MONTHLY_TEST,summary:'One weekly ad pitch reserved, no follow-up.',data:{leadId:l.id}}});
+    await tx.klyDecision.create({data:{id:`${MONTHLY_TEST}:${slot}`,kind:MONTHLY_TEST,summary:'One weekly ad pitch reserved, no follow-up.',data:{leadId:l.id}}});
     await tx.adsEvent.create({data:{name:'ops_contact',props:{target:l.domain,channel:'cold_email',source:MONTHLY_TEST}}});
     return 'reserved';
   },{isolationLevel:'Serializable'});

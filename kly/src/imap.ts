@@ -91,8 +91,10 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
   const actions: string[] = [];
   let maxUid = row.imapLastUid;
   let seen = 0;
-  await client.connect();
+  let connected = false;
   try {
+    await client.connect();
+    connected = true;
     const lock = await client.getMailboxLock("INBOX");
     try {
       const status = await client.status("INBOX", { uidNext: true });
@@ -115,7 +117,8 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
       lock.release();
     }
   } finally {
-    await client.logout().catch(() => undefined);
+    if (connected) await client.logout().catch(() => client.close());
+    else client.close();
   }
   await db.outboundMailbox.update({ where: { id: row.id }, data: { imapLastUid: maxUid, lastPolledAt: new Date() } });
   return { seen, actions };
@@ -128,10 +131,21 @@ export const IMAP_BASE_MS = 10 * 60_000;
 export const IMAP_JITTER_MS = 5 * 60_000;
 export const IMAP_PER_TICK = 30;
 export const IMAP_CONCURRENCY = 6;
+const POLL_INTERVAL_CACHE = new Map<string, number>();
+const POLL_INTERVAL_CACHE_MAX = 2_000;
 
 /** Each mailbox's own poll interval: 10-15 min, fixed per address, so polls spread out instead of firing together. */
 export function pollIntervalMs(address: string): number {
-  return IMAP_BASE_MS + (createHash("sha256").update(address).digest().readUInt32BE(0) / 2 ** 32) * IMAP_JITTER_MS;
+  let cached = POLL_INTERVAL_CACHE.get(address);
+  if (cached === undefined) {
+    cached = IMAP_BASE_MS + (createHash("sha256").update(address).digest().readUInt32BE(0) / 2 ** 32) * IMAP_JITTER_MS;
+    if (POLL_INTERVAL_CACHE.size >= POLL_INTERVAL_CACHE_MAX) {
+      const oldest = POLL_INTERVAL_CACHE.keys().next().value;
+      if (oldest !== undefined) POLL_INTERVAL_CACHE.delete(oldest);
+    }
+    POLL_INTERVAL_CACHE.set(address, cached);
+  }
+  return cached;
 }
 
 /** Mailboxes due for a poll, most overdue first, at most `max`. Never polled = due now. */
