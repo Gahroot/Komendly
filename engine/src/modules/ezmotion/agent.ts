@@ -172,17 +172,19 @@ export async function runMotionAgent(input: MotionRenderInput, ratios: Ratio[], 
     const child = spawn(process.execPath, [runner, project, briefFile, "--model", model, "--thinking", thinking], { cwd: project, env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+    child.stdout.on("data", (d: Buffer) => (stdout = (stdout + d.toString()).slice(-200_000)));
     child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-20_000)));
     // The agent starts preview servers and Chrome: kill its whole process group, not just the agent.
     const kill = () => killTree(child.pid);
     const timer = setTimeout(kill, AGENT_TIMEOUT_MS);
     input.signal?.addEventListener("abort", kill, { once: true });
+    let exitGrace: NodeJS.Timeout | null = null;
     let settled = false;
     const settle = (code: number | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (exitGrace) clearTimeout(exitGrace);
       input.signal?.removeEventListener("abort", kill);
       resolve({ code: code ?? -1, stdout, stderr });
     };
@@ -190,7 +192,7 @@ export async function runMotionAgent(input: MotionRenderInput, ratios: Ratio[], 
     // A spawn that fails under load (EAGAIN) must fail this job, not crash the whole engine.
     child.on("error", (e) => { stderr += `\nspawn failed: ${e.message}`; settle(-1); });
     // Leftover grandchildren can hold the pipes open after the agent exits: reap them and stop waiting.
-    child.on("exit", (code) => { killTree(child.pid); setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); settle(code); }, 5_000); });
+    child.on("exit", (code) => { killTree(child.pid); exitGrace = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); settle(code); }, 5_000); });
   });
   let res = await spawnAgent(join(root, "brief.txt"));
   let log = res.stderr;

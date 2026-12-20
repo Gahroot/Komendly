@@ -4,7 +4,7 @@
 import { createRequire } from "node:module";
 import { access, constants, copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ffmpegPath, HF_ENV, renderComposition, run } from "./runtime";
+import { detectCpus, ffmpegPath, HF_ENV, renderComposition, renderGateFor, renderWorkers, run } from "./runtime";
 
 /** Root of the bundled Motion assets (<cli>/assets/motion), or null. */
 export async function motionBundleRoot(env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
@@ -28,6 +28,14 @@ export function blurSettings(env: NodeJS.ProcessEnv = process.env): { fps: numbe
   return { fps: 30, samples: n(env.EZMOTION_BLUR_SAMPLES, 3), shutter: n(env.EZMOTION_BLUR_SHUTTER, 270), quality: env.EZMOTION_BLUR_QUALITY ?? "looks", ...(workers ? { workers } : {}) };
 }
 
+/** Default motion-blur worker cap when EZMOTION_BLUR_WORKERS is unset (keeps Chrome threads inside the 1,000-task container limit). */
+export const MAX_DEFAULT_BLUR_WORKERS = 4;
+
+/** Worker count passed to motion-blur.mjs: explicit env override, else renderWorkers clamped to MAX_DEFAULT_BLUR_WORKERS. */
+export function blurWorkers(env: NodeJS.ProcessEnv, cpus: number): number {
+  return blurSettings(env).workers ?? Math.min(MAX_DEFAULT_BLUR_WORKERS, renderWorkers(env, cpus));
+}
+
 export interface QualityRender {
   ok: boolean;
   output: string;
@@ -48,9 +56,11 @@ export async function renderQuality(dir: string, output: string, opts: { signal?
   let error: string | undefined;
   if (root) {
     const s = blurSettings(env);
-    const args = [join(root, "bin", "motion-blur.mjs"), dir, output, "--fps", String(s.fps), "--shutter", String(s.shutter), "--samples", String(s.samples), "--quality", s.quality];
-    if (s.workers) args.push("--workers", String(s.workers));
-    const r = await run(process.execPath, args, { signal: opts.signal, env: HF_ENV, timeoutMs: opts.timeoutMs ?? 10 * 60_000 });
+    const workers = s.workers ?? Math.min(MAX_DEFAULT_BLUR_WORKERS, renderWorkers(env, await detectCpus()));
+    const args = [join(root, "bin", "motion-blur.mjs"), dir, output, "--fps", String(s.fps), "--shutter", String(s.shutter), "--samples", String(s.samples), "--quality", s.quality, "--workers", String(workers)];
+    if (opts.signal?.aborted) return { ok: false, output, mode: "blur", ms: Date.now() - started, loudnessDone: false, error: "aborted" };
+    // Share the HyperFrames render gate with plain renders so blur + plain + Studio never oversubscribe Chrome threads.
+    const r = await renderGateFor(env).run(() => run(process.execPath, args, { signal: opts.signal, env: HF_ENV, timeoutMs: opts.timeoutMs ?? 10 * 60_000 }), opts.signal);
     const line = r.stdout.trim().split("\n").pop() ?? "";
     let j: { ok?: boolean; flashing?: { safe?: boolean }; samples?: number; error?: string } = {};
     try { j = JSON.parse(line); } catch { /* not JSON */ }

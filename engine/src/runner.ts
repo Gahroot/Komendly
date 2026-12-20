@@ -361,7 +361,7 @@ export class Runner {
       if (free > 0) {
         // Studio turns beyond the handler's concurrency would sit in its in-process queue with their job timer running: leave them in the DB queue.
         const caps = {
-          render_motion: Math.max(1, this.d.config.maxMotion ?? 3),
+          render_motion: Math.max(1, this.d.config.maxMotion ?? 2),
           studio_turn: Math.max(1, Number(process.env.STUDIO_MAX_CONCURRENT) || 3),
           review_quote_video: Math.max(1, Number(process.env.ENGINE_MAX_REVIEW_VIDEO) || 2),
           [CAPTAIN_TURN_JOB_TYPE]: Math.max(1, Number(process.env.CAPTAIN_MAX_CONCURRENT) || 4),
