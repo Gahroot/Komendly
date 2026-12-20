@@ -4,10 +4,28 @@
 export const TZ = 'America/New_York';
 const HOUR = 3_600_000;
 
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const ZONED_FORMAT_CACHE = new Map();
+const ZONED_FORMAT_CACHE_MAX = 64;
+
+function zonedFormatter(tz) {
+  let f = ZONED_FORMAT_CACHE.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: 'numeric', hourCycle: 'h23' });
+    if (ZONED_FORMAT_CACHE.size >= ZONED_FORMAT_CACHE_MAX) ZONED_FORMAT_CACHE.delete(ZONED_FORMAT_CACHE.keys().next().value);
+    ZONED_FORMAT_CACHE.set(tz, f);
+  }
+  return f;
+}
+
 export function zonedParts(date, tz = TZ) {
-  const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: 'numeric', hourCycle: 'h23' });
-  const p = Object.fromEntries(f.formatToParts(date).map((x) => [x.type, x.value]));
-  return { dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday), hour: Number(p.hour) };
+  let dow = -1;
+  let hour = 0;
+  for (const part of zonedFormatter(tz).formatToParts(date)) {
+    if (part.type === 'weekday') dow = DOW.indexOf(part.value);
+    else if (part.type === 'hour') hour = Number(part.value);
+  }
+  return { dow, hour };
 }
 
 /**
