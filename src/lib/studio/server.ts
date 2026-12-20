@@ -63,8 +63,10 @@ export function studioAccount(ws: AdsWorkspace, now: Date, lq: LaunchOfferState 
 
 /** studioAccount with the workspace's Launch Quarter state read from the DB (server truth). */
 export async function studioAccountFor(ws: AdsWorkspace, now: Date = new Date()): Promise<StudioAccountView> {
-  const lq = isPaidWorkspace(ws) ? null : await getLaunchOfferState(ws.id, now);
-  const bp = await prisma.brandProfile.findFirst({ where: { workspaceId: ws.id }, orderBy: { updatedAt: "desc" }, select: { name: true, domain: true, url: true } });
+  const [lq, bp] = await Promise.all([
+    isPaidWorkspace(ws) ? Promise.resolve(null) : getLaunchOfferState(ws.id, now),
+    prisma.brandProfile.findFirst({ where: { workspaceId: ws.id }, orderBy: { updatedAt: "desc" }, select: { name: true, domain: true, url: true } }),
+  ]);
   return { ...studioAccount(ws, now, lq), brand: bp ? { name: bp.name, site: bp.domain || bp.url } : null };
 }
 

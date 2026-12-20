@@ -56,8 +56,10 @@ async function activeMandate(db: Db, a: TeamAccess, selfService = false) {
 /** GET: current delegations (not yet revoked, plus the last few ended ones) and the campaigns the owner could still delegate. */
 export async function loadDelegations(a: TeamAccess, d: Partial<DelegationDeps> = {}): Promise<{ delegations: DelegationView[]; candidates: DelegationCandidate[] | null; candidatesError?: string; currency: string; maxDailyCeilingMinor: number }> {
   const deps = { ...defaults(), ...d };
-  const m = await deps.db.marketingMandate.findUnique({ where: { workspaceId: a.workspace.id } });
-  const rows = await deps.db.marketingDelegation.findMany({ where: { workspaceId: a.workspace.id }, orderBy: { consentedAt: "desc" }, take: 30 });
+  const [m, rows] = await Promise.all([
+    deps.db.marketingMandate.findUnique({ where: { workspaceId: a.workspace.id } }),
+    deps.db.marketingDelegation.findMany({ where: { workspaceId: a.workspace.id }, orderBy: { consentedAt: "desc" }, take: 30 }),
+  ]);
   const delegations = rows.map(view);
   const base = { delegations, currency: m?.currency ?? "USD", maxDailyCeilingMinor: m ? Math.floor((m.monthlyLimitMinor * 0.95) / 30.4) : 0 };
   if (!m || a.role !== "owner" || m.status !== "active") return { ...base, candidates: null };
@@ -93,6 +95,8 @@ export async function createDelegation(a: TeamAccess, body: unknown, d: Partial<
   const tooHigh = validateCeiling(v.dailyBudgetCeilingMinor, m.monthlyLimitMinor, m.currency);
   if (tooHigh) throw new AdsHttpError(400, "ceiling_too_high", tooHigh);
 
+  const businessNamePromise = businessNameFor(db, a.workspace);
+  void businessNamePromise.catch(() => undefined);
   let camp: MetaCampaignSummary;
   try {
     camp = await deps.campaign(a.workspace.id, v.metaCampaignId);
@@ -107,7 +111,7 @@ export async function createDelegation(a: TeamAccess, body: unknown, d: Partial<
 
   const text = delegationConsentText({
     campaignName: camp.name || v.metaCampaignId, campaignId: v.metaCampaignId, adAccountName: adAccountNameFromText(m.authorizationText) ?? m.adAccountId,
-    businessName: await businessNameFor(db, a.workspace), dailyBudgetCeilingMinor: v.dailyBudgetCeilingMinor, monthlyLimitMinor: m.monthlyLimitMinor, currency: m.currency, keepRunningOnCancel: v.keepRunningOnCancel,
+    businessName: await businessNamePromise, dailyBudgetCeilingMinor: v.dailyBudgetCeilingMinor, monthlyLimitMinor: m.monthlyLimitMinor, currency: m.currency, keepRunningOnCancel: v.keepRunningOnCancel,
   });
   if (!captain && v.consentText !== null && v.consentText !== text) throw new AdsHttpError(409, "text_changed", "The consent text changed. Please read it again and confirm.", { consentText: text });
 

@@ -26,22 +26,52 @@ export function isWeeklyRun(run: { kind?: string | null }): boolean {
   return run.kind === WEEKLY_KIND;
 }
 
-function validTz(tz: string | null | undefined): string {
-  if (!tz) return WEEKLY_DEFAULT_TZ;
+const WEEKLY_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKLY_FMT_CACHE = new Map<string, { fmt: Intl.DateTimeFormat; tz: string }>();
+const WEEKLY_FMT_MAX = 128;
+
+function weeklyEntry(tz?: string | null): { fmt: Intl.DateTimeFormat; tz: string } {
+  const key = tz || WEEKLY_DEFAULT_TZ;
+  const cached = WEEKLY_FMT_CACHE.get(key);
+  if (cached) return cached;
+  let resolved = key;
+  let fmt: Intl.DateTimeFormat;
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return tz;
+    fmt = new Intl.DateTimeFormat("en-US", { timeZone: resolved, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", hourCycle: "h23", weekday: "short" });
   } catch {
-    return WEEKLY_DEFAULT_TZ;
+    resolved = WEEKLY_DEFAULT_TZ;
+    const fallback = WEEKLY_FMT_CACHE.get(resolved);
+    fmt = fallback ? fallback.fmt : new Intl.DateTimeFormat("en-US", { timeZone: resolved, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", hourCycle: "h23", weekday: "short" });
+    if (!fallback) WEEKLY_FMT_CACHE.set(resolved, { fmt, tz: resolved });
   }
+  if (WEEKLY_FMT_CACHE.size >= WEEKLY_FMT_MAX) {
+    const oldest = WEEKLY_FMT_CACHE.keys().next().value;
+    if (oldest !== undefined) WEEKLY_FMT_CACHE.delete(oldest);
+  }
+  const entry = { fmt, tz: resolved };
+  WEEKLY_FMT_CACHE.set(key, entry);
+  return entry;
+}
+
+function validTz(tz: string | null | undefined): string {
+  return weeklyEntry(tz).tz;
 }
 
 /** Local calendar parts of `now` in `tz`: weekday 1 = Monday .. 7 = Sunday. */
 export function localParts(now: Date, tz?: string | null): { y: number; m: number; d: number; weekday: number; hour: number } {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: validTz(tz), year: "numeric", month: "numeric", day: "numeric", hour: "numeric", hourCycle: "h23", weekday: "short" }).formatToParts(now);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  const wd = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(get("weekday")) + 1;
-  return { y: Number(get("year")), m: Number(get("month")), d: Number(get("day")), weekday: wd, hour: Number(get("hour")) };
+  let y = 0;
+  let m = 0;
+  let d = 0;
+  let weekday = 0;
+  let hour = 0;
+  for (const p of weeklyEntry(tz).fmt.formatToParts(now)) {
+    if (p.type === "year") y = Number(p.value);
+    else if (p.type === "month") m = Number(p.value);
+    else if (p.type === "day") d = Number(p.value);
+    else if (p.type === "weekday") weekday = WEEKLY_WEEKDAYS.indexOf(p.value) + 1;
+    else if (p.type === "hour") hour = Number(p.value);
+  }
+  return { y, m, d, weekday, hour };
 }
 
 /** ISO week key ("2026-W47") of `now` in the workspace time zone: the idempotency key (one drop per workspace per week). */

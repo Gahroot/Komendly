@@ -9,6 +9,7 @@ import { TEAM_PLAN_KEYS } from "../billing-config";
 
 /** Kinds written for the owner's own choices (shown as "You", not as a team role). */
 export const OWNER_ACTION_KINDS = new Set(["authorized", "limit_changed", "owner_paused", "owner_resumed"]);
+const TEAM_DAY_OF_MONTH_FMT = new Map<string, Intl.DateTimeFormat>();
 
 /** What each role will do next, shown when it has no real action yet (never invented activity). */
 export function roleNextStep(role: TeamRole, leadEmail: string | null): string {
@@ -119,7 +120,17 @@ export function teamNumbers(o: {
 }): TeamNumbers {
   const key = monthKey(o.now, o.timeZone);
   const { days } = monthBounds(key);
-  const dayOfMonth = Number(new Intl.DateTimeFormat("en-CA", { timeZone: o.timeZone ?? "America/New_York", day: "2-digit" }).format(o.now));
+  const tz = o.timeZone ?? "America/New_York";
+  let dayFmt = TEAM_DAY_OF_MONTH_FMT.get(tz);
+  if (!dayFmt) {
+    dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: tz, day: "2-digit" });
+    if (TEAM_DAY_OF_MONTH_FMT.size >= 128) {
+      const oldest = TEAM_DAY_OF_MONTH_FMT.keys().next().value;
+      if (oldest !== undefined) TEAM_DAY_OF_MONTH_FMT.delete(oldest);
+    }
+    TEAM_DAY_OF_MONTH_FMT.set(tz, dayFmt);
+  }
+  const dayOfMonth = Number(dayFmt.format(o.now));
   const has = o.perfRows.length > 0;
   const spend = o.perfRows.reduce((s, r) => s + r.spendMinor, 0);
   const metaLeads = o.perfRows.reduce((s, r) => s + r.leads, 0);

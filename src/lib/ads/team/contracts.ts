@@ -143,14 +143,36 @@ export function splitDailyBudget(totalMinor: number, n: number): number[] {
   return Array.from({ length: n }, () => each);
 }
 
+const TEAM_MONTH_FMT = new Map<string, Intl.DateTimeFormat>();
+const TEAM_DAY_FMT = new Map<string, Intl.DateTimeFormat>();
+const TEAM_FMT_MAX = 128;
+
+function getTeamFmt(cache: Map<string, Intl.DateTimeFormat>, timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let f = cache.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-CA", { timeZone, ...options });
+    if (cache.size >= TEAM_FMT_MAX) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(timeZone, f);
+  }
+  return f;
+}
+
 /** YYYY-MM for a date in a given IANA zone (ad account time zone; default America/New_York). */
 export function monthKey(d: Date, timeZone = "America/New_York"): string {
-  const p = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" }).formatToParts(d);
-  return `${p.find((x) => x.type === "year")!.value}-${p.find((x) => x.type === "month")!.value}`;
+  let year = "";
+  let month = "";
+  for (const x of getTeamFmt(TEAM_MONTH_FMT, timeZone, { year: "numeric", month: "2-digit" }).formatToParts(d)) {
+    if (x.type === "year") year = x.value;
+    else if (x.type === "month") month = x.value;
+  }
+  return `${year}-${month}`;
 }
 
 export function dayKey(d: Date, timeZone = "America/New_York"): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  return getTeamFmt(TEAM_DAY_FMT, timeZone, { year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
 // ---------- currency safety ----------
