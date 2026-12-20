@@ -28,14 +28,102 @@ export async function complete(system, prompt, opts = {}) {
   return tryCodex(system, prompt, { db: opts.db, env, job: opts.job, now: opts.now, search: Boolean(opts.search) });
 }
 
+function stripTrailingCommas(json) {
+  let out = '';
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < json.length; i++) {
+    const ch = json[i];
+    if (inString) {
+      out += ch;
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; out += ch; continue; }
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < json.length && /\s/.test(json[j])) j++;
+      if (json[j] === '}' || json[j] === ']') continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function tryParseJson(candidate) {
+  try { return { ok: true, value: JSON.parse(candidate) }; } catch {}
+  try { return { ok: true, value: JSON.parse(stripTrailingCommas(candidate)) }; } catch (error) { return { ok: false, error }; }
+}
+
+function scanBalanced(text, start) {
+  const open = text[start];
+  const close = open === '{' ? '}' : ']';
+  const stack = [close];
+  let inString = false;
+  let escape = false;
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') stack.push('}');
+    else if (ch === '[') stack.push(']');
+    else if (ch === stack[stack.length - 1]) {
+      stack.pop();
+      if (stack.length === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function parseFromText(raw) {
+  let firstError = null;
+  let sawCandidate = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch !== '{' && ch !== '[') continue;
+    const end = scanBalanced(raw, i);
+    if (end < 0) continue;
+    sawCandidate = true;
+    const parsed = tryParseJson(raw.slice(i, end + 1));
+    if (parsed.ok) return { ok: true, value: parsed.value };
+    firstError ??= parsed.error;
+    // Skip past an inner brace-less prose bracket only when parsing failed; continue scanning from i + 1.
+  }
+  return { ok: false, sawCandidate, error: firstError };
+}
+
 export function extractJson(text) {
   try {
-    const fenced = String(text).match(/```(?:json)?\s*([\s\S]*?)```/);
-    const raw = fenced ? fenced[1] : text;
-    const start = raw.search(/[[{]/);
-    const end = Math.max(raw.lastIndexOf('}'), raw.lastIndexOf(']'));
-    if (start < 0 || end < start) throw new Error('LLM did not return JSON');
-    return JSON.parse(raw.slice(start, end + 1));
+    const src = String(text);
+    const jsonBlocks = [];
+    const otherBlocks = [];
+    for (const m of src.matchAll(/```([^\n`]*)\n?([\s\S]*?)```/g)) {
+      const lang = m[1].trim().toLowerCase();
+      if (lang === 'json') jsonBlocks.push(m[2]);
+      else otherBlocks.push(m[2]);
+    }
+    let lastError = null;
+    for (const block of [...jsonBlocks, ...otherBlocks]) {
+      const direct = tryParseJson(block.trim());
+      if (direct.ok) return direct.value;
+      const scanned = parseFromText(block);
+      if (scanned.ok) return scanned.value;
+      lastError ??= scanned.error || direct.error;
+    }
+    const whole = tryParseJson(src.trim());
+    if (whole.ok) return whole.value;
+    const scanned = parseFromText(src);
+    if (scanned.ok) return scanned.value;
+    if (scanned.sawCandidate && scanned.error) throw scanned.error;
+    if (lastError && !jsonBlocks.length) throw new Error('LLM did not return JSON');
+    throw lastError || new Error('LLM did not return JSON');
   } catch (e) {
     throw Object.assign(e instanceof Error ? e : new Error(String(e)), { maxAttempts: 2 });
   }
