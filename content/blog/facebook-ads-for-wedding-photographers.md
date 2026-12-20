@@ -129,8 +129,6 @@ Meta's carousel format lets you tell a story across cards.[^1] Meta also advises
 
 If each photo stands alone, build each card to make sense on its own. Keep your area and offer clear in the main copy.
 
-For a motion version of your set, see the guide to [Facebook slideshow ads](/blog/facebook-slideshow-ads). Keep the same photo choices and promise across both versions.
-
 ## How should you show venue knowledge and your service area?
 
 Use a venue name when the photos show work you did there. Keep the claim narrow: “See a wedding I photographed at this venue.” Let the gallery show the rest.
