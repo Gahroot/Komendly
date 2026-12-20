@@ -43,8 +43,13 @@ describe("motion agent brief music + guidance", () => {
     expect(motionQualityGuidance()).toMatch(/super fast cuts and energetic/);
   });
   it("blur settings default to the Railway budget and honor env", async () => {
-    const { blurSettings } = await import("./quality-render");
+    const { blurSettings, blurWorkers } = await import("./quality-render");
+    const { loadConfig } = await import("../../config");
     expect(blurSettings({})).toEqual({ fps: 30, samples: 3, shutter: 270, quality: "looks" });
     expect(blurSettings({ EZMOTION_BLUR_SAMPLES: "4", EZMOTION_BLUR_WORKERS: "10" })).toMatchObject({ samples: 4, workers: 10 });
+    expect(blurWorkers({}, 24)).toBe(4);
+    expect(blurWorkers({}, 4)).toBe(2);
+    expect(blurWorkers({ EZMOTION_BLUR_WORKERS: "6" }, 24)).toBe(6);
+    expect(loadConfig({}).maxMotion).toBe(2);
   });
 });

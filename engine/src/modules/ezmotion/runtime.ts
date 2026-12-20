@@ -159,7 +159,7 @@ export function renderWorkers(env: NodeJS.ProcessEnv, cpus: number): number {
   return Math.min(6, Math.max(2, Math.floor(cpus / conc)));
 }
 
-async function detectCpus(): Promise<number> {
+export async function detectCpus(): Promise<number> {
   const { readFile } = await import("node:fs/promises");
   const { availableParallelism } = await import("node:os");
   const raw = await readFile("/sys/fs/cgroup/cpu.max", "utf8").catch(() => null);

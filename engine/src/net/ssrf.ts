@@ -88,21 +88,35 @@ export async function safeFetch(
     await assertPublicUrl(current, opts.resolve);
     const res = await fetch(current, { redirect: "manual", signal, headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" } });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      await res.body?.cancel().catch(() => undefined);
       current = new URL(res.headers.get("location") ?? "", current).toString();
       continue;
     }
     const len = Number(res.headers.get("content-length") ?? 0);
-    if (len > maxBytes) throw new BlockedUrlError(`response too large (${len})`);
+    if (len > maxBytes) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new BlockedUrlError(`response too large (${len})`);
+    }
     const chunks: Buffer[] = [];
     let total = 0;
     if (res.body) {
-      for await (const chunk of res.body) {
-        total += (chunk as Uint8Array).byteLength;
-        if (total > maxBytes) throw new BlockedUrlError("response too large");
-        chunks.push(Buffer.from(chunk as Uint8Array));
+      const reader = res.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            throw new BlockedUrlError("response too large");
+          }
+          chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+        }
+      } finally {
+        reader.releaseLock();
       }
     }
-    return { url: current, status: res.status, contentType: res.headers.get("content-type") ?? "", body: Buffer.concat(chunks) };
+    return { url: current, status: res.status, contentType: res.headers.get("content-type") ?? "", body: Buffer.concat(chunks, total) };
   }
   throw new BlockedUrlError("too many redirects");
 }
