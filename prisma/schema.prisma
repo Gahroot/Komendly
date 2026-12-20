@@ -52,9 +52,7 @@ model User {
   adsMemberships  AdsWorkspaceMember[]
   adRuns          AdRun[]
 
-  @@index([email])
   @@index([plan])
-  @@index([stripeCustomerId])
   @@index([subscriptionStatus])
 }
 
@@ -88,7 +86,6 @@ model CreditPurchase {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
-  @@index([stripePaymentId])
 }
 
 model Session {
@@ -101,7 +98,6 @@ model Session {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
-  @@index([token])
   @@index([expiresAt])
 }
 
@@ -201,7 +197,6 @@ model ApiKey {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
-  @@index([key])
   @@index([service])
 }
 
@@ -251,7 +246,6 @@ model GeneratedVideo {
   @@index([userId])
   @@index([reviewId])
   @@index([status])
-  @@index([mirageOperationId])
   @@index([userId, status])
 }
 
@@ -443,7 +437,6 @@ model FalClip {
   compositeVideo FalCompositeVideo @relation(fields: [compositeVideoId], references: [id], onDelete: Cascade)
 
   @@index([compositeVideoId])
-  @@index([falRequestId])
   @@index([status])
 }
 
@@ -1547,6 +1540,8 @@ model KlyPlace {
 
   @@index([niche, cityKey, state, usedAt])
   @@index([domain])
+  @@index([source, usedAt, confidence(sort: Desc), id])
+  @@index([source, usedAt, niche])
 }
 
 /// Kly lead-source yield per source|niche|city (finder picks sources by yield, skips exhausted segments).

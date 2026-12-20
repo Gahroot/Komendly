@@ -40,10 +40,30 @@ export function socialLink(platform: SocialPlatform): string {
 // ---------------------------------------------------------------------------
 // Time (America/New_York)
 
-function etParts(now: Date): { day: string; hour: number } {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: SOCIAL_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(now);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
-  return { day: `${get("year")}-${get("month")}-${get("day")}`, hour: Number(get("hour")) % 24 };
+const ET_PARTS_FORMAT = new Intl.DateTimeFormat("en-US", {
+  timeZone: SOCIAL_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function etParts(now: Date): { day: string; hour: number; minute: number } {
+  let year = "0000";
+  let month = "00";
+  let day = "00";
+  let hour = 0;
+  let minute = 0;
+  for (const p of ET_PARTS_FORMAT.formatToParts(now)) {
+    if (p.type === "year") year = p.value;
+    else if (p.type === "month") month = p.value;
+    else if (p.type === "day") day = p.value;
+    else if (p.type === "hour") hour = Number(p.value) % 24;
+    else if (p.type === "minute") minute = Number(p.value);
+  }
+  return { day: `${year}-${month}-${day}`, hour, minute };
 }
 
 export function etDay(now: Date): string {
@@ -52,8 +72,8 @@ export function etDay(now: Date): string {
 
 /** Minutes since midnight, America/New_York. */
 export function etMinutes(now: Date): number {
-  const m = new Intl.DateTimeFormat("en-US", { timeZone: SOCIAL_TZ, minute: "2-digit" }).formatToParts(now).find((p) => p.type === "minute")?.value ?? "0";
-  return etHour(now) * 60 + Number(m);
+  const { hour, minute } = etParts(now);
+  return hour * 60 + minute;
 }
 
 export function etHour(now: Date): number {

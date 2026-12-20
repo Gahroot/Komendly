@@ -186,13 +186,17 @@ export async function authorizeTeam(a: TeamAccess, body: unknown, d: Partial<Tea
   if (isMetaLeadReviewWorkspace(ws.id)) throw new AdsHttpError(403, "review_no_ads", "This workspace only tests lead delivery and cannot run ads.");
   if (a.role !== "owner") throw new AdsHttpError(403, "owner_only", "Only the account owner can hire the team.");
   if (!hasTeam(ws) && !(o.selfService && canSelfManage(ws))) throw new AdsHttpError(402, "needs_plan", "Hiring the team needs an active Growth Autopilot plan.");
-  const existing = await db.marketingMandate.findUnique({ where: { workspaceId: ws.id }, select: { status: true } });
+  const [existing, conn] = await Promise.all([
+    db.marketingMandate.findUnique({ where: { workspaceId: ws.id }, select: { status: true } }),
+    db.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { adAccountId: true, pageId: true } }),
+  ]);
   if (existing?.status === "active") throw new AdsHttpError(409, "already_hired", "Your team is already working. Change your budget or ZIP codes below.");
   const parsed = parseMandateInput(body);
   if (!parsed.ok) throw new AdsHttpError(400, "invalid", parsed.error);
-  const conn = await db.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { adAccountId: true, pageId: true } });
   if (!conn) throw new AdsHttpError(409, "meta_not_connected", "Connect your Meta account first.");
   if (!conn.adAccountId || !conn.pageId) throw new AdsHttpError(409, "meta_selection", "Pick your ad account and Facebook Page first.");
+  const businessNamePromise = businessNameFor(db, ws);
+  void businessNamePromise.catch(() => undefined);
   let accounts: MetaAccounts;
   try {
     accounts = await deps.loadMetaAccounts(ws.id);
@@ -207,7 +211,7 @@ export async function authorizeTeam(a: TeamAccess, body: unknown, d: Partial<Tea
   if (!readiness.ok) throw new AdsHttpError(409, "not_ready", readiness.issues[0]?.text ?? "This ad account can't run ads yet.", { issues: readiness.issues });
 
   const currency = acc.currency ?? "USD";
-  const text = authorizationText({ monthlyLimitMinor: parsed.value.monthlyLimitMinor, currency, adAccountName: acc.name, businessName: await businessNameFor(db, ws) });
+  const text = authorizationText({ monthlyLimitMinor: parsed.value.monthlyLimitMinor, currency, adAccountName: acc.name, businessName: await businessNamePromise });
   // The page shows the text it will send; if anything changed in between, the owner must read it again.
   const shown = (body as { authorizationText?: unknown }).authorizationText;
   if (typeof shown === "string" && shown !== text) throw new AdsHttpError(409, "text_changed", "The authorization text changed. Please read it again and confirm.", { authorizationText: text });
