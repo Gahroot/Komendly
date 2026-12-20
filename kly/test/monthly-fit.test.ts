@@ -23,11 +23,17 @@ it('keeps real terms, one claim link and opt out with no promise or extra promot
 });
 const guards={adsFeatureFlag:{findUnique:()=>({enabled:true})},klySettings:{findUnique:()=>({enabled:true,targetCountries:['US'],voiceEnabled:false,minLeadScore:55,minQualityScore:7})},outboundLead:{updateMany:()=>({count:1})}};
 it('reserves unique slots only up to twenty including uncertain attempts',async()=>{
- const f=fakeDb({...guards,klyDecision:{count:()=>19}});
+ const first19=Array.from({length:19},(_,i)=>({id:`${MONTHLY_TEST}:${i+1}`}));
+ const f=fakeDb({...guards,klyDecision:{findMany:()=>first19}});
  expect(await reserveMonthly(f.db,l,'box',date)).toBe('reserved');
  expect(f.of('klyDecision','create')).toMatchObject([{data:{id:MONTHLY_TEST+':20'}}]);
  expect(f.of('outboundLead','updateMany')).toMatchObject([{data:{systemData:{copyTest:MONTHLY_TEST}}}]);
- const full=fakeDb({...guards,klyDecision:{count:()=>LIMIT}});
+ // Gap in existing slot IDs (e.g. :7 removed while :20 exists) reuses :7 instead of colliding on :20.
+ const gapped=Array.from({length:LIMIT},(_,i)=>({id:`${MONTHLY_TEST}:${i+1}`})).filter((r)=>r.id!==`${MONTHLY_TEST}:7`);
+ const fg=fakeDb({...guards,klyDecision:{findMany:()=>gapped}});
+ expect(await reserveMonthly(fg.db,l,'box',date)).toBe('reserved');
+ expect(fg.of('klyDecision','create')).toMatchObject([{data:{id:MONTHLY_TEST+':7'}}]);
+ const full=fakeDb({...guards,klyDecision:{findMany:()=>Array.from({length:LIMIT},(_,i)=>({id:`${MONTHLY_TEST}:${i+1}`}))}});
  expect(await reserveMonthly(full.db,l,'box',date)).toBe('closed');
  expect(full.of('outboundLead','updateMany')).toHaveLength(0);
 });
