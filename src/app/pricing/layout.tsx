@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import { TestiStudio } from "@/components/testimonials/testi-studio";
-import { AUTOPILOT_SELLING, HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { OZZY_DEPT_PRICE_LINE, OZZY_HEADLINE, OZZY_SPEND_LINE } from "@/lib/ads/ozzy-offer";
 
-// Done for you (Growth Autopilot) only while it is on sale; otherwise Ozzy Ad Department (you post the ads).
-const DESC = AUTOPILOT_SELLING
-  ? `We run your Facebook and Instagram ads and email you the leads within minutes. ${HERO_PRICE_LINE}. You pay ad spend to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`
-  : `${PUBLIC_OFFER.diyName}: ${PUBLIC_OFFER.diyPrice}/month for weekly ads and a coach. ${PUBLIC_OFFER.diyFirstMonth} first month if you start within ${PUBLIC_OFFER.launchWindowHours} hours of getting your free ads. You post them.`;
-const TITLE = AUTOPILOT_SELLING ? `${PUBLIC_OFFER.heroName} Pricing` : "Pricing: your AI ad department for online stores";
+// The one main offer (founder decision 21 Dec 2026): Ozzy runs your store's ads; Ozzy Ad Department is the recommended plan.
+const DESC = `${OZZY_HEADLINE}, with your OK on every launch. ${PUBLIC_OFFER.diyName}: ${OZZY_DEPT_PRICE_LINE}. ${OZZY_SPEND_LINE} Start with ${PUBLIC_OFFER.freeAds} free ads, no card.`;
+const TITLE = "Pricing: Ozzy runs your store's Facebook and Instagram ads";
 
 export const metadata: Metadata = {
   // absolute: the root title template would append " | Komendly".

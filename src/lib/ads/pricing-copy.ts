@@ -1,15 +1,17 @@
 // Plain-words copy for the pricing and billing pages: what the plan gives the owner, in sentences, never in credit counts
 // or multiples ("20x Starter", "stacked value" and bonus-credit lines are gone on purpose). Every line is backed by
-// billing-config (AD_DEPARTMENT_STACK: weekly ads, coach, editing, and the three bonuses) or by the product itself. Pure.
+// billing-config (AD_DEPARTMENT_STACK: weekly ads, coach, editing, and the three bonuses) or by the product itself (the chat's
+// weekly focus, Ozzy Studio; paid-plan Meta publishing creates everything paused: src/lib/ads/meta/access.ts, core/mapping.ts). Pure.
 import { AD_DEPARTMENT_DISPLAY_NAME, AD_DEPARTMENT_STACK, type AdsPlanTier } from "./billing-config";
 import { TESTIMONIALS_PER_MONTH } from "../hub/money-model";
 
 /** What Ozzy Ad Department gives the owner, one plain line each. */
 export const DEPT_GETS: readonly string[] = [
   "Fresh ads and a short video made from your website every Monday",
-  "Every size you need, with the words to paste. You post them yourself",
+  "Tell Ozzy what to push and the weekly ads follow it. Chat with him for video ads from your words",
+  "Say OK and Ozzy sets your ads up in your own Facebook ad account, paused until you turn them on",
+  "Send Ozzy Ad Coach your results and he tells you which ads to keep and which to stop",
   "Change any ad: the words, colors, style and photo",
-  "Ozzy Ad Coach tells you which ads to keep and which to drop",
   "A website check-up, a 30-day ad plan and a caption library for your business",
   "Make your own extra ads and Studio videos too, with plenty of room each month",
   "No watermark on your ads",

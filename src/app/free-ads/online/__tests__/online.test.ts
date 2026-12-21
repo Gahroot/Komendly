@@ -21,3 +21,20 @@ describe("/free-ads/online", () => {
     expect(PROOF.max.note).toContain("We can't promise the same");
   });
 });
+
+describe("/free-ads/online: Ozzy runs your ads (21 Dec 2026)", () => {
+  const src = readFileSync(join(__dirname, "..", "page.tsx"), "utf8");
+  it("leads with the one offer and explains it in the three shared steps", () => {
+    expect(src).toContain("headline: OZZY_HEADLINE");
+    expect(src).toContain("OZZY_STEPS.map");
+    expect(src).toContain("OZZY_SPEND_LINE");
+  });
+  it("shows the plans after the free pack, free ads first, with no fixed prices in the page", () => {
+    expect(src).toContain("<OzzyOffer");
+    expect(src).toContain('firstMonth={{ state: "after_free_ads" }}');
+    expect(src).toContain("freeFirst");
+    expect(src.indexOf("<OzzyOffer")).toBeGreaterThan(src.indexOf('aria-labelledby="stack-title"'));
+    expect(src).not.toMatch(/\$(97|197|297|497)\b/);
+    expect(src).not.toMatch(/captain/i);
+  });
+});

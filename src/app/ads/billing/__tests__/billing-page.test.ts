@@ -147,7 +147,7 @@ describe("/ads/billing for a paying customer", () => {
   });
   it("what-you-get is plain words (no multiples)", async () => {
     const t = text(await render());
-    expect(t).toContain("Ozzy Ad Coach tells you which ads to keep and which to drop");
+    expect(t).toContain("Send Ozzy Ad Coach your results and he tells you which ads to keep and which to stop");
     expect(t).not.toMatch(/20x|Starter usage/i);
   });
   it("arriving with ?plan=autopilot while already subscribed explains switching via Manage subscription without auto-checkout", async () => {

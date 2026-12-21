@@ -68,7 +68,7 @@ describe("placements", () => {
     const s = read("src/app/page.tsx");
     const hero = s.indexOf("<StudioHero");
     const max = s.indexOf('who="max"');
-    const offer = s.indexOf("<DiyOffer");
+    const offer = s.indexOf("<OzzyOffer");
     const nolan = s.indexOf('who="nolan"');
     expect(hero).toBeGreaterThan(-1);
     expect(hero).toBeLessThan(max);
@@ -78,7 +78,7 @@ describe("placements", () => {
   it("pricing: Max sits above the plan card; pack page: the quote line sits above the locked ads", () => {
     const pr = read("src/components/billing/ads-pricing.tsx");
     expect(pr.indexOf('who="max"')).toBeGreaterThan(-1);
-    expect(pr.indexOf('who="max"')).toBeLessThan(pr.indexOf('aria-labelledby="price-card-h"'));
+    expect(pr.indexOf('who="max"')).toBeLessThan(pr.indexOf("<OzzyOffer"));
     const lp = read("src/components/ads/locked-pack-section.tsx");
     expect(lp.indexOf("proofQuoteLine(PROOF.max)")).toBeLessThan(lp.indexOf("<LockedAdCard"));
   });

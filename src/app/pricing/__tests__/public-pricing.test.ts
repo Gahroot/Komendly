@@ -38,27 +38,31 @@ describe("public /pricing: signed-out visitor (what the cached page renders)", (
   });
   it("cancel/refund is the first FAQ question; the exact guarantee and the no-promise line stay", () => {
     expect(t.indexOf("Can I cancel? What about a refund?")).toBeGreaterThan(t.indexOf("Questions"));
-    expect(t.indexOf("Can I cancel? What about a refund?")).toBeLessThan(t.indexOf("Who posts the ads?"));
+    expect(t.indexOf("Can I cancel? What about a refund?")).toBeLessThan(t.indexOf("Who puts the ads on Facebook?"));
     expect(t).toContain(ADS_GUARANTEE);
     expect(t).not.toContain("within 7 days of you connecting Meta");
     expect(t).toContain("We can't promise a number of leads or sales.");
     expect(t).toContain("Secure payment by Stripe. We never store your card.");
   });
   it("no repeated cards, no jargon before the FAQ, no banned words", () => {
-    for (const s of ["Worried", "How it works", "Make your own, too", "Premium add-on", "Launch Kit", "Need a few more credits", "Hire Ozzy"]) expect(t).not.toContain(s);
+    for (const s of ["Worried", "Make your own, too", "Premium add-on", "Launch Kit", "Need a few more credits", "Hire Ozzy", "Captain"]) expect(t).not.toContain(s);
     for (const re of BANNED) expect(t).not.toMatch(re);
     expect(t.slice(0, t.indexOf("Questions"))).not.toMatch(/credit/i);
     expect(t).toContain("No watermark on your ads");
   });
-  it("Growth Autopilot (for sale) shows as for_sale in the ladder at $297/month and has a buy link in All plans", () => {
-    const h2 = html();
-    const start = h2.indexOf('id="ladder"');
-    const end = h2.indexOf("</section>", start);
-    expect(start).toBeGreaterThan(-1);
-    const ladder = h2.slice(start, end);
-    expect(ladder).toContain('data-ladder-status="for_sale"');
-    expect(text(ladder)).toMatch(/Growth Autopilot \$297\/month/);
-    expect(h2).toContain('href="/ads/signup?next=%2Fads%2Fbilling%3Fplan%3Dautopilot"');
+  it("Ozzy runs your ads: the headline, the three steps, the ad-spend line, and every launch waits for the owner's OK", () => {
+    expect(t).toContain("Ozzy runs your store's Facebook and Instagram ads");
+    for (const s of ["Get 10 free ads", "Chat with Ozzy", "Say OK and Ozzy sets them up"]) expect(t).toContain(s);
+    expect(t.indexOf("Get 10 free ads")).toBeLessThan(t.indexOf("Chat with Ozzy"));
+    expect(t).toContain("You pay Facebook directly for your ad spend. You set the limit.");
+    expect(t).toContain("Nothing goes live or changes until you say OK.");
+  });
+  it("Growth Autopilot (founding price) comes first as the anchor, Ozzy Ad Department is the recommended pick, both buyable", () => {
+    expect(h.indexOf('data-plan-role="anchor"')).toBeGreaterThan(-1);
+    expect(h.indexOf('data-plan-role="anchor"')).toBeLessThan(h.indexOf('data-plan-role="recommended"'));
+    expect(text(h.slice(h.indexOf('data-plan-role="anchor"'), h.indexOf('data-plan-role="recommended"')))).toMatch(/Growth Autopilot \$297 \/ month founding price/);
+    expect(t).toContain("Recommended for online stores");
+    expect(h).toContain('href="/ads/signup?next=%2Fads%2Fbilling%3Fplan%3Dautopilot"');
   });
 });
 
@@ -111,7 +115,7 @@ describe("public /pricing: page and SEO source", () => {
   const src = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
   it("the title never gets the ' | Komendly' suffix (absolute), the page does not read the session on the server", () => {
     expect(src("src/app/pricing/layout.tsx")).toMatch(/title: \{ absolute: TITLE \}/);
-    expect(src("src/app/pricing/layout.tsx")).toContain("Pricing: your AI ad department for online stores");
+    expect(src("src/app/pricing/layout.tsx")).toContain("Pricing: Ozzy runs your store's Facebook and Instagram ads");
     expect(src("src/app/pricing/page.tsx")).not.toMatch(/getCurrentUser|cookies\(|headers\(\)/);
     expect(src("src/app/pricing/page.tsx")).toContain("pricingViewer(null)");
   });

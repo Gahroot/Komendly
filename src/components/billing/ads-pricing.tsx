@@ -1,20 +1,25 @@
-// /ads/pricing: ONE decision, price first. A short heading, the Ozzy Ad Department price card with its one primary button
-// and the real guarantee, a plain "What you get", "All plans" as a compact secondary list (Starter, Growth Autopilot when
-// on sale, Agency, one-time packs, monthly/yearly toggle), then ONE FAQ with cancel/refund first. Server component.
+// /ads/pricing and /pricing: "Ozzy runs your store's Facebook and Instagram ads" (founder decision 21 Dec 2026). A short
+// heading, Max's video, the three steps, then the plans: Growth Autopilot first as the anchor (while on sale), Ozzy Ad
+// Department as the recommended pick with the ONE gold button (OzzyOffer). Then a plain "What you get", "All plans" as a
+// compact secondary list (Starter, Agency, one-time packs, monthly/yearly toggle) and ONE FAQ with cancel/refund first.
 // The $97 first month is shown only when THIS viewer can really buy it (FirstMonthView, from firstMonthForViewer);
-// otherwise just the real $197/month price.
+// otherwise just the real $197/month price. No server-only imports: /pricing renders it inside a client component.
 import Link from "next/link";
-import { Check, Lock, ShieldCheck } from "lucide-react";
-import { ADS_GUARANTEE, ADS_GUARANTEE_WHY, ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, AUTOPILOT_ON_SALE, getPlan, LAUNCH_QUARTER, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
+import { Check } from "lucide-react";
+import { ADS_GUARANTEE, ADS_GUARANTEE_WHY, ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, getPlan, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
 import { formatCents } from "@/lib/ads/billing-format";
 import { BFCM_DEADLINE_LINE } from "@/lib/ads/bfcm";
 import { ProofCard } from "@/components/proof/proof-card";
-import { OfferLadder } from "@/components/billing/offer-ladder";
-import { DEPT_GETS, planOneLine, SECURE_PAYMENT_LINE } from "@/lib/ads/pricing-copy";
-import { launchOfferTerms, type FirstMonthView } from "@/lib/ads/plan-checkout";
-import { checkoutTerms, DIY_PLAN, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { OzzyOffer } from "@/components/billing/ozzy-offer";
+import { OzzySteps } from "@/components/billing/ozzy-steps";
+import { DEPT_GETS, planOneLine } from "@/lib/ads/pricing-copy";
+import type { FirstMonthView } from "@/lib/ads/plan-checkout";
+import { DIY_PLAN, HERO_PLAN, NO_GUARANTEE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { OZZY_HEADLINE, OZZY_HEADLINE_EM, OZZY_OK_LINE, OZZY_SPEND_LINE } from "@/lib/ads/ozzy-offer";
 import { STUDIO_PRICE } from "@/lib/studio/contracts";
 import { cn } from "@/lib/utils";
+
+export { firstMonthEndsLabel } from "@/components/billing/ozzy-offer";
 
 export interface AdsPricingProps {
   yearly: boolean;
@@ -34,23 +39,19 @@ export interface AdsPricingProps {
 
 const LINK_BTN = "inline-flex h-11 items-center justify-center rounded-xl border border-border px-5 text-sm font-semibold text-foreground transition-colors hover:bg-accent";
 
-/** "Thu, Dec 3, 4:12 PM PT": the first-month deadline in one fixed zone so every viewer reads the same time. */
-export function firstMonthEndsLabel(expiresAt: Date): string {
-  return `${new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).format(expiresAt)} PT`;
-}
-
 /** The FAQ, cancel/refund first. The $97 question is only there when the first month is open or can still be earned. */
 export function adsPricingFaq(firstMonth: FirstMonthView): { q: string; a: string }[] {
   const starter = getPlan("starter")!;
   const list: { q: string; a: string }[] = [
     { q: "Can I cancel? What about a refund?", a: `Yes, any time, online: open Billing and choose Manage subscription. Your plan runs to the end of the period you paid for. ${ADS_GUARANTEE} ${ADS_GUARANTEE_WHY}` },
-    { q: "Who posts the ads?", a: "You do, after you approve them. Download them in every size, with the text to paste, and post them anywhere you advertise. If you pay to boost them, you pay Meta directly." },
-    { q: "What do I get each week?", a: "Every Monday Ozzy makes fresh ads and a short video from your website. Ozzy Ad Coach tells you which ads to keep and which to drop." },
+    { q: "Who puts the ads on Facebook?", a: `Ozzy does, when you say OK. On ${PUBLIC_OFFER.diyName} he sets the ads you pick up in your own Facebook ad account, paused, and nothing runs until you turn it on. You can also download them in every size and post them yourself.` },
+    { q: "Who pays for the ads on Facebook?", a: `${OZZY_SPEND_LINE} Komendly never bills your ad spend.` },
+    { q: "What do I get each week?", a: "Every Monday Ozzy makes fresh ads and a short video from your website, steered by what you tell him to push. Send Ozzy Ad Coach your results and he tells you which ads to keep and which to stop." },
   ];
   if (firstMonth.state === "open") list.push({ q: `How does the ${PUBLIC_OFFER.diyFirstMonth} first month work?`, a: `You can have it right now. Start before it ends and your first month is ${PUBLIC_OFFER.diyFirstMonth}. After that it's ${PUBLIC_OFFER.diyPrice}/month. ${PLAN_PRICE_LOCK}` });
   if (firstMonth.state === "after_free_ads") list.push({ q: `How does the ${PUBLIC_OFFER.diyFirstMonth} first month work?`, a: `Make your ${PUBLIC_OFFER.freeAds} free ads first. Start within ${PUBLIC_OFFER.launchWindowHours} hours of getting them and your first month is ${PUBLIC_OFFER.diyFirstMonth}. After that it's ${PUBLIC_OFFER.diyPrice}/month. ${PLAN_PRICE_LOCK}` });
   list.push(
-    { q: "How many leads or sales will I get?", a: `${NO_GUARANTEE_LINE} The coach helps you see what works, so you can judge it yourself.` },
+    { q: "How many sales will I get?", a: `${NO_GUARANTEE_LINE} Ozzy Ad Coach tells you which ads to keep and which to stop, so you can judge it yourself.` },
     { q: "Can I edit my ads?", a: "Yes. Editing is included with every plan: change the words, colors, style and photo." },
     { q: "Do the ads have a watermark?", a: "No. Free ads and paid ads have no watermark." },
     { q: `What is Starter?`, a: `Starter (${formatCents(starter.priceCents)}/month) is for a few ads a month: about ${starter.monthlyCredits} ads or ${starter.monthlyCredits / 5} Studio videos. Ozzy Ad Department adds the weekly ads, the coach, the check-up and the 30-day plan, with much more room for your own ads.` },
@@ -72,58 +73,35 @@ function PlanRow({ name, price, note, sub, href, plan, interval, cta }: { name: 
 }
 
 export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, onPlan = false, cyber }: AdsPricingProps) {
-  const open = firstMonth.state === "open" && !onPlan;
   const starter = getPlan("starter")!;
-  const autopilot = AUTOPILOT_ON_SALE ? getPlan("autopilot") : undefined;
   const agency = getPlan("agency")!;
   const save = (monthlyCents: number) => formatCents(monthlyCents * (ANNUAL_MONTHS - ANNUAL_MONTHS_PAID));
   const toggle = "rounded-lg px-4 py-2 text-sm font-medium transition-colors";
-  const startHref = onPlan ? "/ads/billing" : planHref(DIY_PLAN.key, false);
-  const buttonLabel = onPlan ? "Manage your plan" : open ? `Start for ${PUBLIC_OFFER.diyFirstMonth}` : `Start ${PUBLIC_OFFER.diyName}`;
   const faq = adsPricingFaq(onPlan ? { state: "none" } : firstMonth);
+  const [before, after] = OZZY_HEADLINE.split(OZZY_HEADLINE_EM);
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16">
+    <main className="mx-auto max-w-3xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16">
       <header className="text-center">
-        <h1 className="font-display text-balance text-4xl font-medium tracking-[-0.02em] sm:text-5xl">Your ads handled every week: Ozzy makes them, you approve</h1>
-        <p className="mx-auto mt-3 max-w-md text-pretty text-base text-muted-foreground">Your AI ad department. Ozzy reads your store, makes the ads and coaches you on what&apos;s working. You approve and post.</p>
+        <h1 className="font-display text-balance text-4xl font-medium tracking-[-0.02em] sm:text-5xl">{before}<em className="text-[var(--studio-gold)]">{OZZY_HEADLINE_EM}</em>{after}</h1>
+        <p className="mx-auto mt-3 max-w-md text-pretty text-base text-muted-foreground">Start with {PUBLIC_OFFER.freeAds} free ads, no card. Then let Ozzy keep going. {OZZY_OK_LINE}</p>
       </header>
 
-      <div className="mt-8"><ProofCard who="max" placement="pricing_above_plans" /></div>
+      <div className="mx-auto mt-8 max-w-2xl"><ProofCard who="max" placement="pricing_above_plans" /></div>
 
-      <section aria-labelledby="price-card-h" className="glass relative mt-8 rounded-2xl p-6 ring-2 ring-[var(--studio-gold)] sm:p-8" data-first-month={open ? "open" : firstMonth.state}>
-        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">For online stores · Ozzy makes it, you approve and post</p>
-        <h2 id="price-card-h" className="font-display mt-2 text-2xl font-medium">{PUBLIC_OFFER.diyName}</h2>
-        {open ? (
-          <>
-            <p className="mt-3 flex items-baseline gap-2"><span className="text-5xl font-semibold tabular-nums">{PUBLIC_OFFER.diyFirstMonth}</span><span className="text-base text-muted-foreground">your first month</span></p>
-            <p className="mt-1 text-sm text-muted-foreground">Then {PUBLIC_OFFER.diyPrice}/month. {PLAN_PRICE_LOCK}</p>
-            {firstMonth.state === "open" && firstMonth.expiresAt ? <p className="mt-2 text-sm font-medium text-[var(--studio-gold)]">Your {PUBLIC_OFFER.diyFirstMonth} first month ends {firstMonthEndsLabel(firstMonth.expiresAt)}.</p> : null}
-          </>
-        ) : (
-          <>
-            <p className="mt-3 flex items-baseline gap-2"><span className="text-5xl font-semibold tabular-nums">{PUBLIC_OFFER.diyPrice}</span><span className="text-base text-muted-foreground">/ month</span></p>
-            <p className="mt-1 text-sm text-muted-foreground">{PLAN_PRICE_LOCK}</p>
-            {firstMonth.state === "after_free_ads" && !onPlan ? <p className="mt-2 text-sm text-[var(--studio-gold)]">Make your {PUBLIC_OFFER.freeAds} free ads first. Start within {PUBLIC_OFFER.launchWindowHours} hours of getting them and your first month is {PUBLIC_OFFER.diyFirstMonth}.</p> : null}
-          </>
-        )}
+      <OzzySteps className="mt-10" />
 
-        <Link href={startHref} data-pricing-plan={DIY_PLAN.key} data-pricing-interval="month" data-pricing-offer={open ? LAUNCH_QUARTER.key : undefined} className="spellbar__cta mt-6 inline-flex h-12 w-full items-center justify-center rounded-xl px-6 text-base font-semibold">{buttonLabel}</Link>
-        <p className="mt-2 text-center text-xs text-muted-foreground">{open ? launchOfferTerms(LAUNCH_QUARTER) : checkoutTerms(DIY_PLAN)}</p>
-        <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground"><Lock aria-hidden className="size-3.5 shrink-0" />{SECURE_PAYMENT_LINE}</p>
-        {!onPlan && firstMonth.state !== "open" ? <p className="mt-3 text-center text-sm"><Link href={freeHref} data-pricing-plan="free" className="inline-flex min-h-11 items-center text-[var(--studio-gold)] underline underline-offset-4">Not sure yet? See your {PUBLIC_OFFER.freeAds} free ads first</Link></p> : null}
-
-        <p className="mt-4 flex gap-2 border-t border-border pt-4 text-sm"><ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" />{ADS_GUARANTEE}</p>
-        <p className="mt-2 text-xs text-muted-foreground">{ADS_GUARANTEE_WHY}</p>
+      <section aria-labelledby="plans-h" className="mt-10">
+        <h2 id="plans-h" className="font-display text-2xl font-medium sm:text-3xl">Plans</h2>
+        <OzzyOffer className="mt-4" as="h3" deptHref={onPlan ? "/ads/billing" : planHref(DIY_PLAN.key, false)} autopilotHref={planHref(HERO_PLAN.key, false)} freeHref={freeHref} firstMonth={firstMonth} onPlan={onPlan} />
+        <p className="mt-3 text-xs text-muted-foreground">{ADS_GUARANTEE_WHY}</p>
       </section>
 
       <section aria-labelledby="gets-h" className="mt-10">
-        <h2 id="gets-h" className="font-display text-2xl font-medium">What you get</h2>
+        <h2 id="gets-h" className="font-display text-2xl font-medium">What you get with {PUBLIC_OFFER.diyName}</h2>
         <ul className="mt-4 space-y-2.5 text-sm">
           {DEPT_GETS.map((g) => <li key={g} className="flex gap-2"><Check aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" />{g}</li>)}
         </ul>
       </section>
-
-      <OfferLadder />
 
       <section id="all-plans" aria-labelledby="all-plans-h" className="mt-14">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -148,15 +126,6 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
             sub={`${planOneLine(starter)}${yearly ? ` You save ${save(starter.priceCents)}.` : ""}`}
             href={planHref(starter.key, yearly)} plan="starter" interval={yearly ? "year" : "month"} cta={yearly ? "Choose Starter yearly" : "Choose Starter"}
           />
-          {autopilot ? (
-            <PlanRow
-              name={autopilot.name}
-              price={formatCents(autopilot.priceCents)}
-              note="/ month"
-              sub={`${planOneLine(autopilot)}${yearly ? " Monthly only." : ""}`}
-              href={planHref(autopilot.key, false)} plan="autopilot" interval="month" cta="Choose Growth Autopilot"
-            />
-          ) : null}
           <PlanRow
             name={agency.name}
             price={yearly ? formatCents(annualPriceCents(agency)) : formatCents(agency.priceCents)}

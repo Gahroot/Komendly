@@ -1,8 +1,8 @@
-// The public Ozzy pricing page: ONE decision, same layout as the signed-in /ads/pricing (short heading, one Ozzy Ad
-// Department price card with one primary button, plain "What you get", compact "All plans", one FAQ with cancel/refund
-// first). Public and CDN-cached: no session reads on the server. It is rendered for a signed-out visitor (real $197 price,
+// The public Ozzy pricing page: same layout as the signed-in /ads/pricing (short heading, the three steps, the plans with
+// one primary button on Ozzy Ad Department, plain "What you get", compact "All plans", one FAQ with cancel/refund first). Public and CDN-cached: no session reads on the server. It is rendered for a signed-out visitor (real $197 price,
 // the $97 first month only as the honest condition); <PublicPricing> asks one read-only endpoint whether a signed-in
-// visitor can really buy the $97 and shows it only then. Growth Autopilot (done for you) is paused and not advertised.
+// visitor can really buy the $97 and shows it only then. "Ozzy runs your ads" is the one main offer (21 Dec 2026):
+// Growth Autopilot shows first as the anchor, Ozzy Ad Department is the recommended pick (AdsPricing / OzzyOffer).
 import Link from "next/link";
 import { PlanQuestion } from "./_components/plan-question";
 import { siteQuestionMode } from "@/lib/owner-growth/site-question-server";

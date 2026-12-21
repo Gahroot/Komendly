@@ -1,5 +1,6 @@
 // Launch offer value stack: every line is computed from billing-config, nothing invented. Pure.
 import { AD_DEPARTMENT_STACK, ADS_GUARANTEE, type AdsLaunchOffer, AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, getPlan, LAUNCH_QUARTER, offerFirstPaymentCents, offerSavingsCents, stackTotalUsd, UNLOCK_PACK } from "./billing-config";
+import { OZZY_LAUNCH_LINE, OZZY_SPEND_LINE } from "./ozzy-offer";
 import { BFCM_PROMO, topupCreditsFor } from "./bfcm";
 import { bonusLabel, isReplacedAd, parseBonus, trialLockedAdIds, type BonusSummary, type LockCandidate } from "./bonus-access";
 
@@ -17,12 +18,13 @@ export function offerPerAdCents(offer: AdsLaunchOffer = LAUNCH_QUARTER): { offer
 export function launchQuarterValueStack(bonus: BonusSummary | null, offer: AdsLaunchOffer = LAUNCH_QUARTER): string[] {
   const plan = getPlan(offer.plan);
   if (plan?.weeklyDrop) {
-    // Ozzy Ad Department (do it yourself, split 2026-11-22): fresh ads every week + a coach, stated values, then price,
-    // renewal, cancel path, ad spend and the refund. No claim that we launch or run ads; never a promise of results.
+    // Ozzy Ad Department: fresh ads every week + a coach, stated values, then price, renewal, cancel path, ad spend and the
+    // refund. Launching is the owner's call: Ozzy sets ads up in their own Meta account only after their OK and everything
+    // starts paused (meta/access.ts: paid plans; meta/core/mapping.ts: PAUSED). Never a promise of results.
     const lines = AD_DEPARTMENT_STACK.map((i) => `${i.bonus ? "Bonus: " : ""}${i.label}: ${i.detail} (worth $${i.valueUsd}/month)`);
     if (bonus?.locked) lines.push(`Unlocks your ${bonusLabel(bonus)} right away`);
     lines.push(`Total value $${stackTotalUsd().toLocaleString("en-US")}/month. Your first month: ${usd(offerFirstPaymentCents(offer))} (save ${usd(offerSavingsCents(offer))}), then ${usd(plan.priceCents)}/month, renews monthly. Cancel anytime online`);
-    lines.push("You post the ads yourself; any ad spend is paid by you directly to Meta");
+    lines.push(`${OZZY_LAUNCH_LINE}. ${OZZY_SPEND_LINE}`);
     lines.push(`${ADS_GUARANTEE} Results vary: we don't promise a number of leads or sales.`);
     return lines;
   }

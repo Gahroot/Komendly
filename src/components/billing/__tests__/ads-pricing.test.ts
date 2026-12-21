@@ -64,7 +64,7 @@ describe("AdsPricing: one decision, price first", () => {
     expect(h.indexOf('id="all-plans-h"')).toBeLessThan(h.indexOf('id="faq-h"'));
   });
   it("short page: no repeated worry cards, how-it-works cards, app cards or testimonial pack box", () => {
-    for (const s of ["Worried", "How it works", "Make your own, too", "Premium add-on", "Launch Kit", "AI testimonial videos", "Need a few more credits"]) expect(t).not.toContain(s);
+    for (const s of ["Worried", "Make your own, too", "Premium add-on", "Launch Kit", "AI testimonial videos", "Need a few more credits", "Captain"]) expect(t).not.toContain(s);
     expect(h.length).toBeLessThan(30_000);
     expect(t.match(/Ozzy Ad Department/g)!.length).toBeLessThanOrEqual(6);
   });
@@ -85,17 +85,27 @@ describe("AdsPricing: one decision, price first", () => {
     for (const re of [/unlimited/i, /20x/i, /stacked value/i, /1,119/, /720/, /awareness/i, /\$19\b/, /\$9\b/, /website2ads/i, /one[- ]click publish/i, /guarantee[ds]? (leads|sales|roi)/i, /\| Komendly/]) expect(t).not.toMatch(re);
     expect(t).toContain("No watermark on your ads");
   });
-  it("Growth Autopilot (for sale) shows as for_sale in the ladder at $297/month and has a buy link in All plans", () => {
+  it("Growth Autopilot (founding price) is the anchor shown first; Ozzy Ad Department is recommended and has the gold button", () => {
     const h = html();
-    const ladderStart = h.indexOf('id="ladder"');
-    expect(ladderStart).toBeGreaterThan(-1);
-    const ladderEnd = h.indexOf("</section>", ladderStart);
-    const ladder = h.slice(ladderStart, ladderEnd);
-    expect(ladder).toContain('data-ladder-status="for_sale"');
-    expect(text(ladder)).toMatch(/Growth Autopilot \$297\/month/);
-    expect(ladder).not.toContain("Join the waitlist");
+    const anchor = h.indexOf('data-plan-role="anchor"');
+    const rec = h.indexOf('data-plan-role="recommended"');
+    expect(anchor).toBeGreaterThan(-1);
+    expect(anchor).toBeLessThan(rec);
+    expect(text(h.slice(anchor, rec))).toMatch(/Growth Autopilot \$297 \/ month founding price/);
+    expect(text(h.slice(anchor, rec))).toContain("Regular price $497");
+    expect(h.slice(anchor, rec)).not.toContain("spellbar__cta");
+    expect(h.slice(rec)).toContain("spellbar__cta");
+    expect(h).not.toContain("Join the waitlist");
     expect(h).toContain('href="/ads/billing?plan=autopilot"');
     expect(h).toContain('data-pricing-plan="autopilot"');
+  });
+  it("tells the one offer in three steps, with the ad-spend line and the owner's OK, without promising results", () => {
+    expect(t.indexOf("Ozzy runs your store's Facebook and Instagram ads")).toBeGreaterThan(-1);
+    for (const s of ["Get 10 free ads", "Chat with Ozzy", "Say OK and Ozzy sets them up"]) expect(t).toContain(s);
+    expect(t.indexOf("Chat with Ozzy")).toBeLessThan(t.indexOf("Plans"));
+    expect(t).toContain("You pay Facebook directly for your ad spend. You set the limit.");
+    expect(t).toContain("Nothing goes live or changes until you say OK.");
+    expect(t).not.toMatch(/one[- ]click|unlimited|Captain/i);
   });
   it("credit jargon appears only in the FAQ answer that explains it", () => {
     const beforeFaq = t.slice(0, t.indexOf("Questions"));
@@ -121,13 +131,13 @@ describe("AdsPricing: All plans toggle and the Cyber Week yearly price", () => {
     expect(h).toContain('href="/ads/billing?plan=starter&amp;billing=year"');
     expect(h).toContain('aria-pressed="true"');
   });
-  it("yearly keeps Growth Autopilot visible as monthly-only (no annual price exists)", () => {
+  it("yearly keeps Growth Autopilot visible at its monthly price (no annual price exists)", () => {
     const h = html({ yearly: true });
     const t = text(h);
     expect(t).toContain("Growth Autopilot");
     expect(t).toContain("$297 / month");
-    expect(t).toContain("Monthly only.");
     expect(h).toContain('href="/ads/billing?plan=autopilot"');
+    expect(h).not.toContain("plan=autopilot&amp;billing=year");
   });
   it("Cyber Week yearly shows the sale price, the saving base and the real deadline, not the regular yearly price", () => {
     const t = text(html({ yearly: true, cyber: { price: "$1,497", twelveMonthly: "$2,364", href: "/ads/bfcm" } }));

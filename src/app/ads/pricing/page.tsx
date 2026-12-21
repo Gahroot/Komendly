@@ -10,15 +10,14 @@ import { getCurrentUser } from "@/lib/auth";
 import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 import { freeAdsHref, planCheckoutPath } from "@/lib/ads/plan-checkout";
 import { pricingViewer } from "@/lib/ads/first-month-viewer";
-import { AUTOPILOT_SELLING, HERO_HEADLINE, HERO_OUTCOME, HERO_PRICE_LINE, PUBLIC_OFFER } from "@/lib/ads/public-offer";
-import { DIY_OFFER_LINE, DIY_OUTCOME, DREAM_HEADLINE } from "@/lib/ads/dream-copy";
+import { PUBLIC_OFFER } from "@/lib/ads/public-offer";
+import { OZZY_DEPT_PRICE_LINE, OZZY_HEADLINE, OZZY_SPEND_LINE } from "@/lib/ads/ozzy-offer";
 
 export const metadata: Metadata = {
-  title: { absolute: "Pricing: your AI ad department for online stores" },
-  // Done for you (Growth Autopilot) only while it is on sale; otherwise Ozzy Ad Department (you post the ads).
-  description: AUTOPILOT_SELLING
-    ? `${HERO_HEADLINE}. ${HERO_OUTCOME} ${HERO_PRICE_LINE}. You pay ad spend to Meta separately. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`
-    : `${DREAM_HEADLINE}. ${DIY_OUTCOME} ${DIY_OFFER_LINE}. Start free with ${PUBLIC_OFFER.freeAds} ads, no card.`,
+  // absolute: the root title template would append the site name.
+  title: { absolute: "Pricing: Ozzy runs your store's Facebook and Instagram ads" },
+  // The one main offer (founder decision 21 Dec 2026): Ozzy Ad Department recommended, Growth Autopilot shown as the anchor.
+  description: `${OZZY_HEADLINE}, with your OK on every launch. ${PUBLIC_OFFER.diyName}: ${OZZY_DEPT_PRICE_LINE}. ${OZZY_SPEND_LINE} Start with ${PUBLIC_OFFER.freeAds} free ads, no card.`,
   alternates: { canonical: "/pricing" },
 };
 

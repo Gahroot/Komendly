@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { OZZY_DEPT_ONE_LINE, OZZY_OK_LINE, OZZY_SPEND_LINE } from "@/lib/ads/ozzy-offer";
+import { DEPT_GETS } from "@/lib/ads/pricing-copy";
 import Link from "next/link";
 import { Check, ShieldCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -54,8 +56,8 @@ export function TrialUpsell({ runId, bonus, offerOpen, remainingMs, onDecline, v
     <section ref={shownRef} id="trial-upsell" className="scroll-mt-4 space-y-4" aria-labelledby="upsell-title">
       {valueLine && <p className="text-sm text-muted-foreground">{valueLine}</p>}
       <div className="space-y-1">
-        <h2 id="upsell-title" className="text-2xl font-semibold tracking-tight">Your ads are ready. Want me on your team?</h2>
-        <p className="text-sm text-muted-foreground">Your AI ad department: fresh ads every Monday, a coach that tells you what&apos;s working, and {ADS_GUARANTEE_NAME}.</p>
+        <h2 id="upsell-title" className="text-2xl font-semibold tracking-tight">Your ads are ready. Want Ozzy to run them?</h2>
+        <p className="text-sm text-muted-foreground">{OZZY_DEPT_ONE_LINE} {OZZY_OK_LINE} {OZZY_SPEND_LINE} Covered by {ADS_GUARANTEE_NAME}.</p>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
         <Card className="order-2 md:order-none">
@@ -72,10 +74,10 @@ export function TrialUpsell({ runId, bonus, offerOpen, remainingMs, onDecline, v
         ) : (
           <Card className="glow-primary order-first border-2 border-primary md:order-none md:-my-2">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">{hero.name}<Badge>Do it yourself · {hero.usageMultiple ?? 20}x</Badge></CardTitle>
+              <CardTitle className="flex items-center gap-2">{hero.name}<Badge>Recommended</Badge></CardTitle>
               <CardDescription><span className="text-3xl font-semibold text-foreground">{usd(hero.priceCents)}</span> / month</CardDescription>
             </CardHeader>
-            <CardContent><Highlights items={hero.highlights} /></CardContent>
+            <CardContent><Highlights items={DEPT_GETS.slice(0, 5)} /></CardContent>
             <CardFooter><BillingActionButton endpoint="/api/ads-billing/checkout" body={{ ...live.body, placement: "trial_upsell" }} label={`Choose ${hero.name}`} /></CardFooter>
           </Card>
         )}

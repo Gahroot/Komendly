@@ -3,13 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { OzzyLazy } from "@/components/ozzy/OzzyLazy";
 import type { OzzyExpression, OzzyForm, OzzyMotion } from "@/components/ozzy/types";
+import { OZZY_STEPS } from "@/lib/ads/ozzy-offer";
 import { cn } from "@/lib/utils";
 
-const STEPS: { n: string; title: string; text: string; form: OzzyForm; expression: OzzyExpression; motion: OzzyMotion }[] = [
-  { n: "01", title: "Paste your website", text: "Ozzy reads it like a strategist. He finds who you sell to, your offer, your customers' pains and your brand kit", form: "explorer", expression: "focused", motion: "scan" },
-  { n: "02", title: "Check his notes", text: "You get 30 seconds to check what he found. Fix anything that's off, or send him back for another look", form: "classic", expression: "focused", motion: "nod" },
-  { n: "03", title: "Get export-ready ads", text: "10 on-brand static ads, each on a different angle. The animated ad unlocks with the $9 pack", form: "creator", expression: "focused", motion: "type" },
+// The three steps of the one main offer ("Ozzy runs your ads", copy in OZZY_STEPS), one Ozzy pose per step.
+const POSES: { form: OzzyForm; expression: OzzyExpression; motion: OzzyMotion }[] = [
+  { form: "explorer", expression: "focused", motion: "scan" },
+  { form: "creator", expression: "focused", motion: "type" },
+  { form: "classic", expression: "focused", motion: "nod" },
 ];
+const STEPS = OZZY_STEPS.map((s, i) => ({ ...s, n: `0${s.n}`, ...POSES[i % POSES.length]! }));
 const DWELL_MS = 3800;
 
 /** How it works: one Ozzy walks the trail, changing outfit at each stop. Auto-advances only while visible; click a step to jump. */
@@ -35,10 +38,10 @@ export function StudioJourney() {
 
   const step = STEPS[active];
   return (
-    <section ref={ref} className="relative mx-auto max-w-6xl px-4 py-24 sm:px-6 md:py-32" aria-labelledby="journey-title" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
+    <section ref={ref} className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24" aria-labelledby="journey-title" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
       <div className="max-w-2xl space-y-3">
         <p className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--studio-gold)]">How it works</p>
-        <h2 id="journey-title" className="font-display text-4xl font-medium tracking-[-0.02em] sm:text-6xl">From your website to ready ads in three steps</h2>
+        <h2 id="journey-title" className="font-display text-4xl font-medium tracking-[-0.02em] sm:text-6xl">How Ozzy runs your ads, in three steps</h2>
       </div>
 
       <div className="relative mt-14 md:mt-20">
@@ -67,6 +70,7 @@ export function StudioJourney() {
                   <span className={cn("flex size-11 shrink-0 items-center justify-center font-mono text-sm font-semibold pixel-frame transition-colors", i === active ? "bg-[var(--studio-gold)] text-[#2a0f10]" : "bg-[#1a0f30] text-[var(--studio-gold)]")}>{s.n}</span>
                   <h3 className="font-display text-2xl font-medium tracking-[-0.01em] sm:text-[1.7rem]">{s.title}</h3>
                 </div>
+                <p className={cn("mt-3 rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em]", s.tag === "Free" ? "text-[var(--studio-gold)]" : "text-muted-foreground")}>{s.tag}</p>
                 <p className="mt-3 text-base leading-relaxed text-muted-foreground sm:text-[17px]">{s.text}</p>
               </button>
             </li>
