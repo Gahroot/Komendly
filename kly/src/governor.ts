@@ -122,10 +122,32 @@ export async function governorStats(db: Db, now: Date, env: NodeJS.ProcessEnv = 
  * Loop step: the stop (null = send). A new stop is logged as a KlyDecision with data.alerted=false, then emailed; it is
  * marked alerted only after the send succeeds, so a failed alert is retried next tick (one stop per rule since resume).
  */
-export async function governorTick(db: Db, alert: AlertFn, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<GovernorStop | null> {
+/**
+ * `rewrite` (Nolan 21 Dec 2026: cold email must not stop itself): on the no-positive rule, first try to rewrite the store
+ * message (src/store-rewrite.ts). When it rewrote, sending carries on with the new copy and Nolan gets one note; when it
+ * could not, the stop below applies as before.
+ */
+export async function governorTick(db: Db, alert: AlertFn, now: Date, env: NodeJS.ProcessEnv = process.env, rewrite?: (reason: string) => Promise<string | null>): Promise<GovernorStop | null> {
   const stats = await governorStats(db, now, env);
   const v = governorVerdict(stats);
   if (!v) return null;
+  if (v.rule === "no_positive" && rewrite) {
+    let done: string | null = null;
+    try {
+      done = await rewrite(v.reason);
+    } catch (e) {
+      log("warn", "kly store-copy rewrite failed (the governor stops instead)", { error: errMsg(e) });
+    }
+    if (done) {
+      log("info", "kly store copy rewritten instead of stopping", { summary: done });
+      try {
+        await alert("[Kly] Rewrote the store email (it kept sending)", `${done}\n\nWhy: ${v.reason}.\n\nNothing to do. The new emails are in KlyArm with origin "ai".`);
+      } catch (e) {
+        log("warn", "kly rewrite alert failed", { error: errMsg(e) });
+      }
+      return null;
+    }
+  }
   const since = resumeAfter(env) ?? new Date(0);
   const where = { kind: "governor", createdAt: { gte: since }, data: { path: ["rule"], equals: v.rule } };
   let row = await db.klyDecision.findFirst({ where, orderBy: { createdAt: "desc" }, select: { id: true, data: true } });

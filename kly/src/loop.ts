@@ -9,6 +9,7 @@ import { errMsg, log } from "./log";
 import type { KlyAI } from "./ai";
 import { codexWeeklyUsage } from "./ai";
 import { governorTick } from "./governor";
+import { rewriteStoreCopy } from "./store-rewrite";
 import { pauseNextStep, readNotices, writeNotices } from "./notices";
 import { chooseArm, ensureSeeds, pickArm, promoteAndRetire, refreshArmStats, seededRng, type Rng } from "./arms";
 import { autoscaleTick, currentVolume, warmupCapacity } from "./autoscale";
@@ -456,7 +457,7 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   let governed: string | null = sendingLive ? "governor check failed" : null;
   let governorLine: string | null = sendingLive ? "stopped: the governor check failed, so nothing is sent (fails closed); to resume: read the 'kly step failed: governor' error in the kly Railway logs and fix it (usually the database)" : null;
   if (sendingLive) await step(state, "governor", async () => {
-    const g = await governorTick(db, d.alert, now, env);
+    const g = await governorTick(db, d.alert, now, env, (why) => rewriteStoreCopy(db, provider, now, why));
     governed = g?.reason ?? null;
     governorLine = g?.status ?? null;
   });
