@@ -53,8 +53,7 @@ export async function crispLogo(path: string | null): Promise<{ png: Buffer; nat
   if (!path || isFavicon(path)) return null;
   const vector = /\.svg$/i.test(path);
   try {
-    const png = await sharp(path, { density: vector ? 400 : 72 }).trim().png().toBuffer();
-    const m = await sharp(png).metadata();
+    const { data: png, info: m } = await sharp(path, { density: vector ? 400 : 72 }).trim().png().toBuffer({ resolveWithObject: true });
     if (vector) return { png, nativeW: Number.POSITIVE_INFINITY, vector };
     const u = usableLogo(m.width ?? 0, m.height ?? 0, path);
     return u.ok ? { png, nativeW: u.maxW, vector } : null;

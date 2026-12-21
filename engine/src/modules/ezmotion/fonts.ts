@@ -23,14 +23,26 @@ export interface ResolvedFonts {
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const safeName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
-async function vendored(): Promise<VendoredFont[]> {
-  return JSON.parse(await readFile(join(VENDOR_DIR, "fonts", "fonts.json"), "utf8")) as VendoredFont[];
+let vendoredCache: Promise<VendoredFont[]> | null = null;
+function vendored(): Promise<VendoredFont[]> {
+  if (!vendoredCache) {
+    vendoredCache = readFile(join(VENDOR_DIR, "fonts", "fonts.json"), "utf8")
+      .then((s) => JSON.parse(s) as VendoredFont[])
+      .catch((e) => {
+        vendoredCache = null;
+        throw e;
+      });
+  }
+  return vendoredCache;
 }
 
 async function fetchBuf(url: string, signal: AbortSignal): Promise<Buffer | null> {
   try {
     const res = await fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
     return Buffer.from(await res.arrayBuffer());
   } catch {
     return null;
@@ -68,14 +80,11 @@ async function addFromGoogle(family: string, outDir: string, signal: AbortSignal
   css = latin.join("\n");
   const urls = [...new Set([...css.matchAll(/url\((https:[^)]+)\)/g)].map((m) => m[1]).filter((u): u is string => !!u))];
   if (!urls.length) return null;
-  let i = 0;
-  for (const u of urls) {
-    const buf = await fetchBuf(u, signal);
-    if (!buf) return null;
-    const file = `${safeName(family)}-g${i++}.woff2`;
-    await writeFile(join(outDir, file), buf);
-    css = css.split(u).join(`fonts/${file}`);
-  }
+  const bufs = await Promise.all(urls.map((u) => fetchBuf(u, signal)));
+  if (bufs.some((b) => !b)) return null;
+  const files = urls.map((u, i) => ({ u, file: `${safeName(family)}-g${i}.woff2`, buf: bufs[i]! }));
+  await Promise.all(files.map((f) => writeFile(join(outDir, f.file), f.buf)));
+  for (const f of files) css = css.split(f.u).join(`fonts/${f.file}`);
   return css;
 }
 

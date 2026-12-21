@@ -88,9 +88,11 @@ export async function bonusJob(ctx: JobContext): Promise<unknown> {
 /** Stories frame for a 4:5/1:1 ad: the ad scaled inside the 9:16 safe zone over a blurred, dimmed copy of itself. */
 export async function storyFrame(src: Buffer, width = 1080, height = 1920): Promise<Buffer> {
   const fgW = Math.round(width * 0.85);
-  const fg = await sharp(src).resize({ width: fgW }).png().toBuffer();
-  const fgH = (await sharp(fg).metadata()).height ?? fgW;
-  const bg = await sharp(src).resize(width, height, { fit: "cover" }).blur(40).modulate({ brightness: 0.55 }).png().toBuffer();
+  const [{ data: fg, info: fgInfo }, bg] = await Promise.all([
+    sharp(src).resize({ width: fgW }).png().toBuffer({ resolveWithObject: true }),
+    sharp(src).resize(width, height, { fit: "cover" }).blur(40).modulate({ brightness: 0.55 }).png().toBuffer(),
+  ]);
+  const fgH = fgInfo.height || fgW;
   // Reels/Stories UI covers the top 14% and bottom 20%: keep the ad between them.
   const top = Math.max(Math.round(height * 0.14), Math.round((height * 0.94 - fgH) / 2));
   return sharp(bg).composite([{ input: fg, left: Math.round((width - fgW) / 2), top }]).png().toBuffer();
@@ -98,11 +100,13 @@ export async function storyFrame(src: Buffer, width = 1080, height = 1920): Prom
 
 /** Locked preview: ~540px wide JPEG, top 40% sharp, lower 60% heavily blurred. */
 export async function lockedPreview(src: Buffer, width = PREVIEW_WIDTH): Promise<{ jpg: Buffer; width: number; height: number }> {
-  const small = await sharp(src).resize({ width }).png().toBuffer();
-  const h = (await sharp(small).metadata()).height ?? width;
+  const { data: small, info: smallInfo } = await sharp(src).resize({ width }).png().toBuffer({ resolveWithObject: true });
+  const h = smallInfo.height || width;
   const keep = Math.round(h * 0.4);
-  const top = await sharp(small).extract({ left: 0, top: 0, width, height: Math.max(1, keep) }).png().toBuffer();
-  const blurred = await sharp(small).blur(24).png().toBuffer();
+  const [top, blurred] = await Promise.all([
+    sharp(small).extract({ left: 0, top: 0, width, height: Math.max(1, keep) }).png().toBuffer(),
+    sharp(small).blur(24).png().toBuffer(),
+  ]);
   const jpg = await sharp(blurred).composite([{ input: top, left: 0, top: 0 }]).jpeg({ quality: 80 }).toBuffer();
   return { jpg, width, height: h };
 }

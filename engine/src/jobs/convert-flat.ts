@@ -256,9 +256,8 @@ async function makePlate(ctx: JobContext, job: ClaimedJob, ad: { id: string; wor
   if (!src) throw new ConvertFail("not_ready");
   const raw = await getOrNull(ctx, src.storageKey);
   if (!raw) throw new ConvertFail("not_ready"); // the files were swept: nothing to convert until they are restored
-  const orig = await sharp(raw).png().toBuffer();
-  const meta = await sharp(orig).metadata();
-  const imgW = meta.width ?? src.width, imgH = meta.height ?? src.height;
+  const { data: orig, info: meta } = await sharp(raw).png().toBuffer({ resolveWithObject: true });
+  const imgW = meta.width || src.width, imgH = meta.height || src.height;
 
   // Where the words are. A failed read only costs the size hint and the "where did the words sit" hint.
   let read: TextRead | null = null;

@@ -31,7 +31,9 @@ async function http(name: string, url: string): Promise<HttpFact> {
   const t = Date.now();
   try {
     const r = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15_000), headers: { "user-agent": "komendly-infra-watch" } });
-    return { name, url, status: r.status, ms: Date.now() - t };
+    const ms = Date.now() - t;
+    await r.body?.cancel().catch(() => {});
+    return { name, url, status: r.status, ms };
   } catch (e) {
     return { name, url, status: null, ms: null, error: errMsg(e).slice(0, 200) };
   }
@@ -40,7 +42,11 @@ async function http(name: string, url: string): Promise<HttpFact> {
 async function rdapExpiry(domain: string): Promise<Date | null> {
   try {
     const r = await fetch(`https://rdap.org/domain/${encodeURIComponent(domain)}`, { signal: AbortSignal.timeout(15_000), headers: { accept: "application/rdap+json" } });
-    return r.ok ? parseRdapExpiry(await r.json()) : null;
+    if (!r.ok) {
+      await r.body?.cancel().catch(() => {});
+      return null;
+    }
+    return parseRdapExpiry(await r.json());
   } catch { return null; }
 }
 

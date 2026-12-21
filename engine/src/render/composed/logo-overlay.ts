@@ -86,8 +86,8 @@ export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { t
   for (const scale of [1, 0.8, 0.65]) {
     const minW = real ? 0 : W * 0.16;
     const lw = Math.round(Math.max(minW, Math.min(real?.nativeW ?? Number.POSITIVE_INFINITY, scale * Math.min(W * 0.24, Math.max(W * LOGO_MIN_W, Math.min(W * 0.24, W * 0.12 * aspect))))));
-    const logo = await sharp(trimmed).resize({ width: lw }).png().toBuffer();
-    const lh = (await sharp(logo).metadata()).height ?? Math.round(lw / aspect);
+    const { data: logo, info: logoInfo } = await sharp(trimmed).resize({ width: lw }).png().toBuffer({ resolveWithObject: true });
+    const lh = logoInfo.height || Math.round(lw / aspect);
     const cp = Math.round(W * 0.018);
     const box = (c: Corner): Region => ({ left: c[1] === "l" ? pad : W - pad - lw - 2 * cp, top: c[0] === "t" ? pad : H - pad - lh - 2 * cp, width: lw + 2 * cp, height: lh + 2 * cp });
     const stats = await Promise.all(corners.map(async (c) => ({ c, free: !hitsText(box(c), W, H, boxes), ...(await regionStats(ad, box(c))) })));
@@ -113,12 +113,11 @@ export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { t
         const gl = `<linearGradient id="g" x1="0" y1="${top ? 0 : 1}" x2="0" y2="${top ? 1 : 0}"><stop offset="0" stop-color="rgb(${rgb})" stop-opacity="${strength}"/><stop offset="0.45" stop-color="rgb(${rgb})" stop-opacity="${(strength * 0.55).toFixed(2)}"/><stop offset="1" stop-color="rgb(${rgb})" stop-opacity="0"/></linearGradient>`;
         layers.push({ input: Buffer.from(`<svg width="${W}" height="${gh}" xmlns="http://www.w3.org/2000/svg"><defs>${gl}</defs><rect width="${W}" height="${gh}" fill="url(#g)"/></svg>`), left: 0, top: top ? 0 : H - gh });
         // A soft shadow of the mark's own silhouette in the same tone.
-        const lm = await sharp(logo).metadata();
         const pad2 = 20;
-        const sil = await sharp({ create: { width: (lm.width ?? 1) + pad2 * 2, height: (lm.height ?? 1) + pad2 * 2, channels: 4, background: dark ? "#0a0b0e" : "#ffffff" } })
+        const sil = await sharp({ create: { width: logoInfo.width + pad2 * 2, height: logoInfo.height + pad2 * 2, channels: 4, background: dark ? "#0a0b0e" : "#ffffff" } })
           .composite([{ input: await sharp(logo).extend({ top: pad2, bottom: pad2, left: pad2, right: pad2, background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer(), blend: "dest-in" }])
           .blur(7).png().toBuffer();
-        if (r.left + cp - pad2 >= 0 && r.top + cp - pad2 >= 0 && r.left + cp + (lm.width ?? 0) + pad2 <= W && r.top + cp + (lm.height ?? 0) + pad2 <= H) layers.push({ input: sil, left: r.left + cp - pad2, top: r.top + cp - pad2 });
+        if (r.left + cp - pad2 >= 0 && r.top + cp - pad2 >= 0 && r.left + cp + logoInfo.width + pad2 <= W && r.top + cp + logoInfo.height + pad2 <= H) layers.push({ input: sil, left: r.left + cp - pad2, top: r.top + cp - pad2 });
         mark = logo;
       }
       layers.push({ input: mark, left: r.left + cp, top: r.top + cp });

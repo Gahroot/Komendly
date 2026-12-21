@@ -267,43 +267,63 @@ export async function sendWeeklyDigests(db: Db, deps: { env?: Env; now?: () => n
   const thisWeek = weekStart(now); const lastWeek = thisWeek - 7 * 864e5;
   const states = await db.adsEvent.findMany({ where: { name: LIVE.STATE }, select: { workspaceId: true, props: true }, take: 500 });
   let sent = 0;
-  for (const s of states) {
-    const st = workflowState.safeParse(s.props);
-    const ws = s.workspaceId;
-    if (!ws || !st.success || st.data.status !== "active" || st.data.activatedAt >= thisWeek) continue;
-    const w = await db.adsWorkspace.findUnique({ where: { id: ws }, select: { ownerId: true } });
-    const owner = w && await db.user.findUnique({ where: { id: w.ownerId }, select: { id: true, email: true } });
-    if (!owner?.email) continue;
-    if (await db.adsEvent.findFirst({ where: { name: "email_unsubscribed", userId: owner.id }, select: { id: true } })) continue;
-    const claimed = await db.adsEvent.createMany({ data: [{ id: `fu-week:${ws}:${thisWeek}`, name: "follow_up_digest", workspaceId: ws, userId: owner.id, props: { week: lastWeek, at: now } }], skipDuplicates: true });
-    if (!claimed.count) continue;
-    const rows = (await db.adsEvent.findMany({ where: { workspaceId: ws, name: { in: [LIVE.SOURCE, LIVE.ACTION, LIVE.OUTCOME] }, createdAt: { gte: new Date(lastWeek), lt: new Date(thisWeek) } }, select: { id: true, name: true, createdAt: true, props: true }, take: 1000 }))
-      .map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt.getTime(), props: r.props }));
-    const sum = summarize(rows, lastWeek);
-    const next = nextCreative(rows, thisWeek, `https://${st.data.shopDomain}`);
-    const hist = (await db.adsEvent.findMany({ where: { workspaceId: ws, name: LIVE.SOURCE, createdAt: { gte: new Date(thisWeek - 92 * 864e5), lt: new Date(thisWeek) } }, select: { id: true, name: true, createdAt: true, props: true }, take: 3000 }))
-      .map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt.getTime(), props: r.props }));
-    const focus = storeConstraints(hist, thisWeek)[0];
-    const base = (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
-    const fmt = (m: number) => new Intl.NumberFormat("en", { style: "currency", currency: sum.currency ?? "USD" }).format(m / 100);
-    const lines = [
-      sum.adOrders ? `Your Komendly ads brought ${sum.adOrders} Shopify-confirmed order${sum.adOrders === 1 ? "" : "s"} (${fmt(sum.adRevenueMinor)}).` : "No Shopify-confirmed orders came through your Komendly ads last week.",
-      sum.assistOrders ? `${sum.assistOrders} order${sum.assistOrders === 1 ? "" : "s"} (${fmt(sum.matchedRevenueMinor)}) came back through Ozzy's follow-up link, confirmed by Shopify.` : null,
-      sum.associatedOrders ? `${sum.associatedOrders} buyer${sum.associatedOrders === 1 ? "" : "s"} Ozzy emailed ordered again within 14 days (${fmt(sum.associatedRevenueMinor)}). That's timing only, not counted as Ozzy's result.` : null,
-      `Ozzy saw ${sum.opportunities} buyer event${sum.opportunities === 1 ? "" : "s"}, sent ${sum.delivered} follow-up${sum.delivered === 1 ? "" : "s"} and stopped ${sum.stopped}.`,
-      sum.needsReview ? `${sum.needsReview} item${sum.needsReview === 1 ? " needs" : "s need"} you.` : null,
-      focus ? `What's holding sales back: ${focus.label.toLowerCase()}. ${focus.evidence}` : null,
-      next ? `Your next ad: ${next.reason}` : "Your next ad: make a fresh version of what's selling.",
-    ].filter((l): l is string => Boolean(l));
-    const link = next ? `${base}/studio?${new URLSearchParams({ prompt: next.prompt })}` : `${base}/ads/app/follow-up`;
-    const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-    const settings = `${base}/ads/app/follow-up`;
-    const text = [...lines, `Make it: ${link}`, `See everything: ${settings}`, "--", "Ozzy from Komendly", `To stop this weekly email, pause Ozzy or unsubscribe from Komendly emails: ${settings}`].join("\n\n");
-    const html = `<!DOCTYPE html><html><body style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1a1530;padding:24px"><div style="max-width:560px">${lines.map((l) => `<p style="font-size:16px;line-height:1.6">${esc(l)}</p>`).join("")}<p><a href="${esc(link)}" style="display:inline-block;background:#6038c5;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none">Make my next ad</a></p><p style="color:#625970;font-size:13px"><a href="${esc(settings)}" style="color:#625970">See what Ozzy did</a> · To stop this weekly email, pause Ozzy or unsubscribe from Komendly emails.</p></div></body></html>`;
-    const mail = { to: owner.email, subject: sum.adOrders ? `Your ads brought ${fmt(sum.adRevenueMinor)} last week` : "Your week with Ozzy, and your next ad", text, html, headers: { "X-Komendly-Notice": "follow-up-weekly" } };
-    if (deps.send) await deps.send(mail);
-    else if (env.SMTP_HOST) await nodemailer.createTransport({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 587), secure: Number(env.SMTP_PORT) === 465, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } }).sendMail({ from: env.SMTP_FROM || env.SMTP_USER, ...mail });
-    sent++;
+  const fmts = new Map<string, Intl.NumberFormat>();
+  const fmtFor = (currency: string) => {
+    let f = fmts.get(currency);
+    if (!f) {
+      f = new Intl.NumberFormat("en", { style: "currency", currency });
+      fmts.set(currency, f);
+    }
+    return f;
+  };
+  let transport: ReturnType<typeof nodemailer.createTransport> | null = null;
+  try {
+    for (const s of states) {
+      const st = workflowState.safeParse(s.props);
+      const ws = s.workspaceId;
+      if (!ws || !st.success || st.data.status !== "active" || st.data.activatedAt >= thisWeek) continue;
+      const w = await db.adsWorkspace.findUnique({ where: { id: ws }, select: { ownerId: true } });
+      const owner = w && await db.user.findUnique({ where: { id: w.ownerId }, select: { id: true, email: true } });
+      if (!owner?.email) continue;
+      if (await db.adsEvent.findFirst({ where: { name: "email_unsubscribed", userId: owner.id }, select: { id: true } })) continue;
+      const claimed = await db.adsEvent.createMany({ data: [{ id: `fu-week:${ws}:${thisWeek}`, name: "follow_up_digest", workspaceId: ws, userId: owner.id, props: { week: lastWeek, at: now } }], skipDuplicates: true });
+      if (!claimed.count) continue;
+      const [rawRows, rawHist] = await Promise.all([
+        db.adsEvent.findMany({ where: { workspaceId: ws, name: { in: [LIVE.SOURCE, LIVE.ACTION, LIVE.OUTCOME] }, createdAt: { gte: new Date(lastWeek), lt: new Date(thisWeek) } }, select: { id: true, name: true, createdAt: true, props: true }, take: 1000 }),
+        db.adsEvent.findMany({ where: { workspaceId: ws, name: LIVE.SOURCE, createdAt: { gte: new Date(thisWeek - 92 * 864e5), lt: new Date(thisWeek) } }, select: { id: true, name: true, createdAt: true, props: true }, take: 3000 }),
+      ]);
+      const rows = rawRows.map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt.getTime(), props: r.props }));
+      const sum = summarize(rows, lastWeek);
+      const next = nextCreative(rows, thisWeek, `https://${st.data.shopDomain}`);
+      const hist = rawHist.map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt.getTime(), props: r.props }));
+      const focus = storeConstraints(hist, thisWeek)[0];
+      const base = (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
+      const nf = fmtFor(sum.currency ?? "USD");
+      const fmt = (m: number) => nf.format(m / 100);
+      const lines = [
+        sum.adOrders ? `Your Komendly ads brought ${sum.adOrders} Shopify-confirmed order${sum.adOrders === 1 ? "" : "s"} (${fmt(sum.adRevenueMinor)}).` : "No Shopify-confirmed orders came through your Komendly ads last week.",
+        sum.assistOrders ? `${sum.assistOrders} order${sum.assistOrders === 1 ? "" : "s"} (${fmt(sum.matchedRevenueMinor)}) came back through Ozzy's follow-up link, confirmed by Shopify.` : null,
+        sum.associatedOrders ? `${sum.associatedOrders} buyer${sum.associatedOrders === 1 ? "" : "s"} Ozzy emailed ordered again within 14 days (${fmt(sum.associatedRevenueMinor)}). That's timing only, not counted as Ozzy's result.` : null,
+        `Ozzy saw ${sum.opportunities} buyer event${sum.opportunities === 1 ? "" : "s"}, sent ${sum.delivered} follow-up${sum.delivered === 1 ? "" : "s"} and stopped ${sum.stopped}.`,
+        sum.needsReview ? `${sum.needsReview} item${sum.needsReview === 1 ? " needs" : "s need"} you.` : null,
+        focus ? `What's holding sales back: ${focus.label.toLowerCase()}. ${focus.evidence}` : null,
+        next ? `Your next ad: ${next.reason}` : "Your next ad: make a fresh version of what's selling.",
+      ].filter((l): l is string => Boolean(l));
+      const link = next ? `${base}/studio?${new URLSearchParams({ prompt: next.prompt })}` : `${base}/ads/app/follow-up`;
+      const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+      const settings = `${base}/ads/app/follow-up`;
+      const text = [...lines, `Make it: ${link}`, `See everything: ${settings}`, "--", "Ozzy from Komendly", `To stop this weekly email, pause Ozzy or unsubscribe from Komendly emails: ${settings}`].join("\n\n");
+      const html = `<!DOCTYPE html><html><body style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1a1530;padding:24px"><div style="max-width:560px">${lines.map((l) => `<p style="font-size:16px;line-height:1.6">${esc(l)}</p>`).join("")}<p><a href="${esc(link)}" style="display:inline-block;background:#6038c5;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none">Make my next ad</a></p><p style="color:#625970;font-size:13px"><a href="${esc(settings)}" style="color:#625970">See what Ozzy did</a> · To stop this weekly email, pause Ozzy or unsubscribe from Komendly emails.</p></div></body></html>`;
+      const mail = { to: owner.email, subject: sum.adOrders ? `Your ads brought ${fmt(sum.adRevenueMinor)} last week` : "Your week with Ozzy, and your next ad", text, html, headers: { "X-Komendly-Notice": "follow-up-weekly" } };
+      if (deps.send) await deps.send(mail);
+      else if (env.SMTP_HOST) {
+        transport ??= nodemailer.createTransport({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 587), secure: Number(env.SMTP_PORT) === 465, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } });
+        await transport.sendMail({ from: env.SMTP_FROM || env.SMTP_USER, ...mail });
+      }
+      sent++;
+    }
+  } finally {
+    transport?.close();
   }
   return sent;
 }
