@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { adsErrorResponse } from "@/lib/ads/workspace";
-import { eventView, parseCursor, requireStudioSession } from "@/lib/studio/server";
+import { eventView, messageView, parseCursor, requireStudioSession } from "@/lib/studio/server";
 import { sseComment, sseEvent } from "@/lib/studio/sse";
 
 export const runtime = "nodejs";
@@ -47,8 +47,16 @@ export async function GET(request: NextRequest, { params }: Ctx) {
         while (!signal.aborted && Date.now() - started < MAX_MS) {
           const rows = await prisma.studioEvent.findMany({ where: { sessionId, id: { gt: cursor } }, orderBy: { id: "asc" }, take: 200 });
           let finished = false;
+          // The turn's end carries the finished message (answer, cards, suggestions), so the chat shows it the moment
+          // the turn ends instead of after a thread refetch. The engine writes the message before its done/error event.
+          const ends = rows.filter((r) => (r.type === "done" || r.type === "error") && r.messageId).map((r) => r.messageId!);
+          const finals = ends.length
+            ? new Map((await prisma.studioMessage.findMany({ where: { id: { in: ends }, sessionId } })).map((m) => [m.id, messageView(m)]))
+            : null;
           for (const row of rows) {
             const e = eventView(row);
+            const final = row.messageId ? finals?.get(row.messageId) : undefined;
+            if (final && (row.type === "done" || row.type === "error") && final.status !== "queued" && final.status !== "streaming") e.data = { ...e.data, final };
             send(sseEvent(e.id, e));
             cursor = row.id;
             if (row.type === "done" || row.type === "error") finished = true;

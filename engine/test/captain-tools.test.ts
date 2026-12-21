@@ -92,11 +92,12 @@ describe("Captain action tools", () => {
     expect(f.state.videos).toHaveLength(1);
   });
 
-  it("make_ads starts only the plan-included weekly pack; otherwise links to Ad Packs", async () => {
+  it("make_ads starts only the plan-included weekly pack; otherwise steers to a credit-paid pack card", async () => {
     const f = fakeStore();
     f.state.workspaces.get("ws1")!.adsPlan = "starter";
     const out = await run(f, "make_ads", { brief: "Fresh ads for emergency plumbing.", count: 3 });
-    expect(out.blocks[0]).toMatchObject({ kind: "notice", action: { href: "/ads/app" } });
+    expect(out.blocks).toEqual([]);
+    expect(out.text).toMatch(/propose_ads_pack/);
     expect(f.state.drops).toEqual([]);
 
     const g = fakeStore();

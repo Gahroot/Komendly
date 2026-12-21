@@ -63,6 +63,8 @@ export interface ThreadMessage {
   final: boolean;
   /** Captain Ozzy's live steps, cards and suggestions (absent on video turns). */
   captain?: ThreadCaptain | null;
+  /** Client only: the optimistic id this row was first shown under, kept as its React key once the server id lands (no remount). */
+  clientKey?: string;
 }
 
 export interface ThreadEvent {
@@ -190,10 +192,10 @@ export function applyEvent(messages: readonly ThreadMessage[], e: ThreadEvent): 
       break;
     }
     case "error":
-      next = { ...m, status: str(d.code) === "cancelled" ? "cancelled" : "error", error: str(d.message) ?? "Something went wrong.", phase: "error", progress: null };
+      next = finishedFrom({ ...m, status: str(d.code) === "cancelled" ? "cancelled" : "error", error: str(d.message) ?? "Something went wrong.", phase: "error", progress: null }, d.final);
       break;
     case "done":
-      next = { ...m, status: m.status === "error" || m.status === "cancelled" ? m.status : "done", phase: "done", progress: null };
+      next = finishedFrom({ ...m, status: m.status === "error" || m.status === "cancelled" ? m.status : "done", phase: "done", progress: null }, d.final);
       break;
     default:
       return messages as ThreadMessage[];
@@ -201,6 +203,64 @@ export function applyEvent(messages: readonly ThreadMessage[], e: ThreadEvent): 
   const out = messages.slice();
   out[i] = next;
   return out;
+}
+
+/**
+ * The stream attaches the finished message to its done/error event (`data.final`, a messageView): the answer, cards and
+ * suggestions show the moment the turn ends, without waiting for a thread refetch. Older payloads without it: unchanged.
+ */
+function finishedFrom(m: ThreadMessage, raw: unknown): ThreadMessage {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return m;
+  const f = raw as Partial<ThreadMessage>;
+  if (f.id !== m.id || (f.status !== "done" && f.status !== "error" && f.status !== "cancelled")) return m;
+  return {
+    ...m,
+    // The event already decided error/cancelled; a plain "done" takes the stored status (a reply can be written as an error).
+    status: m.status === "done" ? f.status : m.status,
+    content: typeof f.content === "string" && (f.content || !m.content) ? f.content : m.content,
+    error: typeof f.error === "string" ? f.error : m.error,
+    renderIds: Array.isArray(f.renderIds) ? [...new Set([...m.renderIds, ...f.renderIds.filter((x): x is string => typeof x === "string")])] : m.renderIds,
+    final: true,
+    ...(f.captain && typeof f.captain === "object" ? { captain: f.captain } : {}),
+  };
+}
+
+/** Same message, same rendering: used to keep row identity (and skip re-renders) when a refetch brings nothing new. */
+function sameMessage(a: ThreadMessage, b: ThreadMessage): boolean {
+  if (a === b) return true;
+  if (a.id !== b.id || a.status !== b.status || a.content !== b.content || a.phase !== b.phase || a.error !== b.error) return false;
+  const { clientKey: _a, ...ra } = a;
+  const { clientKey: _b, ...rb } = b;
+  return JSON.stringify(ra) === JSON.stringify(rb);
+}
+
+/**
+ * Fold a server snapshot (thread GET) into what the chat shows. The server wins for every message it has; unchanged
+ * messages keep their object (memoized rows don't re-render); rows keep their client key (no remount, no replayed
+ * entrance animation); optimistic rows the server doesn't have yet (a send still in flight) stay at the end.
+ */
+export function mergeServerThread(local: readonly ThreadMessage[], server: readonly ThreadMessage[]): ThreadMessage[] {
+  const byId = new Map(local.map((m) => [m.id, m]));
+  const out: ThreadMessage[] = server.map((s) => {
+    const l = byId.get(s.id);
+    if (!l) return s;
+    const next = l.clientKey ? { ...s, clientKey: l.clientKey } : s;
+    return sameMessage(l, next) ? l : next;
+  });
+  const have = new Set(server.map((m) => m.id));
+  for (const m of local) if (isOptimisticId(m.id) && !have.has(m.id)) out.push(m);
+  if (out.length === local.length && out.every((m, i) => m === local[i])) return local as ThreadMessage[];
+  return out;
+}
+
+export const OPTIMISTIC_PREFIX = "tmp-";
+export function isOptimisticId(id: string): boolean {
+  return id.startsWith(OPTIMISTIC_PREFIX);
+}
+
+/** React key for a row: stable across the optimistic -> server id swap. */
+export function messageKey(m: Pick<ThreadMessage, "id" | "clientKey">): string {
+  return m.clientKey ?? m.id;
 }
 
 export function applyEvents(messages: readonly ThreadMessage[], events: readonly ThreadEvent[]): ThreadMessage[] {

@@ -1,6 +1,6 @@
 // Small, safe markdown for Ozzy's replies: builds React elements (never raw HTML). Streaming-tolerant:
 // unfinished syntax (an open ** or ```) renders as plain text until it closes.
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, useMemo, type ReactNode } from "react";
 
 const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(__[^_\n]+__)|(\*[^*\n]+\*)|(_[^_\n]+_)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<)]+[^\s<).,!?;:'"])/g;
 
@@ -94,8 +94,9 @@ function withBreaks(text: string, key: string): ReactNode[] {
   return text.split("\n").flatMap((l, i) => (i === 0 ? inline(l, `${key}-${i}`) : [<br key={`${key}-br${i}`} />, ...inline(l, `${key}-${i}`)]));
 }
 
-export function Markdown({ text, caret }: { text: string; caret?: boolean }) {
-  const blocks = parseBlocks(text);
+/** Memoized: a finished reply is parsed once, not again on every render of the thread. */
+export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret?: boolean }) {
+  const blocks = useMemo(() => parseBlocks(text), [text]);
   const caretEl = caret ? <span aria-hidden className="studio-caret" /> : null;
   return (
     <div className="studio-md space-y-3 text-[15px] leading-7">
@@ -133,4 +134,4 @@ export function Markdown({ text, caret }: { text: string; caret?: boolean }) {
       {blocks.length === 0 ? caretEl : null}
     </div>
   );
-}
+});

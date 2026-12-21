@@ -5,7 +5,7 @@ import { AlertTriangle, Ban, Check, ChevronDown, Clock, Loader2, RotateCw, Shiel
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { CaptainBlock, CaptainProposalView, ProposalDecisionResult, ProposalStatus } from "@/lib/captain/contracts";
 import { api } from "../api";
-import { decisionErrorMessage, expiresIn, needsConfirm, PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS, readErrorMessage, shownProposalStatus } from "./format";
+import { decisionErrorMessage, expiresIn, needsConfirm, noteParts, PROPOSAL_ACTION_LABEL, PROPOSAL_CTA, PROPOSAL_STATUS, readErrorMessage, shownProposalStatus } from "./format";
 import { notifyCaptainChanged } from "./use-captain-state";
 
 type ProposalBlock = Extract<CaptainBlock, { kind: "proposal" }>;
@@ -119,10 +119,11 @@ export function ProposalCard({ b }: { b: ProposalBlock }) {
       </div>
       {details.length > 0 && (
         <dl className="grid gap-x-6 gap-y-1.5 rounded-xl border border-border px-3 py-2.5 sm:grid-cols-2">
-          {details.map((d) => (
-            <div key={d.label} className="flex min-w-0 items-baseline justify-between gap-3 text-sm sm:block">
-              <dt className="text-[13px] text-muted-foreground">{d.label}</dt>
-              <dd className="cpt-num text-right font-semibold text-foreground sm:text-left">{d.value}</dd>
+          {/* Labels repeat on multi-campaign cards (turn_on: "Campaign", "Ads that run" per campaign): key by position. */}
+          {details.map((d, i) => (
+            <div key={`${i}:${d.label}`} className="flex min-w-0 items-baseline justify-between gap-3 text-sm sm:block">
+              <dt className="shrink-0 text-[13px] text-muted-foreground">{d.label}</dt>
+              <dd className="cpt-num min-w-0 text-right font-semibold break-words text-foreground sm:text-left">{d.value}</dd>
             </div>
           ))}
         </dl>
@@ -139,7 +140,11 @@ export function ProposalCard({ b }: { b: ProposalBlock }) {
 
       <div role="status" aria-live="polite" className="space-y-1 text-sm leading-6">
         {!checked && <p className="text-muted-foreground">Checking the latest status…</p>}
-        {checked && <p className={status === "failed" ? "cpt-tone-bad" : status === "executed" ? "text-foreground" : "text-muted-foreground"}>{line}</p>}
+        {checked && (
+          <p className={status === "failed" ? "cpt-tone-bad" : status === "executed" ? "text-foreground" : "text-muted-foreground"}>
+            {noteParts(line).map((x, i) => (x.href ? <a key={i} href={x.href} className="underline underline-offset-2">{x.text}</a> : <span key={i}>{x.text}</span>))}
+          </p>
+        )}
         {readError && <p className="text-muted-foreground">{readError}</p>}
       </div>
       {error && <p role="alert" className="flex items-start gap-2 rounded-lg bg-[var(--ozzy-error-panel)] px-3 py-2 text-sm text-foreground"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />{error}</p>}
@@ -147,13 +152,13 @@ export function ProposalCard({ b }: { b: ProposalBlock }) {
       {confirming && (
         <div className="cpt-confirm space-y-3 p-3 sm:p-4" data-testid="confirm">
           <h4 ref={confirmRef} tabIndex={-1} className="font-semibold text-foreground focus:outline-none">
-            {action === "launch" ? "Approve this launch?" : "Set these spending limits?"}
+            {PROPOSAL_CTA[action].confirmTitle}
           </h4>
           <p className="cpt-consent px-3 py-2.5 text-[13.5px] leading-6" data-testid="consent">{consentText}</p>
           <p className="text-[13px] leading-5 text-muted-foreground">Meta can spend above a daily budget on some days. These limits are what Ozzy sets and watches; Meta doesn&apos;t guarantee them.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="spellbar__cta min-h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-50" disabled={!!busy || !decidable} onClick={() => void decide("approve")}>
-              {busy === "approve" ? "Approving…" : action === "launch" ? "Yes, approve the launch" : "Yes, set these limits"}
+              {busy === "approve" ? "Approving…" : PROPOSAL_CTA[action].confirmButton}
             </button>
             <button type="button" className="cpt-ghost-btn" disabled={!!busy} onClick={() => setConfirming(false)}>Not yet</button>
           </div>
@@ -180,7 +185,7 @@ export function ProposalCard({ b }: { b: ProposalBlock }) {
                 disabled={!!busy || !decidable}
                 onClick={() => (needsConfirm(action) ? setConfirming(true) : void decide("approve"))}
               >
-                {busy === "approve" ? "Approving…" : "Approve"}
+                {busy === "approve" ? "Approving…" : PROPOSAL_CTA[action].button}
               </button>
             </div>
           )}

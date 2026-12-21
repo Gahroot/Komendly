@@ -27,7 +27,11 @@ export interface CreativeRow {
   previewAssetId: string | null;
 }
 export interface ActionRow { createdAt: Date; role: string; kind: string; summary: string; outcome: string }
-export interface BrandRow { name: string | null; url: string | null; mainOffer: string | null; audience: string | null; voice: string | null }
+export interface BrandRow {
+  name: string | null; url: string | null; mainOffer: string | null; audience: string | null; voice: string | null;
+  /** The owner's own business domain and how it was chosen (own-business.ts). */
+  domain?: string | null; source?: "owner_memory" | "growth_brief" | "own_runs" | "newest";
+}
 
 /** The owner's most recent non-archived Captain chat of a workspace (a session with at least one Captain reply). */
 export interface CaptainHomeRow { sessionId: string; workspaceId: string; status: string; lastActivityAt: Date }
@@ -76,9 +80,13 @@ export interface CaptainStore {
   leadStatusEvents(workspaceId: string, since: Date): Promise<Array<{ createdAt: Date; props: unknown }>>;
   /** Same evidence as engine/src/jobs/lead-evidence.ts, for every ad. */
   leadEvidence(workspaceId: string, from: Date, to: Date): Promise<{ leads: LeadEvidence[]; events: Array<{ createdAt: Date; props: unknown }>; opportunities: OpportunityEvidence[] }>;
+  /** The owner's OWN business (own-business.ts rule), not simply the newest brand profile. */
   brand(workspaceId: string): Promise<BrandRow | null>;
   growthBrief(workspaceId: string): Promise<{ brief: unknown; confirmed: boolean } | null>;
-  creative(workspaceId: string, o: { since: Date; take: number }): Promise<CreativeRow[]>;
+  /** ownOnly (default true): only ads of the owner's own business; false = every non-gift pack. */
+  creative(workspaceId: string, o: { since: Date; take: number; ownOnly?: boolean }): Promise<CreativeRow[]>;
+  /** One Komendly ad of the workspace (seed for a new pack). */
+  adById(workspaceId: string, adId: string): Promise<CreativeRow | null>;
   /** The subset of these Komendly ad ids that are ready ads of the workspace. */
   readyAdIds(workspaceId: string, ids: readonly string[]): Promise<string[]>;
   marketingActions(workspaceId: string, since: Date): Promise<ActionRow[]>;

@@ -72,13 +72,15 @@ async function proposalPost(store: CaptainStore, row: AdsEventRow, f: CaptainFol
   const status = proposalStatus(p.data, decisions, now);
   if (status === "pending" || status === "approved") return null;
   const note = decisions[0]?.note;
+  // An approved credit-paid pack: a work block to follow it (the ads_ready follow-up posts the ads when they're done).
+  const runId = status === "executed" && p.data.action === "ads_pack" && typeof decisions[0]?.receipts?.runId === "string" ? (decisions[0].receipts.runId as string) : null;
   const content = note ?? (status === "declined" ? "You declined it, so nothing changed." : status === "expired" ? "That proposal expired, so nothing changed. Ask me for a fresh one." : status === "executed" ? "Done." : "That couldn't be done, so nothing changed.");
   return {
     content: clip(content, 600),
     blocks: [{
       kind: "proposal", id: "f1", proposalId: ev.id, action: p.data.action, title: p.data.title, summary: p.data.summary,
       details: proposalDetails(p.data), consentText: p.data.consentText, expiresAt: p.data.expiresAt, status,
-    }],
+    }, ...(runId ? [{ kind: "work" as const, id: "f2", target: "ads" as const, label: "Your new ad pack", status: "working" as const, ref: runId, href: `/ads/runs/${runId}` }] : [])],
   };
 }
 

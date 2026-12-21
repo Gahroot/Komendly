@@ -70,7 +70,24 @@ export function TableBlock({ b }: { b: Of<"table"> }) {
       {b.rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">No rows for this period.</p>
       ) : (
-        <div className="studio-scroll -mx-1 overflow-x-auto px-1" role="region" aria-label={`${b.title} (scrolls sideways)`} tabIndex={0}>
+        <>
+        {/* Phones: one stacked row per line item, so every column (budgets, today's spend) is visible without sideways scrolling. */}
+        <ul className="divide-y divide-border sm:hidden" data-testid="table-stacked">
+          {b.rows.map((r, i) => (
+            <li key={i} className="py-2.5 first:pt-0">
+              <p className="text-sm font-semibold break-words text-foreground">{r[b.columns[0]!.key] || "Not set"}</p>
+              <dl className="mt-1 space-y-0.5">
+                {b.columns.slice(1).map((c) => (
+                  <div key={c.key} className="flex items-baseline justify-between gap-3 text-[13.5px] leading-5">
+                    <dt className="shrink-0 text-muted-foreground">{c.label}</dt>
+                    <dd className={`min-w-0 text-right break-words text-foreground ${c.align === "right" ? "cpt-num" : ""}`}>{r[c.key] || "Unknown"}</dd>
+                  </div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ul>
+        <div className="studio-scroll -mx-1 hidden overflow-x-auto px-1 sm:block" role="region" aria-label={`${b.title} (scrolls sideways)`} tabIndex={0}>
           <table className="cpt-table w-full min-w-max border-collapse text-sm">
             <thead>
               <tr className="border-b border-border">
@@ -92,6 +109,7 @@ export function TableBlock({ b }: { b: Of<"table"> }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
       {b.note && <p className="text-[13px] leading-5 text-muted-foreground">{b.note}</p>}
     </section>

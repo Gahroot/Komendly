@@ -42,7 +42,43 @@ export const PROPOSAL_ACTION_LABEL: Record<CaptainProposal["action"], string> = 
   change: "Campaign change",
   delegate: "Hand over",
   limits: "Spending limits",
+  ads_pack: "New ad pack",
+  pause: "Pause",
+  turn_on: "Turn ads on",
 };
+
+/** The primary button and the second-step confirm for each card (launches, limits and turn-on move real money). */
+export const PROPOSAL_CTA: Record<CaptainProposal["action"], { button: string; confirmTitle: string; confirmButton: string }> = {
+  launch: { button: "Approve", confirmTitle: "Approve this launch?", confirmButton: "Yes, approve the launch" },
+  limits: { button: "Approve", confirmTitle: "Set these spending limits?", confirmButton: "Yes, set these limits" },
+  turn_on: { button: "Approve", confirmTitle: "Turn these ads on?", confirmButton: "Yes, turn them on" },
+  change: { button: "Approve", confirmTitle: "", confirmButton: "" },
+  delegate: { button: "Approve", confirmTitle: "", confirmButton: "" },
+  ads_pack: { button: "Make the ads", confirmTitle: "", confirmButton: "" },
+  pause: { button: "Pause now", confirmTitle: "", confirmButton: "" },
+};
+
+const NOTE_LINK_TEXT: Array<[RegExp, string]> = [[/^\/ads\/runs\//, "Open the pack"], [/^\/ads\/billing/, "Get credits"], [/^\/ads\/pricing/, "See plans"]];
+/**
+ * Split a result note so in-app paths ("/ads/runs/abc", "/ads/billing") become links with words, never a raw path or id.
+ * "Get credits: /ads/billing" -> one link "Get credits"; "Follow along: /ads/runs/x" -> "Open the pack" (the label is not repeated).
+ */
+export function noteParts(note: string): Array<{ text: string; href?: string }> {
+  const raw = note.split(/(\/(?:ads|dashboard|studio)\/[A-Za-z0-9_/?=&.-]*[A-Za-z0-9_/])/).filter(Boolean);
+  const out: Array<{ text: string; href?: string }> = [];
+  for (const t of raw) {
+    if (!/^\/(ads|dashboard|studio)\//.test(t)) { out.push({ text: t }); continue; }
+    const prev = out[out.length - 1];
+    // "... continue. Get credits: /ads/billing": the sentence-opening label before the colon becomes the link text.
+    const label = prev && !prev.href ? /(^|[.!?]\s+)([A-Z][A-Za-z ]{1,30}):\s*$/.exec(prev.text) : null;
+    if (prev && label) {
+      prev.text = prev.text.slice(0, label.index + label[1].length);
+      if (!prev.text) out.pop();
+    }
+    out.push({ text: NOTE_LINK_TEXT.find(([re]) => re.test(t))?.[1] ?? label?.[2] ?? t, href: t });
+  }
+  return out;
+}
 
 export const PROPOSAL_STATUS: Record<ProposalStatus, { label: string; line: string; tone: "wait" | "good" | "bad" | "quiet" }> = {
   pending: { label: "Waiting for your OK", line: "Nothing changes until you approve.", tone: "wait" },
@@ -55,7 +91,7 @@ export const PROPOSAL_STATUS: Record<ProposalStatus, { label: string; line: stri
 
 /** Launches and limits move real money: Approve opens a second, deliberate confirm. */
 export function needsConfirm(action: CaptainProposal["action"]): boolean {
-  return action === "launch" || action === "limits";
+  return action === "launch" || action === "limits" || action === "turn_on";
 }
 
 /** "Expires in 3 h". Rounds down so it never promises more time than is left. */

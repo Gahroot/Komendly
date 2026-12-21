@@ -12,6 +12,13 @@ import { META_DAILY_FLEX } from "../../captain/contracts";
 import { canSelfManage, hasTeam, type PlanCheckWorkspace } from "../billing-config";
 
 export const CAPTAIN_DAILY_MAX_EVENT = "captain_daily_max";
+/**
+ * MarketingMandate.termsVersion written when the owner approved Captain's "turn these ads back on" card and no mandate existed:
+ * an AUDIT LABEL only (which consent created the mandate). Behaviour comes from isSalesOnlyMandate below: the mandate is created
+ * with launchedAt set and campaignId null, so the engine never launches a lead campaign for it and only watches the delegated
+ * campaigns (each under its own Captain daily max, and the mandate's monthly limit).
+ */
+export const CAPTAIN_MONITOR_TERMS = "captain-monitor-v1";
 
 export const captainDailyMaxSchema = z.object({
   v: z.literal(1),
@@ -84,8 +91,8 @@ export function managementAllowed(ws: PlanCheckWorkspace, captainGoverned: boole
 }
 
 /**
- * A mandate Captain created for a SALES launch (engine/src/jobs/captain-sales.ts): it carries the owner's authorization and
- * monthly limit for the campaigns handed to the team, has no lead campaign of its own and must never launch one
+ * A mandate Captain created for a SALES launch or a "turn these ads back on" approval (src/lib/captain/server.ts): it carries the
+ * owner's authorization and monthly limit for the campaigns handed to the team, has no lead campaign of its own and must never launch one
  * (launchedAt is set at creation, campaignId stays null). A lead mandate only gets launchedAt after its campaign exists.
  */
 export function isSalesOnlyMandate(m: { launchedAt: Date | string | null; campaignId: string | null }): boolean {

@@ -1,49 +1,34 @@
 "use client";
 // Stick-to-bottom (pattern from production chat UIs, e.g. diffusionstudio/editor stick-to-bottom, NextChat useScrollToBottom):
 // follow new content while the reader is at the bottom; once they scroll up, stop following and offer a pill.
-import { useCallback, useEffect, useRef, useState } from "react";
-
-const THRESHOLD = 80;
+// Callback refs: the scroll box and content box are (re)attached whenever they mount or are replaced, and both are
+// observed, so a box that resizes (composer grows, a bar loads above the thread) keeps the bottom in view too.
+import { useCallback, useRef, useState } from "react";
+import { createStickToBottom, type StickController } from "./stick-to-bottom";
 
 export function useStickToBottom() {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const stuck = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
-
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
-    const el = scrollRef.current;
-    if (!el) return;
-    stuck.current = true;
-    setAtBottom(true);
-    el.scrollTo({ top: el.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : behavior });
+  const ctrl = useRef<StickController | null>(null);
+  const get = useCallback(() => {
+    if (!ctrl.current) {
+      ctrl.current = createStickToBottom(
+        {
+          createObserver: (cb) => new ResizeObserver(cb),
+          frame: (cb) => requestAnimationFrame(cb),
+          cancelFrame: (id) => cancelAnimationFrame(id),
+        },
+        setAtBottom,
+      );
+    }
+    return ctrl.current;
   }, []);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    const content = contentRef.current;
-    if (!el || !content) return;
-    let lastTop = el.scrollTop;
-    const onScroll = () => {
-      const near = el.scrollHeight - el.scrollTop - el.clientHeight < THRESHOLD;
-      // Scrolling up escapes the lock; reaching the bottom re-engages it.
-      if (el.scrollTop < lastTop - 2 && !near) stuck.current = false;
-      if (near) stuck.current = true;
-      lastTop = el.scrollTop;
-      setAtBottom(near);
-    };
-    const ro = new ResizeObserver(() => {
-      if (stuck.current) el.scrollTop = el.scrollHeight;
-      else setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < THRESHOLD);
-    });
-    ro.observe(content);
-    el.addEventListener("scroll", onScroll, { passive: true });
-    el.scrollTop = el.scrollHeight;
-    return () => {
-      ro.disconnect();
-      el.removeEventListener("scroll", onScroll);
-    };
-  }, []);
-
-  return { scrollRef, contentRef, atBottom, scrollToBottom };
+  const scrollRef = useCallback((el: HTMLDivElement | null) => get().setScroll(el), [get]);
+  const contentRef = useCallback((el: HTMLDivElement | null) => get().setContent(el), [get]);
+  // No unmount cleanup needed: React calls both callback refs with null, which removes the listeners and the observer.
+  /** `smooth` (the pill) glides unless the reader prefers reduced motion; sending always jumps so the new turn shows at once. */
+  const scrollToBottom = useCallback((smooth = false) => {
+    get().scrollToBottom(smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }, [get]);
+  const sync = useCallback(() => ctrl.current?.sync(), []);
+  return { scrollRef, contentRef, atBottom, scrollToBottom, sync };
 }

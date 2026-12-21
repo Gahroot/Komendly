@@ -10,6 +10,7 @@ import type { Db } from "../db";
 import { errMsg } from "../log";
 import { workspaceToken } from "../jobs/publish-meta";
 import { startWeeklyRun } from "../jobs/weekly";
+import { ownBusiness, ownRunWhere } from "./own-business";
 import type { CaptainHomeRow, CaptainStore, CreativeRow } from "./store";
 
 const NEWEST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
@@ -141,15 +142,23 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
       return { leads, events, opportunities: opportunities.map((x) => ({ ...x, sourceObjectId: x.sourceObjectId ?? "" })) };
     },
     async brand(workspaceId) {
-      return db.brandProfile.findFirst({ where: { workspaceId }, orderBy: { updatedAt: "desc" }, select: { name: true, url: true, mainOffer: true, audience: true, voice: true } });
+      const own = await ownBusiness(db, workspaceId);
+      if (!own) return null;
+      const b = own.brand;
+      return { name: b?.name ?? null, url: b?.landingPage || b?.url || `https://${own.domain}`, mainOffer: b?.mainOffer ?? null, audience: b?.audience ?? null, voice: b?.voice ?? null, domain: own.domain, source: own.source };
     },
     async growthBrief(workspaceId) {
       const g = await db.growthService.findUnique({ where: { workspaceId }, select: { brief: true, briefConfirmedAt: true } });
       return g ? { brief: g.brief, confirmed: !!g.briefConfirmedAt } : null;
     },
     async creative(workspaceId, q) {
-      const ads = await db.ad.findMany({ where: { workspaceId, createdAt: { gte: q.since }, run: { kind: { not: "gift" } } }, orderBy: [{ createdAt: "desc" }, { index: "asc" }], take: q.take, select: adSelect });
+      const run = q.ownOnly === false ? { kind: { not: "gift" } } : ownRunWhere(await ownBusiness(db, workspaceId));
+      const ads = await db.ad.findMany({ where: { workspaceId, createdAt: { gte: q.since }, run: run as Prisma.AdRunWhereInput }, orderBy: [{ createdAt: "desc" }, { index: "asc" }], take: q.take, select: adSelect });
       return ads.map(creativeRow);
+    },
+    async adById(workspaceId, adId) {
+      const a = await db.ad.findFirst({ where: { id: adId, workspaceId }, select: adSelect });
+      return a ? creativeRow(a) : null;
     },
     async readyAdIds(workspaceId, ids) {
       if (!ids.length) return [];

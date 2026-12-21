@@ -1,11 +1,22 @@
 "use client";
 // The chat engine of Ozzy Studio: optimistic sends, SSE tail with Last-Event-ID resume, stop, regenerate.
+// Ordering rules (each one fixed a blank or vanishing reply):
+//  - The tail opens only once the send has landed. Opened earlier, the server still saw the chat idle, ended the stream,
+//    and the refetch that followed wiped the optimistic rows: the new turn vanished until a later resync.
+//  - A refetch never overwrites a newer local state: it is merged (mergeServerThread), dropped if a send started while
+//    it was in flight, and deferred while a send is pending.
+//  - Stream events are applied in one batch per frame, not one React update per event.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ozzy } from "@/components/ozzy";
 import { STUDIO_STALL_MS } from "@/lib/studio/contracts";
-import { applyEvent, applyEvents, isActiveStatus, ozzyEventFor, type RenderView, type ThreadEvent, type ThreadMessage, type UploadView } from "@/lib/studio/thread";
+import { applyEvents, isActiveStatus, mergeServerThread, OPTIMISTIC_PREFIX, ozzyEventFor, type RenderView, type ThreadEvent, type ThreadMessage, type UploadView } from "@/lib/studio/thread";
 import { api } from "./api";
 import type { Paywall, SessionSummary, ThreadData } from "./types";
+
+export type SendResult = { ok: true } | { ok: false; error: string; paywall?: boolean; duplicate?: boolean };
+
+let tmpSeq = 0;
+const tmpId = (kind: "u" | "a") => `${OPTIMISTIC_PREFIX}${kind}-${Date.now()}-${++tmpSeq}`;
 
 function blankMessage(id: string, role: "user" | "assistant", content: string, uploadIds: string[] = []): ThreadMessage {
   return {
@@ -56,6 +67,15 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
   const connectRef = useRef<() => void>(() => undefined);
   const knownIds = useRef(new Set<string>());
   const resyncing = useRef(false);
+  // Sends in flight (state: the tail waits for it; ref: synchronous guards). `localGen` bumps on every local change a
+  // refetch must not undo; a refetch started before the bump is dropped.
+  const [sending, setSending] = useState(0);
+  const sendingRef = useRef(0);
+  const localGen = useRef(0);
+  const refreshAfterSend = useRef(false);
+  // Stream events waiting for the next frame.
+  const queue = useRef<ThreadEvent[]>([]);
+  const flushHandle = useRef<{ raf: number; timer: ReturnType<typeof setTimeout> | null } | null>(null);
   const onLine = useRef(opts.onLine);
   // Latest values for the stream handlers, synced after each commit (not during render).
   useLayoutEffect(() => {
@@ -63,24 +83,54 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     onLine.current = opts.onLine;
   });
 
-  const refresh = useCallback(async () => {
-    const r = await api<ThreadData>(`/api/studio/sessions/${sessionId}`);
-    if (!r.ok) return;
-    lastEventId.current = r.data.lastEventId;
-    setSession(r.data.session);
-    setMessages(applyEvents(r.data.messages, r.data.events));
-    setRenders(r.data.renders);
-    setUploads(Object.fromEntries(r.data.uploads.map((u) => [u.id, u])));
-    setAccount(r.data.account);
-  }, [sessionId]);
+  const flush = useCallback(() => {
+    const h = flushHandle.current;
+    if (h) {
+      cancelAnimationFrame(h.raf);
+      if (h.timer) clearTimeout(h.timer);
+    }
+    flushHandle.current = null;
+    const batch = queue.current;
+    if (!batch.length) return;
+    queue.current = [];
+    setMessages((prev) => applyEvents(prev, batch));
+  }, []);
+  /** Apply on the next frame; a hidden tab gets no frames, so a timer backs it up (the reply is there when she comes back). */
+  const schedule = useCallback(() => {
+    if (flushHandle.current) return;
+    flushHandle.current = { raf: requestAnimationFrame(flush), timer: setTimeout(flush, 100) };
+  }, [flush]);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (sendingRef.current > 0) {
+        refreshAfterSend.current = true;
+        return;
+      }
+      const gen = localGen.current;
+      const r = await api<ThreadData>(`/api/studio/sessions/${sessionId}`);
+      if (!r.ok) return;
+      // Something changed locally while it was in flight (a send, a stop): this snapshot is older. Fetch again.
+      if (gen !== localGen.current || sendingRef.current > 0) continue;
+      flush();
+      lastEventId.current = r.data.lastEventId;
+      setSession(r.data.session);
+      setMessages((prev) => mergeServerThread(prev, applyEvents(r.data.messages, r.data.events)));
+      setRenders(r.data.renders);
+      setUploads(Object.fromEntries(r.data.uploads.map((u) => [u.id, u])));
+      setAccount(r.data.account);
+      return;
+    }
+  }, [sessionId, flush]);
 
   const close = useCallback(() => {
+    flush();
     es.current?.close();
     es.current = null;
     if (retry.current) clearTimeout(retry.current);
     retry.current = null;
     setConnection("idle");
-  }, []);
+  }, [flush]);
 
   const connect = useCallback(() => {
     if (es.current) return;
@@ -112,7 +162,12 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
       }
       if (msg.lastEventId) lastEventId.current = msg.lastEventId;
       setLastProgressAt(Date.now());
-      setMessages((prev) => applyEvent(prev, e));
+      queue.current.push(e);
+      // The end of a turn shows at once (and unlocks the composer without waiting for the refetch); progress shares a frame.
+      if (e.type === "done" || e.type === "error") {
+        flush();
+        setSession((s) => (s.status === "queued" || s.status === "working" ? { ...s, status: "idle" } : s));
+      } else schedule();
       if (e.type === "render") {
         const r = renderFromEvent(e);
         if (r) setRenders((prev) => (prev.some((x) => x.id === r.id) ? prev : [...prev, r].sort((a, b) => a.version - b.version)));
@@ -142,7 +197,7 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
         retry.current = setTimeout(() => connectRef.current(), wait);
       }
     };
-  }, [sessionId, close, refresh]);
+  }, [sessionId, close, refresh, flush, schedule]);
   useEffect(() => {
     connectRef.current = connect;
   }, [connect]);
@@ -157,16 +212,20 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
   }, [active]);
   const stalled = active && clock - lastProgressAt > STUDIO_STALL_MS;
 
-  // Tail while a turn is in flight (also after a reload mid-turn).
+  // Tail while a turn is in flight (also after a reload mid-turn), once our own send has landed.
   useEffect(() => {
-    if (active) connect();
-  }, [active, connect, streamGen]);
+    if (active && sending === 0) connect();
+  }, [active, sending, connect, streamGen]);
   useEffect(() => close, [close]);
 
-  // Back on the tab or network: re-sync.
+  // Back on the tab or network: reconnect now (not after the backoff) and re-sync.
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible" && !es.current) void refresh();
+      if (document.visibilityState !== "visible" || es.current) return;
+      if (retry.current) clearTimeout(retry.current);
+      retry.current = null;
+      attempts.current = 0;
+      void refresh().then(() => setStreamGen((g) => g + 1));
     };
     window.addEventListener("online", onVisible);
     document.addEventListener("visibilitychange", onVisible);
@@ -176,12 +235,30 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     };
   }, [refresh]);
 
+  /** Start/finish a send: the tail waits for it, refetches are deferred, and a refetch that was skipped runs after. */
+  const beginSend = useCallback(() => {
+    sendingRef.current++;
+    localGen.current++;
+    setSending((n) => n + 1);
+  }, []);
+  const endSend = useCallback(() => {
+    sendingRef.current = Math.max(0, sendingRef.current - 1);
+    setSending((n) => Math.max(0, n - 1));
+    if (sendingRef.current === 0 && refreshAfterSend.current) {
+      refreshAfterSend.current = false;
+      void refresh();
+    }
+  }, [refresh]);
+
   const send = useCallback(
-    async (content: string, uploadIds: string[] = []): Promise<{ ok: true } | { ok: false; error: string; paywall?: boolean }> => {
+    async (content: string, uploadIds: string[] = []): Promise<SendResult> => {
       const text = content.trim();
       if (!text) return { ok: false, error: "Type a message first." };
-      const tmpUser = `tmp-u-${Date.now()}`;
-      const tmpAsst = `tmp-a-${Date.now()}`;
+      // A second Enter/tap while the first send is in flight: already on its way, nothing to do.
+      if (sendingRef.current > 0) return { ok: false, error: "", duplicate: true };
+      const tmpUser = tmpId("u");
+      const tmpAsst = tmpId("a");
+      beginSend();
       setPaywall(null);
       setLastProgressAt(Date.now());
       setMessages((prev) => [...prev, blankMessage(tmpUser, "user", text, uploadIds), blankMessage(tmpAsst, "assistant", "")]);
@@ -191,6 +268,7 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
         body: { content: text, uploadIds },
       });
       if (!r.ok) {
+        endSend();
         setMessages((prev) => prev.filter((m) => m.id !== tmpUser && m.id !== tmpAsst));
         if (r.status === 402) {
           setPaywall({ code: r.code, neededCredits: typeof r.body.neededCredits === "number" ? r.body.neededCredits : 5 });
@@ -202,14 +280,18 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
         onLine.current?.(null);
         return { ok: false, error: r.error };
       }
-      setMessages((prev) => prev.map((m) => (m.id === tmpUser ? r.data.userMessage : m.id === tmpAsst ? { ...r.data.assistantMessage, phase: "thinking" } : m)));
-      setSession(r.data.session);
+      const ok = r.data;
+      localGen.current++;
+      setMessages((prev) => prev.map((m) => (m.id === tmpUser ? { ...ok.userMessage, clientKey: tmpUser } : m.id === tmpAsst ? { ...ok.assistantMessage, phase: "thinking", clientKey: tmpAsst } : m)));
+      setSession(ok.session);
+      endSend();
       return { ok: true };
     },
-    [sessionId],
+    [sessionId, beginSend, endSend],
   );
 
   const stop = useCallback(async () => {
+    localGen.current++;
     setMessages((prev) => prev.map((m) => (m.role === "assistant" && isActiveStatus(m.status) ? { ...m, status: "cancelled", phase: null } : m)));
     onLine.current?.("No worries, stopped.");
     ozzy.emit({ type: "review:confirmed" });
@@ -225,14 +307,16 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
   }, [lastUser, send]);
 
   /** "Make it again": the server redoes the ORIGINAL request after a failed or stopped try. No second copy of the user's message. */
-  const makeAgain = useCallback(async (): Promise<{ ok: true } | { ok: false; error: string; paywall?: boolean }> => {
-    const tmpAsst = `tmp-a-${Date.now()}`;
+  const makeAgain = useCallback(async (): Promise<SendResult> => {
+    if (sendingRef.current > 0) return { ok: false, error: "", duplicate: true };
+    const tmpAsst = tmpId("a");
+    beginSend();
     setPaywall(null);
     setLastProgressAt(Date.now());
     setMessages((prev) => [...prev, blankMessage(tmpAsst, "assistant", "")]);
     ozzy.emit({ type: "url:submit" });
     onLine.current?.("On it!");
-    const r = await api<{ userMessage: ThreadMessage; assistantMessage: ThreadMessage; session: SessionSummary }>(`/api/studio/sessions/${sessionId}/messages`, { body: { retry: true } });
+    const r = await api<{ userMessage: ThreadMessage; assistantMessage: ThreadMessage; session: SessionSummary }>(`/api/studio/sessions/${sessionId}/messages`, { body: { retry: true } }).finally(endSend);
     if (!r.ok) {
       setMessages((prev) => prev.filter((m) => m.id !== tmpAsst));
       if (r.status === 402) {
@@ -243,10 +327,11 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
       onLine.current?.(null);
       return { ok: false, error: r.error };
     }
-    setMessages((prev) => prev.map((m) => (m.id === tmpAsst ? { ...r.data.assistantMessage, phase: "thinking" } : m.id === r.data.userMessage.id ? r.data.userMessage : m)));
+    localGen.current++;
+    setMessages((prev) => prev.map((m) => (m.id === tmpAsst ? { ...r.data.assistantMessage, phase: "thinking", clientKey: tmpAsst } : m.id === r.data.userMessage.id ? { ...r.data.userMessage, ...(m.clientKey ? { clientKey: m.clientKey } : {}) } : m)));
     setSession(r.data.session);
     return { ok: true };
-  }, [sessionId]);
+  }, [sessionId, beginSend, endSend]);
 
   /** Stuck for 20 minutes: stop it, then make it again from the original request. */
   const startOver = useCallback(async () => {
@@ -256,5 +341,5 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
 
   const addUploads = useCallback((list: UploadView[]) => setUploads((prev) => ({ ...prev, ...Object.fromEntries(list.map((u) => [u.id, u])) })), []);
 
-  return { session, setSession, messages, renders, uploads, addUploads, account, paywall, setPaywall, connection, active, stalled, send, stop, regenerate, makeAgain, startOver, refresh, lastUser };
+  return { sending: sending > 0, session, setSession, messages, renders, uploads, addUploads, account, paywall, setPaywall, connection, active, stalled, send, stop, regenerate, makeAgain, startOver, refresh, lastUser };
 }

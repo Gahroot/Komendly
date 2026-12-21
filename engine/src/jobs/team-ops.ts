@@ -29,7 +29,9 @@ import {
 import { classifyIndustry } from "../../../src/lib/ads/industries";
 import { isoWeekKey } from "../../../src/lib/ads/weekly-drop";
 import { recordSystemRun, systemEnabled } from "../../../src/lib/growth/systems";
+import type { Prisma } from "@prisma/client";
 import type { Db } from "../db";
+import { ownBusiness, ownRunWhere } from "../captain/own-business";
 import { errMsg, log } from "../log";
 import { defaultTeamNotify } from "./team-notice";
 import type { Storage } from "../storage/s3";
@@ -237,7 +239,7 @@ async function runMandate(c: Ctx, kill: boolean): Promise<void> {
     killSwitch: kill,
     mandateStatus: m.status === "paused" || m.status === "stopped" ? m.status : "active",
     // Team plan: unchanged. Ad Department: only while a Captain daily maximum governs the mandate (unreadable = don't stop, don't operate).
-    // A sales-only mandate (Captain sales launch) is governed by the daily maximum on the campaign it handed to the team.
+    // A no-lead mandate (Captain sales launch / turn-on) is governed by the daily maximums on the campaigns it handed to the team.
     subscriptionLive: maximaError ? canSelfManage(plan) : managementAllowed(plan, captainGoverns(m, c.maxima)),
     suspended: !!ws.suspendedAt,
     metaConnected: !!token || tokenBad,
@@ -251,7 +253,8 @@ async function runMandate(c: Ctx, kill: boolean): Promise<void> {
     try {
       if (!m.launchedAt) await launch(c, graph, token!);
       else if (!isSalesOnlyMandate(m)) await operate(c, graph);
-      // Sales-only mandate: no lead campaign of its own (never launched); only its delegated campaigns are operated below.
+      // No-lead mandate (Captain sales launch or "turn these ads back on": launchedAt set, campaignId null): no lead campaign of
+      // its own, never launched; only its delegated campaigns are operated below.
     } catch (e) {
       if (e instanceof NeedsReconnect || isMetaAuthError(e)) throw e;
       primary = e; // the Komendly campaign failed (already held closed where it matters); delegated campaigns still get their checks
@@ -894,13 +897,15 @@ export function prismaTeamStore(db: Db, storage: Storage): TeamStore {
       return workspaceToken(db, workspaceId, now.getTime());
     },
     async brand(workspaceId) {
-      const run = await db.adRun.findFirst({ where: { workspaceId, kind: { not: "gift" }, brandProfileId: { not: null } }, orderBy: { createdAt: "desc" }, select: { url: true, extraction: true, brandProfile: true } });
+      // The owner's OWN business (captain/own-business.ts), never just the newest scan: the workspace may hold prospects' sites.
+      const own = await ownBusiness(db, workspaceId);
+      const run = await db.adRun.findFirst({ where: { workspaceId, ...ownRunWhere(own), brandProfileId: { not: null } } as Prisma.AdRunWhereInput, orderBy: { createdAt: "desc" }, select: { url: true, extraction: true, brandProfile: true } });
       const bp = run?.brandProfile;
       const ex = (run?.extraction ?? {}) as Record<string, unknown>;
       const s = (v: unknown) => (typeof v === "string" ? v : "");
       const industry = classifyIndustry({ brandName: s(ex.brandName) || bp?.name, mainOffer: s(ex.mainOffer) || bp?.mainOffer, audience: s(ex.audience) || bp?.audience, facts: ex.facts ?? bp?.facts, pains: ex.pains ?? bp?.pains, url: bp?.domain || run?.url });
       const screenText = [s(ex.industry), s(ex.brandName) || bp?.name, s(ex.mainOffer) || bp?.mainOffer, s(ex.description), bp?.audience].filter(Boolean).join(" · ");
-      return { name: (s(ex.brandName) || bp?.name) ?? null, website: bp?.landingPage || bp?.url || run?.url || null, niche: industry?.slug ?? null, screenText };
+      return { name: (s(ex.brandName) || bp?.name) ?? null, website: bp?.landingPage || bp?.url || run?.url || (own ? `https://${own.domain}` : null), niche: industry?.slug ?? null, screenText };
     },
     async readyAds(workspaceId, exclude, limit) {
       if (limit <= 0) return [];

@@ -1,6 +1,6 @@
 "use client";
 import { ArrowDown } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ozzy } from "@/components/ozzy";
 import { Composer } from "./composer";
@@ -12,6 +12,7 @@ import { StudioShell } from "./shell";
 import { studioDeliveredTurns, studioNextPrice, studioPriceLine, studioRetryLabel, studioWaitLine } from "@/lib/studio/contracts";
 import { pendingKey } from "./studio-home";
 import type { SessionSummary, ThreadData } from "./types";
+import { messageKey } from "@/lib/studio/thread";
 import { useStickToBottom } from "./use-stick-to-bottom";
 import { useStudioThread } from "./use-studio-thread";
 import { useUploads } from "./use-uploads";
@@ -26,7 +27,7 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
   const [referenceDraft, setReferenceDraft] = useState<ReferenceDraft | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploads = useUploads({ sessionId: initial.session.id, onUploaded: (u) => t.addUploads([u]), onError: (m) => toast.error(m) });
-  const { scrollRef, contentRef, atBottom, scrollToBottom } = useStickToBottom();
+  const { scrollRef, contentRef, atBottom, scrollToBottom, sync } = useStickToBottom();
   const sentPending = useRef(false);
   const draftKey = `studio-draft:${initial.session.id}`;
   // Captain Ozzy (owner + flag): goal/Meta/approvals bar, memory drawer, away strip. Re-read when a turn starts or ends.
@@ -61,10 +62,11 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
 
   const submit = useCallback(
     async (text: string, ids: string[] = []) => {
+      // Jump (not glide): the new message and Ozzy's placeholder are in view in the same frame they appear.
       scrollToBottom();
       const r = await t.send(text, ids);
-      if (!r.ok && !r.paywall) toast.error(r.error);
-      return r.ok;
+      if (!r.ok && !r.paywall && !r.duplicate) toast.error(r.error);
+      return r.ok || !!r.duplicate;
     },
     [t, scrollToBottom],
   );
@@ -91,6 +93,7 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
 
   const send = async () => {
     const text = value;
+    if (!text.trim() || t.sending) return;
     const ids = uploads.readyIds;
     const citations = referenceDraft;
     setValue("");
@@ -104,6 +107,27 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
     // Focus inside the click itself: iOS only opens the keyboard for a synchronous focus in a user gesture.
     textareaRef.current?.focus();
   };
+
+  // Row callbacks that never change identity, so memoized rows only re-render when their own message changes.
+  const latest = useRef({ submit, prefill, t });
+  useEffect(() => {
+    latest.current = { submit, prefill, t };
+  });
+  const rowActions = useMemo(() => ({
+    onSend: (x: string) => void latest.current.submit(x),
+    onPrefill: (x: string) => latest.current.prefill(x),
+    onEdit: (x: string) => latest.current.prefill(x),
+    onRegenerate: () => void latest.current.t.regenerate(),
+    onRetry: () => void latest.current.t.makeAgain().then((r) => { if (!r.ok && !r.paywall && !r.duplicate) toast.error(r.error); }),
+    onStartOver: () => void latest.current.t.startOver().then((r) => { if (!r.ok && !r.paywall && !r.duplicate) toast.error(r.error); }),
+  }), []);
+
+  // Keep the newest content in view in the same frame it renders (before paint), and once more after late layout.
+  useLayoutEffect(() => {
+    sync();
+    const raf = requestAnimationFrame(sync);
+    return () => cancelAnimationFrame(raf);
+  }, [t.messages, t.renders, t.paywall, sync]);
 
   const lastIdx = t.messages.length - 1;
   const lastUserIdx = t.messages.map((m) => m.role).lastIndexOf("user");
@@ -141,11 +165,11 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
               <p className="pt-16 text-center font-display text-2xl text-[oklch(0.9_0.03_80)]">Tell Ozzy what to make.</p>
             ))}
             {t.messages.map((m, i) => (
-              <div key={m.id} className="studio-msg-in">
+              <div key={messageKey(m)} className="studio-msg-in" data-msg-role={m.role}>
                 {m.role === "user" ? (
-                  <UserMessage m={m} uploads={t.uploads} canEdit={i === lastUserIdx && !t.active} onEdit={() => prefill(m.content)} />
+                  <UserMessage m={m} uploads={t.uploads} canEdit={i === lastUserIdx && !t.active} onEdit={rowActions.onEdit} />
                 ) : (
-                  <AssistantMessage m={m} sessionId={t.session.id} renders={t.renders} isLast={i === lastIdx} busy={t.active} onSend={(x) => void submit(x)} onPrefill={prefill} onRegenerate={() => void t.regenerate()} retryLabel={failedLast ? studioRetryLabel(price) : undefined} onRetry={() => void t.makeAgain().then((r) => { if (!r.ok && !r.paywall) toast.error(r.error); })} regenLabel={regenLabel} waitLine={studioWaitLine(t.renders.length === 0 && ["building", "rendering", "reviewing"].includes(m.phase ?? ""))} stalled={t.stalled} onStartOver={() => void t.startOver().then((r) => { if (!r.ok && !r.paywall) toast.error(r.error); })} />
+                  <AssistantMessage m={m} sessionId={t.session.id} renders={t.renders} isLast={i === lastIdx} busy={t.active} onSend={rowActions.onSend} onPrefill={rowActions.onPrefill} onRegenerate={rowActions.onRegenerate} retryLabel={failedLast ? studioRetryLabel(price) : undefined} onRetry={rowActions.onRetry} regenLabel={regenLabel} waitLine={studioWaitLine(t.renders.length === 0 && ["building", "rendering", "reviewing"].includes(m.phase ?? ""))} stalled={t.stalled} onStartOver={rowActions.onStartOver} />
                 )}
               </div>
             ))}
@@ -154,7 +178,7 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
           </div>
         </div>
         {!atBottom && (
-          <button type="button" onClick={() => scrollToBottom()} className="absolute bottom-40 left-1/2 z-10 grid size-10 -translate-x-1/2 place-items-center rounded-full border border-white/15 bg-[oklch(0.22_0.08_295/0.95)] text-white shadow-lg hover:bg-[oklch(0.28_0.1_295)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-gold)]" aria-label="Scroll to latest">
+          <button type="button" onClick={() => scrollToBottom(true)} className="absolute bottom-40 left-1/2 z-10 grid size-10 -translate-x-1/2 place-items-center rounded-full border border-white/15 bg-[oklch(0.22_0.08_295/0.95)] text-white shadow-lg hover:bg-[oklch(0.28_0.1_295)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-gold)]" aria-label="Scroll to latest">
             <ArrowDown className="size-4" />
           </button>
         )}
@@ -172,7 +196,7 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
             onChange={setValue}
             onSubmit={() => void send()}
             onStop={() => void t.stop()}
-            streaming={t.active}
+            streaming={t.active || t.sending}
             chips={uploads.chips}
             onFiles={uploads.add}
             onRemoveChip={uploads.remove}

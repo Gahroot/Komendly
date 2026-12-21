@@ -6,9 +6,16 @@ import {
   CAPTAIN_ACTIONS_FLAG, CAPTAIN_DECISION_EVENT, CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_LIMITS_EVENT, CAPTAIN_MEMORY_EVENT, CAPTAIN_OBJECTIVE_EVENT,
   CAPTAIN_PROPOSAL_EVENT, CAPTAIN_PROPOSAL_TTL_HOURS, captainDecisionSchema, captainFollowupSchema, captainMemoryFactSchema, captainObjectiveSchema,
   captainProposalSchema, captainSalesFlagKeys, foldMemory, hardDailyPlan, ownerLimitsSchema, pickSalesPixel, salesLaunchPlan,
+  APP_PAGES, appPageHref, adsPackArgsSchema, adsPackCredits, siteDomain,
   type CaptainBlock, type CaptainFollowup, type CaptainMemoryFact, type CaptainObjective, type CaptainProposal, type CaptainToolArgs,
   type CaptainToolName, type MetaReport, type OwnerLimits, type ReportGoal, type ReportRow,
 } from "../../../src/lib/captain/contracts";
+import { isDelivering, readCampaignTree, readLiveState, readObject, sameAdAccount, type CampaignTree, type LiveLevel } from "../../../src/lib/ads/meta/core/live";
+import { planTurnOn, turnOnFingerprint } from "../../../src/lib/ads/team/turn-on";
+import { TEAM_KILL_FLAG, TEAM_SYSTEM_KEY } from "../../../src/lib/ads/team/contracts";
+import { systemFlagKey } from "../../../src/lib/growth/systems";
+import { CREDIT_COST } from "../../../src/lib/ads/contracts";
+import { STUDIO_PRICE } from "../../../src/lib/studio/contracts";
 import { readAdDetail, readCampaigns, readMetaReport, readReportAccount, resolveRange, type AccountCampaign, type ReportAccount } from "../../../src/lib/ads/meta/core/reporting";
 import { LEAD_STATUS_EVENT, isLeadStatus, type LeadStatus } from "../../../src/lib/ads/running/lead-inbox";
 import { combineOutcomes, placementOutcomes } from "../../../src/lib/ads/team/outcomes";
@@ -112,7 +119,11 @@ async function accountStatus(env: ToolEnv): Promise<ToolOutput> {
   const lines: string[] = [];
   const blocks: CaptainBlock[] = [];
   lines.push(`Plan: ${ws.adsPlan} (${ws.subscriptionStatus}). Can manage campaigns through Ozzy: ${canSelfManage(ws) ? "yes" : "no"}.`);
+  const unlimited = isUnlimitedPlan(ws, env.now);
   lines.push(`Credits: ${count(ws.creditBalance)}. Free videos left: ${count(ws.studioFreeVideos)}.`);
+  lines.push(unlimited
+    ? "What credits buy: this plan includes Ad Packs and Studio videos at 0 credits (fair use)."
+    : `What credits buy: a static ad = ${CREDIT_COST.staticPerRatio} credit per size (10 statics in 4:5 = ${adsPackCredits({ count: 10, ratios: ["4:5"], motion: false, unlimited: false })}, in 3 sizes = ${adsPackCredits({ count: 10, ratios: ["1:1", "4:5", "9:16"], motion: false, unlimited: false })}); a motion ad = ${CREDIT_COST.motion}; a new Studio video = ${STUDIO_PRICE.newShort} credits (${STUDIO_PRICE.newLong} if over ${STUDIO_PRICE.longOverSeconds}s; first ${STUDIO_PRICE.includedRevisions} revisions included, then ${STUDIO_PRICE.revision} each; charged only when delivered). More credits: ${APP_PAGES.billing.href}.`);
   if (!meta.connected) {
     lines.push(meta.needsReconnect ? `Meta: needs reconnecting (${meta.reason}).` : "Meta: not connected.");
     blocks.push({ kind: "notice", id: env.nextBlockId(), tone: "warning", text: meta.needsReconnect ? "Meta needs reconnecting before I can read your results." : "Connect Meta so I can read your ad results.", action: { label: "Connect Meta", href: "/ads/meta" } });
@@ -369,7 +380,7 @@ async function businessMemory(env: ToolEnv): Promise<ToolOutput> {
     env.store.brand(env.ws.id), env.store.growthBrief(env.ws.id), loadMemory(env), loadObjective(env), loadOwnerLimits(env),
   ]);
   const lines: string[] = [];
-  lines.push(brand ? `Brand (read from their website): ${[brand.name && `name ${brand.name}`, brand.url && `site ${brand.url}`, brand.mainOffer && `main offer: ${clip(brand.mainOffer, 200)}`, brand.audience && `audience: ${clip(brand.audience, 200)}`, brand.voice && `voice: ${clip(brand.voice, 120)}`].filter(Boolean).join("; ")}.` : "Brand: not read yet.");
+  lines.push(brand ? `The owner's own business (${brand.source === "owner_memory" ? "the website the owner told you" : brand.source === "growth_brief" ? "their confirmed growth brief" : brand.source === "own_runs" ? "the site most of their own ad packs are for" : "newest brand read; not confirmed"}; other sites in this workspace are prospects/gifts, not the owner's business): ${[brand.name && `name ${brand.name}`, brand.domain && `domain ${brand.domain}`, brand.url && `site ${brand.url}`, brand.mainOffer && `main offer: ${clip(brand.mainOffer, 200)}`, brand.audience && `audience: ${clip(brand.audience, 200)}`, brand.voice && `voice: ${clip(brand.voice, 120)}`].filter(Boolean).join("; ")}.` : "Brand: not read yet.");
   if (brief && brief.brief && typeof brief.brief === "object" && Object.keys(brief.brief).length) lines.push(`Growth brief (${brief.confirmed ? "confirmed by the owner" : "not confirmed"}): ${clip(JSON.stringify(brief.brief), 900)}`);
   lines.push(memory.length ? `What the owner told me (owner facts outrank the website):\n${memory.slice(0, 40).map((m) => `- ${m.key} [${m.kind}, ${m.source}]: ${m.value}`).join("\n")}` : "Memory: nothing saved yet.");
   lines.push(objective ? objectiveLine(objective, limits?.currency ?? null) : "Objective: none set.");
@@ -378,8 +389,9 @@ async function businessMemory(env: ToolEnv): Promise<ToolOutput> {
 }
 
 async function myCreative(env: ToolEnv, args: CaptainToolArgs<"my_creative">): Promise<ToolOutput> {
-  const rows = await env.store.creative(env.ws.id, { since: new Date(env.now.getTime() - args.sinceDays * DAY_MS), take: args.limit });
-  if (!rows.length) return { text: `No ads made in the last ${args.sinceDays} days.`, blocks: [] };
+  const rows = await env.store.creative(env.ws.id, { since: new Date(env.now.getTime() - args.sinceDays * DAY_MS), take: args.limit, ownOnly: !args.allBusinesses });
+  const whose = args.allBusinesses ? "every business in this workspace (incl. demo packs for others)" : "the owner's own business only";
+  if (!rows.length) return { text: `No ads for ${whose} in the last ${args.sinceDays} days.`, blocks: [] };
   const base = appUrl();
   const blocks: CaptainBlock[] = [{
     kind: "ads", id: env.nextBlockId(), title: "Ads I made you", source: "komendly",
@@ -389,7 +401,7 @@ async function myCreative(env: ToolEnv, args: CaptainToolArgs<"my_creative">): P
       status: a.status, ...(a.status === "ready" ? {} : { badge: "draft" as const }), metrics: [],
     })),
   }];
-  const lines = [`Komendly ads from the last ${args.sinceDays} days (newest first; ids usable in propose_launch adIds or make_ads fromAdId):`,
+  const lines = [`Komendly ads for ${whose}, last ${args.sinceDays} days (newest first; ids usable in propose_launch adIds, make_ads/propose_ads_pack fromAdId, app_link edit_ad with its run id):`,
     ...rows.map((a) => `- ad ${a.id} (${a.kind}, ${a.status}, ${a.createdAt.toISOString().slice(0, 10)}, run ${a.runId}): "${clip(a.headline, 120)}"${a.body ? ` / ${clip(a.body, 160)}` : ""}`)];
   return { text: lines.join("\n") + blockList(blocks), blocks };
 }
@@ -506,10 +518,8 @@ async function makeVideo(env: ToolEnv, args: CaptainToolArgs<"make_video">): Pro
 async function makeAds(env: ToolEnv, args: CaptainToolArgs<"make_ads">): Promise<ToolOutput> {
   await requireActions(env);
   const { store, ws } = env;
-  const packs: CaptainBlock = { kind: "notice", id: "", tone: "info", text: "", action: { label: "Open Ad Packs", href: "/ads/app" } };
   if (!isAdDepartment(ws)) {
-    const blocks: CaptainBlock[] = [{ ...packs, id: env.nextBlockId(), text: "New ad packs use credits, so you start them yourself in Ad Packs. I didn't start or charge anything." }];
-    return { text: "NOT started: a weekly pack is only included with Ozzy Ad Department; other packs use credits and the owner starts them in Ad Packs. Nothing was charged." + blockList(blocks), blocks };
+    return { text: "NOT started: no weekly pack is included in this plan. Use propose_ads_pack now (a credit-paid pack the owner approves on a card showing the exact credits). Nothing was charged.", blocks: [] };
   }
   const work = (runId: string): CaptainBlock => ({ kind: "work", id: env.nextBlockId(), target: "ads", label: "Fresh ads for you", status: "working", ref: runId, href: `/ads/runs/${runId}` });
   const prior = await followupOf(env, "ads_ready");
@@ -521,8 +531,7 @@ async function makeAds(env: ToolEnv, args: CaptainToolArgs<"make_ads">): Promise
   const tz = await store.autopilotTimezone(ws.id).catch(() => null);
   const r = await store.startAdsDrop({ workspaceId: ws.id, ownerId: ws.ownerId, week: isoWeekKey(env.now, tz), now: env.now, focus: clip(steer, 600) });
   if (!r.created) {
-    const blocks: CaptainBlock[] = [{ ...packs, id: env.nextBlockId(), text: r.reason === "already_this_week" ? "This week's included pack is already made. More packs use credits: start one in Ad Packs." : "I couldn't start this week's pack. You can start one in Ad Packs." }];
-    return { text: `NOT started (${r.reason}). Nothing was charged.` + blockList(blocks), blocks };
+    return { text: `NOT started (${r.reason === "already_this_week" ? "this week's included pack is already used" : r.reason}). Nothing was charged. Don't stop here: call propose_ads_pack with the same brief so the owner gets a one-tap card with the exact credits.`, blocks: [] };
   }
   await recordFollowup(env, "ads_ready", r.runId);
   const blocks = [work(r.runId)];
@@ -568,7 +577,7 @@ async function liveCampaign(env: ToolEnv, c: ProposalCtx, id: string): Promise<A
 
 const accountName = (c: ProposalCtx) => `"${c.account.name ?? c.account.id}" (${c.account.id})`;
 
-async function writeProposal(env: ToolEnv, c: ProposalCtx, o: { action: CaptainProposal["action"]; title: string; summary: string; consentText: string; args: Record<string, unknown>; checks: Record<string, unknown>; details: Array<{ label: string; value: string }> }): Promise<ToolOutput> {
+async function writeProposal(env: ToolEnv, c: { currency: string; adAccountId: string | null }, o: { action: CaptainProposal["action"]; title: string; summary: string; consentText: string; args: Record<string, unknown>; checks: Record<string, unknown>; details: Array<{ label: string; value: string }> }): Promise<ToolOutput> {
   if (o.consentText.length > 1600) throw new ToolRefusal("The approval text came out too long (the account or campaign name is very long). Ask the owner to make this change on the team page.");
   const expiresAt = new Date(env.now.getTime() + CAPTAIN_PROPOSAL_TTL_HOURS * 3_600_000).toISOString();
   const props = captainProposalSchema.parse({
@@ -702,7 +711,7 @@ async function proposeSalesLaunch(env: ToolEnv, c: ProposalCtx, args: CaptainToo
 async function proposeChange(env: ToolEnv, args: CaptainToolArgs<"propose_change">): Promise<ToolOutput> {
   if (args.change === "resume") {
     await requireActions(env);
-    throw new ToolRefusal("I can't restart a paused campaign from chat. The owner turns it on in Ads Manager; Ozzy's team keeps it inside the daily maximum.");
+    throw new ToolRefusal("Use propose_turn_on to restart it: name the campaign and exactly which ads run (read them with meta_live level ad). That card sets the budget inside the owner's daily maximum and hands it to Ozzy's team.");
   }
   const c = await proposalBase(env, args.change === "set_daily_max");
   const delegated = (await env.store.delegations(env.ws.id)).some((d) => d.metaCampaignId === args.metaCampaignId && d.status === "active");
@@ -756,6 +765,161 @@ async function proposeDelegate(env: ToolEnv, args: CaptainToolArgs<"propose_dele
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Live state, links, ad packs, pause, turn on
+// ---------------------------------------------------------------------------------------------------------------
+
+const LEVEL_NOUN: Record<LiveLevel, string> = { campaign: "campaigns", adset: "ad sets", ad: "ads" };
+const statusWord = (s: string) => s.toLowerCase().replace(/_/g, " ");
+
+async function metaLive(env: ToolEnv, args: CaptainToolArgs<"meta_live">): Promise<ToolOutput> {
+  const { meta, adAccountId, account } = await connectedAccount(env);
+  const live = await readLiveState(meta.graph, adAccountId, { level: args.level, currency: account.currency, timezone: account.timezone ?? null, now: env.now, campaignIds: args.campaignIds, signal: env.signal });
+  const rows = (args.onlyDelivering ? live.rows.filter((r) => isDelivering(r.effectiveStatus)) : live.rows)
+    .sort((a, b) => Number(isDelivering(b.effectiveStatus)) - Number(isDelivering(a.effectiveStatus)) || (b.todaySpendMinor ?? -1) - (a.todaySpendMinor ?? -1));
+  const delivering = live.rows.filter((r) => isDelivering(r.effectiveStatus));
+  const budget = (r: (typeof rows)[number]) => r.dailyBudgetMinor ? `${money(r.dailyBudgetMinor, account.currency)}/day` : r.lifetimeBudgetMinor ? `${money(r.lifetimeBudgetMinor, account.currency)} lifetime` : "set on ad sets";
+  const spend = (r: (typeof rows)[number]) => (r.todaySpendMinor === null ? "unknown" : money(r.todaySpendMinor, account.currency));
+  const shown = rows.slice(0, 50);
+  const blocks: CaptainBlock[] = [{
+    kind: "table", id: env.nextBlockId(), title: "What's running now", source: "meta",
+    columns: [{ key: "name", label: args.level === "ad" ? "Ad" : args.level === "adset" ? "Ad set" : "Campaign", align: "left" }, { key: "status", label: "Status on Meta", align: "left" }, { key: "budget", label: "Budget", align: "right" }, { key: "today", label: `Spent today (${live.day})`, align: "right" }],
+    rows: shown.map((r) => ({ name: clip(r.name || `#${r.id}`, 120), status: statusWord(r.effectiveStatus), budget: budget(r), today: spend(r) })),
+    note: live.spendKnown ? "Measured just now from Meta (ad account time zone). Status = Meta's delivery status." : "Statuses read just now; Meta didn't return today's spend, so it's unknown (not zero).",
+  }];
+  const head = `${delivering.length} of ${live.rows.length} ${LEVEL_NOUN[args.level]} in "${account.name ?? account.id}" are delivering (ACTIVE) right now (measured from Meta just now; today = ${live.day}, account time zone; spend ${live.spendKnown ? "measured" : "unknown"}).`;
+  const lines = shown.map((r) => `- ${args.level} #${r.id} "${clip(r.name, 80)}"${r.campaignId && args.level !== "campaign" ? ` (campaign #${r.campaignId}${r.adSetId && args.level === "ad" ? `, ad set #${r.adSetId}` : ""})` : ""}: ${r.effectiveStatus}${r.objective ? `, ${r.objective}` : ""}, budget ${budget(r)}, today ${spend(r)}`);
+  return { text: [head, ...lines].join("\n") + blockList(blocks), blocks };
+}
+
+async function appLink(env: ToolEnv, args: CaptainToolArgs<"app_link">): Promise<ToolOutput> {
+  const href = appPageHref(args.page, { runId: args.runId, adId: args.adId });
+  if (!href) throw new ToolRefusal(`The ${args.page} link needs ${args.page === "edit_ad" ? "runId and adId (from my_creative)" : "runId"}.`);
+  const page = APP_PAGES[args.page];
+  const blocks: CaptainBlock[] = [{ kind: "notice", id: env.nextBlockId(), tone: "info", text: clip(args.text, 400), action: { label: page.label, href } }];
+  return { text: `Link ready: ${page.label} -> ${href} (${page.what}). Attach the block.` + blockList(blocks), blocks };
+}
+
+async function proposeAdsPack(env: ToolEnv, args: CaptainToolArgs<"propose_ads_pack">): Promise<ToolOutput> {
+  await requireActions(env);
+  const { ws } = env;
+  const own = await env.store.brand(ws.id);
+  const named = args.url ? siteDomain(args.url) : null;
+  if (args.url && !named) throw new ToolRefusal(`"${clip(args.url, 80)}" isn't a website address. Ask which site the ads are for.`);
+  const domain = named ?? own?.domain ?? siteDomain(own?.url) ?? null;
+  if (!domain) throw new ToolRefusal("I don't know the owner's website yet. Ask for it (and save it with remember kind website).");
+  const url = named ? (/^https?:\/\//i.test(args.url!) ? args.url! : `https://${args.url}`) : own?.url && siteDomain(own.url) === domain ? own.url : `https://${domain}`;
+  // The winner the pack builds on (names, not ids, on the card).
+  let base = "";
+  const seed: { angle: string; headline?: string; sourceAdId?: string } = { angle: clip(args.brief, 240) };
+  if (args.fromAdId) {
+    const ad = await env.store.adById(ws.id, args.fromAdId);
+    if (!ad) throw new ToolRefusal(`Komendly ad ${args.fromAdId} isn't in this workspace. Use an id from my_creative.`);
+    base = `your ad "${clip(ad.headline, 60)}"`;
+    seed.headline = clip(ad.headline, 200);
+    seed.sourceAdId = ad.id;
+  } else if (args.fromMetaAdId) {
+    const { meta, account } = await connectedAccount(env);
+    const d = (await readAdDetail(meta.graph, args.fromMetaAdId, { now: env.now, signal: env.signal }).catch(() => null))?.ad;
+    if (!d) throw new ToolRefusal(`I couldn't read Meta ad #${args.fromMetaAdId}.`);
+    void account;
+    base = `your winner "${clip(d.name || `#${d.id}`, 60)}"`;
+    if (d.headline) seed.headline = clip(d.headline, 200);
+    seed.angle = clip(`${args.brief} Build on what worked in "${d.name}": ${d.headline ?? ""} ${d.body ?? ""}`.trim(), 240);
+  }
+  const unlimited = isUnlimitedPlan(ws, env.now);
+  const credits = adsPackCredits({ count: args.count, ratios: args.ratios, motion: args.motion, unlimited });
+  if (!unlimited && credits > ws.creditBalance) {
+    const blocks: CaptainBlock[] = [{ kind: "notice", id: env.nextBlockId(), tone: "blocked", text: `${args.count} ads in ${args.ratios.join(", ")} need ${count(credits)} credits and you have ${count(ws.creditBalance)}. Nothing was started or charged.`, action: { label: "Get credits", href: APP_PAGES.billing.href } }];
+    return { text: `NOT proposed: needs ${credits} credits, balance ${ws.creditBalance}. Offer fewer ads or credits.` + blockList(blocks), blocks };
+  }
+  const kind = `${args.count} static ad${args.count === 1 ? "" : "s"}${args.motion ? " + 1 motion ad" : ""}`;
+  const sizes = args.ratios.join(", ");
+  const cost = unlimited ? "Uses 0 credits (your plan includes Ad Packs)" : `Uses ${count(credits)} credits; you have ${count(ws.creditBalance)}`;
+  const title = `Make ${kind} for ${domain}${base ? `, built on ${base}` : ""} (${sizes})`;
+  const consentText = `I approve making ${kind} for ${domain}${base ? `, built on ${base}` : ""}, in ${sizes}. ${cost}. The credits are taken from my balance when the pack starts.`;
+  const packArgs = adsPackArgsSchema.parse({ url, domain, count: args.count, ratios: args.ratios, motion: args.motion, credits, unlimited, seed });
+  return writeProposal(env, { currency: "USD", adAccountId: null }, {
+    action: "ads_pack", title, summary: clip(args.brief, 600), consentText, args: packArgs,
+    checks: { credits, balance: ws.creditBalance, unlimited, domain, ownBusiness: own?.domain ?? null },
+    details: [
+      { label: "Website", value: domain }, { label: "Ads", value: kind }, { label: "Sizes", value: sizes },
+      ...(base ? [{ label: "Built on", value: base }] : []),
+      { label: "Credits", value: unlimited ? "0 (included in your plan)" : `${count(credits)} of your ${count(ws.creditBalance)}` },
+    ],
+  });
+}
+
+async function proposePause(env: ToolEnv, args: CaptainToolArgs<"propose_pause">): Promise<ToolOutput> {
+  await requireActions(env);
+  const { meta, adAccountId, account } = await connectedAccount(env);
+  const want: Array<{ id: string; level: LiveLevel }> = [
+    ...args.campaignIds.map((id) => ({ id, level: "campaign" as const })), ...args.adSetIds.map((id) => ({ id, level: "adset" as const })), ...args.adIds.map((id) => ({ id, level: "ad" as const })),
+  ];
+  if (!want.length) throw new ToolRefusal("Name at least one campaign, ad set or ad to pause (ids from meta_live).");
+  const objs = await Promise.all(want.map((w) => readObject(meta.graph, w.id, w.level, env.signal).catch(() => null)));
+  const bad = want.filter((_, i) => !objs[i] || !sameAdAccount(objs[i]!.accountId, adAccountId));
+  if (bad.length) throw new ToolRefusal(`Not found in the connected ad account: ${bad.map((b) => `${b.level} #${b.id}`).join(", ")}.`);
+  const names = objs.map((o) => `${o!.level === "adset" ? "ad set" : o!.level} "${clip(o!.name || o!.id, 60)}"`);
+  const already = objs.filter((o) => o!.status === "PAUSED").length;
+  const consentText = `I approve pausing ${names.join(", ")} in my Meta ad account ${`"${account.name ?? account.id}" (${account.id})`}. Pausing only stops spend; nothing else changes. Ozzy reads each one back from Meta to confirm.`;
+  if (consentText.length > 1600) throw new ToolRefusal("Too many items for one card. Split the pause in two.");
+  return writeProposal(env, { currency: account.currency, adAccountId }, {
+    action: "pause", title: clip(`Pause ${names.length === 1 ? names[0] : `${names.length} items`}`, 120), summary: args.why, consentText,
+    args: { campaignIds: args.campaignIds, adSetIds: args.adSetIds, adIds: args.adIds, why: args.why },
+    checks: { already },
+    details: objs.slice(0, 9).map((o) => ({ label: o!.level === "adset" ? "Ad set" : o!.level === "ad" ? "Ad" : "Campaign", value: `${clip(o!.name || o!.id, 100)} (now ${statusWord(o!.effectiveStatus)})` })).concat([{ label: "Ad account", value: account.name ?? account.id }]),
+  });
+}
+
+async function proposeTurnOn(env: ToolEnv, args: CaptainToolArgs<"propose_turn_on">): Promise<ToolOutput> {
+  const c = await proposalBase(env, true);
+  withinDailyMax(c, args.dailyMaxMinor);
+  // The daily-max monitor (engine team ops) must be running, or nothing would enforce the maximum: refuse instead.
+  if ((await env.store.flag(systemFlagKey(TEAM_SYSTEM_KEY))) !== true || (await env.store.flag(TEAM_KILL_FLAG)) === true) {
+    throw new ToolRefusal("Ozzy's team monitor is switched off right now, so nothing would hold these ads to the daily maximum. I can't turn them on until it's back; the owner can turn them on in Ads Manager themselves.");
+  }
+  const mandate = await env.store.mandate(env.ws.id);
+  if (mandate && stripAct(mandate.adAccountId) !== stripAct(c.adAccountId)) throw new ToolRefusal("Ozzy's team was set up for a different ad account than the one connected now, so it couldn't watch these campaigns.");
+  if (mandate && mandate.status !== "active") throw new ToolRefusal(`Ozzy's team is ${mandate.status} on the team page. Turn the team back on there first (${APP_PAGES.team.href}), then I can prepare this.`);
+  if (mandate && mandate.currency !== c.currency) throw new ToolRefusal(`Ozzy's team budget is in ${mandate.currency} but the ad account bills in ${c.currency}.`);
+  const { meta } = await connectedAccount(env);
+  const trees: CampaignTree[] = [];
+  for (const w of args.campaigns) {
+    try { trees.push(await readCampaignTree(meta.graph, w.metaCampaignId, env.signal)); } catch { throw new ToolRefusal(`I couldn't read campaign #${w.metaCampaignId} from Meta.`); }
+  }
+  const plan = planTurnOn(trees, args.campaigns, args.dailyMaxMinor, c.adAccountId);
+  if (!plan.ok) throw new ToolRefusal(plan.reason);
+  const cur = c.currency;
+  const max = money(args.dailyMaxMinor, cur);
+  const parts = plan.campaigns.map((p) => {
+    const budget = p.budgets.map((b) => `${money(b.toMinor, cur)} a day on ${b.level === "campaign" ? "the campaign" : `ad set "${clip(b.name, 40)}"`}`).join(" and ");
+    const stays = p.stayPaused.length + p.pause.ads.length;
+    return `campaign "${clip(p.campaignName, 60)}": run ${p.run.ads.map((a) => `"${clip(a.name || a.id, 40)}"`).join(", ")}${stays ? `; ${stays} other ad${stays === 1 ? "" : "s"} in ${p.run.adSets.length === 1 ? "that ad set" : "those ad sets"} stay${stays === 1 ? "s" : ""} paused` : ""}${p.pause.adSets.length ? `; ${p.pause.adSets.length} other ad set${p.pause.adSets.length === 1 ? "" : "s"} paused` : ""}; budget ${budget}${plan.campaigns.length > 1 ? ` (its share of the maximum: ${money(p.shareMaxMinor, cur)})` : ""}`;
+  });
+  const newTeam = !mandate;
+  const consentText = [
+    `I approve turning these ads back on in my Meta ad account ${accountName(c)}, with a hard daily maximum of ${max} in total:`,
+    parts.join(". ") + ".",
+    `Each daily budget is at or under its share of ${max} divided by 1.75, rounded down. Ozzy's team watches ${plan.campaigns.length === 1 ? "this campaign" : "these campaigns"} every 15 minutes and pauses ${plan.campaigns.length === 1 ? "it" : "a campaign"} when a day's measured spend reaches ${plan.campaigns.length === 1 ? max : "its share"}; it never raises a budget.`,
+    newTeam ? `This also sets up Ozzy's team for monitoring only (no new campaigns), with a monthly limit of ${money(c.limits!.monthlyMaxMinor, cur)}.` : "",
+    META_CAVEAT,
+  ].filter(Boolean).join(" ");
+  const details: Array<{ label: string; value: string }> = [{ label: "Hard daily maximum", value: `${max} in total` }];
+  for (const p of plan.campaigns) {
+    details.push({ label: "Campaign", value: `${clip(p.campaignName, 90)} (${p.objective ? p.objective.replace(/^OUTCOME_/, "").toLowerCase() : "objective unknown"})` });
+    details.push({ label: "Ads that run", value: clip(p.run.ads.map((a) => a.name || a.id).join(", "), 160) });
+    details.push({ label: "Budget set on Meta", value: clip(p.budgets.map((b) => `${money(b.toMinor, cur)}/day${b.level === "adset" ? ` (${b.name})` : ""}`).join(", "), 160) });
+  }
+  details.push({ label: "Ad account", value: c.account.name ?? c.account.id });
+  return writeProposal(env, c, {
+    action: "turn_on", title: clip(`Turn on ${plan.campaigns.reduce((n, p) => n + p.run.ads.length, 0)} ads, at most ${max} a day`, 120), summary: args.why, consentText,
+    args: { campaigns: args.campaigns, dailyMaxMinor: args.dailyMaxMinor, why: args.why },
+    checks: { fingerprint: turnOnFingerprint(plan), newTeam, limits: c.limits },
+    details: details.slice(0, 10),
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 
 type Impl = (env: ToolEnv, args: never) => Promise<ToolOutput>;
 export const TOOL_IMPLS: Record<CaptainToolName, Impl> = {
@@ -777,6 +941,11 @@ export const TOOL_IMPLS: Record<CaptainToolName, Impl> = {
   propose_change: proposeChange,
   propose_delegate: proposeDelegate,
   propose_limits: proposeLimits,
+  meta_live: metaLive,
+  app_link: appLink,
+  propose_ads_pack: proposeAdsPack,
+  propose_pause: proposePause,
+  propose_turn_on: proposeTurnOn,
 };
 
 /** Run one validated tool call. */

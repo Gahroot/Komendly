@@ -37,7 +37,7 @@ function Attachment({ u }: { u: UploadView | undefined }) {
   );
 }
 
-export const UserMessage = memo(function UserMessage({ m, uploads, canEdit, onEdit }: { m: ThreadMessage; uploads: Record<string, UploadView>; canEdit: boolean; onEdit: () => void }) {
+export const UserMessage = memo(function UserMessage({ m, uploads, canEdit, onEdit }: { m: ThreadMessage; uploads: Record<string, UploadView>; canEdit: boolean; onEdit: (content: string) => void }) {
   return (
     <div className="group flex flex-col items-end gap-2">
       {m.uploadIds.length > 0 && <div className="flex flex-wrap justify-end gap-2">{m.uploadIds.map((id) => <Attachment key={id} u={uploads[id]} />)}</div>}
@@ -45,7 +45,7 @@ export const UserMessage = memo(function UserMessage({ m, uploads, canEdit, onEd
         {m.content}
       </div>
       {canEdit && (
-        <button type="button" onClick={onEdit} className="studio-icon-btn opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100" aria-label="Edit and resend">
+        <button type="button" onClick={() => onEdit(m.content)} className="studio-icon-btn opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100" aria-label="Edit and resend">
           <Pencil className="size-3.5" />
         </button>
       )}
@@ -155,7 +155,11 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
           ))}
         </div>
       )}
-      {m.status !== "error" && (text || (live && m.steps.length === 0 && !m.phase)) && <Markdown text={text} caret={live} />}
+      {live && !text && m.steps.length === 0 && !m.phase && !m.captain?.steps.length && !m.progress && (
+        // Until the first step lands: a readable line, not just a blinking caret (that looked like an empty reply).
+        <p className="studio-shimmer text-sm font-medium" data-testid="pending-line">Ozzy is thinking…</p>
+      )}
+      {m.status !== "error" && text && <Markdown text={text} caret={live} />}
       {m.captain && m.captain.blocks.length > 0 && <CaptainBlocks blocks={m.captain.blocks} />}
       {(m.questions?.length || m.question) && (
         <QuestionCard questions={m.questions?.length ? m.questions : [m.question!]} disabled={!isLast || busy} onSend={onSend} onPrefill={onPrefill} />

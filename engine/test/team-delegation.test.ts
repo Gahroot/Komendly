@@ -458,3 +458,44 @@ describe("captain hard daily maximum: delegated campaign", () => {
     expect(w.dels[0]!.state).toBe(plain.dels[0]!.state);
   });
 });
+
+// ---------- Captain no-lead mandate ("turn these ads back on" card, same shape as a sales launch): launchedAt set, campaignId null ----------
+describe("captain no-lead mandate (turn on)", () => {
+  const rec = (over: Partial<CaptainDailyMax> = {}): CaptainDailyMax => ({
+    v: 1, scope: "campaign", adAccountId: "act_1", metaCampaignId: "3001", dailyMaxMinor: 1000, currency: "USD", totalCapMinor: null, proposalId: "p1", setByUserId: "u1", at: NOW.toISOString(), ...over,
+  });
+  function noLead(o: { monthlyLimitMinor?: number } = {}) {
+    const m = mandate({
+      state: "live", zips: [], leadFormId: null, campaignId: null, spendCapMinor: null, launchedAt: new Date("2026-11-01T00:00:00Z"), monthlyLimitMinor: o.monthlyLimitMinor ?? 30000,
+      workspace: { ownerId: "u1", adsPlan: "ad_department", subscriptionStatus: "active", suspendedAt: null },
+    });
+    const w = world({ m });
+    w.meta.campaigns.get("3001")!.objective = "OUTCOME_SALES";
+    w.store.captainMaxRecords = async () => [rec()];
+    return { ...w, run: (at: Date) => teamOpsTick({ ...w.deps(), now: () => at, notify: async () => undefined }) };
+  }
+
+  it("never launches a lead campaign; a sales campaign is paused when today's measured spend reaches its daily max", async () => {
+    const w = noLead();
+    w.meta.campaigns.get("3001")!.dailyRows!.push({ day: TODAY, spend: 1000 });
+    await w.run(NOW);
+    expect(w.meta.writes().filter((c) => c.path.startsWith("act_1/"))).toEqual([]); // no campaign / ad set / form created
+    expect(w.meta.paused("3001")).toBe(true);
+    expect(w.dels[0]).toMatchObject({ state: "held", stateReason: dailyMaxReachedReason(1000, "USD") });
+  });
+
+  it("under the max it only clamps the budget to floor(max / 1.75)", async () => {
+    const w = noLead();
+    await w.run(NOW);
+    expect(w.meta.budgetWrites("3001")).toEqual([Math.floor(1000 / 1.75)]);
+    expect(w.dels[0]!.state).toBe("running");
+  });
+
+  it("the owner's monthly maximum (mandate monthly limit) pauses the campaign once this month's delegated spend reaches it", async () => {
+    const w = noLead({ monthlyLimitMinor: 4000 }); // since consent: $30 + $20 + today $25 = $75 >= $40
+    w.meta.campaigns.get("3001")!.dailyRows!.push({ day: TODAY, spend: 2500 });
+    await w.run(NOW);
+    expect(w.meta.paused("3001")).toBe(true);
+    expect(w.dels[0]!.state).toBe("capped");
+  });
+});

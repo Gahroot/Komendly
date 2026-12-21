@@ -15,6 +15,7 @@
 //   - follow-ups     -> AdsEvent name CAPTAIN_FOLLOWUP_EVENT (props: CaptainFollowup): delegated work Captain reports back on
 import { z } from "zod";
 import { dailyBudgetMinor as monthlyPaceMinor, formatMoney, MAX_MONTHLY_LIMIT_MINOR, MIN_MONTHLY_LIMIT_MINOR } from "../ads/team/contracts";
+import { CREDIT_COST } from "../ads/contracts";
 
 export const CAPTAIN_TURN_JOB_TYPE = "ozzy_captain_turn";
 /** AdsFeatureFlag key. Missing/off = the old Studio behaviour (every message is a video turn). */
@@ -202,6 +203,113 @@ export function salesLaunchPlan(o: { dailyMaxMinor: number; days: number; ownerM
 // Tools: names + argument schemas (engine validates every call against these)
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Proposal kinds (cards the owner approves). ads_pack spends credits; pause only reduces spend; turn_on spends within limits. */
+export const PROPOSAL_ACTIONS = ["launch", "change", "delegate", "limits", "ads_pack", "pause", "turn_on"] as const;
+
+/**
+ * The platform's real pages (each href is a page under src/app; checked in contracts.test.ts). Ozzy links here whenever the
+ * owner does something themselves, instead of describing menus or asking for screenshots of Komendly.
+ */
+export const APP_PAGES = {
+  ad_packs: { href: "/ads/app", label: "Open Ad Packs", what: "Ad Packs home: make new ad packs, your brands, Ad Coach, gifts" },
+  new_pack: { href: "/ads/start", label: "Start an ad pack", what: "Start a new ad pack for a website" },
+  ad_pack: { href: "/ads/runs/{runId}", label: "Open this ad pack", what: "One ad pack: see, download (single or all), edit, publish to Meta or Google" },
+  edit_ad: { href: "/ads/runs/{runId}?ad={adId}", label: "Edit this ad", what: "One ad inside its pack, with its Edit button (text, colours, layout, photo)" },
+  my_ads: { href: "/dashboard/library", label: "Open My ads", what: "Library of every ad and video made, with downloads" },
+  running: { href: "/ads/running", label: "Open Running ads", what: "Published ads: spend, results, pause buttons" },
+  leads: { href: "/ads/running/leads", label: "Open your leads", what: "Leads from your ads" },
+  billing: { href: "/ads/billing", label: "Get credits", what: "Billing: buy credits, plan, invoices" },
+  pricing: { href: "/ads/pricing", label: "See plans", what: "Plans and prices" },
+  meta: { href: "/ads/meta", label: "Meta settings", what: "Connect Meta, pick the ad account and Facebook Page" },
+  team: { href: "/ads/team", label: "Open Marketing team", what: "Ozzy's team: monthly limit, handed-over campaigns, pause/stop" },
+  google_ads: { href: "/ads/app/help/google-ads", label: "Google Ads setup", what: "Connect Google Ads; then publish search ads from any ad pack (Publish to Google)" },
+  studio: { href: "/studio", label: "Open Ozzy Studio", what: "Ozzy Studio: chat-made videos" },
+  testimonials: { href: "/dashboard/testimonials", label: "Open Testimonials", what: "Testimonial videos made from your customers' reviews" },
+  new_testimonial: { href: "/dashboard/create-fal", label: "Make a testimonial video", what: "Paste a customer's review and turn it into a testimonial video" },
+  references: { href: "/dashboard/references", label: "Open References", what: "Saved reference ads and styles" },
+  coach: { href: "/ads/coach", label: "Open Ad Coach", what: "Upload your ads report or screenshots for a review" },
+  brands: { href: "/ads/brands", label: "Open Brands", what: "Your saved brand profiles (what Ozzy knows about each business)" },
+  gifts: { href: "/ads/gifts", label: "Open Gifts", what: "Gift ad packs you made for other businesses" },
+  refer: { href: "/ads/refer", label: "Refer & earn", what: "Referral link and rewards" },
+  settings: { href: "/dashboard/settings", label: "Open Settings", what: "Account settings" },
+  api_keys: { href: "/dashboard/api", label: "Ozzy for agents", what: "API keys for AI assistants (ChatGPT, Claude)" },
+} as const satisfies Record<string, { href: string; label: string; what: string }>;
+export type AppPageKey = keyof typeof APP_PAGES;
+export const APP_PAGE_KEYS = Object.keys(APP_PAGES) as [AppPageKey, ...AppPageKey[]];
+
+// ---------- own business (D/F) ----------
+/** A brand profile with how the owner used it: own = non-gift runs (gift = Kly / Gift packs for prospects' sites). */
+export interface OwnBrandCandidate { id: string; domain: string; ownRuns: number; lastOwnRunAt: Date | null; updatedAt: Date }
+export type OwnBusinessSource = "owner_memory" | "growth_brief" | "own_runs" | "newest";
+/**
+ * Which business is the owner's own? 1) the website the owner told Ozzy (memory), 2) the brand of their confirmed growth brief,
+ * 3) the brand with the most own (non-gift) ad packs, newest on a tie (an owner who makes one-off demo packs for prospects still
+ * makes most packs for their own business; weekly packs count), 4) the newest profile. Null when there is nothing.
+ */
+export function pickOwnBusiness(o: { memoryDomain: string | null; briefBrandProfileId: string | null; brands: readonly OwnBrandCandidate[] }): { brandId: string | null; domain: string; source: OwnBusinessSource } | null {
+  const bare = (d: string) => d.toLowerCase().replace(/^www\./, "");
+  if (o.memoryDomain) {
+    const b = o.brands.find((x) => bare(x.domain) === bare(o.memoryDomain!));
+    return { brandId: b?.id ?? null, domain: bare(o.memoryDomain), source: "owner_memory" };
+  }
+  const brief = o.briefBrandProfileId ? o.brands.find((x) => x.id === o.briefBrandProfileId) : undefined;
+  if (brief) return { brandId: brief.id, domain: bare(brief.domain), source: "growth_brief" };
+  const t = (d: Date | null) => d?.getTime() ?? 0;
+  const own = o.brands.filter((b) => b.ownRuns > 0).sort((a, b) => b.ownRuns - a.ownRuns || t(b.lastOwnRunAt) - t(a.lastOwnRunAt));
+  if (own[0]) return { brandId: own[0].id, domain: bare(own[0].domain), source: "own_runs" };
+  const newest = [...o.brands].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0];
+  return newest ? { brandId: newest.id, domain: bare(newest.domain), source: "newest" } : null;
+}
+
+// ---------- credit-paid ad pack (A) ----------
+/** Credits for a standard Ad Pack (same formula as src/lib/ads/run.ts creditCost); 0 on an unlimited plan. */
+export function adsPackCredits(o: { count: number; ratios: readonly string[]; motion: boolean; unlimited: boolean }): number {
+  if (o.unlimited) return 0;
+  return o.count * o.ratios.length * CREDIT_COST.staticPerRatio + (o.motion ? 1 : 0) * CREDIT_COST.motion;
+}
+/** What an ads_pack proposal stores (args); the web approve route re-checks it and passes it to startRun. */
+export const adsPackArgsSchema = z.object({
+  url: z.string().min(3).max(500),
+  domain: z.string().max(200),
+  count: z.number().int().min(1).max(50),
+  ratios: z.array(z.enum(["1:1", "4:5", "9:16"])).min(1).max(3),
+  motion: z.boolean(),
+  /** Credits shown on the card (0 = unlimited plan). Approve refuses if the price changed. */
+  credits: z.number().int().min(0),
+  unlimited: z.boolean(),
+  /** RunSeed (src/lib/ads/coach/contracts.ts), validated again on the web. */
+  seed: z.object({ angle: z.string().min(1).max(240), headline: z.string().max(200).optional(), hook: z.string().max(240).optional(), sourceAdId: z.string().max(64).optional() }),
+});
+export type AdsPackArgs = z.infer<typeof adsPackArgsSchema>;
+
+/** In-app href for a page; null when a needed id is missing. */
+export function appPageHref(page: AppPageKey, ids: { runId?: string; adId?: string } = {}): string | null {
+  let href: string = APP_PAGES[page].href;
+  for (const [k, v] of [["runId", ids.runId], ["adId", ids.adId]] as const) {
+    if (!href.includes(`{${k}}`)) continue;
+    if (!v || !/^[\w-]{1,64}$/.test(v)) return null;
+    href = href.replace(`{${k}}`, encodeURIComponent(v));
+  }
+  return href;
+}
+
+/** Bare host of a URL or domain the owner typed ("https://www.Komendly.com/x" -> "komendly.com"); null when it isn't one. */
+export function siteDomain(raw: string | null | undefined): string | null {
+  const m = /(?:https?:\/\/)?(?:www\.)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?=[\/:?#\s]|$)/i.exec((raw ?? "").trim());
+  return m ? m[1]!.toLowerCase() : null;
+}
+
+/** The owner's own website from what they told Ozzy (kind "website", or a website/domain key). Newest fact wins (facts newest first). */
+export function ownWebsiteFromMemory(facts: ReadonlyArray<{ key: string; value: string; kind: string; deleted?: boolean }>): string | null {
+  for (const f of facts) {
+    if (f.deleted) continue;
+    if (f.kind !== "website" && !/(^|[_:.-])(website|site|domain|url)([_:.-]|$)/.test(f.key)) continue;
+    const d = siteDomain(f.value);
+    if (d) return d;
+  }
+  return null;
+}
+
 export const CAPTAIN_TOOLS = {
   // ---- read ----
   account_status: z.object({}).strict(),
@@ -218,13 +326,36 @@ export const CAPTAIN_TOOLS = {
   leads: z.object({ range: rangeSchema, status: z.enum(["all", "new", "called", "booked", "won", "not_interested", "unqualified"]).default("all"), limit: z.number().int().min(1).max(25).default(10) }).strict(),
   outcomes: z.object({ range: rangeSchema }).strict(),
   business_memory: z.object({}).strict(),
-  my_creative: z.object({ limit: z.number().int().min(1).max(24).default(8), sinceDays: z.number().int().min(1).max(365).default(60) }).strict(),
+  my_creative: z.object({
+    limit: z.number().int().min(1).max(24).default(8),
+    sinceDays: z.number().int().min(1).max(365).default(60),
+    /** false (default) = only the owner's own business (prospect / gift scans are left out). */
+    allBusinesses: z.boolean().default(false),
+  }).strict(),
+  /** What is live on Meta right now: campaigns / ad sets / ads with delivery status, budgets and today's spend. */
+  meta_live: z.object({
+    level: z.enum(["campaign", "adset", "ad"]).default("campaign"),
+    campaignIds: z.array(z.string().regex(/^\d{1,30}$/)).max(20).optional(),
+    /** true = only what is delivering (ACTIVE) now. */
+    onlyDelivering: z.boolean().default(false),
+  }).strict(),
+  /** A link to the right page of the platform (the owner does it there). Never ask for screenshots of Komendly itself. */
+  app_link: z.object({
+    page: z.enum(APP_PAGE_KEYS),
+    /** Ad pack (AdRun) id for page "ad_pack" / "edit_ad". */
+    runId: z.string().max(64).optional(),
+    /** Komendly ad id for page "edit_ad". */
+    adId: z.string().max(64).optional(),
+    /** One short line shown with the link ("Top up credits here."). */
+    text: z.string().min(3).max(300),
+  }).strict(),
   activity: z.object({ sinceDays: z.number().int().min(1).max(90).default(7) }).strict(),
   // ---- internal writes (no money, no external change) ----
   remember: z.object({
     key: z.string().regex(/^[a-z][a-z0-9_:.-]{1,60}$/),
     value: z.string().min(1).max(400),
-    kind: z.enum(["offer", "service", "exclude", "audience", "area", "economics", "preference", "correction", "goal"]),
+    /** Durable facts only (the business, its customers, lasting preferences). Never a one-off request ("make ads", "turn X on"). */
+    kind: z.enum(["offer", "service", "exclude", "audience", "area", "economics", "preference", "correction", "goal", "website"]),
   }).strict(),
   forget: z.object({ key: z.string().regex(/^[a-z][a-z0-9_:.-]{1,60}$/) }).strict(),
   mark_lead: z.object({ leadId: z.string().min(1).max(64), status: z.enum(["new", "called", "booked", "won", "not_interested", "unqualified"]), note: z.string().max(200).optional() }).strict(),
@@ -247,6 +378,19 @@ export const CAPTAIN_TOOLS = {
     fromAdId: z.string().min(1).max(64).optional(),
   }).strict(),
   make_video: z.object({ brief: z.string().min(10).max(2000) }).strict(),
+  /** A credit-paid Ad Pack (Approve on a card shows the exact credits). Used when the weekly pack is used or the owner wants more. */
+  propose_ads_pack: z.object({
+    brief: z.string().min(10).max(1200),
+    count: z.number().int().min(1).max(50).default(10),
+    ratios: z.array(z.enum(["1:1", "4:5", "9:16"])).min(1).max(3).default(["4:5"]),
+    motion: z.boolean().default(false),
+    /** The site the ads are for. Omit = the owner's own business. */
+    url: z.string().max(500).optional(),
+    /** Build on a Meta ad that worked (read through meta_ad_detail). */
+    fromMetaAdId: z.string().regex(/^\d{1,30}$/).optional(),
+    /** Build on one of the owner's Komendly ads (my_creative id). */
+    fromAdId: z.string().min(1).max(64).optional(),
+  }).strict(),
   // ---- proposals (owner approves with a click; nothing changes until then) ----
   propose_launch: z.object({
     title: z.string().min(3).max(120),
@@ -279,12 +423,31 @@ export const CAPTAIN_TOOLS = {
     monthlyMaxMinor: z.number().int().positive(),
     why: z.string().min(10).max(400),
   }).strict(),
+  /** Pause any campaigns / ad sets / ads in the connected account (reduces spend; no hand-over needed). */
+  propose_pause: z.object({
+    campaignIds: z.array(z.string().regex(/^\d{1,30}$/)).max(10).default([]),
+    adSetIds: z.array(z.string().regex(/^\d{1,30}$/)).max(10).default([]),
+    adIds: z.array(z.string().regex(/^\d{1,30}$/)).max(25).default([]),
+    why: z.string().min(10).max(400),
+  }).strict(),
+  /**
+   * Turn existing ads back on inside the owner's limits: per campaign, exactly which ads run (every other ad in the turned-on
+   * ad sets is paused). The hard daily maximum is shared by all the campaigns; each is handed to Ozzy's team for monitoring.
+   */
+  propose_turn_on: z.object({
+    campaigns: z.array(z.object({
+      metaCampaignId: z.string().regex(/^\d{1,30}$/),
+      adIds: z.array(z.string().regex(/^\d{1,30}$/)).min(1).max(25),
+    }).strict()).min(1).max(3),
+    dailyMaxMinor: z.number().int().positive(),
+    why: z.string().min(10).max(600),
+  }).strict(),
 } as const;
 export type CaptainToolName = keyof typeof CAPTAIN_TOOLS;
 export const CAPTAIN_TOOL_NAMES = Object.keys(CAPTAIN_TOOLS) as CaptainToolName[];
 export type CaptainToolArgs<T extends CaptainToolName> = z.infer<(typeof CAPTAIN_TOOLS)[T]>;
-export const READ_TOOLS: readonly CaptainToolName[] = ["account_status", "meta_performance", "meta_ad_detail", "leads", "outcomes", "business_memory", "my_creative", "activity"];
-export const ACTION_TOOLS: readonly CaptainToolName[] = ["make_ads", "make_video", "propose_launch", "propose_change", "propose_delegate", "propose_limits"];
+export const READ_TOOLS: readonly CaptainToolName[] = ["account_status", "meta_performance", "meta_live", "meta_ad_detail", "leads", "outcomes", "business_memory", "my_creative", "activity", "app_link"];
+export const ACTION_TOOLS: readonly CaptainToolName[] = ["make_ads", "make_video", "propose_ads_pack", "propose_launch", "propose_change", "propose_delegate", "propose_limits", "propose_pause", "propose_turn_on"];
 
 /** Owner-facing label for a running tool (progress list). */
 export const TOOL_LABELS: Record<CaptainToolName, string> = {
@@ -295,6 +458,8 @@ export const TOOL_LABELS: Record<CaptainToolName, string> = {
   outcomes: "Matching inquiries to bookings and payments",
   business_memory: "Remembering your business",
   my_creative: "Looking through ads I made you",
+  meta_live: "Checking what's running on Meta now",
+  app_link: "Finding the right page",
   activity: "Checking what I did while you were away",
   remember: "Saving that for next time",
   forget: "Forgetting that",
@@ -302,6 +467,9 @@ export const TOOL_LABELS: Record<CaptainToolName, string> = {
   set_objective: "Saving your goal",
   make_ads: "Starting new ads",
   make_video: "Handing this to the video studio",
+  propose_ads_pack: "Preparing an ad pack for your OK",
+  propose_pause: "Preparing a pause for your OK",
+  propose_turn_on: "Preparing your ads to run, for your OK",
   propose_launch: "Preparing a launch for your OK",
   propose_change: "Preparing a change for your OK",
   propose_delegate: "Preparing a hand-over for your OK",
@@ -392,7 +560,7 @@ export const captainBlockSchema = z.discriminatedUnion("kind", [
     kind: z.literal("proposal"), id: z.string().max(40),
     /** AdsEvent id of the CaptainProposal row (the approve/decline routes take it). */
     proposalId: z.string().max(64),
-    action: z.enum(["launch", "change", "delegate", "limits"]),
+    action: z.enum(PROPOSAL_ACTIONS),
     title: z.string().max(120),
     summary: z.string().max(600),
     details: z.array(z.object({ label: z.string().max(40), value: z.string().max(160) })).max(10),
@@ -485,7 +653,7 @@ export const PROPOSAL_STATUSES = ["pending", "approved", "declined", "expired", 
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 export const captainProposalSchema = z.object({
   v: z.literal(1),
-  action: z.enum(["launch", "change", "delegate", "limits"]),
+  action: z.enum(PROPOSAL_ACTIONS),
   sessionId: z.string(),
   messageId: z.string().nullable(),
   createdByUserId: z.string(),

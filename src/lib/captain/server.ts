@@ -14,16 +14,24 @@ import { prisma } from "@/lib/prisma";
 import { getCookieUser } from "@/lib/auth";
 import { currentAgent } from "@/lib/agent-keys/context";
 import { AdsHttpError, getOrCreateWorkspace } from "@/lib/ads/workspace";
-import { canSelfManage } from "@/lib/ads/billing-config";
+import { canSelfManage, isUnlimitedPlan } from "@/lib/ads/billing-config";
 import { loadMetaToken } from "@/lib/ads/meta/connection";
 import { graphVersion } from "@/lib/ads/meta/config";
-import { GraphClient, listPixels, readAccount, readCampaignInfo, type MetaCampaignSummary } from "@/lib/ads/meta/core/team-graph";
+import { GraphClient, listPixels, readAccount, readCampaignInfo, setCampaignDailyBudget, setDailyBudget, setStatus, type MetaCampaignSummary } from "@/lib/ads/meta/core/team-graph";
 import { actId, campaignPayload } from "@/lib/ads/meta/core/mapping";
 import { metaAccess, metaActivateFlagKeys, type MetaAccess } from "@/lib/ads/meta/access";
 import { enqueueMetaPublish } from "@/lib/ads/meta/publish-request";
 import { checkWorkspaceAssets } from "@/lib/ads/meta/setup-server";
 import { ensureLimitForPublish } from "@/lib/ads/running/server";
 import { loadLimit } from "@/lib/ads/running/db";
+import { readCampaignTree, readObject, type CampaignTree, type LiveLevel } from "@/lib/ads/meta/core/live";
+import { planTurnOn, turnOnFingerprint, type TurnOnCampaignPlan } from "@/lib/ads/team/turn-on";
+import { CAPTAIN_MONITOR_TERMS } from "@/lib/ads/team/captain-max";
+import { supportsTwoDecimals, TEAM_KILL_FLAG, TEAM_SYSTEM_KEY } from "@/lib/ads/team/contracts";
+import { systemFlagKey } from "@/lib/growth/systems";
+import { startRun } from "@/lib/ads/run-start";
+import { RunSeedSchema } from "@/lib/ads/coach/contracts";
+import type { RequestFingerprint } from "@/lib/ads/abuse";
 import { authorizeTeam, type TeamAccess } from "@/lib/ads/team/server";
 import { createDelegation } from "@/lib/ads/team/delegation-server";
 import { delegatedStopKey, stripAct } from "@/lib/ads/team/delegation";
@@ -34,7 +42,7 @@ import { checkSelfAdChange, effectiveSelfAdCap, foldSelfMandate, SELF_AD_ACCOUNT
 import { STUDIO_TURN_JOB_TYPE } from "@/lib/studio/contracts";
 import {
   CAPTAIN_ADMINS_FLAG, captainOnFor, CAPTAIN_ACTIONS_FLAG, CAPTAIN_DECISION_EVENT, CAPTAIN_FLAG, CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_LIMITS_EVENT, CAPTAIN_MEMORY_EVENT,
-  CAPTAIN_OBJECTIVE_EVENT, CAPTAIN_PROPOSAL_EVENT, CAPTAIN_PROPOSAL_TTL_HOURS, CAPTAIN_TOOLS, captainDecisionSchema, captainObjectiveSchema,
+  CAPTAIN_OBJECTIVE_EVENT, CAPTAIN_PROPOSAL_EVENT, adsPackArgsSchema, adsPackCredits, APP_PAGES, META_DAILY_FLEX, CAPTAIN_PROPOSAL_TTL_HOURS, CAPTAIN_TOOLS, captainDecisionSchema, captainObjectiveSchema,
   captainProposalSchema, captainSalesFlagKeys, foldMemory, hardDailyPlan, pickSalesPixel, salesLaunchPlan, type SalesPixel, memoryEditInput, ownerLimitsSchema, proposalDecisionInput, proposalStatus,
   type CaptainDecision, type CaptainFollowup, type CaptainMemoryFact, type CaptainProposal, type CaptainProposalView, type CaptainStateView,
   type OwnerLimits, type ProposalDecisionResult, type ProposalStatus,
@@ -65,6 +73,12 @@ export interface CaptainDeps {
   /** Record a monthly limit for the publish path's monthly-limit monitor when the workspace has none yet (never raises one). */
   ensureLimit: (a: { workspaceId: string; userId: string }, o: { adAccountId: string; monthlyLimitMinor: number }) => Promise<void>;
   publish: typeof enqueueMetaPublish;
+  // ---- owner actions: pause / turn on / credit ad packs ----
+  /** Graph client on the owner's Meta token (writes for pause / turn on). */
+  graph: (workspaceId: string) => Promise<GraphClient>;
+  startRun: typeof startRun;
+  /** The approving request's fingerprint (rate / abuse checks in startRun). */
+  fp: RequestFingerprint;
 }
 const metaGraph = async (workspaceId: string) => new GraphClient({ accessToken: (await loadMetaToken(workspaceId)).accessToken, version: graphVersion() });
 const defaults = (): CaptainDeps => ({
@@ -91,6 +105,9 @@ const defaults = (): CaptainDeps => ({
     await ensureLimitForPublish(a, { adAccountId: o.adAccountId, monthlyLimit: o.monthlyLimitMinor });
   },
   publish: enqueueMetaPublish,
+  graph: metaGraph,
+  startRun,
+  fp: { ip: null, deviceId: null, userAgent: null },
 });
 
 const REFUSED = "Only you can do this, signed in on komendly.com. Assistants and API keys can't.";
@@ -635,6 +652,237 @@ async function executeLaunch(deps: CaptainDeps, a: TeamAccess, id: string, p: Ca
   };
 }
 
+// ---------- ads pack (credits) ----------
+
+async function executeAdsPack(deps: CaptainDeps, a: TeamAccess, id: string, p: CaptainProposal): Promise<Outcome> {
+  const r = adsPackArgsSchema.safeParse(p.args);
+  if (!r.success) throw new Refuse("This proposal's details didn't check out. Ask Ozzy for a fresh one. Nothing was charged.");
+  const args = r.data;
+  const seed = RunSeedSchema.safeParse(args.seed);
+  if (!seed.success) throw new Refuse("This proposal's brief didn't check out. Ask Ozzy for a fresh one. Nothing was charged.");
+  // The price the owner saw must still be the price (plan changed since = refuse, never charge more than the card said).
+  const unlimited = isUnlimitedPlan(a.workspace, deps.now());
+  const credits = adsPackCredits({ count: args.count, ratios: args.ratios, motion: args.motion, unlimited });
+  if (credits !== args.credits) throw new Refuse(`The price changed since Ozzy prepared this (now ${credits} credits, the card said ${args.credits}). Ask Ozzy for a fresh card. Nothing was charged.`);
+  let out: { runId: string; resumed: boolean };
+  try {
+    out = await deps.startRun({ url: args.url, count: args.count, ratios: args.ratios, motion: args.motion, seed: seed.data }, { user: a.user, workspace: a.workspace, fp: deps.fp });
+  } catch (e) {
+    if (e instanceof AdsHttpError) {
+      const tail = e.code === "insufficient_credits" ? ` Get credits: ${APP_PAGES.billing.href}` : e.code === "brand_limit" ? ` Plans: ${APP_PAGES.pricing.href}` : "";
+      throw new Refuse(`${e.message} Nothing was charged.${tail}`);
+    }
+    throw e;
+  }
+  // The existing "ads ready" follow-up posts the pack into this chat when it's done.
+  await deps.db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_FOLLOWUP_EVENT, runId: out.runId,
+    props: json({ kind: "ads_ready", sessionId: p.sessionId, ref: out.runId, postedMessageId: null, at: deps.now().toISOString() } satisfies CaptainFollowup) } });
+  return {
+    note: `Started: ${args.count} ads for ${args.domain} (${credits ? `${credits} credits reserved` : "0 credits"}). I'll post them here when they're ready, usually 10-20 minutes. Follow along: /ads/runs/${out.runId}`,
+    receipts: { runId: out.runId, href: `/ads/runs/${out.runId}`, credits, domain: args.domain },
+  };
+}
+
+// ---------- pause (any campaign / ad set / ad in the connected account) ----------
+
+const LEVEL_WORD: Record<LiveLevel, string> = { campaign: "Campaign", adset: "Ad set", ad: "Ad" };
+
+async function connectedGraph(deps: CaptainDeps, a: TeamAccess, p: CaptainProposal): Promise<{ graph: GraphClient; adAccountId: string }> {
+  const conn = await deps.db.metaConnection.findUnique({ where: { workspaceId: a.workspace.id }, select: { adAccountId: true } });
+  if (!conn?.adAccountId) throw new Refuse("Meta isn't connected anymore. Reconnect it, then ask Ozzy again. Nothing changed.");
+  if (!sameAccount(conn.adAccountId, p.adAccountId)) throw new Refuse("This card was made for a different ad account than the one connected now. Nothing changed.");
+  try {
+    return { graph: await deps.graph(a.workspace.id), adAccountId: conn.adAccountId };
+  } catch (e) {
+    throw new Refuse(e instanceof AdsHttpError ? `${e.message} Nothing changed.` : "I couldn't reach Meta just now. Nothing changed.");
+  }
+}
+
+async function executePause(deps: CaptainDeps, a: TeamAccess, _id: string, p: CaptainProposal): Promise<Outcome> {
+  const args = argsOf(CAPTAIN_TOOLS.propose_pause, p.args);
+  const { graph, adAccountId } = await connectedGraph(deps, a, p);
+  const items: Array<{ id: string; level: LiveLevel }> = [
+    ...args.campaignIds.map((id) => ({ id, level: "campaign" as const })), ...args.adSetIds.map((id) => ({ id, level: "adset" as const })), ...args.adIds.map((id) => ({ id, level: "ad" as const })),
+  ];
+  if (!items.length) throw new Refuse("Nothing to pause on this card. Nothing changed.");
+  // Every object must be in the connected account before anything is written.
+  const objs = [];
+  for (const it of items) {
+    let o;
+    try { o = await readObject(graph, it.id, it.level); } catch { throw new Refuse(`I couldn't read ${LEVEL_WORD[it.level].toLowerCase()} #${it.id} from Meta. Nothing changed.`); }
+    if (!sameAccount(o.accountId, adAccountId)) throw new Refuse(`${LEVEL_WORD[it.level]} #${it.id} isn't in your connected ad account. Nothing changed.`);
+    objs.push(o);
+  }
+  const done: string[] = [], failed: string[] = [];
+  const receipts: Record<string, string> = {};
+  for (const o of objs) {
+    const label = `${LEVEL_WORD[o.level].toLowerCase()} "${o.name || o.id}"`;
+    if (o.status === "DELETED" || o.status === "ARCHIVED") { receipts[o.id] = o.status; continue; }
+    try {
+      if (o.status !== "PAUSED") await setStatus(graph, o.id, "PAUSED");
+      const back = await readObject(graph, o.id, o.level);
+      receipts[o.id] = back.status;
+      (back.status === "PAUSED" ? done : failed).push(label);
+    } catch {
+      receipts[o.id] = "unknown";
+      failed.push(label);
+    }
+  }
+  if (failed.length) {
+    throw new Refuse(`Meta confirmed the pause for ${done.length ? done.join(", ") : "nothing yet"}, but NOT for ${failed.join(", ")}: ${failed.length === 1 ? "it" : "they"} may still spend. Pause ${failed.length === 1 ? "it" : "them"} in Ads Manager or ask Ozzy again.`);
+  }
+  return { note: `Paused on Meta (read back to confirm): ${done.join(", ") || "already paused"}.`, receipts: { statuses: receipts } };
+}
+
+// ---------- turn existing ads back on, inside the owner's limits ----------
+
+async function executeTurnOn(deps: CaptainDeps, a: TeamAccess, id: string, p: CaptainProposal): Promise<Outcome> {
+  const { db } = deps;
+  const ws = a.workspace;
+  const args = argsOf(CAPTAIN_TOOLS.propose_turn_on, p.args);
+  if (!p.adAccountId) throw new Refuse("This card has no ad account. Ask Ozzy for a fresh one. Nothing changed.");
+  // Limits: the total daily max for these campaigns, next to every other Captain maximum, fits the owner's approved daily max.
+  const limits = await ownerLimits(db, ws.id);
+  if (!limits) throw new Refuse("You haven't approved spending limits with Ozzy yet, so nothing can spend. Ask Ozzy to propose limits first. Nothing changed.");
+  if (limits.currency !== p.currency) throw new Refuse(`Your approved limits are in ${limits.currency}, but this card is in ${p.currency}. Nothing changed.`);
+  if (args.dailyMaxMinor > limits.dailyMaxMinor) throw new Refuse(`${formatMoney(args.dailyMaxMinor, p.currency)} a day is above your approved daily maximum of ${formatMoney(limits.dailyMaxMinor, p.currency)}. Nothing changed.`);
+  const targets = new Set(args.campaigns.map((c) => c.metaCampaignId));
+  const max = await captainMaxima(db, ws.id, p.adAccountId, p.currency);
+  let others = max.mandate?.dailyMaxMinor ?? 0;
+  for (const [cid, r] of max.campaigns) if (!targets.has(cid)) others += r.dailyMaxMinor;
+  if (others + args.dailyMaxMinor > limits.dailyMaxMinor) throw new Refuse(`With what Ozzy already runs (${formatMoney(others, p.currency)} a day at most), this would go over your approved daily maximum of ${formatMoney(limits.dailyMaxMinor, p.currency)}. Nothing changed.`);
+  dailyPlan(Math.floor(args.dailyMaxMinor / args.campaigns.length));
+  // Only the engine's team monitor enforces the daily (and monthly) maximum: if it isn't running, nothing may turn on.
+  if (!(await deps.flag(systemFlagKey(TEAM_SYSTEM_KEY))) || (await deps.flag(TEAM_KILL_FLAG))) {
+    throw new Refuse("Ozzy's team monitor is switched off right now, so nothing would hold these ads to your daily maximum. Nothing changed.");
+  }
+
+  const { graph, adAccountId } = await connectedGraph(deps, a, p);
+  let currency: string;
+  try { currency = await deps.accountCurrency(ws.id, adAccountId); } catch { throw new Refuse("I couldn't read your ad account's currency from Meta. Nothing changed."); }
+  if (currency !== p.currency) throw new Refuse(`Your ad account bills in ${currency}, but this card is in ${p.currency}. Nothing changed.`);
+  if (!supportsTwoDecimals(currency)) throw new Refuse(`Your ad account bills in ${currency}, which Ozzy can't budget safely yet. Nothing changed.`);
+
+  // The team that monitors the daily maximum: an existing active mandate on this account, or a new no-lead one (launchedAt set, campaignId null).
+  const mandate = await db.marketingMandate.findUnique({ where: { workspaceId: ws.id } });
+  if (mandate) {
+    if (mandate.status !== "active") throw new Refuse(`Ozzy's team is ${mandate.status}. Turn it back on on your team page (${APP_PAGES.team.href}) first, so it can watch your daily maximum. Nothing changed.`);
+    if (!sameAccount(mandate.adAccountId, adAccountId)) throw new Refuse("Ozzy's team was set up for a different ad account, so it couldn't watch these campaigns. Nothing changed.");
+    if (mandate.currency !== currency) throw new Refuse(`Ozzy's team budget is in ${mandate.currency}, but the ad account bills in ${currency}. Nothing changed.`);
+    // The team's monthly limit is what the monitor enforces: it must not be above the owner's approved monthly maximum.
+    if (mandate.monthlyLimitMinor > limits.monthlyMaxMinor) throw new Refuse(`Ozzy's team monthly limit (${formatMoney(mandate.monthlyLimitMinor, currency)}) is above your approved monthly maximum of ${formatMoney(limits.monthlyMaxMinor, currency)}. Lower it on your team page (${APP_PAGES.team.href}) first. Nothing changed.`);
+  }
+
+  // Fresh read and plan: it must be exactly what the card showed.
+  const trees: CampaignTree[] = [];
+  for (const c of args.campaigns) {
+    try { trees.push(await readCampaignTree(graph, c.metaCampaignId)); } catch { throw new Refuse(`I couldn't read campaign #${c.metaCampaignId} from Meta. Nothing changed.`); }
+  }
+  const plan = planTurnOn(trees, args.campaigns, args.dailyMaxMinor, adAccountId);
+  if (!plan.ok) throw new Refuse(`${plan.reason} Nothing changed.`);
+  if (turnOnFingerprint(plan) !== p.checks.fingerprint) throw new Refuse("Something changed on Meta since Ozzy prepared this card (ads, ad sets or budgets). Ask Ozzy for a fresh one. Nothing changed.");
+
+  const now = deps.now();
+  if (!mandate) {
+    const conn = await db.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { pageId: true } });
+    await db.marketingMandate.create({ data: {
+      workspaceId: ws.id, status: "active", state: "live", monthlyLimitMinor: limits.monthlyMaxMinor, currency, zips: [], leadEmail: a.user.email,
+      adAccountId, pageId: conn?.pageId ?? "", authorizedAt: now, authorizedByUserId: a.user.id, authorizationText: p.consentText, termsVersion: CAPTAIN_MONITOR_TERMS,
+      // No lead campaign of its own (captain-max.ts isSalesOnlyMandate): the engine never launches one, only watches the handed-over campaigns.
+      launchedAt: now, campaignId: null,
+    } });
+  }
+  // Records first (the monitor reads them), then the hand-over, then the Meta writes.
+  const delegations: string[] = [];
+  for (const c of plan.campaigns) {
+    await db.adsEvent.create({ data: { workspaceId: ws.id, userId: a.user.id, name: CAPTAIN_DAILY_MAX_EVENT, props: maxRecord({
+      scope: "campaign", adAccountId, metaCampaignId: c.campaignId, dailyMaxMinor: c.shareMaxMinor, currency, totalCapMinor: null, proposalId: id, setByUserId: a.user.id, at: now.toISOString() }) } });
+    const ceiling = c.budgets.reduce((t, b) => t + b.toMinor, 0);
+    const existing = await db.marketingDelegation.findFirst({ where: { workspaceId: ws.id, metaCampaignId: c.campaignId, status: "active" }, select: { id: true } });
+    if (existing) { delegations.push(existing.id); continue; }
+    try {
+      const v = await deps.delegate(a, { metaCampaignId: c.campaignId, dailyBudgetCeiling: ceiling / 100, keepRunningOnCancel: false, agreed: true }, {}, { consentText: p.consentText });
+      delegations.push(v.id);
+    } catch (e) {
+      throw new Refuse(`${e instanceof AdsHttpError ? e.message : "Ozzy's team couldn't take this campaign."} Nothing was turned on.`);
+    }
+  }
+
+  const written: string[] = [];
+  try {
+    for (const c of plan.campaigns) await applyTurnOn(graph, c, written);
+  } catch {
+    const safe = await pauseCampaigns(graph, plan.campaigns);
+    throw new Refuse(`Meta refused part of this, so I ${safe ? "paused the campaign" + (plan.campaigns.length > 1 ? "s" : "") + " again to be safe" : "tried to pause it again but couldn't confirm: check Ads Manager now"}. ${written.length} change${written.length === 1 ? "" : "s"} were made before it stopped.`);
+  }
+  // Read back: every status and budget must be what the card said, else pause (fail closed).
+  const problems: string[] = [];
+  for (const c of plan.campaigns) {
+    let t: CampaignTree;
+    try { t = await readCampaignTree(graph, c.campaignId); } catch { problems.push(`couldn't read "${c.campaignName}" back`); continue; }
+    problems.push(...verifyTurnOn(t, c));
+  }
+  if (problems.length) {
+    const safe = await pauseCampaigns(graph, plan.campaigns);
+    throw new Refuse(`Meta didn't confirm everything (${problems.slice(0, 3).join("; ")}), so I ${safe ? "paused it again to be safe" : "tried to pause it again but couldn't confirm: check Ads Manager now"}.`);
+  }
+  const cur = currency;
+  const list = plan.campaigns.map((c) => `"${c.campaignName}" (${c.run.ads.length} ad${c.run.ads.length === 1 ? "" : "s"}, ${c.budgets.map((b) => formatMoney(b.toMinor, cur)).join(" + ")} a day)`).join(", ");
+  return {
+    note: `Running now, confirmed on Meta: ${list}. Ozzy's team pauses ${plan.campaigns.length === 1 ? "it" : "a campaign"} if a day's measured spend reaches ${plan.campaigns.length === 1 ? formatMoney(args.dailyMaxMinor, cur) : "its share"} (${formatMoney(args.dailyMaxMinor, cur)} in total).`,
+    receipts: { delegations, campaigns: plan.campaigns.map((c) => ({ id: c.campaignId, budgets: c.budgets.map((b) => [b.id, b.toMinor]), ads: c.run.ads.map((x) => x.id) })), monitorOnly: !mandate, flex: META_DAILY_FLEX },
+  };
+}
+
+/** Pause what must not run, set budgets, then switch on ads -> ad sets -> campaign. */
+async function applyTurnOn(graph: GraphClient, c: TurnOnCampaignPlan, written: string[]): Promise<void> {
+  for (const x of [...c.pause.ads, ...c.pause.adSets]) { await setStatus(graph, x.id, "PAUSED"); written.push(`pause ${x.id}`); }
+  for (const b of c.budgets) {
+    if (b.level === "campaign") await setCampaignDailyBudget(graph, b.id, b.toMinor);
+    else await setDailyBudget(graph, b.id, b.toMinor);
+    written.push(`budget ${b.id}`);
+  }
+  for (const x of c.run.ads) { await setStatus(graph, x.id, "ACTIVE"); written.push(`on ${x.id}`); }
+  for (const x of c.run.adSets) { await setStatus(graph, x.id, "ACTIVE"); written.push(`on ${x.id}`); }
+  await setStatus(graph, c.campaignId, "ACTIVE");
+  written.push(`on ${c.campaignId}`);
+}
+
+export function verifyTurnOn(t: CampaignTree, c: TurnOnCampaignPlan): string[] {
+  const out: string[] = [];
+  if (t.campaign.status !== "ACTIVE") out.push(`"${c.campaignName}" isn't on`);
+  for (const b of c.budgets) {
+    const got = b.level === "campaign" ? t.campaign.dailyBudgetMinor : t.adSets.find((s) => s.id === b.id)?.dailyBudgetMinor;
+    if (got !== b.toMinor) out.push(`budget of "${b.name}" reads ${got ?? "unknown"} instead of ${b.toMinor}`);
+  }
+  if (c.budgetLevel === "adset" && (t.campaign.dailyBudgetMinor ?? 0) > 0) out.push(`"${c.campaignName}" now has a campaign budget`);
+  if ((t.campaign.lifetimeBudgetMinor ?? 0) > 0) out.push(`"${c.campaignName}" has a lifetime budget`);
+  const runSets = new Set(c.run.adSets.map((x) => x.id));
+  const runAds = new Set(c.run.ads.map((x) => x.id));
+  for (const s of t.adSets) {
+    if (runSets.has(s.id) && s.status !== "ACTIVE") out.push(`ad set "${s.name}" isn't on`);
+    if (!runSets.has(s.id) && s.status === "ACTIVE") out.push(`ad set "${s.name}" is on but shouldn't be`);
+  }
+  for (const ad of t.ads) {
+    if (runAds.has(ad.id) && ad.status !== "ACTIVE") out.push(`ad "${ad.name}" isn't on`);
+    if (runAds.has(ad.id) && ["DISAPPROVED", "WITH_ISSUES"].includes(ad.effectiveStatus)) out.push(`ad "${ad.name}" is ${ad.effectiveStatus.toLowerCase()}`);
+    if (!runAds.has(ad.id) && ad.adSetId && runSets.has(ad.adSetId) && ad.status === "ACTIVE") out.push(`ad "${ad.name}" is on but shouldn't be`);
+  }
+  return out;
+}
+
+/** Fail closed: pause the campaigns again; true only when Meta confirms each is paused. */
+async function pauseCampaigns(graph: GraphClient, cs: readonly TurnOnCampaignPlan[]): Promise<boolean> {
+  let ok = true;
+  for (const c of cs) {
+    try {
+      await setStatus(graph, c.campaignId, "PAUSED");
+      if ((await readCampaignInfo(graph, c.campaignId)).status !== "PAUSED") ok = false;
+    } catch { ok = false; }
+  }
+  return ok;
+}
+
 async function writeDecision(db: Db, a: TeamAccess, d: CaptainDecision, at: Date): Promise<void> {
   await db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_DECISION_EVENT, props: json(d), createdAt: at } });
 }
@@ -670,8 +918,9 @@ export async function decideProposal(a: TeamAccess, id: string, input: unknown, 
 
   let final: { status: "executed" | "failed"; note: string; receipts: Record<string, unknown> };
   try {
-    if (!canSelfManage(a.workspace)) throw new Refuse("Managing campaigns with Ozzy needs an active Ozzy Ad Department or Growth Autopilot plan. Nothing changed.");
-    const run = { limits: executeLimits, delegate: executeDelegate, change: executeChange, launch: executeLaunch }[p.action];
+    // Pausing only lowers spend and an ad pack is paid in credits (startRun checks the plan): neither needs the self-manage plan.
+    if (p.action !== "pause" && p.action !== "ads_pack" && !canSelfManage(a.workspace)) throw new Refuse("Managing campaigns with Ozzy needs an active Ozzy Ad Department or Growth Autopilot plan. Nothing changed.");
+    const run = { limits: executeLimits, delegate: executeDelegate, change: executeChange, launch: executeLaunch, ads_pack: executeAdsPack, pause: executePause, turn_on: executeTurnOn }[p.action];
     const out = await run(deps, a, id, p);
     final = { status: "executed", ...out };
   } catch (e) {

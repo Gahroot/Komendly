@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { captainBlockSchema, EVIDENCE_LEVELS, type CaptainBlock } from "@/lib/captain/contracts";
 import { CaptainBlocks, CaptainBlockView } from "../blocks";
 import { AwayStrip, CaptainBar } from "../captain-bar";
-import { decisionErrorMessage, EVIDENCE_LABEL, expiresIn, formatMoney, needsConfirm, readErrorMessage, safeHref, shownProposalStatus } from "../format";
+import { decisionErrorMessage, EVIDENCE_LABEL, expiresIn, formatMoney, needsConfirm, noteParts, readErrorMessage, safeHref, shownProposalStatus } from "../format";
 import { CaptainSteps } from "../steps";
 import { CaptainStarters, CaptainSuggestions } from "../suggestions";
 
@@ -53,6 +53,7 @@ describe("table", () => {
     expect(html).toContain('<th scope="row"');
     expect(text(html)).toContain("Retarget Unknown");
     expect(html).toContain("cpt-num text-right");
+    expect(html).toContain('data-testid="table-stacked"'); // phones: every column stacked under the row name
   });
   it("says so when there are no rows", () => {
     expect(text(render({ kind: "table", id: "t2", title: "Leads", source: "komendly", columns: [{ key: "a", label: "A", align: "left" }], rows: [] }))).toContain("No rows for this period.");
@@ -174,6 +175,13 @@ describe("steps, suggestions, bar", () => {
 });
 
 describe("helpers", () => {
+  it("noteParts turns in-app paths into worded links, never a raw path or a repeated label", () => {
+    expect(noteParts("This needs 45 credits and you have 28. Nothing was charged. Get credits: /ads/billing")).toEqual([
+      { text: "This needs 45 credits and you have 28. Nothing was charged. " }, { text: "Get credits", href: "/ads/billing" },
+    ]);
+    expect(noteParts("Started: 6 ads. Follow along: /ads/runs/r1")).toEqual([{ text: "Started: 6 ads. " }, { text: "Open the pack", href: "/ads/runs/r1" }]);
+    expect(noteParts("Turn it back on on your team page (/ads/team) first.")).toEqual([{ text: "Turn it back on on your team page (" }, { text: "/ads/team", href: "/ads/team" }, { text: ") first." }]);
+  });
   it("expiresIn rounds down and says expired", () => {
     const now = Date.parse("2026-12-17T12:00:00Z");
     expect(expiresIn("2026-12-17T12:30:30Z", now).text).toBe("Expires in 30 min");
