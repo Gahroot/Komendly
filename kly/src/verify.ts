@@ -84,7 +84,12 @@ async function smtpSession(host: string, steps: (send: (line: string) => Promise
   sock.on("close", () => failer?.(new Error("smtp connection closed")));
   const next = () => new Promise<Reply>((res, rej) => { waiter = res; failer = rej; flush(); });
   try {
-    await new Promise<void>((res, rej) => { sock.once("connect", res); sock.once("error", rej); });
+    await new Promise<void>((res, rej) => {
+      const onConnect = () => { sock.off("error", onError); res(); };
+      const onError = (e: Error) => { sock.off("connect", onConnect); rej(e); };
+      sock.once("connect", onConnect);
+      sock.once("error", onError);
+    });
     const greet = await next();
     if (greet.code !== 220) throw new Error(`greeting ${greet.code} ${greet.text.slice(0, 120)}`);
     await steps(async (line) => {

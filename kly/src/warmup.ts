@@ -415,10 +415,11 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
   const receivers = d.boxes.filter((b) => b.provider === "gmail" && b.row.warmupEnabled && s.warmupGmailCap > 0);
   const byId = new Map(d.boxes.map((b) => [b.id, b]));
   const day = sendDayStart(now);
-  const ids = receivers.map((b) => b.id);
+  const senderIds = senders.map((b) => b.id);
+  const receiverIds = receivers.map((b) => b.id);
   const [sentG, recvG, pairs] = await Promise.all([
-    db.klyWarmupMessage.groupBy({ by: ["senderId"], where: { senderId: { in: ids }, sentAt: { gte: day } }, _count: { _all: true } }),
-    db.klyWarmupMessage.groupBy({ by: ["recipientId"], where: { recipientId: { in: ids }, sentAt: { gte: day } }, _count: { _all: true } }),
+    db.klyWarmupMessage.groupBy({ by: ["senderId"], where: { senderId: { in: senderIds }, sentAt: { gte: day } }, _count: { _all: true } }),
+    db.klyWarmupMessage.groupBy({ by: ["recipientId"], where: { recipientId: { in: receiverIds }, sentAt: { gte: day } }, _count: { _all: true } }),
     db.klyWarmupMessage.findMany({ where: { sentAt: { gte: day }, depth: 1 }, select: { senderId: true, recipientId: true } }),
   ]);
   const sentToday = new Map(sentG.map((g) => [g.senderId, g._count._all]));
@@ -509,6 +510,7 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
 export interface ImapLike {
   connect(): Promise<void>;
   logout(): Promise<void>;
+  close?(): void;
   list(): Promise<Array<{ path: string; specialUse?: string; flags?: Set<string> }>>;
   mailboxCreate(path: string): Promise<unknown>;
   getMailboxLock(path: string): Promise<{ release: () => void }>;
@@ -533,8 +535,10 @@ export interface EngageResult {
 export async function engageMailbox(db: Db, m: StoredMailbox, s: WarmupSettings, secret: string, now: Date, rng: Rng, open: (m: MailboxEnv) => ImapLike = openImap): Promise<EngageResult> {
   const r: EngageResult = { inbox: 0, spam: 0, filed: 0, replies: 0 };
   const client = open(m);
-  await client.connect();
+  let connected = false;
   try {
+    await client.connect();
+    connected = true;
     const list = await client.list();
     const junk = junkFolder(list);
     if (!list.some((l) => l.path === WARMUP_FOLDER)) await client.mailboxCreate(WARMUP_FOLDER).catch(() => undefined);
@@ -577,7 +581,8 @@ export async function engageMailbox(db: Db, m: StoredMailbox, s: WarmupSettings,
       }
     }
   } finally {
-    await client.logout().catch(() => undefined);
+    if (connected) await client.logout().catch(() => client.close?.());
+    else client.close?.();
   }
   return r;
 }

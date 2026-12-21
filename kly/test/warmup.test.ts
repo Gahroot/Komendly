@@ -111,6 +111,35 @@ describe("engagement decisions", () => {
     expect(ops).toContain("Spam move 2 -> INBOX");
     expect(ops.some((o) => o.startsWith("INBOX") && o.includes(" 2"))).toBe(false); // the real mail is untouched
   });
+
+  it("closes the IMAP client if connect() throws or logout() rejects", async () => {
+    let closedOnConnect = 0;
+    const failConnect: ImapLike = {
+      connect: async () => { throw new Error("Failed to establish connection in required time"); },
+      logout: async () => undefined,
+      close: () => { closedOnConnect++; },
+      list: async () => [],
+      mailboxCreate: async () => undefined,
+      getMailboxLock: async () => ({ release: () => undefined }),
+      search: async () => [],
+      fetchAll: async () => [],
+      messageFlagsAdd: async () => true,
+      messageMove: async () => undefined,
+    };
+    const f = fakeDb();
+    await expect(engageMailbox(f.db, box("r", "trykomendly.com"), S, SECRET, now, () => 0.99, () => failConnect)).rejects.toThrow(/connection/i);
+    expect(closedOnConnect).toBe(1);
+
+    let closedOnLogout = 0;
+    const failLogout: ImapLike = {
+      ...failConnect,
+      connect: async () => undefined,
+      logout: async () => { throw new Error("logout failed"); },
+      close: () => { closedOnLogout++; },
+    };
+    await engageMailbox(f.db, box("r", "trykomendly.com"), S, SECRET, now, () => 0.99, () => failLogout);
+    expect(closedOnLogout).toBe(1);
+  });
 });
 
 describe("sending", () => {
@@ -123,6 +152,11 @@ describe("sending", () => {
     expect(sent.every((m) => !m.from.includes("getkomendly.com"))).toBe(true);
     expect(sent.every((m) => isWarmupMessageId(m.messageId, SECRET))).toBe(true);
     expect(f.of("klyWarmupMessage", "createMany")).toHaveLength(1);
+    const groupBys = f.of("klyWarmupMessage", "groupBy") as Array<{ by: string[]; where: { senderId?: { in: string[] }; recipientId?: { in: string[] } } }>;
+    const sentQ = groupBys.find((g) => g.by[0] === "senderId");
+    const recvQ = groupBys.find((g) => g.by[0] === "recipientId");
+    expect(sentQ?.where.senderId?.in).toEqual(["a", "b", "c"]);
+    expect(recvQ?.where.recipientId?.in).toEqual(["g"]);
   });
 });
 

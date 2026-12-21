@@ -119,7 +119,10 @@ interface FetchJson {
 
 const defaultFetchJson: FetchJson = async (url, init) => {
   const res = await fetch(url, { ...init, headers: { "User-Agent": OSM_UA, ...init.headers } });
-  if (!res.ok) throw new Error(`${new URL(url).hostname} ${res.status}`);
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(`${new URL(url).hostname} ${res.status}`);
+  }
   return res.json();
 };
 

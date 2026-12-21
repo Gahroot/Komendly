@@ -1,7 +1,9 @@
 // Kly service entry: tick loop + /healthz + EngineHeartbeat "kly" (~30s) + graceful SIGTERM.
+import os from "node:os";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import nodemailer from "nodemailer";
+import sharp from "sharp";
 import type { Prisma } from "@prisma/client";
 import { createKlyAI } from "./ai";
 import { createDb, type Db } from "./db";
@@ -13,6 +15,12 @@ import { hotFollowupLine } from "./hot-followup";
 
 export const HEARTBEAT_ID = "kly";
 export const HEARTBEAT_MS = 30_000;
+
+export function memorySnapshotMb(): { rss: number; heapUsed: number; external: number } {
+  const m = process.memoryUsage();
+  const mb = (n: number) => Math.round((n / (1024 * 1024)) * 10) / 10;
+  return { rss: mb(m.rss), heapUsed: mb(m.heapUsed), external: mb(m.external) };
+}
 
 /** Reply alerts: SMTP_* -> ADS_ALERT_EMAIL; otherwise only logged. */
 export function createAlert(env: NodeJS.ProcessEnv = process.env): AlertFn {
@@ -74,11 +82,13 @@ export function statusOf(state: LoopState, env: NodeJS.ProcessEnv, aiConfigured:
 async function heartbeat(db: Db, status: ReturnType<typeof statusOf>, stopping: boolean): Promise<void> {
   const ok = !stopping && status.errors.length === 0 && !status.governor;
   const message = stopping ? "stopping" : status.errors.length ? `${status.state}; ${status.errors.length} step error(s): ${status.errors.map((e) => e.step).join(", ")}` : status.state;
-  const meta = { ...status, stopping } as Prisma.InputJsonValue;
+  const meta = { ...status, memoryMb: memorySnapshotMb(), stopping } as Prisma.InputJsonValue;
   await db.engineHeartbeat.upsert({ where: { id: HEARTBEAT_ID }, create: { id: HEARTBEAT_ID, kind: "worker", ok, message, meta }, update: { ok, message, meta } });
 }
 
 async function main(): Promise<void> {
+  sharp.cache(false);
+  sharp.concurrency(Math.max(1, Math.min(4, os.cpus().length || 2)));
   const env = process.env;
   const db = createDb();
   const ai = createKlyAI(db, env);
@@ -93,7 +103,7 @@ async function main(): Promise<void> {
   const server = createServer((req, res) => {
     if (req.url === "/healthz" || req.url === "/") {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ ok: true, stopping, ...statusOf(state, env, Boolean(ai)) }));
+      res.end(JSON.stringify({ ok: true, stopping, memoryMb: memorySnapshotMb(), ...statusOf(state, env, Boolean(ai)) }));
       return;
     }
     res.writeHead(404).end();

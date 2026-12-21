@@ -73,7 +73,10 @@ export async function codexWeeklyUsage(auth: CodexAuth, signal?: AbortSignal): P
     headers: { authorization: `Bearer ${accessToken}`, ...(accountId ? { "chatgpt-account-id": accountId } : {}), "user-agent": "codex_cli_rs" },
     signal: signal ?? AbortSignal.timeout(15_000),
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    return null;
+  }
   return weeklyUsageFromBody(await res.json());
 }
 

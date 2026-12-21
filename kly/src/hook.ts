@@ -212,8 +212,17 @@ export function judgeImageUrl(url: string): string {
 
 export const defaultImageFetcher: ImageFetcher = async (url, signal) => {
   const small = await fetch(judgeImageUrl(url), { headers: { Accept: "image/png,image/jpeg,image/*" }, signal: signal ?? AbortSignal.timeout(30_000) }).catch(() => null);
-  const res = small?.ok ? small : await fetch(url, { signal: signal ?? AbortSignal.timeout(30_000) });
-  if (!res.ok) return null;
+  let res: Response;
+  if (small?.ok) {
+    res = small;
+  } else {
+    if (small) await small.body?.cancel().catch(() => undefined);
+    res = await fetch(url, { signal: signal ?? AbortSignal.timeout(30_000) });
+  }
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    return null;
+  }
   const type = res.headers.get("content-type") ?? "image/png";
   return { mediaType: type.split(";")[0] ?? "image/png", base64: Buffer.from(await res.arrayBuffer()).toString("base64") };
 };
@@ -331,17 +340,29 @@ export async function extendAssets(db: Db, adId: string | null, sentAt: Date): P
 export async function syncEncoreCosts(db: Db, now: Date): Promise<number> {
   const gifts = await db.adsGift.findMany({ where: { source: OUTBOUND_GIFT_SOURCE, extraRunId: { not: null }, updatedAt: { gte: new Date(now.getTime() - 3 * 86_400_000) } }, select: { id: true, extraRunId: true, extraCostMicros: true } });
   let n = 0;
-  for (const g of gifts) {
-    const run = g.extraRunId ? await db.adRun.findUnique({ where: { id: g.extraRunId }, select: { costMicros: true } }) : null;
-    const jobs = g.extraRunId ? await db.adJob.aggregate({ where: { runId: g.extraRunId }, _sum: { costMicros: true } }) : null;
-    const total = [run?.costMicros ?? 0n, jobs?._sum.costMicros ?? 0n].reduce((a, b) => (b > a ? b : a), 0n);
-    const delta = total - g.extraCostMicros;
-    if (delta <= 0n) continue;
-    const moved = await db.adsGift.updateMany({ where: { id: g.id, extraCostMicros: g.extraCostMicros }, data: { extraCostMicros: total } });
-    if (moved.count !== 1) continue;
-    const lead = await db.outboundLead.findFirst({ where: { giftId: g.id }, select: { id: true } });
-    await addCost(db, lead?.id ?? null, delta, now);
-    n++;
+  if (gifts.length) {
+    const runIds = [...new Set(gifts.flatMap((g) => (g.extraRunId ? [g.extraRunId] : [])))];
+    const [runs, jobSums, leads] = await Promise.all([
+      runIds.length ? db.adRun.findMany({ where: { id: { in: runIds } }, select: { id: true, costMicros: true } }) : Promise.resolve([]),
+      runIds.length ? db.adJob.groupBy({ by: ["runId"], where: { runId: { in: runIds } }, _sum: { costMicros: true } }) : Promise.resolve([]),
+      db.outboundLead.findMany({ where: { giftId: { in: gifts.map((g) => g.id) } }, select: { id: true, giftId: true } }),
+    ]);
+    const runCost = new Map(runs.map((r) => [r.id, r.costMicros]));
+    const jobCost = new Map(jobSums.map((j) => [j.runId, j._sum.costMicros ?? 0n]));
+    const leadByGift = new Map<string, string>();
+    for (const l of leads) if (l.giftId && !leadByGift.has(l.giftId)) leadByGift.set(l.giftId, l.id);
+    for (const g of gifts) {
+      if (!g.extraRunId) continue;
+      const rc = runCost.get(g.extraRunId) ?? 0n;
+      const jc = jobCost.get(g.extraRunId) ?? 0n;
+      const total = jc > rc ? jc : rc;
+      const delta = total - g.extraCostMicros;
+      if (delta <= 0n) continue;
+      const moved = await db.adsGift.updateMany({ where: { id: g.id, extraCostMicros: g.extraCostMicros }, data: { extraCostMicros: total } });
+      if (moved.count !== 1) continue;
+      await addCost(db, leadByGift.get(g.id) ?? null, delta, now);
+      n++;
+    }
   }
   return n + (await syncOnClickRuns(db, now));
 }
@@ -354,13 +375,38 @@ export async function syncOnClickRuns(db: Db, now: Date): Promise<number> {
     where: { qualityNotes: ON_CLICK_NOTE, giftId: { not: null }, clickedAt: { gte: new Date(now.getTime() - 3 * 86_400_000) } },
     select: { id: true, giftId: true, adId: true },
   });
+  if (!leads.length) return 0;
+  const giftIds = [...new Set(leads.flatMap((l) => (l.giftId ? [l.giftId] : [])))];
+  const gifts = giftIds.length ? await db.adsGift.findMany({ where: { id: { in: giftIds } }, select: { id: true, runId: true, extraCostMicros: true } }) : [];
+  const giftById = new Map(gifts.map((g) => [g.id, g]));
+  const runIds = [...new Set(gifts.flatMap((g) => (g.runId ? [g.runId] : [])))];
+  if (!runIds.length) return 0;
+  const missingAdRunIds = [...new Set(leads.filter((l) => !l.adId).flatMap((l) => {
+    const rid = l.giftId ? giftById.get(l.giftId)?.runId : null;
+    return rid ? [rid] : [];
+  }))];
+  const [runs, jobSums, readyAds] = await Promise.all([
+    db.adRun.findMany({ where: { id: { in: runIds } }, select: { id: true, costMicros: true } }),
+    db.adJob.groupBy({ by: ["runId"], where: { runId: { in: runIds } }, _sum: { costMicros: true } }),
+    missingAdRunIds.length
+      ? db.ad.findMany({
+          where: { runId: { in: missingAdRunIds }, kind: "static", status: "ready", assets: { some: { mime: { startsWith: "image/" } } } },
+          orderBy: [{ runId: "asc" }, { index: "asc" }],
+          select: { id: true, runId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const runCost = new Map(runs.map((r) => [r.id, r.costMicros]));
+  const jobCost = new Map(jobSums.map((j) => [j.runId, j._sum.costMicros ?? 0n]));
+  const firstAdByRun = new Map<string, string>();
+  for (const ad of readyAds) if (!firstAdByRun.has(ad.runId)) firstAdByRun.set(ad.runId, ad.id);
   let n = 0;
   for (const l of leads) {
-    const g = l.giftId ? await db.adsGift.findUnique({ where: { id: l.giftId }, select: { id: true, runId: true, extraCostMicros: true } }) : null;
+    const g = l.giftId ? giftById.get(l.giftId) : null;
     if (!g?.runId) continue;
-    const run = await db.adRun.findUnique({ where: { id: g.runId }, select: { costMicros: true } });
-    const jobs = await db.adJob.aggregate({ where: { runId: g.runId }, _sum: { costMicros: true } });
-    const total = [run?.costMicros ?? 0n, jobs._sum.costMicros ?? 0n].reduce((a, b) => (b > a ? b : a), 0n);
+    const rc = runCost.get(g.runId) ?? 0n;
+    const jc = jobCost.get(g.runId) ?? 0n;
+    const total = jc > rc ? jc : rc;
     const delta = total - g.extraCostMicros;
     if (delta > 0n) {
       const moved = await db.adsGift.updateMany({ where: { id: g.id, extraCostMicros: g.extraCostMicros }, data: { extraCostMicros: total } });
@@ -370,9 +416,9 @@ export async function syncOnClickRuns(db: Db, now: Date): Promise<number> {
       }
     }
     if (!l.adId) {
-      const ad = await db.ad.findFirst({ where: { runId: g.runId, kind: "static", status: "ready", assets: { some: { mime: { startsWith: "image/" } } } }, orderBy: { index: "asc" }, select: { id: true } });
-      if (ad) {
-        const set = await db.outboundLead.updateMany({ where: { id: l.id, adId: null }, data: { adId: ad.id } });
+      const adId = firstAdByRun.get(g.runId);
+      if (adId) {
+        const set = await db.outboundLead.updateMany({ where: { id: l.id, adId: null }, data: { adId } });
         await db.adAsset.updateMany({ where: { ad: { runId: g.runId } }, data: { expiresAt: new Date(now.getTime() + ASSET_KEEP_MS) } });
         if (set.count === 1) await bumpDaily(db, now, { giftsMade: 1 });
       }
