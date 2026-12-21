@@ -4,8 +4,12 @@ import { DEFAULT_GRAPH_VERSION } from "./graph-publisher";
 import { MetaApiError, type FetchLike, type StoredMetaToken } from "./types";
 
 // Graph mode never asks for ads_read (ads_management already reads insights; App Review rejects unused permissions).
-// Includes both approved App Review sets: core paid publishing + lead retrieval and page webhook subscription.
-export const GRAPH_SCOPES = ["ads_management", "business_management", "pages_show_list", "pages_read_engagement", "pages_manage_ads", "leads_retrieval", "pages_manage_metadata"];
+// Only the five permissions Meta approved on 9 Dec 2026 (core paid publishing). leads_retrieval and pages_manage_metadata were added
+// here on 16 Dec as "approved", but on 21 Dec Facebook's own sign-in dialog said "Some of the permissions below have not been
+// approved" for exactly those two. A Live app that asks for unapproved permissions breaks or shrinks the sign-in for customers
+// with no role on the app, and stores selling online don't need them (sales campaigns). They stay available through
+// REVIEW_SCOPES (flag meta_review_scopes:<workspaceId>) and META_EXTRA_SCOPES until Meta approves them.
+export const GRAPH_SCOPES = ["ads_management", "business_management", "pages_show_list", "pages_read_engagement", "pages_manage_ads"];
 export const MCP_SCOPES = ["ads_management", "ads_read", "business_management", "pages_show_list", "pages_manage_ads", "ads_mcp_management"];
 
 /**
