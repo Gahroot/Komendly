@@ -16,8 +16,9 @@ image:
   alt: "Illustration of Facebook collection ads linking a cover card and product photos to a small shop."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook collection ads"
 secondary_keywords:
   - "facebook collection ad examples"
