@@ -25,6 +25,13 @@ export interface GovernorStats {
   bounces7d: number;
   sendsSinceCopy: number;
   positiveSinceCopy: number;
+  /**
+   * The same two numbers for ONLY the online-store copy arms that went live since the window started (emails sent with them, positive
+   * replies from leads they were sent to). Agency partner copy runs next to it; one referral reply to an agency-copy email must not
+   * keep a store message that has had 2,000 emails and no positive reply alive. Undefined = no online-store copy in the window.
+   */
+  copySends?: number;
+  copyPositive?: number;
   /** Start of the no-positive window (copy live time or the resume time), for the heartbeat line. */
   copySince?: Date | null;
 }
@@ -55,6 +62,9 @@ export function governorVerdict(s: GovernorStats): { rule: GovernorRule; reason:
   if (s.complaints > 0) return { rule: "complaint", reason: `${s.complaints} spam complaint(s) on cold email` };
   const rate = s.sends7d ? s.bounces7d / s.sends7d : 0;
   if (s.sends7d >= MIN_BOUNCE_SAMPLE && s.bounces7d >= MIN_BOUNCES && rate > MAX_BOUNCE_RATE) return { rule: "bounce", reason: `bounce rate ${(rate * 100).toFixed(1)}% over ${s.sends7d} cold emails in 7 days (limit ${MAX_BOUNCE_RATE * 100}%)` };
+  if (s.copySends !== undefined && s.copySends >= NO_POSITIVE_LIMIT && (s.copyPositive ?? 0) === 0) {
+    return { rule: "no_positive", reason: `${s.copySends} cold emails with the current online-store copy and no positive reply from any of them: the message needs rewriting (plan section 5)` };
+  }
   if (s.sendsSinceCopy >= NO_POSITIVE_LIMIT && s.positiveSinceCopy === 0) return { rule: "no_positive", reason: `${s.sendsSinceCopy} cold emails since the current copy went live and no positive reply: the message needs rewriting` };
   return null;
 }
@@ -75,6 +85,19 @@ export async function copyLiveSince(db: Db): Promise<Date | null> {
   return t.length ? new Date(Math.min(...t)) : null;
 }
 
+/** Sends and positive replies attributable to the online-store body arms created since `since` (any status). Empty when there are none. */
+async function onlineCopyStats(db: Db, since: Date, sequence: { dryRun: boolean; kind: string }): Promise<{ copySends?: number; copyPositive?: number }> {
+  const arms = await db.klyArm.findMany({ where: { dimension: "body", createdAt: { gte: since } }, select: { id: true, content: true } });
+  const ids = (arms ?? []).filter((a) => (a.content as { audience?: unknown } | null)?.audience === "online" && typeof a.id === "string").map((a) => a.id);
+  if (!ids.length) return {};
+  const used = { ...sequence, armIds: { hasSome: ids } };
+  const copySends = await db.outboundSend.count({ where: { ...used, sentAt: { gte: since } } });
+  const positive = await db.outboundLead.findMany({ where: { replyIntent: { in: POSITIVE_INTENTS }, repliedAt: { gte: since } }, select: { id: true } });
+  if (!positive.length) return { copySends, copyPositive: 0 };
+  const hit = await db.outboundSend.findMany({ where: { ...used, sentAt: { gte: since }, leadId: { in: positive.map((l) => l.id) } }, distinct: ["leadId"], select: { leadId: true } });
+  return { copySends, copyPositive: hit.length };
+}
+
 export async function governorStats(db: Db, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<GovernorStats> {
   const resume = resumeAfter(env);
   const after = (d: Date | null): Date => new Date(Math.max(d?.getTime() ?? 0, resume?.getTime() ?? 0));
@@ -91,7 +114,8 @@ export async function governorStats(db: Db, now: Date, env: NodeJS.ProcessEnv = 
     db.outboundSend.count({ where: { ...sequence, sentAt: { gte: copyStart } } }),
     db.outboundLead.count({ where: { replyIntent: { in: POSITIVE_INTENTS }, repliedAt: { gte: copyStart } } }),
   ]);
-  return { complaints, sends7d, bounces7d, sendsSinceCopy, positiveSinceCopy, copySince: copyStart };
+  const copy = await onlineCopyStats(db, copyStart, sequence);
+  return { complaints, sends7d, bounces7d, sendsSinceCopy, positiveSinceCopy, ...copy, copySince: copyStart };
 }
 
 /**

@@ -106,3 +106,39 @@ describe("identity, opt-out and attribution in every cold email", () => {
     }
   });
 });
+
+describe("the store message is judged on its own (21 Dec 2026)", () => {
+  // Real situation: 2,680 cold sends in the window, 1 positive reply (a referral to a colleague, sent AGENCY copy), 1,173+ store-copy sends and none positive.
+  const base = { ...clean, sendsSinceCopy: 2680, positiveSinceCopy: 1 };
+  it("stops when the online-store copy has 2,000 sends and no positive reply, even if another copy got one", () => {
+    expect(governorVerdict(base)).toBeNull();
+    expect(governorVerdict({ ...base, copySends: NO_POSITIVE_LIMIT - 1, copyPositive: 0 })).toBeNull();
+    const v = governorVerdict({ ...base, copySends: NO_POSITIVE_LIMIT, copyPositive: 0 });
+    expect(v?.rule).toBe("no_positive");
+    expect(v?.reason).toMatch(/online-store copy/);
+  });
+  it("keeps going when a lead that got the store copy replied positively, or when there is no store copy in the window", () => {
+    expect(governorVerdict({ ...base, copySends: 5000, copyPositive: 1 })).toBeNull();
+    expect(governorVerdict({ ...base, copySends: undefined, copyPositive: undefined })).toBeNull();
+  });
+  it("governorStats counts only sends that used online-audience body arms, and positives only from leads sent them", async () => {
+    const f = fakeDb({
+      klyArm: { findMany: () => [{ id: "S1", createdAt: new Date("2026-12-17T20:46:33Z"), content: { audience: "online", template: "x" } }, { id: "A1", createdAt: new Date("2026-11-26T00:00:00Z"), content: { audience: "agency", template: "x" } }] },
+      outboundSend: {
+        count: (a) => {
+          const w = (a as { where: { armIds?: unknown; complained?: boolean; bounced?: boolean } }).where;
+          return w.complained || w.bounced ? 0 : w.armIds ? 2100 : 2680;
+        },
+        findMany: (a) => ((a as { where: { leadId?: { in: string[] } } }).where.leadId?.in.includes("L1") ? [] : [{ leadId: "L1" }]),
+      },
+      outboundLead: { count: () => 1, findMany: () => [{ id: "L1" }] },
+    });
+    const { governorStats } = await import("../src/governor");
+    const stats = await governorStats(f.db, now, {});
+    expect(stats.sendsSinceCopy).toBe(2680);
+    expect(stats.positiveSinceCopy).toBe(1);
+    expect(stats.copySends).toBe(2100);
+    expect(stats.copyPositive).toBe(0); // L1 (the one positive) was not sent store copy
+    expect(governorVerdict(stats)?.rule).toBe("no_positive");
+  });
+});
