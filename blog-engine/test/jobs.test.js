@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { memDb } from './helpers.js';
 import { similarity, duplicateOf, existingArticles, relatedArticles } from '../src/existing.js';
+import { listMainPostNames, listMainPosts } from '../src/github.js';
 import * as draft from '../src/jobs/draft.js';
 import * as audit from '../src/jobs/audit.js';
 import * as monitor from '../src/jobs/monitor.js';
@@ -168,3 +169,44 @@ test('draft: hero image is committed in the same PR with frontmatter image + alt
   assert.equal(p.image_brief, undefined, 'brief is not written to frontmatter');
   assert.match(opened[0].notes, /Hero image/);
 });
+
+test('listMainPostNames uses one API call and listMainPosts fetches in parallel preserving order', async () => {
+  const names = Array.from({ length: 12 }, (_, i) => `post-${String(i).padStart(2, '0')}.md`);
+  let listCalls = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const ghImpl = async (_m, route) => {
+    if (route.endsWith('content/blog?ref=main')) {
+      listCalls++;
+      return [...names.map((name) => ({ name })), { name: 'README.txt' }];
+    }
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    const delay = route.includes('post-00') ? 30 : 10;
+    await new Promise((r) => setTimeout(r, delay));
+    inFlight--;
+    const slug = route.match(/content\/blog\/([^?]+)/)[1];
+    return { content: Buffer.from(`body:${slug}`).toString('base64') };
+  };
+  const gotNames = await listMainPostNames({ GITHUB_TOKEN: 't' }, ghImpl);
+  assert.deepEqual(gotNames, names);
+  assert.equal(listCalls, 1);
+
+  const posts = await listMainPosts({ GITHUB_TOKEN: 't' }, ghImpl, 4);
+  assert.equal(maxInFlight, 4);
+  assert.deepEqual(posts.map((p) => p.name), names);
+  assert.equal(posts[0].text, 'body:post-00.md');
+  assert.equal(posts[11].text, 'body:post-11.md');
+
+  // Rejects cleanly and stops claiming remaining posts after first failure.
+  let fetchCalls = 0;
+  const failGh = async (_m, route) => {
+    if (route.endsWith('content/blog?ref=main')) return names.map((name) => ({ name }));
+    fetchCalls++;
+    await new Promise((r) => setTimeout(r, 5));
+    throw new Error('boom');
+  };
+  await assert.rejects(() => listMainPosts({ GITHUB_TOKEN: 't' }, failGh, 2), /boom/);
+  assert.ok(fetchCalls <= 4);
+});
+

@@ -88,15 +88,35 @@ export async function upsertIssue({ title, body, label, assignees }, env = proce
   return created.html_url;
 }
 
-/** All post files on main: [{ name, path, text }] */
-export async function listMainPosts(env = process.env, ghImpl = gh) {
+/** Filenames of all post files on main (single directory listing API call). */
+export async function listMainPostNames(env = process.env, ghImpl = gh) {
   const repo = repoName(env);
   const files = await ghImpl('GET', `/repos/${repo}/contents/${CONTENT_DIR}?ref=main`, null, env);
-  const out = [];
-  for (const f of Array.isArray(files) ? files : []) {
-    if (!/\.mdx?$/.test(f.name)) continue;
-    const file = await ghImpl('GET', `/repos/${repo}/contents/${CONTENT_DIR}/${encodeURIComponent(f.name)}?ref=main`, null, env);
-    out.push({ name: f.name, path: `${CONTENT_DIR}/${f.name}`, text: Buffer.from(file.content || '', 'base64').toString('utf8') });
+  return (Array.isArray(files) ? files : []).filter((f) => /\.mdx?$/.test(f.name)).map((f) => f.name);
+}
+
+/** All post files on main: [{ name, path, text }] */
+export async function listMainPosts(env = process.env, ghImpl = gh, concurrency = 6) {
+  const repo = repoName(env);
+  const names = await listMainPostNames(env, ghImpl);
+  if (!names.length) return [];
+  const out = new Array(names.length);
+  const limit = Math.max(1, Math.min(concurrency, names.length));
+  let next = 0;
+  let failed = false;
+  async function worker() {
+    while (!failed && next < names.length) {
+      const i = next++;
+      const name = names[i];
+      try {
+        const file = await ghImpl('GET', `/repos/${repo}/contents/${CONTENT_DIR}/${encodeURIComponent(name)}?ref=main`, null, env);
+        out[i] = { name, path: `${CONTENT_DIR}/${name}`, text: Buffer.from(file.content || '', 'base64').toString('utf8') };
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    }
   }
+  await Promise.all(Array.from({ length: limit }, worker));
   return out;
 }

@@ -196,7 +196,7 @@ export async function waitForVercel(sha, { env, deps }) {
 const defaultDeps = () => ({
   gh: GH.gh, withCheckout: GH.withCheckout, commitAndPush: GH.commitAndPush, headSha: GH.headSha, upsertIssue: GH.upsertIssue,
   fetch: globalThis.fetch, complete: undefined, knowledge: runtimeKnowledge, competitors: loadCompetitors,
-  knownSlugs: async (env) => (await GH.listMainPosts(env).catch(() => [])).map((f) => f.name.replace(/\.mdx?$/, '')),
+  knownSlugs: async (env) => (await GH.listMainPostNames(env).catch(() => [])).map((name) => name.replace(/\.mdx?$/, '')),
   indexNow: (urls, o) => pingIndexNow(urls, o), waitLive: (url, o) => waitLive(url, o),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now()
 });
