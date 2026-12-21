@@ -23,6 +23,7 @@ import { OzzyOffer } from "@/components/billing/ozzy-offer";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { prisma } from "@/lib/prisma";
 import { BfcmBanner } from "@/components/ads/bfcm-offer";
+import { GiveawayBanner } from "@/components/giveaway/giveaway-banner";
 import { BFCM_ENDS_AT, BFCM_UNLOCK_BONUS_CREDITS, isBfcmActive } from "@/lib/ads/bfcm";
 import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 
@@ -54,6 +55,7 @@ export default async function HomePage() {
       <main>
         <StudioHero signedIn={signedIn} />
         <div className="relative bg-[linear-gradient(180deg,#140818,#0c0820_30%)]">
+          <GiveawayBanner className="pt-6" />
           <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 sm:pt-12" aria-label="A customer on video"><ProofCard who="max" placement="home_under_hero" /></section>
           {isBfcmActive() && <div className="px-4 pt-6"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} href="/black-friday" cta="Get my free ads" text={`Cyber Week: ${PUBLIC_OFFER.freeAds} free ads from your website. Then get the rest of your pack for $${UNLOCK_PACK.priceCents / 100} with ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits for new ads (normally ${UNLOCK_PACK.credits}).`} /></div>}
           <StudioJourney />

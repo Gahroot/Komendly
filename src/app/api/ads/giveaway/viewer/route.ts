@@ -1,6 +1,6 @@
 // What the public (cached) /giveaway page may show THIS signed-in visitor: entered or not, and whether the runner-up
 // $97 first month is really open for them (same rule the checkout enforces via getLaunchOfferState). Read-only: never
-// creates a workspace. Signed out = 401 (the page stays as rendered). Never cached.
+// creates a workspace. Signed out = {signedIn:false} (the page stays as rendered). Never cached.
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -16,7 +16,7 @@ export async function GET() {
   const headers = { "Cache-Control": "private, no-store" };
   try {
     const user = await getCurrentUser();
-    if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401, headers });
+    if (!user) return NextResponse.json({ signedIn: false }, { headers });
     const member = await prisma.adsWorkspaceMember.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "asc" }, include: { workspace: true } });
     const ws = member?.workspace ?? null;
     const status = await giveawayStatus(user.id, ws?.id ?? null);

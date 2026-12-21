@@ -9,10 +9,12 @@ export function GiveawayBanner({ className = "" }: { className?: string }) {
   if (!isEntryOpen(new Date())) return null;
   return (
     <HideAfter until={ENTRY_CLOSES_AT.toISOString()}>
-      <Link href="/giveaway" className={`mx-auto flex w-full max-w-3xl items-center justify-center gap-2 rounded-full border border-[var(--studio-gold)]/50 bg-[var(--studio-gold)]/10 px-4 py-2 text-center text-sm font-semibold text-foreground transition hover:bg-[var(--studio-gold)]/20 sm:text-base ${className}`}>
+      <div className={`px-4 ${className}`}>
+      <Link href="/giveaway" className="mx-auto flex min-h-11 w-full max-w-3xl items-center justify-center gap-2 rounded-full border border-[var(--studio-gold)]/50 bg-[var(--studio-gold)]/10 px-4 py-2 text-center text-sm font-semibold text-foreground transition hover:bg-[var(--studio-gold)]/20 sm:text-base">
         <Gift aria-hidden className="size-4 shrink-0 text-[var(--studio-gold)]" />
         <span>{GIVEAWAY_NAME} (worth about {usd(PRIZE_ARV_CENTS)}). Free to enter until {shortDay(ENTRY_CLOSES_AT)}.</span>
       </Link>
+      </div>
     </HideAfter>
   );
 }

@@ -11,6 +11,7 @@ import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
 import { OzzyOffer } from "@/components/billing/ozzy-offer";
+import { GiveawayBanner } from "@/components/giveaway/giveaway-banner";
 import { ADS_GUARANTEE, UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { OZZY_HEADLINE, OZZY_OK_LINE, OZZY_SPEND_LINE, OZZY_STEPS } from "@/lib/ads/ozzy-offer";
@@ -77,6 +78,7 @@ export default function FreeAdsOnlinePage() {
       <TrackOnMount event="landing_view" params={{ page: "free_ads_online" }} />
       <StudioNav signedIn={false} minimal />
       <main>
+        <GiveawayBanner className="pt-2" />
         <section className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-12 pt-3 text-center sm:px-6 sm:pt-14" aria-labelledby="offer-title">
           <p className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-1.5 text-sm font-semibold uppercase tracking-[0.1em] text-[var(--studio-gold)]">{ONLINE_HERO.badge}</p>
           <h1 id="offer-title" className="font-display mt-3 text-balance text-[2.4rem] font-medium leading-[1.08] tracking-[-0.02em] sm:text-6xl">{ONLINE_HERO.headline}</h1>
