@@ -84,16 +84,32 @@ export function weekLabel(d: Date): string {
   const y = t.getUTCFullYear();
   return `${y}-W${String(Math.ceil(((t.getTime() - Date.UTC(y, 0, 1)) / 86_400_000 + 1) / 7)).padStart(2, "0")}`;
 }
+const DAY_FMTS = new Map<string, Intl.DateTimeFormat>();
+const PARTS_FMTS = new Map<string, Intl.DateTimeFormat>();
+
+function cachedFmt(cache: Map<string, Intl.DateTimeFormat>, tz: string, build: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
+  let fmt = cache.get(tz);
+  if (!fmt) {
+    fmt = build();
+    if (cache.size >= 128) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(tz, fmt);
+  }
+  return fmt;
+}
+
 export function localDay(d: Date, tz: string): string {
-  const p = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-  return p; // YYYY-MM-DD
+  return cachedFmt(DAY_FMTS, tz, () => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })).format(d); // YYYY-MM-DD
 }
 /** UTC instant for local `day` (YYYY-MM-DD) at `hour`:00 in `tz` (DST-safe by iterating the offset). */
 export function zonedToUtc(day: string, hour: number, tz: string): Date {
   const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  const fmt = cachedFmt(PARTS_FMTS, tz, () => new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }));
   let guess = Date.UTC(y, m - 1, d, hour, 0, 0);
   for (let i = 0; i < 3; i++) {
-    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(guess));
+    const parts = fmt.formatToParts(new Date(guess));
     const g = (t: string) => Number(parts.find((x) => x.type === t)?.value ?? 0);
     const seen = Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"));
     const want = Date.UTC(y, m - 1, d, hour, 0);

@@ -1,6 +1,9 @@
 // Display formatting shared by billing + admin pages (pure, client-safe).
+const CENTS_WHOLE = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const CENTS_FRAC = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+
 export function formatCents(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: cents % 100 === 0 ? 0 : 2 }).format(cents / 100);
+  return (cents % 100 === 0 ? CENTS_WHOLE : CENTS_FRAC).format(cents / 100);
 }
 
 export function formatPct(v: number | null, digits = 1): string {

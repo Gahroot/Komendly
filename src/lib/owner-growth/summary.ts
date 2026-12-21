@@ -142,12 +142,25 @@ export function buildSummary(i: SummaryInput): ResultsSummary {
 }
 
 // ---------- weekly digest ----------
+const MONEY_FMTS = new Map<string, Intl.NumberFormat>();
+
 export function money(minor: number, currency = "USD"): string {
-  try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: minor % 100 ? 2 : 0 }).format(minor / 100);
-  } catch {
-    return `${(minor / 100).toFixed(2)} ${currency}`;
+  const digits = minor % 100 ? 2 : 0;
+  const key = `${currency}\0${digits}`;
+  let fmt = MONEY_FMTS.get(key);
+  if (!fmt) {
+    try {
+      fmt = new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: digits });
+      if (MONEY_FMTS.size >= 128) {
+        const oldest = MONEY_FMTS.keys().next().value;
+        if (oldest !== undefined) MONEY_FMTS.delete(oldest);
+      }
+      MONEY_FMTS.set(key, fmt);
+    } catch {
+      return `${(minor / 100).toFixed(2)} ${currency}`;
+    }
   }
+  return fmt.format(minor / 100);
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
