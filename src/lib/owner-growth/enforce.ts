@@ -125,10 +125,21 @@ const LINK_RE = /\bhttps?:\/\/[^\s)>\]]+|\bwww\.[^\s)>\]]+/gi;
 
 const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
+const HM_FMTS = new Map<string, Intl.DateTimeFormat>();
+
 /** Local minutes-past-midnight in an IANA zone; null when the zone is unknown (treated as "inside quiet hours"). */
 export function localMinutes(now: number, timezone: string): number | null {
   try {
-    const parts = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(now));
+    let fmt = HM_FMTS.get(timezone);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      if (HM_FMTS.size >= 128) {
+        const oldest = HM_FMTS.keys().next().value;
+        if (oldest !== undefined) HM_FMTS.delete(oldest);
+      }
+      HM_FMTS.set(timezone, fmt);
+    }
+    const parts = fmt.formatToParts(new Date(now));
     const h = Number(parts.find((p) => p.type === "hour")?.value);
     const m = Number(parts.find((p) => p.type === "minute")?.value);
     return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;

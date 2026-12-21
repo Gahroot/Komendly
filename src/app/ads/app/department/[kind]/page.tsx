@@ -18,7 +18,8 @@ export async function generateMetadata({ params }: { params: Promise<{ kind: str
   return { title: { absolute: parsed.success ? BONUS_META[parsed.data].title : "Your Ad Department" }, robots: { index: false, follow: false } };
 }
 
-const fmtDate = (d: Date) => d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+const DATE_FMT = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+const fmtDate = (d: Date) => DATE_FMT.format(d);
 
 /** Does Ozzy have what he needs to start? (a website he has made ads for; for the plan, at least one finished ad). Same questions the Ad Department home asks. */
 async function hasWhatHeNeeds(workspaceId: string, kind: AdsBonusKind): Promise<boolean> {
@@ -50,14 +51,18 @@ export default async function BonusPage({ params }: { params: Promise<{ kind: st
 
   let result: DepartmentData | undefined;
   if (detail?.data) {
-    await trackBonusViewed(ws, user.id, kind, detail.version);
     if (kind === "website_checkup") {
+      await trackBonusViewed(ws, user.id, kind, detail.version);
       result = { kind, data: detail.data as WebsiteCheckup & { checkedUrl?: string }, rerunOn: detail.rerunOpensAt && !detail.working ? fmtDate(detail.rerunOpensAt) : null };
     } else if (kind === "ad_plan") {
       const plan = detail.data as AdPlan;
-      const ads = await prisma.ad.findMany({ where: { workspaceId: ws.id, id: { in: plan.weeks.map((w) => w.adId) } }, select: { id: true, runId: true } });
+      const [, ads] = await Promise.all([
+        trackBonusViewed(ws, user.id, kind, detail.version),
+        prisma.ad.findMany({ where: { workspaceId: ws.id, id: { in: plan.weeks.map((w) => w.adId) } }, select: { id: true, runId: true } }),
+      ]);
       result = { kind, data: plan, runIdByAd: Object.fromEntries(ads.map((a) => [a.id, a.runId])), currentWeek: currentPlanWeek(detail.generatedAt, new Date()) };
     } else {
+      await trackBonusViewed(ws, user.id, kind, detail.version);
       result = { kind, data: detail.data as HookLibrary };
     }
   }

@@ -134,10 +134,24 @@ export function buildResultsReport(i: { currency: string; rows: AdInsightRow[]; 
   };
 }
 
-const money = (n: number, cur: string) => new Intl.NumberFormat("en-US", { style: "currency", currency: cur }).format(n);
-const int = (n: number) => new Intl.NumberFormat("en-US").format(n);
+const INT_FMT = new Intl.NumberFormat("en-US");
+const DAY_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const MONEY_FMTS = new Map<string, Intl.NumberFormat>();
+const money = (n: number, cur: string) => {
+  let fmt = MONEY_FMTS.get(cur);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat("en-US", { style: "currency", currency: cur });
+    if (MONEY_FMTS.size >= 128) {
+      const oldest = MONEY_FMTS.keys().next().value;
+      if (oldest !== undefined) MONEY_FMTS.delete(oldest);
+    }
+    MONEY_FMTS.set(cur, fmt);
+  }
+  return fmt.format(n);
+};
+const int = (n: number) => INT_FMT.format(n);
 const pct = (clicks: number, imps: number) => `${((clicks / imps) * 100).toFixed(2)}%`;
-const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const day = (d: string) => DAY_FMT.format(new Date(`${d}T12:00:00Z`));
 const quote = (s: string) => `"${s.trim().replace(/\s+/g, " ").slice(0, 80)}"`;
 const plural = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? one : many}`;
 

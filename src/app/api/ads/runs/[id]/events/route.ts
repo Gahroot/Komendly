@@ -13,8 +13,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { user, workspace } = await requireWorkspaceMember({ runId: id });
     const parsed = BodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new AdsHttpError(400, "invalid_input", "Unknown event.");
-    const extractAttempt = await prisma.adJob.count({ where: { runId: id, type: "extract" } });
-    const seen = await prisma.adsEvent.count({ where: { runId: id, name: parsed.data.name } });
+    const [extractAttempt, seen] = await Promise.all([
+      prisma.adJob.count({ where: { runId: id, type: "extract" } }),
+      prisma.adsEvent.count({ where: { runId: id, name: parsed.data.name } }),
+    ]);
     if (seen < extractAttempt) {
       await trackAdsEvent(parsed.data.name, { workspaceId: workspace.id, userId: user.id, runId: id, props: { attempt: extractAttempt } });
     }

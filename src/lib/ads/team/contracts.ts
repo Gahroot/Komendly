@@ -59,9 +59,29 @@ export const TEAM_OWNER_PAUSED_REASON = "You paused the campaign in Ads Manager,
 export const TEAM_RESUMING_REASON = "Turning your ads back on. This takes a few minutes.";
 export const TEAM_LIMIT_BELOW_SPEND_REASON = "Your new monthly limit is below what's already been spent this month, so the team paused your ads until the 1st.";
 
+const MAX_FMT_CACHE = 128;
+const SYMBOL_CACHE = new Map<string, string>();
+const MONEY_FMT_CACHE = new Map<string, Intl.NumberFormat>();
+
+function setBounded<T>(cache: Map<string, T>, key: string, value: T): void {
+  if (cache.size >= MAX_FMT_CACHE) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
+
 export function currencySymbol(currency = "USD"): string {
+  const cur = currency || "USD";
+  const hit = SYMBOL_CACHE.get(cur);
+  if (hit !== undefined) return hit;
   try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency: currency || "USD", currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value ?? currency;
+    const sym = new Intl.NumberFormat("en-US", { style: "currency", currency: cur, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value;
+    if (sym !== undefined) {
+      setBounded(SYMBOL_CACHE, cur, sym);
+      return sym;
+    }
+    return currency;
   } catch {
     return currency || "$";
   }
@@ -69,11 +89,18 @@ export function currencySymbol(currency = "USD"): string {
 
 export function formatMoney(minor: number, currency = "USD"): string {
   const v = minor / 100;
-  try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: v % 1 === 0 ? 0 : 2 }).format(v);
-  } catch {
-    return `${v.toFixed(2)} ${currency}`;
+  const digits = v % 1 === 0 ? 0 : 2;
+  const key = `${currency}\0${digits}`;
+  let fmt = MONEY_FMT_CACHE.get(key);
+  if (!fmt) {
+    try {
+      fmt = new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: digits });
+      setBounded(MONEY_FMT_CACHE, key, fmt);
+    } catch {
+      return `${v.toFixed(2)} ${currency}`;
+    }
   }
+  return fmt.format(v);
 }
 
 /** The exact text the owner agrees to (stored verbatim on the mandate). */
