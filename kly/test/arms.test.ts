@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkArmContent, isPinnedSegment, judgeArms, pinnedReopens, leadReward, MIN_SAMPLES, pickArm, posteriorMean, seedArms, seededRng, type ArmStats } from "../src/arms";
+import { checkArmContent, fitArms, isPinnedSegment, judgeArms, judgeArmsByAudience, pinnedReopens, leadReward, MIN_SAMPLES, pickArm, posteriorMean, seedArms, seededRng, type ArmStats } from "../src/arms";
 
 const arm = (id: string, o: Partial<ArmStats> = {}): ArmStats => ({ id, dimension: "subject", key: id, status: "active", sends: 0, clicks: 0, positiveReplies: 0, signups: 0, paid: 0, revenueCents: 0, ...o });
 
@@ -72,5 +72,44 @@ describe("the market is pinned (founder's pick)", () => {
   });
   it("reopens a retired active-market segment arm, leaves the others alone", () => {
     expect(pinnedReopens([seg("a", "online stores"), seg("b", "coaches"), seg("c", "online stores", "active"), { id: "d", dimension: "body", status: "retired", content: { niche: "online stores" } }])).toEqual(["a"]);
+  });
+});
+
+describe("audiences do not judge each other (18 Dec 2026: agency copy retired the store copy)", () => {
+  const withAud = (aud: string, id: string, o: Partial<ArmStats>) => ({ ...arm(id, { dimension: "body", ...o }), content: { audience: aud } });
+  // Real numbers from 18 Dec 14:17 UTC: three store arms at ~160 sends vs agency arms (53 sends / 1 click looks better than 764 sends / 15 clicks).
+  const real = () => [
+    withAud("online", "d17a", { sends: 164, clicks: 3 }), withAud("online", "d17b", { sends: 159, clicks: 1 }), withAud("online", "d17c", { sends: 155 }),
+    withAud("agency", "roster", { sends: 53, clicks: 1 }), withAud("agency", "headline", { sends: 53, clicks: 1 }),
+    withAud("agency", "pfd", { sends: 764, clicks: 15, positiveReplies: 1, signups: 1 }), withAud("agency", "pmb", { sends: 658, clicks: 15, positiveReplies: 1 }), withAud("agency", "ps", { sends: 632, clicks: 8, positiveReplies: 1 }),
+  ];
+  it("the global judge retired store arms because of agency arms; the per-audience judge never does", () => {
+    expect(judgeArms(real()).retire.filter((id) => id.startsWith("d17")).length).toBeGreaterThan(0);
+    expect(judgeArmsByAudience(real(), "body").retire.filter((id) => id.startsWith("d17"))).toEqual([]);
+  });
+  it("still retires a clearly worse arm inside its own audience, but keeps MIN_ACTIVE live", () => {
+    const arms = [withAud("online", "s1", { sends: 300, clicks: 40, positiveReplies: 5 }), withAud("online", "s2", { sends: 300 }), withAud("online", "s3", { sends: 300 })];
+    const v = judgeArmsByAudience(arms, "body");
+    expect(v.retire.length).toBe(1);
+    expect(arms.length - v.retire.length).toBeGreaterThanOrEqual(2);
+  });
+  it("non-copy dimensions are judged as before", () => {
+    const arms = [arm("x1", { dimension: "format", sends: 100, signups: 20 }), arm("x2", { dimension: "format", sends: 100 }), arm("x3", { dimension: "format", sends: 100 })];
+    expect(judgeArmsByAudience(arms, "format")).toEqual(judgeArms(arms));
+  });
+});
+
+describe("fitArms never hands agency partner copy to a store or local lead", () => {
+  const c = (audience?: string) => ({ content: audience ? { audience } : {} });
+  it("uses the lead's own audience first", () => {
+    expect(fitArms([c("online"), c("agency"), c()], "online")).toEqual([c("online")]);
+  });
+  it("falls back to other non-agency copy when nothing is live for the audience", () => {
+    expect(fitArms([c("agency"), c()], "online")).toEqual([c()]);
+  });
+  it("agency leads may still use agency copy, and with only agency copy left the old behaviour holds", () => {
+    expect(fitArms([c("agency"), c("online")], "agency")).toEqual([c("agency")]);
+    expect(fitArms([c("agency")], "online")).toEqual([c("agency")]);
+    expect(fitArms([c("agency"), c()], undefined)).toEqual([c("agency"), c()]);
   });
 });

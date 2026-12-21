@@ -149,6 +149,25 @@ export function judgeArms(arms: readonly ArmStats[], minSamples = MIN_SAMPLES): 
   return { champion: champ.id, retire };
 }
 
+const COPY_DIMENSIONS: ReadonlySet<string> = new Set(["subject", "body", "followup"]);
+
+/**
+ * Copy arms only compete inside their own audience. Agency partner copy has years of clicks from agencies; judged against it,
+ * the 17 Dec store copy was retired after ~160 sends (18 Dec 14:17 UTC) and every store lead then got agency wording.
+ * The champion stays the dimension-wide best (unchanged); retirements are decided per audience, and each audience keeps MIN_ACTIVE live arms.
+ */
+export function judgeArmsByAudience(arms: ReadonlyArray<ArmStats & { content?: unknown }>, dim: string, minSamples = MIN_SAMPLES): Verdicts {
+  if (!COPY_DIMENSIONS.has(dim)) return judgeArms(arms, minSamples);
+  const groups = new Map<string, Array<ArmStats & { content?: unknown }>>();
+  for (const a of arms) {
+    const k = armAudience(a.content);
+    const g = groups.get(k);
+    if (g) g.push(a);
+    else groups.set(k, [a]);
+  }
+  return { champion: judgeArms(arms, minSamples).champion, retire: [...groups.values()].flatMap((g) => judgeArms(g, minSamples).retire) };
+}
+
 // ---------------------------------------------------------------------------
 // Seeds
 
@@ -328,8 +347,19 @@ export async function chooseArm(db: Db, dim: Dimension, rng: Rng, explorationPct
   const isCopy = ["subject", "body", "followup"].includes(dim);
   // Timing is a hard rule (on-click copy must never claim the ad is already made); audience is a preference.
   const arms = isCopy && timing ? all.filter((a) => armTiming(a.content) === "any" || armTiming(a.content) === timing) : all;
-  const fit = audience && isCopy ? arms.filter((a) => armAudience(a.content) === audience) : arms;
-  return pickArm(fit.length ? fit : arms, rng, explorationPct);
+  return pickArm(fitArms(arms, isCopy ? audience : undefined), rng, explorationPct);
+}
+
+/**
+ * Copy for a lead's audience, else (nothing live for it) any copy EXCEPT agency partner copy: "would you hand this ad to a client?"
+ * is meaningless to a store owner (18-21 Dec 2026: ~1,400 store leads got it once the store arms had been retired).
+ */
+export function fitArms<T extends { content: unknown }>(arms: readonly T[], audience?: Audience): readonly T[] {
+  if (!audience) return arms;
+  const fit = arms.filter((a) => armAudience(a.content) === audience);
+  if (fit.length) return fit;
+  const safe = audience === "agency" ? arms : arms.filter((a) => armAudience(a.content) !== "agency");
+  return safe.length ? safe : arms;
 }
 
 /**
@@ -453,7 +483,7 @@ export async function promoteAndRetire(db: Db, now: Date): Promise<void> {
   }
   for (const dim of DIMENSIONS) {
     const arms = byDim.get(dim) ?? [];
-    const v = judgeArms(arms);
+    const v = judgeArmsByAudience(arms, dim);
     v.retire = v.retire.filter((id) => !isPinnedSegment(arms.find((x) => x.id === id) ?? { dimension: "", content: null }));
     for (const id of v.retire) {
       const a = arms.find((x) => x.id === id);
