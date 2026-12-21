@@ -16,6 +16,7 @@ import { syncAdsCheckout } from "@/lib/ads/billing-sync";
 import { withQuery } from "@/lib/hub/safe-next";
 import { unlockPackCouponId } from "@/lib/ads/billing-config";
 import { checkoutReturnState } from "@/lib/ads/plan-checkout";
+import { GiveawayEnteredNote } from "@/components/giveaway/giveaway-entered-note";
 
 export const metadata = { title: { absolute: "Your ads" }, robots: { index: false, follow: false } };
 
@@ -65,6 +66,7 @@ export default async function AdRunPage({ params, searchParams }: { params: Prom
     <div className="min-h-screen bg-background text-foreground">
       <AdsNav signedIn />
       <main className="mx-auto max-w-6xl px-4 py-10">
+        <GiveawayEnteredNote userId={member.user.id} className="mb-6" />
         {next && <NextStepBanner action={next} />}
         {/* The $9 unlock returns here: browser Purchase with the same event_id as the webhook's CAPI event (dedup). */}
         {checkout === "success" && <CheckoutReturnTracker outcome="success" pixel={checkoutPixel} />}

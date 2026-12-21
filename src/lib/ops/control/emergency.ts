@@ -19,6 +19,7 @@ export const EMERGENCY_FLAGS = [
   "sys_team_ops", // Ozzy's ad team loop (engine/src/jobs/team-ops.ts): launches/changes Meta campaigns. The stop route also raises team_ops_kill so running campaigns pause
   "sys_ozzy_captain_checkins", // Captain Ozzy check-ins (CAPTAIN_CHECKINS_FLAG, engine/src/captain/checkins.ts): self-started weekly check-in and renewal report turns in the owner's chat; off = Captain never starts a turn on its own
   "sys_ozzy_captain_actions", // Captain Ozzy actions (CAPTAIN_ACTIONS_FLAG, src/lib/captain/): proposals, delegated work and owner-approved campaign changes; off = Captain only reads and answers, approvals are refused
+  "giveaway_emails", // Giveaway emails (entry confirmation, winner / everyone-else after the draw, one reminder; src/lib/ads/giveaway-server.ts, /api/cron/giveaway); off = none sent
   "sys_lead_alerts", // Instant Meta lead emails to owners (/api/meta-webhooks/leadgen + engine/src/jobs/lead-backfill.ts); off = no lead emails (the backfill still stores missed leads silently)
 ] as const;
 /** Flags the emergency stop RAISES (turns on) because the system's own off switch doesn't pause what it already started. */

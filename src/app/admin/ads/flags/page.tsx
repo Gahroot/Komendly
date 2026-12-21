@@ -1,4 +1,5 @@
 import { PILOT_SEND_FLAG } from "@/lib/owner-growth/contracts";
+import { GIVEAWAY_EMAILS_FLAG } from "@/lib/ads/giveaway-config";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/prisma";
@@ -14,6 +15,7 @@ const FLAGS = [
   { key: "meta_publish", label: "Meta publishing", description: "Let paid workspaces publish ads to Meta." },
   { key: "lifecycle_email", label: "Lifecycle emails", description: "Engine sends the post-sign-up / post-trial email sequence (preview at Admin > Emails)." },
   { key: "growth_weekly_review", label: "Weekly ecosystem review email", description: "Monday cron emails the owner a plain-English growth ecosystem report and suspends growth systems with 500+ actions and no sign-ups. OFF = nothing is sent or changed." },
+  { key: GIVEAWAY_EMAILS_FLAG, label: "Giveaway emails", description: "Entry confirmation, the winner and everyone-else emails after the draw, and one reminder before the $97 offer ends. OFF = no giveaway email is sent to anyone." },
   { key: "reels_first_approved", label: "First reel approved", description: "Kly holds its very first reel until this is on. Watch the reel from the founder alert email first. After the first reel posts, this flag no longer matters." },
 ] as const;
 

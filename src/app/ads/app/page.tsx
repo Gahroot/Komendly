@@ -25,6 +25,7 @@ import { homeNextStep } from "@/lib/customer-intel/next-action";
 import { loadCustomerState } from "@/lib/customer-intel/state-server";
 import { WeeklyDropCard } from "@/components/ads/weekly-drop-card";
 import { adWatchEnabled } from "@/lib/growth/ad-watch-server";
+import { GiveawayEnteredNote } from "@/components/giveaway/giveaway-entered-note";
 
 export const metadata = { title: { absolute: "Home" }, robots: { index: false, follow: false } };
 
@@ -52,6 +53,7 @@ export default async function AdsAppPage({ searchParams }: { searchParams: Promi
       <DeviceCookie />
       <AdsNav signedIn />
       <main className="mx-auto max-w-3xl space-y-8 px-4 pb-16 pt-8 sm:px-6 sm:pt-10">
+        <GiveawayEnteredNote userId={user.id} />
         {nextStep ? <HomeNextStepCard action={nextStep} /> : null}
 
         <section aria-labelledby="home-title" className="text-center">

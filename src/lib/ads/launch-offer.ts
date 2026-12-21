@@ -3,6 +3,8 @@
 import { prisma } from "@/lib/prisma";
 import { isLaunchOfferOpen, LAUNCH_QUARTER, launchOfferExpiresAt, launchOfferReadyAt, withOfferExtension } from "./billing-config";
 import { parseBonus, PREVIEW_RATIO } from "./bonus-access";
+import { GIVEAWAY_EVENTS, isRunnerUpWindow } from "./giveaway-config";
+import { runnerUpOfferUntil } from "./giveaway";
 
 export interface LaunchOfferState {
   open: boolean;
@@ -31,7 +33,19 @@ export async function getLaunchOfferReadyAt(workspaceId: string): Promise<Date |
 export async function getLaunchOfferState(workspaceId: string, now: Date = new Date()): Promise<LaunchOfferState> {
   const readyAt = await getLaunchOfferReadyAt(workspaceId);
   const base = { open: isLaunchOfferOpen(readyAt, now, LAUNCH_QUARTER), expiresAt: launchOfferExpiresAt(readyAt, LAUNCH_QUARTER) };
-  return withOfferExtension(base, await getOfferExtensionUntil(workspaceId), now);
+  const extended = withOfferExtension(base, await getOfferExtensionUntil(workspaceId), now);
+  // Giveaway runner-up offer: every entrant who wasn't drawn can buy the same $97 first month from the draw until the deadline.
+  return withOfferExtension(extended, await getGiveawayOfferUntil(workspaceId, now), now);
+}
+
+/** Giveaway runner-up window for this workspace (src/lib/ads/giveaway-config.ts); null outside it or when not entered / drawn. */
+export async function getGiveawayOfferUntil(workspaceId: string, now: Date = new Date()): Promise<Date | null> {
+  if (!isRunnerUpWindow(now)) return null;
+  const [entered, won] = await Promise.all([
+    prisma.adsEvent.findFirst({ where: { workspaceId, name: GIVEAWAY_EVENTS.entered }, select: { id: true } }),
+    prisma.adsEvent.findFirst({ where: { workspaceId, name: GIVEAWAY_EVENTS.winner }, select: { id: true } }),
+  ]);
+  return runnerUpOfferUntil({ entered: Boolean(entered), drawnWinner: Boolean(won) }, now);
 }
 
 /** Latest founder extension of the launch offer (AdsEvent offer_extended, props.until ISO). */

@@ -46,6 +46,7 @@ const publicPrefixes = [
   "/api/experiments",      // Offer experiments: assign + exposure/conversion events (cookie kmd_vid, flag sys_offer_intel)
   "/ad-examples/feed.xml", // Public RSS of indexable, dated trade examples
   "/blog",                 // Blog pages, hubs and /blog/feed.xml (RSS)
+  "/giveaway",             // Giveaway page + Official Rules (entries go through the free-pack sign-up; src/lib/ads/giveaway-config.ts)
   "/api/auth/",
   "/api/stripe/webhooks",  // Stripe webhooks must be public
   "/api/stripe/checkout",  // Checkout API for unauthenticated users

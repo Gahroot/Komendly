@@ -43,6 +43,7 @@ const CLASSIFIED: Record<string, { kind: Kind; why: string }> = {
   "src/lib/ads/password-reset-server.ts": { kind: "transactional", why: "password-reset link, only to the account holder who asked for it (rate limited per email and IP; same answer for unknown emails)" },
   "engine/src/jobs/follow-up-live.ts": { kind: "marketing", why: "Ozzy follow-up to a merchant's buyer: Shopify SUBSCRIBED consent + Komendly opt-out suppression checked at send time, List-Unsubscribe + opt-out link, test-mode allowlist" },
   "src/lib/growth/free-audit-server.ts": { kind: "transactional", why: "the one report link a visitor asked for on /free-audit: kill switch sys_free_audit (in EMERGENCY_FLAGS), rate limited per email and IP, OutboundSuppression checked, no list enrolment" },
+  "src/lib/ads/giveaway-server.ts": { kind: "marketing", why: "giveaway entry / winner / everyone-else / one reminder: AdsFeatureFlag giveaway_emails (default OFF, in EMERGENCY_FLAGS), once per kind per user, OutboundSuppression + email_unsubscribed checked, List-Unsubscribe + postal address" },
   "src/lib/studio/invite-server.ts": { kind: "marketing", why: "S-09 fixed: referral invite checks OutboundSuppression, 5/day cap, contact ledger, opt-out note (reply unsubscribe)" },
 };
 

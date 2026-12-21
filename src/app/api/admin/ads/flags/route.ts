@@ -5,9 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { recordAdminIntervention } from "@/lib/ops/qa/owner-intervention-server";
 
 import { PILOT_SEND_FLAG } from "@/lib/owner-growth/contracts";
+import { GIVEAWAY_EMAILS_FLAG } from "@/lib/ads/giveaway-config";
 import { pilotReadyForAdmin } from "@/lib/owner-growth/site-question-server";
 
-const ADS_FLAG_KEYS = ["ezmotion", "meta_publish", "lifecycle_email", "growth_weekly_review", "reels_first_approved", PILOT_SEND_FLAG] as const;
+const ADS_FLAG_KEYS = ["ezmotion", "meta_publish", "lifecycle_email", "growth_weekly_review", "reels_first_approved", PILOT_SEND_FLAG, GIVEAWAY_EMAILS_FLAG] as const;
 const Body = z.object({ key: z.enum(ADS_FLAG_KEYS), enabled: z.boolean() });
 
 export async function POST(request: NextRequest) {

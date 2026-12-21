@@ -22,6 +22,7 @@ import { ANON_ID_COOKIE, EXP_COOKIE, parseAssignments } from "@/lib/analytics/ex
 import { normalizeTrade, TRADE_COOKIE } from "@/lib/ads/trade";
 import { tagWorkspaceTrade } from "@/lib/ads/trade-server";
 import { businessSignals, OTHER_TRADE, SITE_COOKIE } from "@/lib/ads/lead-qualify";
+import { claimGiveawayEntryFromCookie } from "@/lib/ads/giveaway-server";
 
 const BodySchema = z.object({
   /** Optional: the landing sign-up asks only for email + password. Emails greet "Hi there" without it. */
@@ -80,6 +81,8 @@ export async function POST(request: NextRequest) {
     // Ozzy Studio invite (/studio/invite/<token>): the friend gets 2 free videos. Never fails sign-up.
     const studioInvite = request.cookies.get(STUDIO_INVITE_COOKIE)?.value;
     if (studioInvite) await claimStudioInviteAtSignup({ token: studioInvite, user, workspace, fp: fingerprintFrom(request), friendIsNew: true });
+    // Giveaway (/giveaway form set kmd_gw): this sign-up is the entry. Idempotent, never throws.
+    await claimGiveawayEntryFromCookie(user, workspace, (n) => request.cookies.get(n)?.value, "signup");
     await setSessionCookie(await createSession(user.id));
     if (!preVerified) await sendVerificationEmail(user, request.nextUrl.origin).catch((error) => console.error("[ads] verification email failed", error));
     return NextResponse.json({ ok: true }, { status: 201 });
