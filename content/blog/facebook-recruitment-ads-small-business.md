@@ -16,8 +16,9 @@ image:
   alt: "Illustration of Facebook recruitment ads beside trade tools, a café tray, shop goods, and workplace photo prints."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook recruitment ads"
 secondary_keywords:
   - "facebook hiring ads"
