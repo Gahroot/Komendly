@@ -26,10 +26,10 @@ export interface MetaPublisher {
   listAdAccounts(signal?: AbortSignal): Promise<MetaAdAccount[]>;
   listPages(signal?: AbortSignal): Promise<MetaPage[]>;
   uploadMedia(adAccountId: string, media: MetaMedia, signal?: AbortSignal): Promise<UploadedMedia>;
-  createCampaign(adAccountId: string, input: { name: string; objective: MetaObjective }, signal?: AbortSignal): Promise<string>;
+  createCampaign(adAccountId: string, input: { name: string; objective: MetaObjective; spendCapMinor?: number }, signal?: AbortSignal): Promise<string>;
   createAdSet(
     adAccountId: string,
-    input: { name: string; campaignId: string; objective: MetaObjective; group: PlacementGroup; dailyBudgetMinor: number; countries: string[] },
+    input: { name: string; campaignId: string; objective: MetaObjective; group: PlacementGroup; dailyBudgetMinor: number; countries: string[]; pixelId?: string },
     signal?: AbortSignal,
   ): Promise<string>;
   createAd(

@@ -82,3 +82,17 @@ export function dailyMaxReachedReason(dailyMaxMinor: number, currency: string): 
 export function managementAllowed(ws: PlanCheckWorkspace, captainGoverned: boolean): boolean {
   return hasTeam(ws) || (captainGoverned && canSelfManage(ws));
 }
+
+/**
+ * A mandate Captain created for a SALES launch (engine/src/jobs/captain-sales.ts): it carries the owner's authorization and
+ * monthly limit for the campaigns handed to the team, has no lead campaign of its own and must never launch one
+ * (launchedAt is set at creation, campaignId stays null). A lead mandate only gets launchedAt after its campaign exists.
+ */
+export function isSalesOnlyMandate(m: { launchedAt: Date | string | null; campaignId: string | null }): boolean {
+  return !!m.launchedAt && !m.campaignId;
+}
+
+/** Does Captain govern this mandate? Its own daily maximum, or (sales-only mandate) a daily maximum on a campaign it handed over. */
+export function captainGoverns(m: { launchedAt: Date | string | null; campaignId: string | null }, maxima: CaptainMaxima): boolean {
+  return !!maxima.mandate || (isSalesOnlyMandate(m) && maxima.campaigns.size > 0);
+}

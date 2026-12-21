@@ -30,7 +30,10 @@ export function partnerSelectionMatches(conn: { adAccountId: string | null; page
   return !!conn.adAccountId && !!conn.pageId && strip(conn.adAccountId) === strip(req.adAccountId) && conn.pageId === req.pageId;
 }
 
-export async function enqueueMetaPublish(req: PublishRequest, ctx: { workspaceId: string; userId: string }) {
+/** Captain's sales launch adds its owner-approved numbers (total daily budget, pixel, the campaign it already created). */
+export type PublishExtra = Pick<PublishJobPayload, "totalDailyBudgetMinor" | "pixelId" | "spendCapMinor" | "campaignId">;
+
+export async function enqueueMetaPublish(req: PublishRequest, ctx: { workspaceId: string; userId: string }, extra: PublishExtra = {}) {
   const run = await prisma.adRun.findUnique({ where: { id: req.runId }, select: { workspaceId: true, ratios: true, status: true } });
   if (!run || run.workspaceId !== ctx.workspaceId) throw new AdsHttpError(404, "not_found", "Not found.");
   const ads = await prisma.ad.findMany({ where: { id: { in: req.adIds }, runId: req.runId, workspaceId: ctx.workspaceId }, include: { assets: true } });
@@ -44,7 +47,7 @@ export async function enqueueMetaPublish(req: PublishRequest, ctx: { workspaceId
   }
   const payload: PublishJobPayload & { requestedBy: string } = {
     adIds: eligible.map((a) => a.id).sort(), adAccountId: req.adAccountId, pageId: req.pageId,
-    budget: req.budget, ratios, countries: req.countries, goal: req.goal, requestedBy: ctx.userId,
+    budget: req.budget, ratios, countries: req.countries, goal: req.goal, requestedBy: ctx.userId, ...extra,
   };
   const job = await enqueueJob({ type: "publish_meta", runId: req.runId, workspaceId: ctx.workspaceId, payload: { ...payload }, priority: 5, maxAttempts: 1 });
   const rows = eligible.flatMap((a) => ratios.filter((r) => a.assets.some((x) => x.ratio === r)).map((ratio) => ({ adId: a.id, ratio, jobId: job.id, adAccountId: req.adAccountId })));

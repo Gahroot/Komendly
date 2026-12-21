@@ -176,6 +176,16 @@ export async function readAccount(graph: GraphClient, adAccountId: string, signa
   };
 }
 
+export interface MetaPixel { id: string; name: string; lastFiredTime: string | null; unavailable: boolean }
+
+/** The ad account's Meta pixels (act_?/adspixels). Read-only; a sales launch optimizes for one of them. */
+export async function listPixels(graph: GraphClient, adAccountId: string, signal?: AbortSignal): Promise<MetaPixel[]> {
+  const r = await graph.request<{ data?: Array<{ id?: string; name?: string; last_fired_time?: string; is_unavailable?: boolean }> }>(
+    "GET", `${actId(adAccountId)}/adspixels`, { fields: "id,name,last_fired_time,is_unavailable", limit: "50" }, signal);
+  return (r.data ?? []).filter((p): p is typeof p & { id: string } => typeof p.id === "string" && /^\d+$/.test(p.id))
+    .map((p) => ({ id: p.id, name: p.name ?? p.id, lastFiredTime: p.last_fired_time ?? null, unavailable: p.is_unavailable === true }));
+}
+
 export interface TeamCampaign {
   id: string; status: string; effectiveStatus: string; spendCapMinor: number | null; lifetimeSpendMinor: number;
   /** False when Graph's insights answer was missing or malformed: the spend number above is NOT a measurement. */

@@ -17,19 +17,25 @@ import { AdsHttpError, getOrCreateWorkspace } from "@/lib/ads/workspace";
 import { canSelfManage } from "@/lib/ads/billing-config";
 import { loadMetaToken } from "@/lib/ads/meta/connection";
 import { graphVersion } from "@/lib/ads/meta/config";
-import { GraphClient, readAccount, readCampaignInfo, type MetaCampaignSummary } from "@/lib/ads/meta/core/team-graph";
+import { GraphClient, listPixels, readAccount, readCampaignInfo, type MetaCampaignSummary } from "@/lib/ads/meta/core/team-graph";
+import { actId, campaignPayload } from "@/lib/ads/meta/core/mapping";
+import { metaAccess, metaActivateFlagKeys, type MetaAccess } from "@/lib/ads/meta/access";
+import { enqueueMetaPublish } from "@/lib/ads/meta/publish-request";
+import { checkWorkspaceAssets } from "@/lib/ads/meta/setup-server";
+import { ensureLimitForPublish } from "@/lib/ads/running/server";
+import { loadLimit } from "@/lib/ads/running/db";
 import { authorizeTeam, type TeamAccess } from "@/lib/ads/team/server";
 import { createDelegation } from "@/lib/ads/team/delegation-server";
 import { delegatedStopKey, stripAct } from "@/lib/ads/team/delegation";
 import { adAccountNameFromText } from "@/lib/ads/team/rules";
-import { formatMoney, MAX_MONTHLY_LIMIT_MINOR, MIN_MONTHLY_LIMIT_MINOR } from "@/lib/ads/team/contracts";
+import { formatMoney, MAX_MONTHLY_LIMIT_MINOR, MIN_MONTHLY_LIMIT_MINOR, TEAM_EVENTS, TEAM_TERMS_VERSION } from "@/lib/ads/team/contracts";
 import { CAPTAIN_DAILY_MAX_EVENT, captainDailyMaxSchema, foldCaptainMaxima, type CaptainDailyMax } from "@/lib/ads/team/captain-max";
 import { checkSelfAdChange, effectiveSelfAdCap, foldSelfMandate, SELF_AD_ACCOUNT, SELF_MANDATE_EVENT } from "@/lib/exec/komendly-self";
 import { STUDIO_TURN_JOB_TYPE } from "@/lib/studio/contracts";
 import {
   CAPTAIN_ADMINS_FLAG, captainOnFor, CAPTAIN_ACTIONS_FLAG, CAPTAIN_DECISION_EVENT, CAPTAIN_FLAG, CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_LIMITS_EVENT, CAPTAIN_MEMORY_EVENT,
   CAPTAIN_OBJECTIVE_EVENT, CAPTAIN_PROPOSAL_EVENT, CAPTAIN_PROPOSAL_TTL_HOURS, CAPTAIN_TOOLS, captainDecisionSchema, captainObjectiveSchema,
-  captainProposalSchema, foldMemory, hardDailyPlan, memoryEditInput, ownerLimitsSchema, proposalDecisionInput, proposalStatus,
+  captainProposalSchema, captainSalesFlagKeys, foldMemory, hardDailyPlan, pickSalesPixel, salesLaunchPlan, type SalesPixel, memoryEditInput, ownerLimitsSchema, proposalDecisionInput, proposalStatus,
   type CaptainDecision, type CaptainFollowup, type CaptainMemoryFact, type CaptainProposal, type CaptainProposalView, type CaptainStateView,
   type OwnerLimits, type ProposalDecisionResult, type ProposalStatus,
 } from "./contracts";
@@ -47,7 +53,20 @@ export interface CaptainDeps {
   accountCurrency: (workspaceId: string, adAccountId: string) => Promise<string>;
   authorize: typeof authorizeTeam;
   delegate: typeof createDelegation;
+  // ---- sales (purchases) launches, flag sys_ozzy_captain_sales ----
+  /** The publish path's gate (src/lib/ads/meta/access.ts): meta_publish flag + paid plan. */
+  metaAccess: (ws: AdsWorkspace) => Promise<MetaAccess>;
+  /** The publish path's account/Page check: never Komendly's own account, ad account ready to run ads. Throws AdsHttpError. */
+  checkAssets: (workspaceId: string, selection: { adAccountId: string; pageId: string }) => Promise<void>;
+  /** The ad account's Meta pixels (network, read-only). */
+  pixels: (workspaceId: string, adAccountId: string) => Promise<SalesPixel[]>;
+  /** Create an empty PAUSED OUTCOME_SALES campaign with a lifetime spending limit (network). Returns its id. */
+  createSalesCampaign: (workspaceId: string, adAccountId: string, o: { name: string; spendCapMinor: number }) => Promise<string>;
+  /** Record a monthly limit for the publish path's monthly-limit monitor when the workspace has none yet (never raises one). */
+  ensureLimit: (a: { workspaceId: string; userId: string }, o: { adAccountId: string; monthlyLimitMinor: number }) => Promise<void>;
+  publish: typeof enqueueMetaPublish;
 }
+const metaGraph = async (workspaceId: string) => new GraphClient({ accessToken: (await loadMetaToken(workspaceId)).accessToken, version: graphVersion() });
 const defaults = (): CaptainDeps => ({
   db: prisma,
   now: () => new Date(),
@@ -62,6 +81,16 @@ const defaults = (): CaptainDeps => ({
   },
   authorize: authorizeTeam,
   delegate: createDelegation,
+  metaAccess,
+  checkAssets: checkWorkspaceAssets,
+  pixels: async (workspaceId, adAccountId) => listPixels(await metaGraph(workspaceId), adAccountId),
+  createSalesCampaign: async (workspaceId, adAccountId, o) =>
+    (await (await metaGraph(workspaceId)).request<{ id: string }>("POST", `${actId(adAccountId)}/campaigns`, campaignPayload({ name: o.name, objective: "OUTCOME_SALES", spendCapMinor: o.spendCapMinor }))).id,
+  ensureLimit: async (a, o) => {
+    if (await loadLimit(a.workspaceId)) return;
+    await ensureLimitForPublish(a, { adAccountId: o.adAccountId, monthlyLimit: o.monthlyLimitMinor });
+  },
+  publish: enqueueMetaPublish,
 });
 
 const REFUSED = "Only you can do this, signed in on komendly.com. Assistants and API keys can't.";
@@ -453,12 +482,114 @@ async function executePurchaseLaunch(deps: CaptainDeps, a: TeamAccess, p: Captai
 
 const AUTH_TEXT = /I authorize Komendly[\s\S]*?Results are not guaranteed\./;
 
+async function anyFlag(deps: CaptainDeps, keys: readonly string[]): Promise<boolean> {
+  return (await Promise.all(keys.map((k) => deps.flag(k)))).some(Boolean);
+}
+const asRefusal = (e: unknown, tail: string) => (e instanceof AdsHttpError ? new Refuse(`${e.message} ${tail}`) : e);
+
+/**
+ * Owner-approved SALES campaign in the customer's own ad account (flag sys_ozzy_captain_sales). Everything is re-checked
+ * first; then, in this order: an empty PAUSED sales campaign with a lifetime spending limit (it can't spend: no ad sets),
+ * the campaign's hard daily maximum, the team mandate (shared monthly limit), the hand-over to Ozzy's team, the monthly
+ * limit for the publish path's monitor, and finally the publish job that adds the owner's ads. Spend starts only the way
+ * the publish path starts it (meta_activate); from then on the team keeps it inside the daily maximum and pauses on request.
+ */
+async function executeSalesLaunch(deps: CaptainDeps, a: TeamAccess, id: string, p: CaptainProposal): Promise<Outcome> {
+  const { db } = deps;
+  const ws = a.workspace;
+  const args = argsOf(CAPTAIN_TOOLS.propose_launch, p.args);
+  const access = await deps.metaAccess(ws);
+  if (access === "upgrade") throw new Refuse("Sales campaigns need a paid Komendly plan. Upgrade, then ask Ozzy again. Nothing changed.");
+  if (access !== "ok") throw new Refuse("Publishing ads to Meta isn't switched on for your account yet, so I can't launch a sales campaign. Nothing changed.");
+  const adIds = [...new Set(args.adIds)];
+  if (!adIds.length) throw new Refuse("Pick the Komendly ads to run first. Nothing changed.");
+  const limits = await withinLimits(db, ws, p, args.dailyMaxMinor, { campaignId: "" });
+  const [conn, existing, ads] = await Promise.all([
+    db.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { adAccountId: true, pageId: true } }),
+    db.marketingMandate.findUnique({ where: { workspaceId: ws.id }, select: { status: true, campaignId: true, adAccountId: true, currency: true, monthlyLimitMinor: true, leadEmail: true, privacyUrl: true } }),
+    db.ad.findMany({ where: { workspaceId: ws.id, id: { in: adIds } }, select: { id: true, runId: true, status: true, qcReport: true } }),
+  ]);
+  if (!conn?.adAccountId || !conn.pageId) throw new Refuse("Connect Meta and pick your ad account and Facebook Page first. Nothing changed.");
+  if (!sameAccount(conn.adAccountId, p.adAccountId)) throw new Refuse("This proposal was made for a different ad account than the one connected now. Nothing changed.");
+  if (ads.length !== adIds.length) throw new Refuse("One of the ads in this proposal isn't in your workspace anymore. Nothing changed.");
+  if (ads.some((ad) => ad.status !== "ready" || (ad.qcReport as { pass?: unknown } | null)?.pass !== true)) throw new Refuse("Only finished ads that passed quality checks can run. Nothing changed.");
+  const runIds = [...new Set(ads.map((ad) => ad.runId))];
+  if (runIds.length !== 1) throw new Refuse("The ads you picked come from different ad packs. Ask Ozzy for a launch with ads from one pack. Nothing changed.");
+  const active = existing?.status === "active" ? existing : null;
+  if (active && (!sameAccount(active.adAccountId, conn.adAccountId) || active.currency !== p.currency)) throw new Refuse("Ozzy's team runs your ads in a different ad account or currency than this proposal. Nothing changed.");
+  if (!active && existing?.campaignId) throw new Refuse("Your earlier campaign with Ozzy's team is paused. Turn it back on on your team page first, then ask Ozzy again. Nothing changed.");
+  const plan = salesLaunchPlan({ dailyMaxMinor: args.dailyMaxMinor, days: args.days, ownerMonthlyMaxMinor: limits.monthlyMaxMinor, sharedMonthlyLimitMinor: active?.monthlyLimitMinor ?? null, currency: p.currency });
+  if (!plan.ok) throw new Refuse(`${plan.reason} Nothing changed.`);
+  const shown = AUTH_TEXT.exec(p.consentText)?.[0];
+  if (!shown || !shown.includes(formatMoney(plan.monthlyLimitMinor, p.currency))) throw new Refuse("This launch didn't include the monthly authorization you agree to. Ask Ozzy for a fresh proposal. Nothing changed.");
+  try { await deps.checkAssets(ws.id, { adAccountId: conn.adAccountId, pageId: conn.pageId }); }
+  catch (e) { throw asRefusal(e, "Nothing changed."); }
+  let accountCurrency: string;
+  try { accountCurrency = await deps.accountCurrency(ws.id, conn.adAccountId); }
+  catch { throw new Refuse("Meta didn't confirm your ad account's currency just now. Check your Meta connection and try again. Nothing changed."); }
+  if (accountCurrency !== p.currency) throw new Refuse(`Your ad account is billed in ${accountCurrency}, but this proposal is in ${p.currency}. Ask Ozzy for a fresh proposal. Nothing changed.`);
+  let pixels: SalesPixel[];
+  try { pixels = await deps.pixels(ws.id, conn.adAccountId); }
+  catch { throw new Refuse("Meta didn't show your ad account's pixels just now. Try again in a minute. Nothing changed."); }
+  const pick = pickSalesPixel(pixels, args.pixelId);
+  if (!pick.ok) throw new Refuse(`${pick.reason} Nothing changed.`);
+  const pixel = pick.pixel;
+  const countries = args.countries ?? ["US"];
+
+  // 1. The campaign: PAUSED, no ad sets yet (it can't spend), with Meta's lifetime spending limit as the backstop.
+  const now = deps.now();
+  let campaignId: string;
+  try { campaignId = await deps.createSalesCampaign(ws.id, conn.adAccountId, { name: `Komendly · ${args.title} · ${now.toISOString().slice(0, 10)}`.slice(0, 200), spendCapMinor: plan.campaignSpendCapMinor }); }
+  catch (e) { throw e instanceof AdsHttpError ? asRefusal(e, "Nothing changed.") : new Refuse("Meta didn't create the campaign just now. Try again in a minute. Nothing changed."); }
+  const left = `Campaign #${campaignId} was created paused with no ads, so it can't spend.`;
+  // 2. Its hard daily maximum: the team's monitor and budget clamp read this record.
+  await db.adsEvent.create({ data: { workspaceId: ws.id, userId: a.user.id, name: CAPTAIN_DAILY_MAX_EVENT, props: maxRecord({
+    scope: "campaign", adAccountId: conn.adAccountId, metaCampaignId: campaignId, dailyMaxMinor: args.dailyMaxMinor, currency: p.currency, totalCapMinor: null,
+    proposalId: id, setByUserId: a.user.id, at: now.toISOString() }) } });
+  // 3. The team's authorization and monthly limit. A sales-only mandate has no lead campaign of its own (launchedAt set, campaignId null).
+  if (!active) {
+    const fields = {
+      status: "active", state: "live", stateReason: null, monthlyLimitMinor: plan.monthlyLimitMinor, currency: p.currency, zips: [] as string[],
+      leadEmail: existing?.leadEmail ?? a.user.email, privacyUrl: existing?.privacyUrl ?? null, adAccountId: conn.adAccountId, pageId: conn.pageId,
+      authorizedAt: now, authorizedByUserId: a.user.id, authorizationText: shown, termsVersion: TEAM_TERMS_VERSION, launchedAt: now, campaignId: null,
+    };
+    await db.marketingMandate.upsert({ where: { workspaceId: ws.id }, create: { workspaceId: ws.id, ...fields }, update: fields });
+    await db.marketingAction.create({ data: { workspaceId: ws.id, role: "director", kind: "authorized", summary: `You authorized Ozzy's team to run sales ads with a limit of ${formatMoney(plan.monthlyLimitMinor, p.currency)} a month.`, evidence: { proposalId: id, goal: "purchases" } } });
+    await db.adsEvent.create({ data: { workspaceId: ws.id, userId: a.user.id, name: TEAM_EVENTS.authorized, props: json({ monthlyLimitMinor: plan.monthlyLimitMinor, currency: p.currency, zips: 0, termsVersion: TEAM_TERMS_VERSION, rehire: !!existing, source: "captain_sales" }) } });
+  }
+  // 4. Hand it to Ozzy's team (daily budget ceiling, daily maximum, "pause this" requests).
+  let view;
+  try {
+    view = await deps.delegate(a, { metaCampaignId: campaignId, dailyBudgetCeiling: plan.dailyBudgetMinor / 100, keepRunningOnCancel: false, agreed: true }, {}, { consentText: p.consentText });
+  } catch (e) { throw asRefusal(e, `${left} No ads were added.`); }
+  // 5. The publish path's monthly-limit monitor, then 6. the ads (publish_meta fills this campaign; meta_activate decides if it turns on).
+  let job;
+  try {
+    await deps.ensureLimit({ workspaceId: ws.id, userId: a.user.id }, { adAccountId: conn.adAccountId, monthlyLimitMinor: plan.monthlyLimitMinor });
+    job = await deps.publish({ runId: runIds[0]!, adIds: adIds.slice().sort(), adAccountId: conn.adAccountId, pageId: conn.pageId, goal: "sales", countries },
+      { workspaceId: ws.id, userId: a.user.id }, { totalDailyBudgetMinor: plan.dailyBudgetMinor, pixelId: pixel.id, spendCapMinor: plan.campaignSpendCapMinor, campaignId });
+  } catch (e) { throw asRefusal(e, `${left} No ads were added.`); }
+  const autoOn = await anyFlag(deps, metaActivateFlagKeys(ws.id));
+  await db.marketingAction.create({ data: { workspaceId: ws.id, role: "launch", kind: "campaign_launched", metaObjectId: campaignId, dedupeKey: `captain-sales:${id}`,
+    summary: `Sales campaign "${args.title}" created with ${adIds.length} ad${adIds.length === 1 ? "" : "s"}: daily budget ${formatMoney(plan.dailyBudgetMinor, p.currency)}, hard daily maximum ${formatMoney(args.dailyMaxMinor, p.currency)}, pixel ${pixel.id}.`,
+    evidence: { proposalId: id, goal: "purchases", objective: "OUTCOME_SALES", optimization: "PURCHASE", pixelId: pixel.id, jobId: job.jobId, delegationId: view.id } } });
+  await db.adsEvent.create({ data: { workspaceId: ws.id, userId: a.user.id, name: TEAM_EVENTS.launched, props: json({ goal: "purchases", campaignId, proposalId: id, jobId: job.jobId, source: "captain" }) } });
+  return {
+    note: `Approved: Ozzy is adding your ${adIds.length} ad${adIds.length === 1 ? "" : "s"} to sales campaign #${campaignId} (optimized for purchases on your website) with a daily budget of ${formatMoney(plan.dailyBudgetMinor, p.currency)}. Ozzy's team pauses it if a day's spend reaches ${formatMoney(args.dailyMaxMinor, p.currency)} and keeps all your ads within ${formatMoney(plan.monthlyLimitMinor, p.currency)} a month. ${autoOn ? "It turns on once the ads are in place (Meta still reviews them)." : "It stays paused until you turn it on in Ads Manager."} Sales are not guaranteed.`,
+    receipts: { campaignId, jobId: job.jobId, delegationId: view.id, pixelId: pixel.id, objective: "OUTCOME_SALES", monthlyLimitMinor: plan.monthlyLimitMinor, dailyBudgetMinor: plan.dailyBudgetMinor, dailyMaxMinor: args.dailyMaxMinor, campaignSpendCapMinor: plan.campaignSpendCapMinor, ads: adIds.length, countries },
+  };
+}
+
 async function executeLaunch(deps: CaptainDeps, a: TeamAccess, id: string, p: CaptainProposal): Promise<Outcome> {
   const { db } = deps;
   const ws = a.workspace;
   const args = argsOf(CAPTAIN_TOOLS.propose_launch, p.args);
   const plan = dailyPlan(args.dailyMaxMinor, args.days);
-  if (args.goal === "purchases") return executePurchaseLaunch(deps, a, p, plan.dailyBudgetMinor);
+  if (args.goal === "purchases") {
+    // Komendly's own account keeps its own rules; a customer's account needs the sales flag (off = refused exactly as before).
+    if (!sameAccount(p.adAccountId, SELF_AD_ACCOUNT.id) && (await anyFlag(deps, captainSalesFlagKeys(ws.id)))) return executeSalesLaunch(deps, a, id, p);
+    return executePurchaseLaunch(deps, a, p, plan.dailyBudgetMinor);
+  }
   const limits = await withinLimits(db, ws, p, args.dailyMaxMinor, { mandate: true });
   const [conn, existing, ads] = await Promise.all([
     db.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { adAccountId: true, pageId: true } }),

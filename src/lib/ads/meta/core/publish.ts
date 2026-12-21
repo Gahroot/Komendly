@@ -15,7 +15,19 @@ export interface PublishJobPayload {
   countries?: string[];
   /** User's pick in the publish flow; overrides the run goal for the campaign objective. */
   goal?: PublishGoal;
+  /** Total daily budget split evenly over the ad sets this job creates (never above it). Overrides `budget`. Captain sets it. */
+  totalDailyBudgetMinor?: number;
+  /** Sales only: optimize for this Meta pixel's Purchase event. */
+  pixelId?: string;
+  /** Meta lifetime spending limit on the new campaign. */
+  spendCapMinor?: number;
+  /** An existing PAUSED campaign to fill instead of creating one. Set only by Captain's owner-approved sales launch
+   * (src/lib/captain/server.ts), which creates the campaign and hands it to Ozzy's team before any ad set exists. */
+  campaignId?: string;
 }
+
+/** Meta's smallest daily budget per ad set (minor units). */
+export const MIN_AD_SET_DAILY_BUDGET_MINOR = 100;
 
 export const PUBLISH_GOALS = ["leads", "sales", "traffic", "awareness"] as const;
 export type PublishGoal = (typeof PUBLISH_GOALS)[number];
@@ -50,7 +62,17 @@ export function parsePublishPayload(raw: Record<string, unknown>): PublishJobPay
   const budget = typeof raw.budget === "number" && raw.budget > 0 ? Math.round(raw.budget) : undefined;
   const countries = Array.isArray(raw.countries) ? raw.countries.filter((c): c is string => typeof c === "string" && /^[A-Z]{2}$/.test(c)) : undefined;
   const goal = PUBLISH_GOALS.find((g) => g === raw.goal);
-  return { adIds, adAccountId: raw.adAccountId, pageId: raw.pageId, budget, ratios, countries: countries?.length ? countries : undefined, goal };
+  const posInt = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined);
+  const totalDailyBudgetMinor = posInt(raw.totalDailyBudgetMinor);
+  const spendCapMinor = posInt(raw.spendCapMinor);
+  const pixelId = typeof raw.pixelId === "string" && /^\d{5,25}$/.test(raw.pixelId) ? raw.pixelId : undefined;
+  const campaignId = typeof raw.campaignId === "string" && /^\d{5,25}$/.test(raw.campaignId) ? raw.campaignId : undefined;
+  // A Captain campaign must carry the owner's total daily budget, or nothing is created in it.
+  if (raw.campaignId !== undefined && (!campaignId || !totalDailyBudgetMinor)) throw new Error("Invalid publish_meta payload (campaignId)");
+  return {
+    adIds, adAccountId: raw.adAccountId, pageId: raw.pageId, budget, ratios, countries: countries?.length ? countries : undefined, goal,
+    ...(totalDailyBudgetMinor ? { totalDailyBudgetMinor } : {}), ...(pixelId ? { pixelId } : {}), ...(spendCapMinor ? { spendCapMinor } : {}), ...(campaignId ? { campaignId } : {}),
+  };
 }
 
 function errText(e: unknown): string {
@@ -89,10 +111,21 @@ export async function publishToMeta(o: {
   const eligibleWork = work.filter((w) => w.ad.eligible);
   if (!eligibleWork.length) return { campaignId: null, adsManagerUrl: adsManagerUrl(payload.adAccountId), published, failed };
 
+  // A total daily budget is split over the ad sets actually created, never above the total.
+  let adSetBudget = payload.budget ?? DEFAULT_DAILY_BUDGET_MINOR;
+  if (payload.totalDailyBudgetMinor) {
+    const groups = new Set(eligibleWork.map((w) => placementGroupForRatio(w.ratio))).size;
+    adSetBudget = Math.floor(payload.totalDailyBudgetMinor / groups);
+    if (adSetBudget < MIN_AD_SET_DAILY_BUDGET_MINOR) {
+      for (const w of eligibleWork) await fail(w.ad.id, w.ratio, `The daily budget is too small to split over ${groups} placements`);
+      return { campaignId: null, adsManagerUrl: adsManagerUrl(payload.adAccountId), published, failed };
+    }
+  }
+
   const stamp = o.now().toISOString().slice(0, 10);
   let campaignId: string;
   try {
-    campaignId = await publisher.createCampaign(payload.adAccountId, { name: `Komendly · ${run.brandName} · ${stamp}`, objective }, signal);
+    campaignId = payload.campaignId ?? await publisher.createCampaign(payload.adAccountId, { name: `Komendly · ${run.brandName} · ${stamp}`, objective, ...(payload.spendCapMinor ? { spendCapMinor: payload.spendCapMinor } : {}) }, signal);
   } catch (e) {
     for (const w of eligibleWork) await fail(w.ad.id, w.ratio, errText(e));
     return { campaignId: null, adsManagerUrl: adsManagerUrl(payload.adAccountId), published, failed };
@@ -105,8 +138,9 @@ export async function publishToMeta(o: {
       p = publisher.createAdSet(payload.adAccountId, {
         name: `Komendly · ${group === "feed" ? "Feed" : "Stories & Reels"} · ${stamp}`,
         campaignId, objective, group,
-        dailyBudgetMinor: payload.budget ?? DEFAULT_DAILY_BUDGET_MINOR,
+        dailyBudgetMinor: adSetBudget,
         countries: payload.countries ?? ["US"],
+        ...(payload.pixelId ? { pixelId: payload.pixelId } : {}),
       }, signal);
       adSets.set(group, p);
     }

@@ -3,7 +3,7 @@
 // captain_blocks, done) like a Studio turn; the reply is written once (compare-and-set) and the session never stays busy.
 import {
   CAPTAIN_ACTIONS_FLAG, CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_MAX_STEPS, CAPTAIN_MAX_TOOL_CALLS, CAPTAIN_TOOLS, CaptainTurnPayloadSchema, READ_TOOLS, TOOL_LABELS,
-  captainBlockSchema, captainFollowupSchema, captainStepOutputSchema,
+  captainBlockSchema, captainFollowupSchema, captainSalesFlagKeys, captainStepOutputSchema,
   type CaptainBlock, type CaptainStep, type CaptainStepOutput, type CaptainToolName,
 } from "../../../src/lib/captain/contracts";
 import { MetaApiError } from "../../../src/lib/ads/meta/core/types";
@@ -310,7 +310,7 @@ export async function runCaptainTurn(rawPayload: unknown, d: CaptainTurnDeps): P
 /** What the model sees besides the transcript: history, memory, objective, limits, a short account status. */
 async function turnContext(env: ToolEnv, ownerMessage: string, before: Date, followupId: string | null): Promise<TurnContext> {
   const { store, ws } = env;
-  const [history, memory, objective, limits, meta, mandate, actions, followup] = await Promise.all([
+  const [history, memory, objective, limits, meta, mandate, actions, followup, sales] = await Promise.all([
     store.recentMessages(env.session.id, before, HISTORY),
     loadMemory(env),
     loadObjective(env),
@@ -319,6 +319,7 @@ async function turnContext(env: ToolEnv, ownerMessage: string, before: Date, fol
     store.mandate(ws.id).catch(() => null),
     store.flag(CAPTAIN_ACTIONS_FLAG).catch(() => null),
     followupId ? store.event(followupId).catch(() => null) : Promise.resolve(null),
+    Promise.all(captainSalesFlagKeys(ws.id).map((k) => store.flag(k).catch(() => null))).then((v) => v.some((x) => x === true)),
   ]);
   if (meta) env.cache.set("meta", Promise.resolve(meta));
   const status = [
@@ -326,6 +327,7 @@ async function turnContext(env: ToolEnv, ownerMessage: string, before: Date, fol
     mandate ? `team lead campaign ${mandate.status}/${mandate.state}` : "no team lead campaign",
     `plan ${ws.adsPlan} (${ws.subscriptionStatus})`,
     actions === true ? "actions on" : "actions switched off (read-only)",
+    sales ? "sales launches on" : "sales launches off",
   ].join("; ");
   let followupText: string | null = null;
   if (followup?.name === CAPTAIN_FOLLOWUP_EVENT && followup.workspaceId === ws.id) {

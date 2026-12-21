@@ -5,7 +5,7 @@
 import {
   CAPTAIN_ACTIONS_FLAG, CAPTAIN_DECISION_EVENT, CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_LIMITS_EVENT, CAPTAIN_MEMORY_EVENT, CAPTAIN_OBJECTIVE_EVENT,
   CAPTAIN_PROPOSAL_EVENT, CAPTAIN_PROPOSAL_TTL_HOURS, captainDecisionSchema, captainFollowupSchema, captainMemoryFactSchema, captainObjectiveSchema,
-  captainProposalSchema, foldMemory, hardDailyPlan, ownerLimitsSchema,
+  captainProposalSchema, captainSalesFlagKeys, foldMemory, hardDailyPlan, ownerLimitsSchema, pickSalesPixel, salesLaunchPlan,
   type CaptainBlock, type CaptainFollowup, type CaptainMemoryFact, type CaptainObjective, type CaptainProposal, type CaptainToolArgs,
   type CaptainToolName, type MetaReport, type OwnerLimits, type ReportGoal, type ReportRow,
 } from "../../../src/lib/captain/contracts";
@@ -13,6 +13,7 @@ import { readAdDetail, readCampaigns, readMetaReport, readReportAccount, resolve
 import { LEAD_STATUS_EVENT, isLeadStatus, type LeadStatus } from "../../../src/lib/ads/running/lead-inbox";
 import { combineOutcomes, placementOutcomes } from "../../../src/lib/ads/team/outcomes";
 import { authorizationText, MAX_MONTHLY_LIMIT_MINOR, MIN_MONTHLY_LIMIT_MINOR } from "../../../src/lib/ads/team/contracts";
+import { listPixels } from "../../../src/lib/ads/meta/core/team-graph";
 import { canSelfManage, isUnlimitedPlan } from "../../../src/lib/ads/billing-config";
 import { isPaidWorkspace } from "../../../src/lib/ads/billing-gates";
 import { isAdDepartment, isoWeekKey } from "../../../src/lib/ads/weekly-drop";
@@ -615,7 +616,10 @@ async function proposeLimits(env: ToolEnv, args: CaptainToolArgs<"propose_limits
 
 async function proposeLaunch(env: ToolEnv, args: CaptainToolArgs<"propose_launch">): Promise<ToolOutput> {
   const c = await proposalBase(env, true);
-  if (args.goal === "purchases") throw new ToolRefusal("I can't launch purchase campaigns for this account yet, only lead campaigns.");
+  if (args.goal === "purchases") {
+    if (!(await salesLaunchesOn(env))) throw new ToolRefusal("I can't launch purchase campaigns for this account yet, only lead campaigns.");
+    return proposeSalesLaunch(env, c, args);
+  }
   withinDailyMax(c, args.dailyMaxMinor);
   const p = plan(args.dailyMaxMinor, args.days);
   const ids = [...new Set(args.adIds)];
@@ -646,6 +650,52 @@ async function proposeLaunch(env: ToolEnv, args: CaptainToolArgs<"propose_launch
       { label: "Campaign spending limit", value: cap }, { label: "Days", value: String(args.days) }, { label: "Monthly limit", value: money(monthlyLimitMinor, c.currency) },
       { label: "Area", value: args.area ?? "" }, { label: "Ads", value: String(ids.length) }, { label: "Stop rule", value: args.stopRule }, { label: "Ad account", value: c.account.name ?? c.account.id },
     ].filter((d) => d.value),
+  });
+}
+
+/** Sales launches (flag sys_ozzy_captain_sales, global or this workspace). Missing = off. */
+export async function salesLaunchesOn(env: Pick<ToolEnv, "store" | "ws">): Promise<boolean> {
+  return (await Promise.all(captainSalesFlagKeys(env.ws.id).map((k) => env.store.flag(k)))).some((v) => v === true);
+}
+
+/** A sales (purchases) campaign in the owner's own ad account, optimized for their pixel's Purchase event. The web approval re-checks all of it. */
+async function proposeSalesLaunch(env: ToolEnv, c: ProposalCtx, args: CaptainToolArgs<"propose_launch">): Promise<ToolOutput> {
+  withinDailyMax(c, args.dailyMaxMinor);
+  const ids = [...new Set(args.adIds)];
+  const ready = await env.store.readyAdIds(env.ws.id, ids);
+  const missing = ids.filter((id) => !ready.includes(id));
+  if (missing.length) throw new ToolRefusal(`These aren't ready ads in this workspace: ${missing.join(", ")}. Use ids from my_creative.`);
+  const mandate = await env.store.mandate(env.ws.id);
+  const active = mandate?.status === "active" ? mandate : null;
+  if (active && (stripAct(active.adAccountId) !== stripAct(c.adAccountId) || active.currency !== c.currency)) throw new ToolRefusal("Ozzy's team runs ads in a different ad account or currency than the one connected now.");
+  if (!active && mandate?.campaignId) throw new ToolRefusal("The owner's earlier campaign with Ozzy's team is paused. They turn it back on on the team page first.");
+  const { meta } = await connectedAccount(env);
+  let pixels;
+  try { pixels = await listPixels(meta.graph, c.adAccountId, env.signal); }
+  catch (e) { throw new ToolRefusal(`I couldn't read the ad account's pixels just now (${e instanceof Error ? clip(e.message, 120) : "unknown error"}).`); }
+  const pick = pickSalesPixel(pixels, args.pixelId);
+  if (!pick.ok) throw new ToolRefusal(pick.reason);
+  const p = salesLaunchPlan({ dailyMaxMinor: args.dailyMaxMinor, days: args.days, ownerMonthlyMaxMinor: c.limits!.monthlyMaxMinor, sharedMonthlyLimitMinor: active?.monthlyLimitMinor ?? null, currency: c.currency });
+  if (!p.ok) throw new ToolRefusal(p.reason ?? "That budget doesn't work.");
+  const brand = await env.store.brand(env.ws.id);
+  const businessName = brand?.name?.trim() || env.ws.name;
+  const countries = args.countries ?? ["US"];
+  const max = money(args.dailyMaxMinor, c.currency), budget = money(p.dailyBudgetMinor, c.currency), cap = money(p.campaignSpendCapMinor, c.currency);
+  const consentText = [
+    `I approve a new sales campaign "${args.title}" in my Meta ad account ${accountName(c)} for ${args.days} day${args.days === 1 ? "" : "s"}, shown in ${countries.join(", ")} and optimized for purchases on my website as reported by my Meta pixel "${clip(pick.pixel.name, 60)}" (${pick.pixel.id}):`,
+    `a hard daily maximum of ${max}, a total daily budget of ${budget}, and a campaign spending limit of ${cap} (${max} x ${args.days} days).`,
+    `Ozzy's team looks after it, pauses it when a day's measured spend reaches ${max}, and pauses it when I ask. Sales are not guaranteed. ${META_CAVEAT}`,
+    authorizationText({ monthlyLimitMinor: p.monthlyLimitMinor, currency: c.currency, adAccountName: c.account.name ?? c.account.id, businessName }),
+  ].join(" ");
+  return writeProposal(env, c, {
+    action: "launch", title: args.title, summary: `${args.why} Stop rule: ${args.stopRule}`, consentText, args: { ...args, adIds: ids, pixelId: pick.pixel.id, countries },
+    checks: { currency: c.currency, adAccountId: c.adAccountId, dailyBudgetMinor: p.dailyBudgetMinor, campaignSpendCapMinor: p.campaignSpendCapMinor, monthlyLimitMinor: p.monthlyLimitMinor, pixelId: pick.pixel.id, limits: c.limits },
+    details: [
+      { label: "Goal", value: "sales (purchases on your website)" }, { label: "Hard daily maximum", value: max }, { label: "Daily budget set on Meta", value: budget },
+      { label: "Campaign spending limit", value: cap }, { label: "Days", value: String(args.days) }, { label: "Monthly limit", value: money(p.monthlyLimitMinor, c.currency) },
+      { label: "Pixel", value: `${pick.pixel.name} (${pick.pixel.id})` }, { label: "Countries", value: countries.join(", ") }, { label: "Ads", value: String(ids.length) },
+      { label: "Stop rule", value: args.stopRule },
+    ],
   });
 }
 

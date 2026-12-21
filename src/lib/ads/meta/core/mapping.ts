@@ -70,15 +70,20 @@ export function activatePayload() {
   return { status: "ACTIVE" as const };
 }
 
-export function campaignPayload(input: { name: string; objective: MetaObjective }) {
+/** `spendCapMinor` (optional): Meta's lifetime campaign spending limit, a backstop Captain sets on a campaign it launches. */
+export function campaignPayload(input: { name: string; objective: MetaObjective; spendCapMinor?: number }) {
   return {
     name: input.name,
     objective: input.objective,
     status: PAUSED,
     special_ad_categories: [] as string[],
     is_adset_budget_sharing_enabled: false,
+    ...(input.spendCapMinor && input.spendCapMinor > 0 ? { spend_cap: Math.round(input.spendCapMinor) } : {}),
   };
 }
+
+/** The pixel event a sales campaign optimizes for when a pixel is given (Meta "website purchases"). */
+export const SALES_PIXEL_EVENT = "PURCHASE" as const;
 
 export function adSetPayload(input: {
   name: string;
@@ -87,15 +92,19 @@ export function adSetPayload(input: {
   group: PlacementGroup;
   dailyBudgetMinor: number;
   countries: string[];
+  /** Sales only: optimize for this Meta pixel's Purchase event (website conversions). Without it sales optimize for link clicks. */
+  pixelId?: string;
 }) {
+  const pixel = input.objective === "OUTCOME_SALES" && input.pixelId ? input.pixelId : null;
   return {
     name: input.name,
     campaign_id: input.campaignId,
     status: PAUSED,
     daily_budget: Math.max(1, Math.round(input.dailyBudgetMinor)),
     billing_event: "IMPRESSIONS",
-    optimization_goal: OPTIMIZATION[input.objective],
+    optimization_goal: pixel ? "OFFSITE_CONVERSIONS" : OPTIMIZATION[input.objective],
     bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+    ...(pixel ? { promoted_object: { pixel_id: pixel, custom_event_type: SALES_PIXEL_EVENT } } : {}),
     targeting: { geo_locations: { countries: input.countries }, ...placementTargeting(input.group) },
   };
 }

@@ -14,6 +14,7 @@
 //   - proposals      -> AdsEvent name CAPTAIN_PROPOSAL_EVENT (props: CaptainProposal); decisions -> CAPTAIN_DECISION_EVENT
 //   - follow-ups     -> AdsEvent name CAPTAIN_FOLLOWUP_EVENT (props: CaptainFollowup): delegated work Captain reports back on
 import { z } from "zod";
+import { dailyBudgetMinor as monthlyPaceMinor, formatMoney, MAX_MONTHLY_LIMIT_MINOR, MIN_MONTHLY_LIMIT_MINOR } from "../ads/team/contracts";
 
 export const CAPTAIN_TURN_JOB_TYPE = "ozzy_captain_turn";
 /** AdsFeatureFlag key. Missing/off = the old Studio behaviour (every message is a video turn). */
@@ -31,6 +32,12 @@ export const CAPTAIN_ACTIONS_FLAG = "sys_ozzy_captain_actions";
 /** Safety switch (EMERGENCY_FLAGS): Captain's self-started check-ins (weekly_check, renewal_report follow-ups) run ONLY while both
  * CAPTAIN_FLAG and this flag are explicitly on. Missing or off = Captain never starts a turn on its own (engine/src/captain/checkins.ts). */
 export const CAPTAIN_CHECKINS_FLAG = "sys_ozzy_captain_checkins";
+/** AdsFeatureFlag: owner-approved SALES (goal "purchases") launches in the customer's own ad account. Global key, or
+ * `sys_ozzy_captain_sales:<workspaceId>` for one workspace. Missing/off = purchase launches are refused exactly as before. */
+export const CAPTAIN_SALES_FLAG = "sys_ozzy_captain_sales";
+export function captainSalesFlagKeys(workspaceId: string): string[] {
+  return [CAPTAIN_SALES_FLAG, `${CAPTAIN_SALES_FLAG}:${workspaceId}`];
+}
 /** Follow-up kinds Captain starts itself (a whole Captain turn, not a canned post). */
 export const CAPTAIN_CHECKIN_KINDS = ["weekly_check", "renewal_report"] as const;
 export type CaptainCheckinKind = (typeof CAPTAIN_CHECKIN_KINDS)[number];
@@ -149,6 +156,49 @@ export const ownerLimitsSchema = z.object({
 export type OwnerLimits = z.infer<typeof ownerLimitsSchema>;
 
 // ---------------------------------------------------------------------------------------------------------------
+// Sales (purchases) launches: shared by the engine proposal and the web approval so both compute the same numbers.
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface SalesPixel { id: string; name: string; lastFiredTime: string | null; unavailable: boolean }
+export const NO_PIXEL_REASON = "Your Meta ad account has no pixel, so Meta can't see which ads lead to sales. Add the Meta pixel to your online store first (in Shopify: install the Facebook & Instagram app; other stores: Meta Events Manager > Connect data > Web), then ask Ozzy again.";
+
+/** The pixel a sales campaign optimizes for: the one the owner picked (must be on the account), or the account's only usable one. */
+export function pickSalesPixel(pixels: readonly SalesPixel[], requestedId: string | null | undefined): { ok: true; pixel: SalesPixel } | { ok: false; reason: string } {
+  const usable = pixels.filter((p) => !p.unavailable);
+  if (requestedId) {
+    const hit = usable.find((p) => p.id === requestedId);
+    return hit ? { ok: true, pixel: hit } : { ok: false, reason: `Pixel ${requestedId} isn't a working pixel in your connected ad account. Pick one of your ad account's pixels and ask again.` };
+  }
+  if (usable.length === 1) return { ok: true, pixel: usable[0]! };
+  if (!usable.length) return { ok: false, reason: NO_PIXEL_REASON };
+  return { ok: false, reason: `Your ad account has ${usable.length} pixels (${usable.slice(0, 5).map((p) => `"${p.name}" ${p.id}`).join(", ")}). Tell Ozzy which one your store uses.` };
+}
+
+export interface SalesLaunchPlan {
+  ok: boolean;
+  reason: string | null;
+  /** Monthly limit the team holds this campaign to: an existing team mandate's (shared), else the owner's monthly maximum. */
+  monthlyLimitMinor: number;
+  /** Total daily budget set on Meta (split over the ad sets) = the delegation's ceiling. */
+  dailyBudgetMinor: number;
+  /** Meta lifetime spending limit on the campaign = daily max x days. */
+  campaignSpendCapMinor: number;
+}
+/** Numbers for a sales launch. `sharedMonthlyLimitMinor` = the active team mandate's limit when there is one. */
+export function salesLaunchPlan(o: { dailyMaxMinor: number; days: number; ownerMonthlyMaxMinor: number; sharedMonthlyLimitMinor: number | null; currency: string }): SalesLaunchPlan {
+  const plan = hardDailyPlan(o.dailyMaxMinor, o.days);
+  const bad = (reason: string): SalesLaunchPlan => ({ ok: false, reason, monthlyLimitMinor: 0, dailyBudgetMinor: 0, campaignSpendCapMinor: 0 });
+  if (!plan.ok) return bad(plan.reason ?? "That budget doesn't work.");
+  const monthlyLimitMinor = o.sharedMonthlyLimitMinor ?? Math.min(o.ownerMonthlyMaxMinor, MAX_MONTHLY_LIMIT_MINOR);
+  if (o.sharedMonthlyLimitMinor !== null && o.sharedMonthlyLimitMinor > o.ownerMonthlyMaxMinor) {
+    return bad(`Ozzy's team already holds your ads to ${formatMoney(o.sharedMonthlyLimitMinor, o.currency)} a month, above your approved monthly maximum of ${formatMoney(o.ownerMonthlyMaxMinor, o.currency)}. Lower the team's monthly limit first.`);
+  }
+  const room = Math.min(monthlyLimitMinor, plan.campaignSpendCapMinor);
+  if (room < MIN_MONTHLY_LIMIT_MINOR) return bad(`A sales campaign needs at least ${formatMoney(MIN_MONTHLY_LIMIT_MINOR, o.currency)} to spend so Meta can learn; this one allows ${formatMoney(room, o.currency)}. Raise the days or the daily maximum.`);
+  return { ok: true, reason: null, monthlyLimitMinor, dailyBudgetMinor: Math.min(plan.dailyBudgetMinor, monthlyPaceMinor(monthlyLimitMinor)), campaignSpendCapMinor: plan.campaignSpendCapMinor };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Tools: names + argument schemas (engine validates every call against these)
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -208,6 +258,10 @@ export const CAPTAIN_TOOLS = {
     landingUrl: z.string().url().max(500).optional(),
     why: z.string().min(10).max(600),
     stopRule: z.string().min(10).max(300),
+    /** Sales only: the Meta pixel to optimize for (the account's only pixel is used when omitted). */
+    pixelId: z.string().regex(/^\d{5,25}$/).optional(),
+    /** Sales only: countries to show the ads in (ISO codes). Default US. */
+    countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(10).optional(),
   }).strict(),
   propose_change: z.object({
     metaCampaignId: z.string().regex(/^\d{1,30}$/),

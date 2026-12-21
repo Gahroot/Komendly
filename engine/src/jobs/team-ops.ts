@@ -24,7 +24,7 @@ import {
 import { runDelegations, stopDelegations, type DelegationEnv, type DelegationStore } from "./team-delegation";
 import { canSelfManage } from "../../../src/lib/ads/billing-config";
 import {
-  CAPTAIN_DAILY_MAX_EVENT, captainDailyBudgetMinor, dailyMaxReachedReason, foldCaptainMaxima, managementAllowed, NO_CAPTAIN_MAXIMA, splitWithin, type CaptainDailyMax, type CaptainMaxima,
+  CAPTAIN_DAILY_MAX_EVENT, captainDailyBudgetMinor, captainGoverns, dailyMaxReachedReason, foldCaptainMaxima, isSalesOnlyMandate, managementAllowed, NO_CAPTAIN_MAXIMA, splitWithin, type CaptainDailyMax, type CaptainMaxima,
 } from "../../../src/lib/ads/team/captain-max";
 import { classifyIndustry } from "../../../src/lib/ads/industries";
 import { isoWeekKey } from "../../../src/lib/ads/weekly-drop";
@@ -237,7 +237,8 @@ async function runMandate(c: Ctx, kill: boolean): Promise<void> {
     killSwitch: kill,
     mandateStatus: m.status === "paused" || m.status === "stopped" ? m.status : "active",
     // Team plan: unchanged. Ad Department: only while a Captain daily maximum governs the mandate (unreadable = don't stop, don't operate).
-    subscriptionLive: maximaError ? canSelfManage(plan) : managementAllowed(plan, !!c.maxima.mandate),
+    // A sales-only mandate (Captain sales launch) is governed by the daily maximum on the campaign it handed to the team.
+    subscriptionLive: maximaError ? canSelfManage(plan) : managementAllowed(plan, captainGoverns(m, c.maxima)),
     suspended: !!ws.suspendedAt,
     metaConnected: !!token || tokenBad,
   });
@@ -249,7 +250,8 @@ async function runMandate(c: Ctx, kill: boolean): Promise<void> {
     let primary: unknown = null;
     try {
       if (!m.launchedAt) await launch(c, graph, token!);
-      else await operate(c, graph);
+      else if (!isSalesOnlyMandate(m)) await operate(c, graph);
+      // Sales-only mandate: no lead campaign of its own (never launched); only its delegated campaigns are operated below.
     } catch (e) {
       if (e instanceof NeedsReconnect || isMetaAuthError(e)) throw e;
       primary = e; // the Komendly campaign failed (already held closed where it matters); delegated campaigns still get their checks
