@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { memDb } from './helpers.js';
-import { run, processPr, factCheck, AUTO_APPROVER } from '../src/jobs/gate.js';
+import { run, processPr, factCheck, fetchSourceText, AUTO_APPROVER } from '../src/jobs/gate.js';
 import { serializePost, parsePost } from '../src/frontmatter.js';
 import { loadKnowledge } from '../src/knowledge.js';
 import { DeferError } from '../src/mode.js';
@@ -180,4 +180,36 @@ test('AUTO_PUBLISH=false: no gate; /approve approves but never merges', async ()
   const out = await processPr(db, h.pr, { env: off, deps: h.deps, log });
   assert.equal(out.mode, 'manual');
   assert.ok(!merged(h.calls));
+});
+
+test('factCheck fetches distinct URLs concurrently and deduplicates repeated source URLs', async () => {
+  const post = goodPost();
+  post.claims = [...post.claims, { text: 'Duplicate claim on source 1', source: post.sources[0].id }];
+  let active = 0;
+  let maxActive = 0;
+  const counts = new Map();
+  const fetchImpl = async (url) => {
+    counts.set(url, (counts.get(url) ?? 0) + 1);
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, 20));
+    active--;
+    return { status: 200, text: async () => HTML, body: null };
+  };
+  const r = await factCheck(post, { fetchImpl, completeImpl: allSupported });
+  assert.equal(r.ok, true);
+  assert.equal(r.verdicts.length, post.claims.length);
+  assert.equal(maxActive, 2);
+  for (const n of counts.values()) assert.equal(n, 1);
+});
+
+test('fetchSourceText cancels unread response body on non-OK status', async () => {
+  let cancelled = false;
+  const text = await fetchSourceText('https://example.net/article', async () => ({
+    status: 500,
+    text: async () => { throw new Error('must not read body'); },
+    body: { cancel: async () => { cancelled = true; } },
+  }));
+  assert.equal(text, null);
+  assert.equal(cancelled, true);
 });

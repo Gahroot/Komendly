@@ -15,8 +15,10 @@ import { loadCompetitors, loadTopics, seedTopics, competitorFacts } from '../see
 import { BRAND, EDITORIAL, productFacts } from '../prompts.js';
 import { generateHeroImage } from '../images.js';
 
+const NY_DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const NY_MONTH_FMT = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'America/New_York' });
 export const draftsPerDay = (env = process.env) => Math.max(0, Number(env.DRAFTS_PER_DAY ?? 2));
-export const todayNY = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+export const todayNY = (d = new Date()) => NY_DAY_FMT.format(d);
 const ctaFor = (t) => (t === 'motion' ? 'motion' : 'ads');
 
 export function draftSystem(knowledge) { return `${BRAND}\n\n${productFacts(knowledge)}\n\n${EDITORIAL}`; }
@@ -72,7 +74,7 @@ Questions to answer (use as H2s/FAQ where they fit): ${JSON.stringify(topic.ques
 Competitors in scope: ${JSON.stringify(topic.competitors || [])}
 Competitor research notes (seed data; re-verify every price/feature on the official page; pricing_verified_official=false means UNCONFIRMED): ${JSON.stringify(competitors)}
 Existing posts you may link to (ONLY these /blog/ slugs; don't duplicate their angle): ${JSON.stringify(related.map((a) => ({ url: `/blog/${a.slug}`, title: a.title })))}
-Today's month for "as of": ${new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'America/New_York' })}
+Today's month for "as of": ${NY_MONTH_FMT.format(new Date())}
 ${extra}`;
 }
 
@@ -212,11 +214,14 @@ export async function run({ db, env = process.env, log = console, deps = {}, sur
   await seedTopics(db, await d.topics());
   const today = todayNY(d.now());
   const since = new Date(d.now().getTime() - 2 * 86_400_000);
-  const recentRows = (await db.query("SELECT slug, created_at FROM posts WHERE kind = 'new' AND pr_number IS NOT NULL AND created_at > $1", [since])).rows;
-  const extra = await surplusSlugs(db, since);
-  const done = recentRows.filter((r) => todayNY(new Date(r.created_at)) === today && !extra.has(r.slug)).length;
+  const [recentRes, extra] = await Promise.all([
+    db.query("SELECT slug, created_at FROM posts WHERE kind = 'new' AND pr_number IS NOT NULL AND created_at > $1", [since]),
+    surplusSlugs(db, since),
+  ]);
+  const done = recentRes.rows.filter((r) => todayNY(new Date(r.created_at)) === today && !extra.has(r.slug)).length;
   const quota = draftsPerDay(env) - done;
   if (quota <= 0 && !surplus) return { skipped: `daily quota reached (${done}/${draftsPerDay(env)} drafts today)` };
   // One draft per run; the job is scheduled at two night hours, so DRAFTS_PER_DAY=2 means two runs a day.
-  return draftOne({ db, env, log, d, knowledge: await d.knowledge(env), competitors: await d.competitors() });
+  const [knowledge, competitors] = await Promise.all([d.knowledge(env), d.competitors()]);
+  return draftOne({ db, env, log, d, knowledge, competitors });
 }
