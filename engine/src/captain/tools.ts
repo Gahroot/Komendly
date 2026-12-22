@@ -154,7 +154,7 @@ async function accountStatus(env: ToolEnv): Promise<ToolOutput> {
     : "Ozzy's team lead campaign: none.");
   lines.push(delegations.length ? `Campaigns handed to Ozzy: ${delegations.map((d) => `#${d.metaCampaignId} (${d.status})`).join(", ")}.` : "Campaigns handed to Ozzy: none.");
   lines.push(limits
-    ? `Owner-approved limits: at most ${money(limits.dailyMaxMinor, limits.currency)} a day and ${money(limits.monthlyMaxMinor, limits.currency)} a month.`
+    ? `Owner-approved limits: at most ${money(limits.dailyMaxMinor, limits.currency)} a day and ${money(limits.monthlyMaxMinor, limits.currency)} a month, for the campaigns Ozzy runs only (not ones the owner runs themselves).`
     : "Owner-approved limits: none yet (anything that spends needs limits first: propose_limits).");
   lines.push(`My actions: ${actionsFlag === true ? "on" : "switched off (read-only)"}.`);
   return { text: lines.join("\n") + blockList(blocks), blocks };
