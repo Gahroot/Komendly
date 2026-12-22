@@ -16,8 +16,9 @@ image:
   alt: "Illustration of lawn mowing Facebook ads beside a mower route linking homes with neat lawns."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "lawn mowing facebook ads"
 secondary_keywords:
   - "recurring lawn care advertising"
