@@ -11,7 +11,7 @@ export function GET() {
   const page = `${SITE_URL}/changelog`
   const items = CHANGELOG.map((e) => {
     const link = `${page}#d-${e.date}`
-    const html = `<ul>${e.items.map((i) => `<li>${i.replaceAll('`', '')}</li>`).join('')}</ul>`
+    const html = `<ul>${e.items.map((i) => `<li>${i.replaceAll('`', '')}</li>`).join('')}</ul>${e.films ? `<p><a href="${link}">Watch the films</a></p>` : ''}`
     return `<item><title>${plain(e.title ?? `What's new on ${e.date}`)}</title><link>${link}</link><guid isPermaLink="true">${link}</guid><pubDate>${new Date(`${e.date}T12:00:00Z`).toUTCString()}</pubDate><description>${esc(html)}</description></item>`
   })
   const xml = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>What's new with Ozzy</title><link>${page}</link><description>What changed in Komendly, in Ozzy's words. Newest first.</description>${items.join('')}</channel></rss>`

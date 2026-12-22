@@ -12,12 +12,14 @@ import { OzzyPerch } from "./ozzy-perch";
 import { StudioShell } from "./shell";
 import type { SessionSummary } from "./types";
 import { useUploads } from "./use-uploads";
+import { CAPTAIN_STARTERS } from "./captain/format";
 import { CaptainStarters } from "./captain/suggestions";
+import { NewInStudio } from "./new-in-studio";
 
 /** sessionStorage handoff: the new chat page sends this once on mount. */
 export const pendingKey = (id: string) => `studio-send:${id}`;
 
-export function StudioHome({ captain, sessions, account, initialPrompt, initialRemix = null, initialSource }: { captain?: boolean; sessions: SessionSummary[]; account: StudioAccountView; initialPrompt: string | null; initialRemix?: string | null; initialSource?: string }) {
+export function StudioHome({ captain, showFilms, sessions, account, initialPrompt, initialRemix = null, initialSource }: { captain?: boolean; showFilms?: boolean; sessions: SessionSummary[]; account: StudioAccountView; initialPrompt: string | null; initialRemix?: string | null; initialSource?: string }) {
   const router = useRouter();
   const [value, setValue] = useState("");
   const [starterId, setStarterId] = useState<string | undefined>();
@@ -93,6 +95,7 @@ export function StudioHome({ captain, sessions, account, initialPrompt, initialR
               <CaptainStarters variant="chips" onPick={(p) => fill(p)} />
             </div>
           )}
+          {captain && showFilms && <NewInStudio onTry={() => fill(CAPTAIN_STARTERS[0].prompt)} />}
           <RemixCard initialUrl={initialRemix} account={account} />
           <ul className="mt-4 flex flex-wrap justify-center gap-1.5 opacity-90" aria-label="Ideas to start with (fills the box)">
             {STUDIO_STARTERS.map((s) => (

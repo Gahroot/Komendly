@@ -8,6 +8,7 @@ import { fraunces } from "@/components/studio/fonts";
 import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
+import { ChangelogFilms } from "@/components/ozzy-films/changelog-films";
 import { CHANGELOG } from "@/lib/changelog";
 import { breadcrumbJsonLd, graph } from "@/lib/seo/jsonld";
 import "@/components/studio/studio.css";
@@ -81,6 +82,7 @@ export default function ChangelogPage() {
                     </li>
                   ))}
                 </ul>
+                {entry.films && <ChangelogFilms />}
               </section>
             </li>
           ))}

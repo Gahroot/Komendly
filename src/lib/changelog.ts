@@ -1,3 +1,5 @@
+import { OZZY_FILMS_DATE } from "./ozzy-films";
+
 /**
  * "What's new with Ozzy": the public changelog at /changelog (and /changelog/feed.xml).
  *
@@ -17,10 +19,24 @@ export interface ChangelogEntry {
   title?: string;
   /** One customer-visible improvement per bullet; backticks highlight buttons, plans and names. */
   items: string[];
+  /** Show Ozzy's showcase films (src/lib/ozzy-films.ts) under the bullets. */
+  films?: boolean;
 }
 
 /** Newest first. Prepend new entries. */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: OZZY_FILMS_DATE,
+    title: "Your ad department, in one chat",
+    items: [
+      "You can talk to me about your ads in `Studio` now. Connect your Meta account, ask how your ads are doing, and I answer from your own results. Every number says where it came from.",
+      "I remember your business: what you sell, who you want as customers and what you don't do. Open `What Ozzy knows` in a chat to see it, or to make me forget something.",
+      "With `Ozzy Ad Department` or `Growth Autopilot`, I can prepare changes to your campaigns. You set the daily and monthly limits, and nothing changes until you tap `Approve`.",
+      "On paid plans I check in every week, and you get a plain report before your plan renews.",
+      "I made five short films to show you how it works. They're below, and on your `Studio` home page too.",
+    ],
+    films: true,
+  },
   {
     date: "2026-11-30",
     title: "Steady on busy days",
