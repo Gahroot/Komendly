@@ -13,25 +13,33 @@ export interface OwnBusiness {
 const NOT_OWN = ["gift"];
 
 export async function ownBusiness(db: Db, workspaceId: string): Promise<OwnBusiness | null> {
-  const [memRows, growth, brands] = await Promise.all([
+  const [memRows, growth, stats] = await Promise.all([
     db.adsEvent.findMany({ where: { workspaceId, name: CAPTAIN_MEMORY_EVENT }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 500, select: { props: true } }),
     db.growthService.findUnique({ where: { workspaceId }, select: { brandProfileId: true, briefConfirmedAt: true } }).catch(() => null),
-    db.brandProfile.findMany({
-      where: { workspaceId }, orderBy: { updatedAt: "desc" }, take: 200,
-      select: { id: true, name: true, url: true, domain: true, landingPage: true, mainOffer: true, audience: true, voice: true, facts: true, updatedAt: true },
+    db.adRun.groupBy({
+      by: ["brandProfileId"],
+      where: { workspaceId, brandProfileId: { not: null }, kind: { notIn: NOT_OWN } },
+      _count: { _all: true },
+      _max: { createdAt: true },
     }),
   ]);
-  const stats = brands.length
-    ? await db.adRun.groupBy({
-        by: ["brandProfileId"],
-        where: { workspaceId, brandProfileId: { in: brands.map((b) => b.id) }, kind: { notIn: NOT_OWN } },
-        _count: { _all: true },
-        _max: { createdAt: true },
-      })
-    : [];
+  const memoryDomain = ownWebsiteFromMemory(foldMemory(memRows));
+  // A workspace can hold 1000+ prospects' sites, so the likely own brands are asked for by name; "newest" alone would miss them.
+  const top = [...stats].sort((a, b) => b._count._all - a._count._all || (b._max.createdAt?.getTime() ?? 0) - (a._max.createdAt?.getTime() ?? 0)).slice(0, 20);
+  const ids = [...top.map((s) => s.brandProfileId), growth?.brandProfileId].filter((x): x is string => !!x);
+  const bare = memoryDomain?.toLowerCase().replace(/^www\./, "");
+  const select = { id: true, name: true, url: true, domain: true, landingPage: true, mainOffer: true, audience: true, voice: true, facts: true, updatedAt: true } as const;
+  const [likely, newest] = await Promise.all([
+    db.brandProfile.findMany({
+      where: { workspaceId, OR: [{ id: { in: ids } }, ...(bare ? [bare, `www.${bare}`].map((d) => ({ domain: { equals: d, mode: "insensitive" as const } })) : [])] },
+      orderBy: { updatedAt: "desc" }, select,
+    }),
+    db.brandProfile.findMany({ where: { workspaceId }, orderBy: { updatedAt: "desc" }, take: 1, select }),
+  ]);
+  const brands = [...likely, ...newest.filter((n) => !likely.some((l) => l.id === n.id))];
   const byBrand = new Map(stats.flatMap((s) => (s.brandProfileId ? [[s.brandProfileId, { ownRuns: s._count._all, lastOwnRunAt: s._max.createdAt ?? null }]] : [])));
   const pick = pickOwnBusiness({
-    memoryDomain: ownWebsiteFromMemory(foldMemory(memRows)),
+    memoryDomain,
     briefBrandProfileId: growth?.briefConfirmedAt ? growth.brandProfileId : null,
     brands: brands.map((b) => {
       const s = byBrand.get(b.id);
