@@ -96,12 +96,12 @@ async function isSuppressed(user: Pick<User, "id" | "email">, kind: GiveawayEmai
 const sentWhere = (userId: string, kind: GiveawayEmailKind) => ({ name: GIVEAWAY_EVENTS.emailSent, userId, props: { path: ["kind"], equals: kind } });
 
 /** One giveaway email, claimed (AdsEvent giveaway_email_sent) before sending; the claim is dropped if the send fails. */
-export async function sendGiveawayEmail(kind: GiveawayEmailKind, user: Pick<User, "id" | "email">, o: { drawnAt?: Date; skipFlagCheck?: boolean } = {}): Promise<"sent" | "off" | "no_secret" | "already" | "suppressed"> {
+export async function sendGiveawayEmail(kind: GiveawayEmailKind, user: Pick<User, "id" | "email">, o: { drawnAt?: Date; skipFlagCheck?: boolean; precheckedSuppressed?: boolean } = {}): Promise<"sent" | "off" | "no_secret" | "already" | "suppressed"> {
   if (!o.skipFlagCheck && !(await giveawayEmailsEnabled())) return "off";
   const secret = process.env.LIFECYCLE_EMAIL_SECRET;
   if (!secret) return "no_secret";
   if (await prisma.adsEvent.findFirst({ where: sentWhere(user.id, kind), select: { id: true } })) return "already";
-  if (await isSuppressed(user, kind)) return "suppressed";
+  if (o.precheckedSuppressed ?? (await isSuppressed(user, kind))) return "suppressed";
   const claim = await prisma.adsEvent.create({ data: { name: GIVEAWAY_EVENTS.emailSent, userId: user.id, props: { giveaway: GIVEAWAY_KEY, kind } } });
   const appUrl = appBaseUrl("https://www.komendly.com");
   const unsubscribeUrl = `${appUrl}/api/ads/email-unsubscribe?t=${signEmailToken({ p: "unsub", u: user.id }, secret)}`;
@@ -137,17 +137,37 @@ export async function runGiveawayEmails(now: Date = new Date()): Promise<Giveawa
   const wsById = new Map(workspaces.map((w) => [w.id, w]));
   const unsubscribed = new Set(unsubs.map((u) => u.userId));
   const sentBy = new Map<string, Set<GiveawayEmailKind>>();
-  for (const s of sent) if (s.userId) sentBy.set(s.userId, (sentBy.get(s.userId) ?? new Set()).add((s.props as { kind?: GiveawayEmailKind } | null)?.kind ?? "entry"));
+  for (const s of sent) {
+    if (!s.userId) continue;
+    let set = sentBy.get(s.userId);
+    if (!set) {
+      set = new Set<GiveawayEmailKind>();
+      sentBy.set(s.userId, set);
+    }
+    set.add((s.props as { kind?: GiveawayEmailKind } | null)?.kind ?? "entry");
+  }
   const recipients = users.map((u) => {
     const ws = wsById.get(wsOf.get(u.id) ?? "");
     return { userId: u.id, email: u.email, paid: ws ? isPaidWorkspace(ws) : false, unsubscribed: unsubscribed.has(u.id), suspended: Boolean(ws?.suspendedAt), sent: sentBy.get(u.id) ?? new Set<GiveawayEmailKind>() };
   });
   const drawnAt = new Map(winners.map((w) => [w.userId ?? "", w.createdAt]));
   const due = postDrawEmails({ now, winnerUserIds: new Set(winners.flatMap((w) => (w.userId ? [w.userId] : []))), recipients }).slice(0, MAX_SENDS_PER_RUN);
+  const lookupValues = [...new Set(due.flatMap((d) => {
+    const email = d.email.trim().toLowerCase();
+    const domain = email.split("@")[1] ?? "";
+    return domain ? [email, domain] : [email];
+  }))];
+  const suppressedRows = lookupValues.length
+    ? await prisma.outboundSuppression.findMany({ where: { value: { in: lookupValues }, reason: { not: "existing_user" } }, select: { value: true } })
+    : [];
+  const suppressedSet = new Set(suppressedRows.map((r) => r.value));
   let sentCount = 0, failed = 0;
   for (const d of due) {
     try {
-      const r = await sendGiveawayEmail(d.kind, { id: d.userId, email: d.email }, { drawnAt: drawnAt.get(d.userId) ?? DRAW_AT, skipFlagCheck: true });
+      const email = d.email.trim().toLowerCase();
+      const domain = email.split("@")[1] ?? "";
+      const precheckedSuppressed = suppressedSet.has(email) || (domain !== "" && suppressedSet.has(domain)) || (d.kind !== "winner" && unsubscribed.has(d.userId));
+      const r = await sendGiveawayEmail(d.kind, { id: d.userId, email: d.email }, { drawnAt: drawnAt.get(d.userId) ?? DRAW_AT, skipFlagCheck: true, precheckedSuppressed });
       if (r === "sent") sentCount++;
     } catch (e) {
       failed++;

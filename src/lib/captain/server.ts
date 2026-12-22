@@ -541,14 +541,14 @@ async function executeSalesLaunch(deps: CaptainDeps, a: TeamAccess, id: string, 
   if (!shown || !shown.includes(formatMoney(plan.monthlyLimitMinor, p.currency))) throw new Refuse("This launch didn't include the monthly authorization you agree to. Ask Ozzy for a fresh proposal. Nothing changed.");
   try { await deps.checkAssets(ws.id, { adAccountId: conn.adAccountId, pageId: conn.pageId }); }
   catch (e) { throw asRefusal(e, "Nothing changed."); }
-  let accountCurrency: string;
-  try { accountCurrency = await deps.accountCurrency(ws.id, conn.adAccountId); }
-  catch { throw new Refuse("Meta didn't confirm your ad account's currency just now. Check your Meta connection and try again. Nothing changed."); }
-  if (accountCurrency !== p.currency) throw new Refuse(`Your ad account is billed in ${accountCurrency}, but this proposal is in ${p.currency}. Ask Ozzy for a fresh proposal. Nothing changed.`);
-  let pixels: SalesPixel[];
-  try { pixels = await deps.pixels(ws.id, conn.adAccountId); }
-  catch { throw new Refuse("Meta didn't show your ad account's pixels just now. Try again in a minute. Nothing changed."); }
-  const pick = pickSalesPixel(pixels, args.pixelId);
+  const [currencyRes, pixelsRes] = await Promise.all([
+    deps.accountCurrency(ws.id, conn.adAccountId).then((value) => ({ ok: true as const, value }), () => ({ ok: false as const })),
+    deps.pixels(ws.id, conn.adAccountId).then((value) => ({ ok: true as const, value }), () => ({ ok: false as const })),
+  ]);
+  if (!currencyRes.ok) throw new Refuse("Meta didn't confirm your ad account's currency just now. Check your Meta connection and try again. Nothing changed.");
+  if (currencyRes.value !== p.currency) throw new Refuse(`Your ad account is billed in ${currencyRes.value}, but this proposal is in ${p.currency}. Ask Ozzy for a fresh proposal. Nothing changed.`);
+  if (!pixelsRes.ok) throw new Refuse("Meta didn't show your ad account's pixels just now. Try again in a minute. Nothing changed.");
+  const pick = pickSalesPixel(pixelsRes.value, args.pixelId);
   if (!pick.ok) throw new Refuse(`${pick.reason} Nothing changed.`);
   const pixel = pick.pixel;
   const countries = args.countries ?? ["US"];
@@ -706,12 +706,14 @@ async function executePause(deps: CaptainDeps, a: TeamAccess, _id: string, p: Ca
   ];
   if (!items.length) throw new Refuse("Nothing to pause on this card. Nothing changed.");
   // Every object must be in the connected account before anything is written.
+  const readResults = await Promise.all(
+    items.map((it) => readObject(graph, it.id, it.level).then((obj) => ({ ok: true as const, it, obj }), () => ({ ok: false as const, it }))),
+  );
   const objs = [];
-  for (const it of items) {
-    let o;
-    try { o = await readObject(graph, it.id, it.level); } catch { throw new Refuse(`I couldn't read ${LEVEL_WORD[it.level].toLowerCase()} #${it.id} from Meta. Nothing changed.`); }
-    if (!sameAccount(o.accountId, adAccountId)) throw new Refuse(`${LEVEL_WORD[it.level]} #${it.id} isn't in your connected ad account. Nothing changed.`);
-    objs.push(o);
+  for (const r of readResults) {
+    if (!r.ok) throw new Refuse(`I couldn't read ${LEVEL_WORD[r.it.level].toLowerCase()} #${r.it.id} from Meta. Nothing changed.`);
+    if (!sameAccount(r.obj.accountId, adAccountId)) throw new Refuse(`${LEVEL_WORD[r.it.level]} #${r.it.id} isn't in your connected ad account. Nothing changed.`);
+    objs.push(r.obj);
   }
   const done: string[] = [], failed: string[] = [];
   const receipts: Record<string, string> = {};
@@ -753,7 +755,8 @@ async function executeTurnOn(deps: CaptainDeps, a: TeamAccess, id: string, p: Ca
   if (others + args.dailyMaxMinor > limits.dailyMaxMinor) throw new Refuse(`With what Ozzy already runs (${formatMoney(others, p.currency)} a day at most), this would go over your approved daily maximum of ${formatMoney(limits.dailyMaxMinor, p.currency)}. Nothing changed.`);
   dailyPlan(Math.floor(args.dailyMaxMinor / args.campaigns.length));
   // Only the engine's team monitor enforces the daily (and monthly) maximum: if it isn't running, nothing may turn on.
-  if (!(await deps.flag(systemFlagKey(TEAM_SYSTEM_KEY))) || (await deps.flag(TEAM_KILL_FLAG))) {
+  const [teamOn, teamKilled] = await Promise.all([deps.flag(systemFlagKey(TEAM_SYSTEM_KEY)), deps.flag(TEAM_KILL_FLAG)]);
+  if (!teamOn || teamKilled) {
     throw new Refuse("Ozzy's team monitor is switched off right now, so nothing would hold these ads to your daily maximum. Nothing changed.");
   }
 
@@ -774,9 +777,13 @@ async function executeTurnOn(deps: CaptainDeps, a: TeamAccess, id: string, p: Ca
   }
 
   // Fresh read and plan: it must be exactly what the card showed.
+  const treeResults = await Promise.all(
+    args.campaigns.map((c) => readCampaignTree(graph, c.metaCampaignId).then((tree) => ({ ok: true as const, id: c.metaCampaignId, tree }), () => ({ ok: false as const, id: c.metaCampaignId }))),
+  );
   const trees: CampaignTree[] = [];
-  for (const c of args.campaigns) {
-    try { trees.push(await readCampaignTree(graph, c.metaCampaignId)); } catch { throw new Refuse(`I couldn't read campaign #${c.metaCampaignId} from Meta. Nothing changed.`); }
+  for (const r of treeResults) {
+    if (!r.ok) throw new Refuse(`I couldn't read campaign #${r.id} from Meta. Nothing changed.`);
+    trees.push(r.tree);
   }
   const plan = planTurnOn(trees, args.campaigns, args.dailyMaxMinor, adAccountId);
   if (!plan.ok) throw new Refuse(`${plan.reason} Nothing changed.`);
@@ -816,11 +823,13 @@ async function executeTurnOn(deps: CaptainDeps, a: TeamAccess, id: string, p: Ca
     throw new Refuse(`Meta refused part of this, so I ${safe ? "paused the campaign" + (plan.campaigns.length > 1 ? "s" : "") + " again to be safe" : "tried to pause it again but couldn't confirm: check Ads Manager now"}. ${written.length} change${written.length === 1 ? "" : "s"} were made before it stopped.`);
   }
   // Read back: every status and budget must be what the card said, else pause (fail closed).
+  const readBacks = await Promise.all(
+    plan.campaigns.map((c) => readCampaignTree(graph, c.campaignId).then((tree) => ({ ok: true as const, c, tree }), () => ({ ok: false as const, c }))),
+  );
   const problems: string[] = [];
-  for (const c of plan.campaigns) {
-    let t: CampaignTree;
-    try { t = await readCampaignTree(graph, c.campaignId); } catch { problems.push(`couldn't read "${c.campaignName}" back`); continue; }
-    problems.push(...verifyTurnOn(t, c));
+  for (const r of readBacks) {
+    if (!r.ok) { problems.push(`couldn't read "${r.c.campaignName}" back`); continue; }
+    problems.push(...verifyTurnOn(r.tree, r.c));
   }
   if (problems.length) {
     const safe = await pauseCampaigns(graph, plan.campaigns);
@@ -895,11 +904,20 @@ export async function decideProposal(a: TeamAccess, id: string, input: unknown, 
   const parsed = proposalDecisionInput.safeParse(input);
   if (!parsed.success) throw new AdsHttpError(400, "invalid_input", "Choose approve or decline.");
   const approve = parsed.data.decision === "approve";
-  const { p } = await loadProposal(db, a.workspace.id, id);
-  const status = proposalStatus(p, await decisionsFor(db, a.workspace.id, id), deps.now());
+  const [proposalRes, decisions, actionsOn] = await Promise.all([
+    loadProposal(db, a.workspace.id, id).then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error })),
+    decisionsFor(db, a.workspace.id, id).catch(() => null),
+    approve ? deps.flag(CAPTAIN_ACTIONS_FLAG).catch((error: unknown) => ({ error })) : Promise.resolve(true),
+  ]);
+  if (!proposalRes.ok) throw proposalRes.error;
+  const { p } = proposalRes.value;
+  const status = proposalStatus(p, decisions ?? (await decisionsFor(db, a.workspace.id, id)), deps.now());
   if (status !== "pending") throw new AdsHttpError(409, `proposal_${status}`, status === "expired" ? "This proposal expired. Ask Ozzy for a fresh one. Nothing changed." : `This proposal was already decided (${STATUS_LINE[status].toLowerCase()}). Nothing changed.`, { status });
   if (parsed.data.consentText !== p.consentText) throw new AdsHttpError(409, "consent_mismatch", "The text you agreed to doesn't match this proposal. Read it again and confirm. Nothing changed.");
-  if (approve && !(await deps.flag(CAPTAIN_ACTIONS_FLAG))) throw new AdsHttpError(409, "actions_paused", "Ozzy's campaign actions are switched off right now. Nothing changed; try again later.");
+  if (approve) {
+    if (typeof actionsOn === "object" && actionsOn !== null && "error" in actionsOn) throw actionsOn.error;
+    if (!actionsOn) throw new AdsHttpError(409, "actions_paused", "Ozzy's campaign actions are switched off right now. Nothing changed; try again later.");
+  }
 
   // Claim the decision once: a double click (or two tabs) can't execute twice.
   try {

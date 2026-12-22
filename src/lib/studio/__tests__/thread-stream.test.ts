@@ -68,4 +68,13 @@ describe("mergeServerThread", () => {
     const same = mergeServerThread(local, local.map((m) => ({ ...m })));
     expect(same).toBe(local);
   });
+
+  it("treats absent and undefined optional keys as equal while detecting nested changes", () => {
+    const local = [msg("a0", "assistant", { status: "done", content: "x", final: true, live: undefined, steps: [{ label: "Check" }] })];
+    const same = mergeServerThread(local, [msg("a0", "assistant", { status: "done", content: "x", final: true, steps: [{ label: "Check" }] })]);
+    expect(same).toBe(local);
+    const changed = mergeServerThread(local, [msg("a0", "assistant", { status: "done", content: "x", final: true, steps: [{ label: "Done" }] })]);
+    expect(changed).not.toBe(local);
+    expect(changed[0]?.steps[0]?.label).toBe("Done");
+  });
 });

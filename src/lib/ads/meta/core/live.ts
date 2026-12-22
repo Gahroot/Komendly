@@ -17,10 +17,23 @@ export interface LiveRow {
 }
 export interface LiveState { rows: LiveRow[]; spendKnown: boolean; day: string }
 
+const DAY_FMT_CACHE = new Map<string, Intl.DateTimeFormat>();
+const DAY_FMT_CACHE_MAX = 128;
+
 /** YYYY-MM-DD of `now` in a time zone (falls back to UTC on a bad zone). */
 export function dayIn(now: Date, timezone: string | null | undefined): string {
+  const tz = timezone || "UTC";
   try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+    let fmt = DAY_FMT_CACHE.get(tz);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+      if (DAY_FMT_CACHE.size >= DAY_FMT_CACHE_MAX) {
+        const oldest = DAY_FMT_CACHE.keys().next().value;
+        if (oldest !== undefined) DAY_FMT_CACHE.delete(oldest);
+      }
+      DAY_FMT_CACHE.set(tz, fmt);
+    }
+    return fmt.format(now);
   } catch {
     return now.toISOString().slice(0, 10);
   }
@@ -36,26 +49,33 @@ export const isDelivering = (effectiveStatus: string) => effectiveStatus === "AC
 export async function readLiveState(graph: GraphClient, adAccountId: string, o: { level: LiveLevel; currency: string; timezone: string | null; now: Date; campaignIds?: string[]; signal?: AbortSignal }): Promise<LiveState> {
   o.campaignIds?.forEach((id) => { if (!ID.test(id)) throw new MetaApiError(`Bad campaign id ${id}`); });
   const want = o.campaignIds?.length ? new Set(o.campaignIds) : null;
-  const campaigns = (await listCampaigns(graph, adAccountId, o.signal)).filter((c) => !want || want.has(c.id));
+  const day = dayIn(o.now, o.timezone);
+  const insightsPromise = fetchAccountInsights(graph, adAccountId, { since: day, until: day, level: o.level, currency: o.currency, ...(want ? { campaignIds: [...want] } : {}) }, o.signal)
+    .catch(() => null);
+  const [rawCampaigns, rawAdSets, rawAds] = await Promise.all([
+    listCampaigns(graph, adAccountId, o.signal),
+    o.level === "campaign" ? Promise.resolve(null) : listAdSets(graph, { adAccountId }, o.signal),
+    o.level === "ad" ? listAds(graph, { adAccountId }, o.signal) : Promise.resolve(null),
+  ]);
+  const campaigns = rawCampaigns.filter((c) => !want || want.has(c.id));
   const byCampaign = new Map(campaigns.map((c) => [c.id, c]));
   let rows: LiveRow[];
   if (o.level === "campaign") {
     rows = campaigns.map((c) => campaignRow(c));
   } else if (o.level === "adset") {
-    rows = (await listAdSets(graph, { adAccountId }, o.signal)).filter((a) => a.campaignId && byCampaign.has(a.campaignId)).map((a) => adSetRow(a, byCampaign.get(a.campaignId!) ?? null));
+    rows = (rawAdSets ?? []).filter((a) => a.campaignId && byCampaign.has(a.campaignId)).map((a) => adSetRow(a, byCampaign.get(a.campaignId!) ?? null));
   } else {
-    const sets = new Map((await listAdSets(graph, { adAccountId }, o.signal)).map((a) => [a.id, a]));
-    rows = (await listAds(graph, { adAccountId }, o.signal)).filter((a) => a.campaignId && byCampaign.has(a.campaignId)).map((a) => adRow(a, byCampaign.get(a.campaignId!) ?? null, a.adSetId ? sets.get(a.adSetId) ?? null : null));
+    const sets = new Map((rawAdSets ?? []).map((a) => [a.id, a]));
+    rows = (rawAds ?? []).filter((a) => a.campaignId && byCampaign.has(a.campaignId)).map((a) => adRow(a, byCampaign.get(a.campaignId!) ?? null, a.adSetId ? sets.get(a.adSetId) ?? null : null));
   }
-  const day = dayIn(o.now, o.timezone);
+  const ins = await insightsPromise;
   let spendKnown = false;
-  try {
-    const ins = await fetchAccountInsights(graph, adAccountId, { since: day, until: day, level: o.level, currency: o.currency, ...(want ? { campaignIds: [...want] } : {}) }, o.signal);
+  if (ins) {
     const spend = new Map(ins.rows.map((r) => [r.id, r.spendMinor]));
     // Meta answered: an object with no insights row spent nothing today (measured).
     for (const r of rows) r.todaySpendMinor = spend.get(r.id) ?? 0;
     spendKnown = true;
-  } catch {
+  } else {
     for (const r of rows) r.todaySpendMinor = null;
   }
   return { rows, spendKnown, day };

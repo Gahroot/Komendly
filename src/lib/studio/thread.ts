@@ -225,13 +225,35 @@ function finishedFrom(m: ThreadMessage, raw: unknown): ThreadMessage {
   };
 }
 
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false;
+    return true;
+  }
+  const oa = a as Record<string, unknown>;
+  const ob = b as Record<string, unknown>;
+  let aCount = 0;
+  for (const k in oa) {
+    if (oa[k] === undefined || k === "clientKey") continue;
+    aCount++;
+    if (!deepEqual(oa[k], ob[k])) return false;
+  }
+  let bCount = 0;
+  for (const k in ob) {
+    if (ob[k] === undefined || k === "clientKey") continue;
+    bCount++;
+  }
+  return aCount === bCount;
+}
+
 /** Same message, same rendering: used to keep row identity (and skip re-renders) when a refetch brings nothing new. */
 function sameMessage(a: ThreadMessage, b: ThreadMessage): boolean {
   if (a === b) return true;
   if (a.id !== b.id || a.status !== b.status || a.content !== b.content || a.phase !== b.phase || a.error !== b.error) return false;
-  const { clientKey: _a, ...ra } = a;
-  const { clientKey: _b, ...rb } = b;
-  return JSON.stringify(ra) === JSON.stringify(rb);
+  return deepEqual(a, b);
 }
 
 /**

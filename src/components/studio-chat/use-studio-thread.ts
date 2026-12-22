@@ -6,7 +6,7 @@
 //  - A refetch never overwrites a newer local state: it is merged (mergeServerThread), dropped if a send started while
 //    it was in flight, and deferred while a send is pending.
 //  - Stream events are applied in one batch per frame, not one React update per event.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ozzy } from "@/components/ozzy";
 import { STUDIO_STALL_MS } from "@/lib/studio/contracts";
 import { applyEvents, isActiveStatus, mergeServerThread, OPTIMISTIC_PREFIX, ozzyEventFor, type RenderView, type ThreadEvent, type ThreadMessage, type UploadView } from "@/lib/studio/thread";
@@ -80,6 +80,8 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
   // Latest values for the stream handlers, synced after each commit (not during render).
   useLayoutEffect(() => {
     knownIds.current = new Set(messages.map((m) => m.id));
+  }, [messages]);
+  useLayoutEffect(() => {
     onLine.current = opts.onLine;
   });
 
@@ -300,7 +302,12 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     await refresh();
   }, [sessionId, close, refresh]);
 
-  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const lastUser = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i]?.role === "user") return messages[i];
+    }
+    return undefined;
+  }, [messages]);
   const regenerate = useCallback(async () => {
     if (lastUser) return send(lastUser.content, lastUser.uploadIds);
     return { ok: false as const, error: "Nothing to regenerate." };

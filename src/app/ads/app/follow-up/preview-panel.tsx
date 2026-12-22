@@ -21,7 +21,8 @@ const messageParts = (draft: Draft) => draft.message.endsWith(`\n${draft.url}`) 
   : { copy: draft.message, url: null };
 const blank: Draft = { url: "", offer: "", message: "", kind: "conversion", delayHours: "24" };
 const fromRule = (rule: NonNullable<PreviewState["rule"]>): Draft => ({ ...rule, delayHours: String(rule.delayHours) });
-const date = (at: number) => `${new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(at)} UTC`;
+const DATE_FMT = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+const date = (at: number) => `${DATE_FMT.format(at)} UTC`;
 
 function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "good" | "warn" }) {
   return <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${tone === "good" ? "bg-[#e8f6ee] text-[#176542]" : tone === "warn" ? "bg-[#fff1d6] text-[#795011]" : "bg-[#eee9fa] text-[#5433a3]"}`}>{children}</span>;
