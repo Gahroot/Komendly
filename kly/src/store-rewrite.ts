@@ -52,24 +52,28 @@ export async function rewriteStoreCopy(db: Db, provider: AIProvider | null, now:
   if (!provider) return null;
   const recent = await db.klyDecision.findFirst({ where: { kind: "arm_new", createdAt: { gte: new Date(now.getTime() - REWRITE_GAP_MS) }, data: { path: ["mark"], equals: REWRITE_MARK } }, select: { id: true } });
   if (recent) return null;
-  const bodies = await db.klyArm.findMany({ where: { dimension: "body" }, orderBy: { createdAt: "desc" }, take: 60 });
-  const online = bodies.filter((a) => armAudience(a.content) === "online");
-  const live = online.filter((a) => a.status !== "retired");
+  const [recentBodies, liveBodies, replies] = await Promise.all([
+    db.klyArm.findMany({ where: { dimension: "body" }, orderBy: { createdAt: "desc" }, take: 60 }),
+    db.klyArm.findMany({ where: { dimension: "body", status: { not: "retired" } }, orderBy: { createdAt: "desc" } }),
+    db.outboundSend.findMany({ where: { replied: true, replySnippet: { not: null }, lead: { niche: "online stores" } }, orderBy: { sentAt: "desc" }, take: 12, select: { replySnippet: true, lead: { select: { replyIntent: true } } } }),
+  ]);
+  const online = recentBodies.filter((a) => armAudience(a.content) === "online");
+  const live = liveBodies.filter((a) => armAudience(a.content) === "online");
   const history = online.slice(0, 15).map((a) => `[${a.status}] sends=${a.sends} clicks=${a.clicks} replies=${a.replies} positive=${a.positiveReplies} signups=${a.signups} paid=${a.paid} :: ${String((a.content as { template?: string }).template ?? "").replace(/\n+/g, " / ").slice(0, 400)}`);
-  const replies = await db.outboundSend.findMany({ where: { replied: true, replySnippet: { not: null }, lead: { niche: "online stores" } }, orderBy: { sentAt: "desc" }, take: 12, select: { replySnippet: true, lead: { select: { replyIntent: true } } } });
   const r = await ask(provider, Schema, {
     system: SYSTEM,
     prompt: [`Why: ${reason}.`, `Past online-store bodies (newest first):\n${history.join("\n") || "(none)"}`, `Recent store replies:\n${replies.map((x) => `[${x.lead.replyIntent ?? "?"}] ${(x.replySnippet ?? "").slice(0, 200)}`).join("\n") || "(none)"}`].join("\n\n"),
     reasoning: "medium",
   });
-  await addCost(db, null, r.costMicros, now);
-  const keys = new Set((await db.klyArm.findMany({ where: { dimension: "body" }, select: { dimension: true, key: true } })).map((a) => `${a.dimension}:${a.key}`));
+  const [, keyRows] = await Promise.all([
+    addCost(db, null, r.costMicros, now),
+    db.klyArm.findMany({ where: { dimension: "body" }, select: { dimension: true, key: true } }),
+  ]);
+  const keys = new Set(keyRows.map((a) => `${a.dimension}:${a.key}`));
   const stamp = now.toISOString().slice(5, 10).replace("-", "");
   const fresh = acceptRewrite(r.out.variants, keys, stamp);
   if (fresh.length < 2) return null; // keep the old copy and let the governor stop + alert rather than run on one untested line
-  for (const f of fresh) {
-    await db.klyArm.create({ data: { dimension: "body", key: f.key, content: f.content as Prisma.InputJsonValue, origin: "ai", rationale: `Auto-rewrite: ${reason}`.slice(0, 300) } });
-  }
+  await Promise.all(fresh.map((f) => db.klyArm.create({ data: { dimension: "body", key: f.key, content: f.content as Prisma.InputJsonValue, origin: "ai", rationale: `Auto-rewrite: ${reason}`.slice(0, 300) } })));
   if (live.length) await db.klyArm.updateMany({ where: { id: { in: live.map((a) => a.id) } }, data: { status: "retired", retiredAt: now } });
   const summary = `Rewrote the online-store email (${reason}): retired ${live.map((a) => a.key).join(", ") || "nothing"}; new ${fresh.map((f) => f.key).join(", ")}. Sending continues; the 2,000-email count restarts.`;
   await decide(db, "arm_new", summary, { mark: REWRITE_MARK, retired: live.map((a) => a.key), created: fresh.map((f) => f.key) });

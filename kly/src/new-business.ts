@@ -97,11 +97,22 @@ export function isNewSite(first: Date | null, now: Date, days = NEW_SITE_DAYS): 
 }
 
 const STATES = "AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY";
+const US_LOCATION_RE = new RegExp(`\\b([A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,3}),? (${STATES}) (\\d{5})(?:-\\d{4})?\\b`);
+export const MAX_SEEN_DOMAINS = 20_000;
+
+export function rememberSeen(seen: Set<string>, domain: string, max = MAX_SEEN_DOMAINS): void {
+  if (seen.has(domain)) return;
+  if (seen.size >= max) {
+    const oldest = seen.values().next().value;
+    if (oldest !== undefined) seen.delete(oldest);
+  }
+  seen.add(domain);
+}
 
 /** A US postal address on the page ("Austin, TX 78701") -> city + state; null = not shown as a US business. */
 export function usLocation(html: string): { city: string; state: string } | null {
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
-  const m = new RegExp(`\\b([A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,3}),? (${STATES}) (\\d{5})(?:-\\d{4})?\\b`).exec(text);
+  const m = US_LOCATION_RE.exec(text);
   if (!m) return null;
   return { city: (m[1] ?? "").trim(), state: m[2] ?? "" };
 }
@@ -117,7 +128,10 @@ export type FetchCt = (url: string) => Promise<CtRow[]>;
 
 export const defaultFetchCt: FetchCt = async (url) => {
   const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "Komendly-lead-finder/1.0 (+https://www.komendly.com)" }, signal: AbortSignal.timeout(90_000) });
-  if (!res.ok) throw new Error(`crt.sh ${res.status}`);
+  if (!res.ok) {
+    void res.body?.cancel?.().catch(() => {});
+    throw new Error(`crt.sh ${res.status}`);
+  }
   const j = (await res.json()) as unknown;
   return Array.isArray(j) ? (j as CtRow[]) : [];
 };
@@ -201,7 +215,7 @@ async function findNew(d: NewBizDeps, rt: NewBizRuntime, k: { kw: string; niche:
   const fresh = unseen.filter((dom) => !taken.has(dom) && !suppressed.has(dom)).slice(0, CHECK_PER_CYCLE);
   const qualify = d.qualify?.(k.niche);
   for (const domain of fresh) {
-    rt.seen.add(domain);
+    rememberSeen(rt.seen, domain);
     r.checked++;
     const first = firstCertAt(await fetchCt(ctQueryUrl(domain)).catch(() => []));
     if (!isNewSite(first, d.now)) { skip("not_new"); continue; }

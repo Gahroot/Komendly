@@ -92,8 +92,33 @@ describe("maildoso importer", () => {
     expect(f.of("outboundDomain", "upsert")).toEqual([{ where: { domain: "d1.com" }, create: { domain: "d1.com", dailyCap: 750 }, update: {} }]);
   });
 
-  it("fails loudly on HTTP errors", async () => {
-    await expect(listMaildosoAccounts("t", async () => ({ ok: false, status: 401, json: async () => ({}) }))).rejects.toThrow("401");
+  it("fails loudly on HTTP errors and cancels unread response bodies", async () => {
+    let cancelled = false;
+    await expect(listMaildosoAccounts("t", async () => ({ ok: false, status: 401, json: async () => ({}), body: { cancel: async () => { cancelled = true; } } }))).rejects.toThrow("401");
+    expect(cancelled).toBe(true);
+  });
+
+  it("fetches accounts and prewarmed domains concurrently and batches domain/mailbox updates", async () => {
+    let active = 0;
+    let maxActive = 0;
+    const f = fakeDb({ outboundMailbox: { findMany: () => [] } });
+    const fetchFn: Fetch = async (url) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 15));
+      active--;
+      return url.includes("prewarmed-domains")
+        ? { ok: true, status: 200, json: async () => [{ id: 1, domain_name: "d1.com", status: "active" }, { id: 2, domain_name: "d2.com", status: "active" }] }
+        : { ok: true, status: 200, json: async () => ({ items: [acct(1)], meta: { total: 1 } }) };
+    };
+    const r = await syncMaildoso(f.db, { token: "t", tokenKey: KEY, now: NOW, fetch: fetchFn });
+    expect(r.prewarmed).toBe(2);
+    expect(maxActive).toBe(2);
+    expect(f.of("outboundDomain", "updateMany")).toHaveLength(1);
+    expect(f.of("outboundDomain", "updateMany")[0]).toMatchObject({ where: { domain: { in: ["d1.com", "d2.com"] } } });
+    const mbUpdates = f.of("outboundMailbox", "updateMany");
+    expect(mbUpdates).toHaveLength(2);
+    expect(mbUpdates[0]).toMatchObject({ where: { domain: { in: ["d1.com", "d2.com"] } } });
   });
 });
 

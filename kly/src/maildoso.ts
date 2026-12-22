@@ -27,14 +27,21 @@ const Account = z.object({
 export type MaildosoAccount = z.infer<typeof Account>;
 const Page = z.object({ items: z.array(Account), meta: z.object({ total: z.number().int() }) });
 
-export type Fetch = (url: string, init: { headers: Record<string, string>; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+export type Fetch = (url: string, init: { headers: Record<string, string>; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown>; body?: { cancel?: () => Promise<unknown> } | null }>;
+
+const cancelBody = (res: { body?: { cancel?: () => Promise<unknown> } | null }) => {
+  void res.body?.cancel?.().catch(() => {});
+};
 
 export async function listMaildosoAccounts(token: string, f: Fetch = fetch, signal?: AbortSignal): Promise<MaildosoAccount[]> {
   const out: MaildosoAccount[] = [];
   for (let page = 0, offset = 0; page < MAX_PAGES; page++) {
     const url = `${MAILDOSO_BASE}/v1/user/accounts-lookup?limit=${MAILDOSO_PAGE}&offset=${offset}&order_by=id`;
     const res = await f(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal });
-    if (!res.ok) throw new Error(`Maildoso accounts-lookup HTTP ${res.status}`);
+    if (!res.ok) {
+      cancelBody(res);
+      throw new Error(`Maildoso accounts-lookup HTTP ${res.status}`);
+    }
     const p = Page.safeParse(await res.json());
     if (!p.success) throw new Error(`Maildoso accounts-lookup: unexpected shape (${p.error.issues[0]?.message ?? "invalid"})`);
     out.push(...p.data.items);
@@ -74,15 +81,20 @@ const Prewarmed = z.array(z.object({ domain_name: z.string(), status: z.string()
 /** The user's active pre-warmed domains (lowercase names). */
 export async function listPrewarmedDomains(token: string, f: Fetch = fetch, signal?: AbortSignal): Promise<Set<string>> {
   const res = await f(`${MAILDOSO_BASE}/v1/user/prewarmed-domains`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal });
-  if (!res.ok) throw new Error(`maildoso prewarmed-domains ${res.status}`);
+  if (!res.ok) {
+    cancelBody(res);
+    throw new Error(`maildoso prewarmed-domains ${res.status}`);
+  }
   const p = Prewarmed.safeParse(await res.json());
   if (!p.success) throw new Error("maildoso prewarmed-domains: unexpected response shape");
   return new Set(p.data.filter((d) => !d.status || !/paused|removed|deleted|inactive/i.test(d.status)).map((d) => d.domain_name.toLowerCase()));
 }
 
 export async function syncMaildoso(db: Db, o: { token: string; tokenKey: string | undefined; now: Date; fetch?: Fetch; signal?: AbortSignal }): Promise<{ listed: number; skipped: number; created: number; updated: number; unchanged: number; suspended: number; prewarmed: number }> {
-  const accounts = await listMaildosoAccounts(o.token, o.fetch, o.signal);
-  const warm = await listPrewarmedDomains(o.token, o.fetch, o.signal).catch(() => new Set<string>());
+  const [accounts, warm] = await Promise.all([
+    listMaildosoAccounts(o.token, o.fetch, o.signal),
+    listPrewarmedDomains(o.token, o.fetch, o.signal).catch(() => new Set<string>()),
+  ]);
   const items: StoreInput[] = [];
   for (const a of accounts) {
     const i = toStoreInput(a);
@@ -95,15 +107,20 @@ export async function syncMaildoso(db: Db, o: { token: string; tokenKey: string 
   const r = await upsertStoredMailboxes(db, o.tokenKey, items, o.now);
   // Pre-warmed: lift the default per-domain cap (only while it's still the default, so an admin's cap stays), and
   // release mailboxes created before the domain was known as pre-warmed.
-  for (const domain of warm) {
-    await db.outboundDomain.upsert({ where: { domain }, create: { domain, dailyCap: PREWARMED_DOMAIN_DAILY_CAP }, update: {} });
-    await db.outboundDomain.updateMany({ where: { domain, dailyCap: DEFAULT_DOMAIN_DAILY_CAP }, data: { dailyCap: PREWARMED_DOMAIN_DAILY_CAP } });
-    await db.outboundMailbox.updateMany({ where: { domain, provider: "maildoso", readyAt: { gt: o.now } }, data: { readyAt: o.now } });
+  if (warm.size) {
+    const warmDomains = [...warm];
+    await Promise.all(warmDomains.map((domain) => db.outboundDomain.upsert({ where: { domain }, create: { domain, dailyCap: PREWARMED_DOMAIN_DAILY_CAP }, update: {} })));
+    await Promise.all([
+      db.outboundDomain.updateMany({ where: { domain: { in: warmDomains }, dailyCap: DEFAULT_DOMAIN_DAILY_CAP }, data: { dailyCap: PREWARMED_DOMAIN_DAILY_CAP } }),
+      db.outboundMailbox.updateMany({ where: { domain: { in: warmDomains }, provider: "maildoso", readyAt: { gt: o.now } }, data: { readyAt: o.now } }),
+    ]);
   }
   // Maildoso-suspended mailboxes must not send: pause them (lifted by the next sync when active again).
   const suspended = items.filter((i) => i.vendorStatus?.startsWith("suspended") || i.vendorStatus === "inactive").map((i) => i.address);
   const active = items.filter((i) => i.vendorStatus === "active").map((i) => i.address);
-  if (suspended.length) await db.outboundMailbox.updateMany({ where: { address: { in: suspended }, paused: false }, data: { paused: true, pausedReason: "vendor: suspended by Maildoso" } });
-  if (active.length) await db.outboundMailbox.updateMany({ where: { address: { in: active }, pausedReason: "vendor: suspended by Maildoso" }, data: { paused: false, pausedReason: null } });
+  await Promise.all([
+    suspended.length ? db.outboundMailbox.updateMany({ where: { address: { in: suspended }, paused: false }, data: { paused: true, pausedReason: "vendor: suspended by Maildoso" } }) : Promise.resolve(),
+    active.length ? db.outboundMailbox.updateMany({ where: { address: { in: active }, pausedReason: "vendor: suspended by Maildoso" }, data: { paused: false, pausedReason: null } }) : Promise.resolve(),
+  ]);
   return { listed: accounts.length, skipped: accounts.length - items.length, ...r, suspended: suspended.length, prewarmed: warm.size };
 }

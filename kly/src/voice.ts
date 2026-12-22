@@ -41,7 +41,7 @@ export function bridgeConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig
   return url && token ? { url, token } : null;
 }
 
-export type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+export type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown>; body?: { cancel?: () => Promise<unknown> } | null }>;
 
 export interface VoiceDeps {
   db: Db;
@@ -67,7 +67,10 @@ async function bridgeCall(d: VoiceDeps, b: BridgeConfig, method: "GET" | "POST",
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(20_000),
   });
-  if (!res.ok) throw new Error(`${method} ${path.split("?")[0]} -> HTTP ${res.status}`);
+  if (!res.ok) {
+    void res.body?.cancel?.().catch(() => {});
+    throw new Error(`${method} ${path.split("?")[0]} -> HTTP ${res.status}`);
+  }
   return res.json();
 }
 
