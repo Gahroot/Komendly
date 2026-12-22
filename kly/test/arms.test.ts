@@ -84,7 +84,10 @@ describe("audiences do not judge each other (18 Dec 2026: agency copy retired th
     withAud("agency", "pfd", { sends: 764, clicks: 15, positiveReplies: 1, signups: 1 }), withAud("agency", "pmb", { sends: 658, clicks: 15, positiveReplies: 1 }), withAud("agency", "ps", { sends: 632, clicks: 8, positiveReplies: 1 }),
   ];
   it("the global judge retired store arms because of agency arms; the per-audience judge never does", () => {
-    expect(judgeArms(real()).retire.filter((id) => id.startsWith("d17")).length).toBeGreaterThan(0);
+    // Premise: an overwhelming agency arm does beat the store arms when everything is judged together.
+    const strong = [...real(), withAud("agency", "agency-hit", { sends: 3000, clicks: 600, signups: 300 })];
+    expect(judgeArms(strong).retire.filter((id) => id.startsWith("d17")).length).toBeGreaterThan(0);
+    expect(judgeArmsByAudience(strong, "body").retire.filter((id) => id.startsWith("d17"))).toEqual([]);
     expect(judgeArmsByAudience(real(), "body").retire.filter((id) => id.startsWith("d17"))).toEqual([]);
   });
   it("still retires a clearly worse arm inside its own audience, but keeps MIN_ACTIVE live", () => {
@@ -111,5 +114,12 @@ describe("fitArms never hands agency partner copy to a store or local lead", () 
     expect(fitArms([c("agency"), c("online")], "agency")).toEqual([c("agency")]);
     expect(fitArms([c("agency")], "online")).toEqual([c("agency")]);
     expect(fitArms([c("agency"), c()], undefined)).toEqual([c("agency"), c()]);
+  });
+});
+
+describe("an untested arm never retires a proven one", () => {
+  it("keeps the real 22 Dec partner copy against ~50-send arms with 0-1 clicks", () => {
+    const arms = [arm("partner-first-draft", { sends: 1326, clicks: 34, signups: 2 }), arm("partner-many-brands", { sends: 1216, clicks: 24, positiveReplies: 1 }), arm("partner-sample", { sends: 972, clicks: 13 }), arm("headline", { sends: 53, clicks: 1 }), arm("roster", { sends: 53, clicks: 1 }), arm("partner-roster", { sends: 51 })];
+    expect(judgeArms(arms).retire).toEqual([]);
   });
 });

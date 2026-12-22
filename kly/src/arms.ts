@@ -126,22 +126,32 @@ export interface Verdicts {
   retire: string[];
 }
 
-/** Champion = best mean with >= MIN_SAMPLES; retire arms clearly worse (upper ~95% bound below the champion's mean). */
+/** One-sided 95%. */
+const RETIRE_Z = 1.645;
+
+/**
+ * Champion = best mean with >= MIN_SAMPLES; retire arms clearly worse than it. "Clearly" counts the uncertainty of BOTH arms:
+ * the flat prior gives an arm with ~50 sends and no clicks a mean near 2%, so comparing against the champion's mean alone let
+ * untested arms retire proven ones (partner copy with 34 clicks + 2 sign-ups lost to arms with 0-1 clicks, Dec 2026).
+ */
 export function judgeArms(arms: readonly ArmStats[], minSamples = MIN_SAMPLES): Verdicts {
   const live = arms.filter((a) => a.status !== "retired");
   const mature = live.filter((a) => a.sends >= minSamples).sort((a, b) => posteriorMean(b) - posteriorMean(a) || a.id.localeCompare(b.id));
   const champ = mature[0];
   if (!champ) return { champion: null, retire: [] };
-  const cm = posteriorMean(champ);
+  const est = (a: ArmStats): { mean: number; var: number } => {
+    const p = posterior(a);
+    const n = p.alpha + p.beta;
+    const mean = p.alpha / n;
+    return { mean, var: (mean * (1 - mean)) / (n + 1) };
+  };
+  const c = est(champ);
   const retire: string[] = [];
   let remaining = live.length;
   for (const a of mature.slice(1).reverse()) {
     if (remaining <= MIN_ACTIVE) break;
-    const p = posterior(a);
-    const n = p.alpha + p.beta;
-    const mean = p.alpha / n;
-    const sd = Math.sqrt((mean * (1 - mean)) / (n + 1));
-    if (mean + 2 * sd < cm) {
+    const e = est(a);
+    if (c.mean - e.mean > RETIRE_Z * Math.sqrt(c.var + e.var)) {
       retire.push(a.id);
       remaining--;
     }
