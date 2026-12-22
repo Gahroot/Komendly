@@ -55,3 +55,12 @@ describe("automated vs real replies", () => {
     expect(c.snippet).not.toMatch(/base64|Content-Type/);
   });
 });
+
+describe("shop-support 'you did not place an order' bot (Dec 2026: 5 of 7 were counted as interested)", () => {
+  it("is automated, but a person asking about an order is not", async () => {
+    const { automatedReason: why } = await import("../../src/lib/ads/outbound/inbound");
+    const base = { from: "support@shop.example", subject: "Re: made you something" };
+    expect(why({ ...base, text: "According to your email address, we have detected that you did not place an order in our online shop. Could you please check your order details again?" })).toBe("autoresponder text");
+    expect(why({ ...base, text: "Hi, I don't see an order from you. What is this ad about?" })).toBeNull();
+  });
+});
