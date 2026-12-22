@@ -20,6 +20,7 @@ import { bfcmAnnualFor } from "@/lib/ads/billing-config";
 import { checkoutReturnUrls, launchOfferTerms, oneTimeInvoiceCreation, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
 import { canEditAds } from "@/lib/ads/edit-access";
 import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
+import { BOT_BLOCKED_MESSAGE, botDetected } from "@/lib/bot-check/server";
 
 /** Shown when a stale page asks for Growth Autopilot while it is not for sale. */
 const AUTOPILOT_NOT_FOR_SALE_MESSAGE = "That plan isn't available right now. Ozzy Ad Department is: see the pricing page.";
@@ -57,6 +58,7 @@ export async function POST(request: NextRequest) {
     const parsed = Body.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "Invalid request", code: "invalid" }, { status: 400 });
     const { kind, placement } = parsed.data;
+    if (await botDetected(request, "checkout", user.id)) return NextResponse.json({ error: BOT_BLOCKED_MESSAGE, code: "bot_check" }, { status: 403 });
     // Pages opened before the founding offer launched still send the old offer key: sell them the current launch offer.
     const key = kind === "offer" && parsed.data.key === "launch_quarter" ? LAUNCH_QUARTER.key : parsed.data.key;
     const studioLaunch = parsed.data.offer === STUDIO_LAUNCH_OFFER.key;

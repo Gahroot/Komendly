@@ -4,6 +4,7 @@ import { z } from "zod";
 import { passwordSchema } from "@/lib/ads/password-rules";
 import { createSession, createUser, getUserByEmail, setSessionCookie } from "@/lib/auth";
 import { rateLimit } from "@/lib/ads/abuse";
+import { BOT_BLOCKED_MESSAGE, botDetected } from "@/lib/bot-check/server";
 import { fingerprintFrom } from "@/lib/ads/run";
 import { sendVerificationEmail } from "@/lib/ads/verify";
 import { FIRST_TOUCH_COOKIE, LAST_TOUCH_COOKIE, parseFirstTouch, withLastTouchUtm } from "@/lib/analytics/first-touch";
@@ -45,6 +46,8 @@ export async function POST(request: NextRequest) {
     }
     const parsed = BodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new AdsHttpError(400, "invalid_input", "Enter a valid email and a password of at least 8 characters.");
+    // Before any account, email or pixel event exists.
+    if (await botDetected(request, "signup")) throw new AdsHttpError(403, "bot_check", BOT_BLOCKED_MESSAGE);
     if (await getUserByEmail(parsed.data.email)) throw new AdsHttpError(409, "email_taken", "An account with this email already exists. Sign in instead.");
     const user = await createUser({ name: parsed.data.name, email: parsed.data.email, password: parsed.data.password });
     const workspace = await getOrCreateWorkspace(user);
