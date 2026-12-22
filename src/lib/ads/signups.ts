@@ -24,6 +24,7 @@ export type SignupRun = { url: string; isTrial: boolean; status: string; created
 export type SignupInput = {
   userId: string | null;
   email: string | null;
+  isSpam?: boolean;
   emailVerifiedAt: Date | null;
   workspaceId: string;
   workspaceName: string | null;
@@ -43,6 +44,8 @@ export type SignupView = {
   userId: string | null;
   email: string;
   isTest: boolean;
+  /** Bot sign-up (src/lib/spam-accounts.ts). */
+  isSpam: boolean;
   signedUpAt: Date;
   emailVerifiedAt: Date | null;
   isMeta: boolean;
@@ -98,6 +101,7 @@ export function buildSignupRow(i: SignupInput): SignupView {
     userId: i.userId,
     email,
     isTest: isTestEmail(email),
+    isSpam: i.isSpam ?? false,
     signedUpAt: i.signedUpAt,
     emailVerifiedAt: i.emailVerifiedAt,
     isMeta: classifyTouch(t).channel === "meta_paid",
@@ -133,6 +137,6 @@ export function parseSignupFilter(q: { source?: string; stage?: string; test?: s
 /** Filter and sort newest sign-up first (workspace id asc for ties). */
 export function filterSignupRows(rows: readonly SignupView[], f: SignupFilter): SignupView[] {
   return rows
-    .filter((r) => (f.showTest || !r.isTest) && (f.source === "all" || (f.source === "facebook") === r.isMeta) && (f.stage === "all" || r.stage === f.stage))
+    .filter((r) => (f.showTest || (!r.isTest && !r.isSpam)) && (f.source === "all" || (f.source === "facebook") === r.isMeta) && (f.stage === "all" || r.stage === f.stage))
     .sort((a, b) => b.signedUpAt.getTime() - a.signedUpAt.getTime() || a.workspaceId.localeCompare(b.workspaceId));
 }

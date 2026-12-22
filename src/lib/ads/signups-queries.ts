@@ -1,6 +1,7 @@
 // DB loader for /admin/ads/signups; row logic lives in signups.ts.
 import { prisma } from "@/lib/prisma";
 import { parseFirstTouch, serializeFirstTouch, type FirstTouch } from "@/lib/analytics/first-touch";
+import { loadSpamUserIds } from "@/lib/spam-accounts";
 import { resolveMetaNames } from "./meta-insights";
 import { buildSignupRow, filterSignupRows, type SignupFilter, type SignupView } from "./signups";
 
@@ -22,12 +23,13 @@ export async function loadSignups(from: Date, to: Date, filter: SignupFilter): P
   });
   const ids = [...new Set(signedUp.map((s) => s.workspaceId).filter((x): x is string => !!x))];
   const userIds = [...new Set(signedUp.map((s) => s.userId).filter((x): x is string => !!x))];
-  const [users, workspaces, events, runs, adCounts] = await Promise.all([
+  const [users, workspaces, events, runs, adCounts, spam] = await Promise.all([
     prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true, emailVerifiedAt: true } }),
     prisma.adsWorkspace.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, adsPlan: true, subscriptionStatus: true, stripeSubscriptionId: true, canceledAt: true } }),
     prisma.adsEvent.findMany({ where: { workspaceId: { in: ids }, name: { in: EVENT_NAMES } }, select: { workspaceId: true, name: true, props: true, createdAt: true } }),
     prisma.adRun.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, url: true, isTrial: true, status: true, createdAt: true, firstAdAt: true, completedAt: true } }),
     prisma.ad.groupBy({ by: ["workspaceId", "status"], where: { workspaceId: { in: ids } }, _count: true }),
+    loadSpamUserIds(prisma).then((x) => new Set(x)),
   ]);
   const userById = new Map(users.map((u) => [u.id, u]));
   const wsById = new Map(workspaces.map((w) => [w.id, w]));
@@ -40,6 +42,7 @@ export async function loadSignups(from: Date, to: Date, filter: SignupFilter): P
     return [buildSignupRow({
       userId: s.userId,
       email: u?.email ?? null,
+      isSpam: !!s.userId && spam.has(s.userId),
       emailVerifiedAt: u?.emailVerifiedAt ?? null,
       workspaceId: id,
       workspaceName: w?.name ?? null,

@@ -1,8 +1,9 @@
-// Executive scoreboard counts (signups, finished free packs, unlocks), read-only, internal/test accounts excluded.
+// Executive scoreboard counts (signups, finished free packs, unlocks), read-only, internal/test/spam accounts excluded.
 // A finished free pack is a workspace whose trial AdRun completed (completed/partial), never a first_ad_ready event (one per ad).
 // An unlock is a real (non-internal) workspace with a purchase that was not fully refunded. Pure TS + loose db (engine copies src/lib/exec/).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { isInternalAccount } from "../revenue/economics";
+import { loadSpamUserIds } from "../spam-accounts";
 import { fullyRefundedWorkspaces } from "./refunded-payers";
 import { asObj, type ExecDb } from "./types";
 
@@ -19,7 +20,7 @@ export async function loadScoreboardCounts(db: ExecDb, now: Date): Promise<Score
   const owners: any[] = wsIds.length ? await db.adsWorkspace.findMany({ where: { id: { in: wsIds } }, select: { id: true, ownerId: true } }) : [];
   const userIds = [...new Set<string>([...owners.map((o) => o.ownerId), ...signups.map((s: any) => s.userId)].filter(Boolean))];
   const users: any[] = userIds.length ? await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } }) : [];
-  const internalUser = new Set<string>(users.filter((u) => isInternalAccount(u.email)).map((u) => u.id));
+  const internalUser = new Set<string>([...users.filter((u) => isInternalAccount(u.email)).map((u) => u.id), ...(await loadSpamUserIds(db))]);
   const internalWs = new Set<string>(owners.filter((o) => internalUser.has(o.ownerId)).map((o) => o.id));
   const real = (r: any) => (r.workspaceId ? !internalWs.has(r.workspaceId) : !!r.userId && !internalUser.has(r.userId));
 

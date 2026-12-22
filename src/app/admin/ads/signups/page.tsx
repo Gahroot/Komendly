@@ -51,9 +51,9 @@ async function Signups({ sp }: { sp: Search }) {
             {SIGNUP_STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
           </select>
         </label>
-        <label className="flex items-center gap-1"><input type="checkbox" name="test" value="1" defaultChecked={filter.showTest} /> Show e2e test users</label>
+        <label className="flex items-center gap-1"><input type="checkbox" name="test" value="1" defaultChecked={filter.showTest} /> Show spam and test accounts</label>
         <button className="rounded border px-3 py-1" type="submit">Apply</button>
-        <span className="text-muted-foreground">{rows.length} shown of {total} sign-ups · times UTC (MM-DD HH:MM)</span>
+        <span className="text-muted-foreground">{rows.length} shown of {total} sign-ups{filter.showTest ? "" : " (spam and test accounts hidden)"} · times UTC (MM-DD HH:MM)</span>
       </form>
       <Card>
         <CardContent className="overflow-x-auto">
@@ -70,7 +70,7 @@ async function Signups({ sp }: { sp: Search }) {
                 <TableRow key={`${r.workspaceId}-${r.signedUpAt.getTime()}`}>
                   <TableCell><Badge variant={STAGE_VARIANT[r.stage]}>{STAGE_LABEL[r.stage]}</Badge></TableCell>
                   <TableCell className="whitespace-nowrap">{ts(r.signedUpAt)}</TableCell>
-                  <TableCell>{r.email}{r.isTest && <Badge variant="outline" className="ml-1">e2e</Badge>}</TableCell>
+                  <TableCell>{r.email}{r.isTest && <Badge variant="outline" className="ml-1">test</Badge>}{r.isSpam && <Badge variant="outline" className="ml-1">spam</Badge>}</TableCell>
                   <TableCell><Link className="hover:underline" href={`/admin/ads/workspaces/${r.workspaceId}`}>{r.workspaceName}</Link></TableCell>
                   <TableCell className="max-w-xs text-xs">
                     <div>{r.utmSource ?? (r.isMeta ? "facebook (fbclid)" : "direct")}</div>

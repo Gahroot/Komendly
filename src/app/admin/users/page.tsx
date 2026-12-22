@@ -54,6 +54,8 @@ interface UsersResponse {
   page: number;
   pageSize: number;
   totalPages: number;
+  /** Spam and test accounts left out of this list. */
+  hidden?: number;
 }
 
 export default function UsersPage() {
@@ -61,6 +63,7 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -68,6 +71,7 @@ export default function UsersPage() {
       const params = new URLSearchParams({
         page: page.toString(),
         search,
+        ...(showAll ? { all: "1" } : {}),
       });
       const response = await fetch(`/api/admin/users?${params}`);
       if (response.ok) {
@@ -79,7 +83,7 @@ export default function UsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search]);
+  }, [page, search, showAll]);
 
   useEffect(() => {
     fetchUsers();
@@ -152,6 +156,9 @@ export default function UsersPage() {
                 className="pl-10 bg-secondary border-input text-foreground placeholder:text-muted-foreground"
               />
             </div>
+            <label className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+              <input type="checkbox" checked={showAll} onChange={(e) => { setShowAll(e.target.checked); setPage(1); }} /> Show spam and test
+            </label>
           </div>
         </CardContent>
       </Card>
@@ -161,7 +168,7 @@ export default function UsersPage() {
         <CardHeader>
           <CardTitle className="text-foreground">All Users</CardTitle>
           <CardDescription className="text-muted-foreground">
-            {data?.total ?? 0} total users
+            {data?.total ?? 0} users{data?.hidden ? `, ${data.hidden} spam and test accounts hidden` : ""}
           </CardDescription>
         </CardHeader>
         <CardContent>

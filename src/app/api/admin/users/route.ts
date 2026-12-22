@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { loadInternalIds } from "@/lib/internal-accounts";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
@@ -19,6 +20,9 @@ export async function GET(request: NextRequest) {
     const pageSize = parseInt(searchParams.get("pageSize") || "20");
     const search = searchParams.get("search") || "";
 
+    // Spam and test accounts are hidden until asked for; a search always looks through everyone.
+    const showAll = searchParams.get("all") === "1";
+    const hidden = (await loadInternalIds()).userIds;
     const where = search
       ? {
           OR: [
@@ -26,7 +30,9 @@ export async function GET(request: NextRequest) {
             { name: { contains: search, mode: "insensitive" as const } },
           ],
         }
-      : {};
+      : showAll
+        ? {}
+        : { id: { notIn: hidden } };
 
     const [users, total] = await Promise.all([
       prisma.user.findMany({
@@ -58,6 +64,7 @@ export async function GET(request: NextRequest) {
       page,
       pageSize,
       totalPages: Math.ceil(total / pageSize),
+      hidden: search || showAll ? 0 : hidden.length,
     });
   } catch (error) {
     console.error("Admin users error:", error);

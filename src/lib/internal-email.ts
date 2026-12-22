@@ -2,6 +2,7 @@
 const INTERNAL_PATTERNS: readonly RegExp[] = [
   /^e2e[-+._]/i, // e2e-adrdy+…, e2e-studio+…, e2e+hype…, e2e-live+… (any domain)
   /@(?:[a-z0-9-]+\.)*komendly\.com$/i, // also subdomains, e.g. the Shopify review account @shopify.users.komendly.com
+  /@getkomendly\.com$/i, // our cold-email domain: QA sign-ups like hello+giveaway-qa@
   /@prestyj\.com$/i, // the owner's company (Shopify test store)
   /@nolangrout\.com$/i,
   /@resend\.dev$/i,
@@ -9,7 +10,7 @@ const INTERNAL_PATTERNS: readonly RegExp[] = [
   /\.test$/i,
   /^apprevtest\d*@shopify\.com$/i, // Shopify's app reviewer logins (not customers)
 ];
-const INTERNAL_EXACT = ["test@gmail.com", "ngrout71@gmail.com", "hello+funnel-test@getkomendly.com"];
+const INTERNAL_EXACT = ["test@gmail.com", "ngrout70@gmail.com", "ngrout71@gmail.com"];
 
 function extraEmails(env: Record<string, string | undefined> = process.env): string[] {
   return (env.INTERNAL_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);

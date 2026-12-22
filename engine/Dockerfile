@@ -107,6 +107,7 @@ COPY src/lib/ai-gateway/core.ts src/lib/ai-gateway/core.ts
 COPY src/lib/exec/ src/lib/exec/
 COPY src/lib/ops/finance/authority.ts src/lib/ops/finance/authority.ts
 COPY src/lib/internal-email.ts src/lib/internal-email.ts
+COPY src/lib/spam-accounts.ts src/lib/spam-accounts.ts
 COPY src/lib/revenue/experiments.ts src/lib/revenue/experiments.ts
 COPY src/lib/revenue/economics.ts src/lib/revenue/economics.ts
 COPY src/lib/revenue/constraints.ts src/lib/revenue/constraints.ts

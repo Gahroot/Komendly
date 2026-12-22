@@ -3,6 +3,7 @@
 // the engine image can copy it. Every metric says how sure we are: measured (observed, n >= 30), estimated (observed on a
 // small sample, or it leans on a stated assumption) or insufficient (n < 5 / no data). Rates carry a Wilson 95% interval.
 import { isInternalEmail } from "../internal-email";
+import { loadSpamUserIds } from "../spam-accounts";
 import { claimsOf, parseOutcomes } from "../follow-up/outcomes";
 import { systemForTouch } from "../growth/systems";
 import { fullyRefundedWorkspaces } from "../exec/refunded-payers";
@@ -279,7 +280,8 @@ export async function loadEconomicsInput(db: EconomicsDb, now: Date = new Date()
   const owners = await db.adsWorkspace.findMany({ where: { id: { in: wsIds } }, select: { id: true, ownerId: true } });
   const users = await db.user.findMany({ where: { id: { in: [...new Set<string>(owners.map((o: any) => o.ownerId))] } }, select: { id: true, email: true } });
   const emailOf = new Map<string, string>(users.map((u: any) => [u.id, u.email]));
-  const internalWs = new Set<string>(owners.filter((o: any) => isInternalAccount(emailOf.get(o.ownerId))).map((o: any) => o.id));
+  const spam = new Set(await loadSpamUserIds(db));
+  const internalWs = new Set<string>(owners.filter((o: any) => spam.has(o.ownerId) || isInternalAccount(emailOf.get(o.ownerId))).map((o: any) => o.id));
   const real = (w: string | null | undefined): w is string => !!w && !internalWs.has(w);
 
   const seen = new Set<string>();
