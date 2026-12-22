@@ -84,7 +84,8 @@ export function createAdlibFetcher(opts: { fetch?: FetchFn; sleep?: (ms: number)
         const body = await res.text();
         const challenge = adLibraryChallengePath(body);
         if (challenge) {
-          await request(`${AD_LIBRARY_ORIGIN}${challenge}`, { method: "POST" });
+          const challengeRes = await request(`${AD_LIBRARY_ORIGIN}${challenge}`, { method: "POST" });
+          void challengeRes.body?.cancel?.().catch(() => {});
           continue;
         }
         if (!res.ok) throw new Error(`ad library HTTP ${res.status}`);
@@ -102,7 +103,7 @@ export const defaultAdlibFetcher = () => (shared ??= createAdlibFetcher());
 /** Minimal Prisma surface (engine client satisfies it). */
 export interface AdlibDb {
   adsEvent: {
-    findFirst(a: { where: object; orderBy: object; select: { props: true } }): Promise<{ props: unknown } | null>;
+    findFirst(a: { where: object; orderBy: object; select: { props: true; createdAt?: true } }): Promise<{ props: unknown; createdAt?: Date } | null>;
     create(a: { data: { name: string; props: object } }): Promise<unknown>;
   };
 }
@@ -137,9 +138,9 @@ export async function resolvePageId(fetcher: AdlibFetcher, target: AdlibTarget):
   return name ? search(name) : null;
 }
 
-async function cached(db: AdlibDb, where: object, sinceMs: number, now: Date): Promise<Record<string, unknown> | null> {
-  const row = await db.adsEvent.findFirst({ where: { name: ADLIB_EVENT, createdAt: { gte: new Date(now.getTime() - sinceMs) }, ...where }, orderBy: { createdAt: "desc" }, select: { props: true } });
-  return row?.props && typeof row.props === "object" ? (row.props as Record<string, unknown>) : null;
+async function cached(db: AdlibDb, where: object, sinceMs: number, now: Date): Promise<{ props: Record<string, unknown>; createdAt?: Date } | null> {
+  const row = await db.adsEvent.findFirst({ where: { name: ADLIB_EVENT, createdAt: { gte: new Date(now.getTime() - sinceMs) }, ...where }, orderBy: { createdAt: "desc" }, select: { props: true, createdAt: true } });
+  return row?.props && typeof row.props === "object" ? { props: row.props as Record<string, unknown>, createdAt: row.createdAt } : null;
 }
 
 /** Scan one page (by id, Facebook Page URL or website) with the 24 h cache. null = no active ads/page found. Throws when the Ad Library can't be read. */
@@ -149,8 +150,14 @@ export async function scanPageDetailed(db: AdlibDb, pageIdOrUrl: string, opts: {
   const now = opts.now ?? new Date();
   const byTarget = await cached(db, { props: { path: ["target"], equals: target.key } }, CACHE_MS, now);
   if (byTarget) {
-    if (byTarget.scan) return { scan: byTarget.scan as AdlibPageScan, total: Number(byTarget.total) || 0, cached: true };
-    if (byTarget.pageId === null && (await cached(db, { props: { path: ["target"], equals: target.key } }, MISS_CACHE_MS, now))) return null;
+    if (byTarget.props.scan) return { scan: byTarget.props.scan as AdlibPageScan, total: Number(byTarget.props.total) || 0, cached: true };
+    if (byTarget.props.pageId === null) {
+      if (byTarget.createdAt instanceof Date) {
+        if (now.getTime() - byTarget.createdAt.getTime() <= MISS_CACHE_MS) return null;
+      } else if (await cached(db, { props: { path: ["target"], equals: target.key } }, MISS_CACHE_MS, now)) {
+        return null;
+      }
+    }
   }
   const fetcher = opts.fetcher ?? defaultAdlibFetcher();
   const pageId = await resolvePageId(fetcher, target);
@@ -160,9 +167,9 @@ export async function scanPageDetailed(db: AdlibDb, pageIdOrUrl: string, opts: {
   }
   if (target.kind !== "page_id") {
     const byPage = await cached(db, { props: { path: ["pageId"], equals: pageId } }, CACHE_MS, now);
-    if (byPage?.scan) {
-      await db.adsEvent.create({ data: { name: ADLIB_EVENT, props: { target: target.key, pageId, scan: byPage.scan as object, total: Number(byPage.total) || 0 } } });
-      return { scan: byPage.scan as AdlibPageScan, total: Number(byPage.total) || 0, cached: true };
+    if (byPage?.props.scan) {
+      await db.adsEvent.create({ data: { name: ADLIB_EVENT, props: { target: target.key, pageId, scan: byPage.props.scan as object, total: Number(byPage.props.total) || 0 } } });
+      return { scan: byPage.props.scan as AdlibPageScan, total: Number(byPage.props.total) || 0, cached: true };
     }
   }
   const html = await fetcher.html(adLibraryPageUrl(pageId));

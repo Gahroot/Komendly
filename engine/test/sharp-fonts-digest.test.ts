@@ -81,41 +81,48 @@ describe("sharp resolveWithObject helpers", () => {
 });
 
 describe("sendWeeklyDigests", () => {
-  it("runs weekly rows and 92-day history queries concurrently", async () => {
+  it("batches workspace/owner/unsubscribe lookups and runs weekly rows and 92-day history queries concurrently", async () => {
     let active = 0;
     let maxActive = 0;
+    let wsBatchCalls = 0;
+    let userBatchCalls = 0;
     const sent: Array<{ to: string; subject: string }> = [];
     const db = {
       adsFeatureFlag: { findUnique: async () => ({ enabled: true }) },
       adsEvent: {
         findMany: async (args: { where: { name?: unknown } }) => {
           if (args.where.name === LIVE.STATE) {
-            return [{
-              workspaceId: "ws1",
-              props: {
-                revision: 1,
-                status: "active",
-                shopDomain: "example.myshopify.com",
-                activatedAt: 0,
-                rules: {},
-                sync: { lastAttemptAt: null, lastOkAt: null, failingStep: null, error: null },
-              },
-            }];
+            return [
+              { workspaceId: "ws1", props: { revision: 1, status: "active", shopDomain: "a.myshopify.com", activatedAt: 0, rules: {}, sync: { lastAttemptAt: null, lastOkAt: null, failingStep: null, error: null } } },
+              { workspaceId: "ws2", props: { revision: 1, status: "active", shopDomain: "b.myshopify.com", activatedAt: 0, rules: {}, sync: { lastAttemptAt: null, lastOkAt: null, failingStep: null, error: null } } },
+            ];
           }
+          if (args.where.name === "email_unsubscribed") return [{ userId: "u2" }];
           active++;
           maxActive = Math.max(maxActive, active);
           await new Promise((r) => setTimeout(r, 20));
           active--;
           return [];
         },
-        findFirst: async () => null,
         createMany: async () => ({ count: 1 }),
       },
-      adsWorkspace: { findUnique: async () => ({ ownerId: "u1" }) },
-      user: { findUnique: async () => ({ id: "u1", email: "owner@example.com" }) },
+      adsWorkspace: {
+        findMany: async () => {
+          wsBatchCalls++;
+          return [{ id: "ws1", ownerId: "u1" }, { id: "ws2", ownerId: "u2" }];
+        },
+      },
+      user: {
+        findMany: async () => {
+          userBatchCalls++;
+          return [{ id: "u1", email: "owner@example.com" }, { id: "u2", email: "unsub@example.com" }];
+        },
+      },
     };
     const count = await sendWeeklyDigests(db as never, { now: () => Date.UTC(2026, 11, 21), send: async (m) => { sent.push({ to: m.to, subject: m.subject }); } });
     expect(count).toBe(1);
+    expect(wsBatchCalls).toBe(1);
+    expect(userBatchCalls).toBe(1);
     expect(maxActive).toBe(2);
     expect(sent[0]?.to).toBe("owner@example.com");
   });
