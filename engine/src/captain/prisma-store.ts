@@ -11,7 +11,7 @@ import type { Db } from "../db";
 import { errMsg } from "../log";
 import { workspaceToken } from "../jobs/publish-meta";
 import { startWeeklyRun } from "../jobs/weekly";
-import { ownBusiness, ownRunWhere } from "./own-business";
+import { briefIsOwn, ownBusiness, ownRunWhere, siteFacts } from "./own-business";
 import {
   EDIT_INFLIGHT_WINDOW_MS, EDIT_JOB_PRIORITY, EDIT_JOB_TYPE, EDIT_PASS_DAYS, EDIT_PASS_NOTE, EDIT_RATE, AdEditPatchSchema, EditJobResultSchema, buildEditJobPayload, mapEditJob,
 } from "../../../src/lib/ads/edit-contract";
@@ -187,11 +187,13 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
       const own = await ownBusiness(db, workspaceId);
       if (!own) return null;
       const b = own.brand;
-      return { name: b?.name ?? null, url: b?.landingPage || b?.url || `https://${own.domain}`, mainOffer: b?.mainOffer ?? null, audience: b?.audience ?? null, voice: b?.voice ?? null, domain: own.domain, source: own.source };
+      return { name: b?.name ?? null, url: b?.landingPage || b?.url || `https://${own.domain}`, mainOffer: b?.mainOffer ?? null, audience: b?.audience ?? null, voice: b?.voice ?? null, domain: own.domain, source: own.source, facts: siteFacts(b?.facts), readAt: b?.updatedAt ?? null };
     },
     async growthBrief(workspaceId) {
-      const g = await db.growthService.findUnique({ where: { workspaceId }, select: { brief: true, briefConfirmedAt: true } });
-      return g ? { brief: g.brief, confirmed: !!g.briefConfirmedAt } : null;
+      const g = await db.growthService.findUnique({ where: { workspaceId }, select: { brief: true, briefConfirmedAt: true, brandProfileId: true } });
+      if (!g) return null;
+      const b = g.brandProfileId ? await db.brandProfile.findFirst({ where: { id: g.brandProfileId, workspaceId }, select: { domain: true } }) : null;
+      return briefIsOwn(b?.domain ?? null, await ownBusiness(db, workspaceId)) ? { brief: g.brief, confirmed: !!g.briefConfirmedAt } : null;
     },
     async creative(workspaceId, q) {
       const run = q.ownOnly === false ? { kind: { not: "gift" } } : ownRunWhere(await ownBusiness(db, workspaceId));

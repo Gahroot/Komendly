@@ -4,6 +4,7 @@ import { CAPTAIN_AD_EDIT_EVENT, CAPTAIN_FLAG, CAPTAIN_LIMITS_EVENT, CAPTAIN_PROP
 import { CAPTAIN_GOOGLE_MAX_EVENT, combinedLimitProblem, googleBudgetPlan, googleCommitted } from "../../src/lib/captain/google-plan";
 import type { GoogleLive } from "../../src/lib/ads/google/core/live";
 import { readAccountInfo } from "../../src/lib/ads/google/core/ops";
+import { briefIsOwn, siteFacts } from "../src/captain/own-business";
 import { editAdTool } from "../src/captain/edit-ad";
 import { captainFollowupTick } from "../src/captain/followup";
 import type { GoogleCampaignRow } from "../src/captain/store";
@@ -194,5 +195,20 @@ describe("readAccountInfo", () => {
   it("reads the currency a manager-linked account was saved without, and never guesses one", async () => {
     expect(await read({ currencyCode: "EUR", descriptiveName: "Shop", timeZone: "Europe/Paris" })).toEqual({ currency: "EUR", accountName: "Shop", timeZone: "Europe/Paris" });
     expect(await read({ descriptiveName: "Shop" })).toBeNull();
+  });
+});
+
+describe("whose business the copy is about", () => {
+  it("ignores a growth brief written for another business", () => {
+    expect(briefIsOwn("blackmountain.example", { domain: "komendly.com" })).toBe(false);
+    expect(briefIsOwn("www.Komendly.com", { domain: "komendly.com" })).toBe(true);
+    expect(briefIsOwn(null, { domain: "komendly.com" })).toBe(true);
+  });
+  it("gives Ozzy what the owner's site says", async () => {
+    expect(siteFacts([{ claim: "10 static ads free" }, { claim: 3 }, null])).toEqual(["10 static ads free"]);
+    const f = fakeStore();
+    const brand = f.store.brand;
+    f.store.brand = async (w) => ({ ...(await brand(w))!, facts: ["10 static ads free"], readAt: NOW });
+    expect((await run(f, "business_memory", {})).text).toMatch(/What their website says \(read \d{4}-\d\d-\d\d\): 10 static ads free\./);
   });
 });

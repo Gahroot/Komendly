@@ -7,7 +7,7 @@ import type { Db } from "../db";
 export interface OwnBusiness {
   source: OwnBusinessSource;
   domain: string;
-  brand: { id: string; name: string | null; url: string; domain: string; landingPage: string | null; mainOffer: string | null; audience: string | null; voice: string | null } | null;
+  brand: { id: string; name: string | null; url: string; domain: string; landingPage: string | null; mainOffer: string | null; audience: string | null; voice: string | null; facts: unknown; updatedAt: Date } | null;
 }
 
 const NOT_OWN = ["gift"];
@@ -18,7 +18,7 @@ export async function ownBusiness(db: Db, workspaceId: string): Promise<OwnBusin
     db.growthService.findUnique({ where: { workspaceId }, select: { brandProfileId: true, briefConfirmedAt: true } }).catch(() => null),
     db.brandProfile.findMany({
       where: { workspaceId }, orderBy: { updatedAt: "desc" }, take: 200,
-      select: { id: true, name: true, url: true, domain: true, landingPage: true, mainOffer: true, audience: true, voice: true, updatedAt: true },
+      select: { id: true, name: true, url: true, domain: true, landingPage: true, mainOffer: true, audience: true, voice: true, facts: true, updatedAt: true },
     }),
   ]);
   const stats = brands.length
@@ -42,9 +42,19 @@ export async function ownBusiness(db: Db, workspaceId: string): Promise<OwnBusin
   const b = pick.brandId ? brands.find((x) => x.id === pick.brandId) : undefined;
   return {
     source: pick.source, domain: pick.domain,
-    brand: b ? { id: b.id, name: b.name, url: b.url, domain: b.domain, landingPage: b.landingPage, mainOffer: b.mainOffer, audience: b.audience, voice: b.voice } : null,
+    brand: b ? { id: b.id, name: b.name, url: b.url, domain: b.domain, landingPage: b.landingPage, mainOffer: b.mainOffer, audience: b.audience, voice: b.voice, facts: b.facts, updatedAt: b.updatedAt } : null,
   };
 }
+
+/** A growth brief counts only when it was written for the owner's own business: a workspace can hold one for a client or prospect. */
+export function briefIsOwn(briefDomain: string | null, own: { domain: string } | null): boolean {
+  const bare = (d: string) => d.toLowerCase().replace(/^www\./, "");
+  return !briefDomain || !own || bare(briefDomain) === bare(own.domain);
+}
+
+/** The claims read from a brand's website, as plain lines. */
+export const siteFacts = (facts: unknown): string[] =>
+  (Array.isArray(facts) ? facts : []).flatMap((f) => (typeof (f as { claim?: unknown } | null)?.claim === "string" ? [(f as { claim: string }).claim.trim()] : [])).filter(Boolean).slice(0, 12);
 
 /** Run filter for "the owner's own ads": runs of the own brand, or (no brand row) runs whose URL is on the own domain. */
 export function ownRunWhere(own: OwnBusiness | null): Record<string, unknown> {

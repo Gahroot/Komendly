@@ -137,7 +137,7 @@ export async function proposeGoogleSearch(env: ToolEnv, args: CaptainToolArgs<"p
   const errs = searchCopyErrors({ headlines, descriptions, path1, path2 });
   const long = [...headlines.filter((h) => displayWidth(h) > 30), ...descriptions.filter((d) => displayWidth(d) > 90)];
   if (errs.length) throw new ToolRefusal(`Fix the ad text and call again: ${errs.join(" ")}${long.length ? ` Too long: ${long.map((x) => `"${x}" (${displayWidth(x)})`).join(", ")}.` : ""}`);
-  const source = [own.name, own.url, own.mainOffer, own.audience, ...memory.map((m) => m.value), brief ? JSON.stringify(brief.brief) : "", ...said.filter((m) => m.role === "user").map((m) => m.content)].filter(Boolean).join(" \n ");
+  const source = [own.name, own.url, own.mainOffer, own.audience, ...(own.facts ?? []), ...memory.map((m) => m.value), brief ? JSON.stringify(brief.brief) : "", ...said.filter((m) => m.role === "user").map((m) => m.content)].filter(Boolean).join(" \n ");
   const invented = [...headlines, ...descriptions].filter((x) => !numbersGrounded(x, source));
   if (invented.length) throw new ToolRefusal(`These lines have a number or price that isn't in the owner's site, facts or messages: ${invented.map((x) => `"${x}"`).join(", ")}. Rewrite them without it.`);
   const seen = new Set<string>();

@@ -56,6 +56,8 @@ export interface BrandRow {
   name: string | null; url: string | null; mainOffer: string | null; audience: string | null; voice: string | null;
   /** The owner's own business domain and how it was chosen (own-business.ts). */
   domain?: string | null; source?: "owner_memory" | "growth_brief" | "own_runs" | "newest";
+  /** What the website said when it was last read. */
+  facts?: string[]; readAt?: Date | null;
 }
 
 /** The owner's most recent non-archived Captain chat of a workspace (a session with at least one Captain reply). */
@@ -107,6 +109,7 @@ export interface CaptainStore {
   leadEvidence(workspaceId: string, from: Date, to: Date): Promise<{ leads: LeadEvidence[]; events: Array<{ createdAt: Date; props: unknown }>; opportunities: OpportunityEvidence[] }>;
   /** The owner's OWN business (own-business.ts rule), not simply the newest brand profile. */
   brand(workspaceId: string): Promise<BrandRow | null>;
+  /** Null when there is none, or it was written for another business than the owner's own. */
   growthBrief(workspaceId: string): Promise<{ brief: unknown; confirmed: boolean } | null>;
   /** ownOnly (default true): only ads of the owner's own business; false = every non-gift pack. */
   creative(workspaceId: string, o: { since: Date; take: number; ownOnly?: boolean }): Promise<CreativeRow[]>;
