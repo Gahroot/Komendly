@@ -2,16 +2,17 @@
 // the owner decided on the web). Every minute, each CAPTAIN_FOLLOWUP_EVENT whose work finished gets ONE short assistant
 // message in its chat (store.postFollowup is locked and marked, so ticks, replicas and restarts can't double-post).
 import {
-  CAPTAIN_ADMINS_FLAG, CAPTAIN_DECISION_EVENT, CAPTAIN_FLAG, captainDecisionSchema, captainFollowupSchema, captainProposalSchema, proposalStatus,
+  APP_PAGES, appPageHref, captainAdEditSchema, CAPTAIN_ADMINS_FLAG, CAPTAIN_DECISION_EVENT, CAPTAIN_FLAG, captainDecisionSchema, captainFollowupSchema, captainProposalSchema, proposalStatus,
   type CaptainBlock, type CaptainFollowup, type CaptainProposal,
 } from "../../../src/lib/captain/contracts";
 import { z } from "zod";
 import type { Db } from "../db";
 import { errMsg, log } from "../log";
-import { clip, count } from "./format";
+import { clip, count, money } from "./format";
 import { prismaCaptainStore } from "./prisma-store";
 import type { AdsEventRow, CaptainStore } from "./store";
-import { appUrl } from "./tools";
+import { adItem } from "./tools";
+import { advanceAdEdit } from "./edit-ad";
 
 const WINDOW_MS = 7 * 86_400_000;
 const detailRows = z.array(z.object({ label: z.string().min(1), value: z.string().min(1) }));
@@ -25,7 +26,7 @@ export function proposalDetails(p: Pick<CaptainProposal, "checks" | "adAccountId
 const READY_RUN = new Set(["completed", "partial"]);
 const DEAD_RUN = new Set(["failed", "canceled"]);
 
-interface Post { content: string; blocks: CaptainBlock[] }
+interface Post { content: string; blocks: CaptainBlock[]; suggestions?: string[] }
 
 async function adsPost(store: CaptainStore, row: AdsEventRow, f: CaptainFollowup): Promise<Post | null> {
   if (!f.ref) return null;
@@ -33,16 +34,11 @@ async function adsPost(store: CaptainStore, row: AdsEventRow, f: CaptainFollowup
   if (!run || run.workspaceId !== row.workspaceId) return null;
   const work = (status: "ready" | "failed"): CaptainBlock => ({ kind: "work", id: "f1", target: "ads", label: "Fresh ads for you", status, ref: f.ref!, href: `/ads/runs/${f.ref}` });
   if (READY_RUN.has(run.status) && run.ads.length) {
-    const base = appUrl();
     return {
       content: `Your new ads are ready: ${count(run.ads.length)} to look at. Tell me which ones you like, or ask me to put them to work.`,
       blocks: [work("ready"), {
         kind: "ads", id: "f2", title: "Your new ads", source: "komendly",
-        items: run.ads.slice(0, 12).map((a) => ({
-          id: a.id, name: clip(a.headline || "Untitled ad", 140), headline: clip(a.headline, 200), ...(a.body ? { body: clip(a.body, 600) } : {}),
-          ...(a.previewAssetId && base.startsWith("https://") ? { imageUrl: `${base}/api/ads/assets/${encodeURIComponent(a.previewAssetId)}/preview` } : {}),
-          status: a.status, badge: "new" as const, metrics: [],
-        })),
+        items: run.ads.slice(0, 12).map((a) => adItem(a, "new")),
       }],
     };
   }
@@ -84,6 +80,57 @@ async function proposalPost(store: CaptainStore, row: AdsEventRow, f: CaptainFol
   };
 }
 
+async function editPost(store: CaptainStore, row: AdsEventRow, f: CaptainFollowup): Promise<Post | null> {
+  if (!f.ref || !row.workspaceId) return null;
+  const ev = await store.event(f.ref);
+  const e = captainAdEditSchema.safeParse(ev?.props);
+  if (!ev || ev.workspaceId !== row.workspaceId || !e.success) return null;
+  const s = await advanceAdEdit(store, row.workspaceId, e.data);
+  if (s.state === "working") return null;
+  const href = appPageHref("edit_ad", { runId: e.data.runId, adId: e.data.adId });
+  if (s.state === "failed") {
+    return { content: `I couldn't make that change to your ad. ${s.error ?? ""}`.trim(), blocks: href ? [{ kind: "notice", id: "f1", tone: "warning", text: "Your ad is still here if you want to look at it.", action: { label: "Open this ad", href } }] : [] };
+  }
+  const ad = await store.adById(row.workspaceId, e.data.adId);
+  return {
+    content: "Your ad is changed. If a copy is already running on Meta or Google, that copy keeps the old version until you publish this one.",
+    blocks: ad ? [{ kind: "ads", id: "f1", title: "Your edited ad", source: "komendly", items: [adItem(ad, "new")], note: "You can undo this: just ask." }] : [],
+  };
+}
+
+const googleNotice = (text: string): CaptainBlock => ({ kind: "notice", id: "f1", tone: "warning", text: clip(text, 400), action: { label: APP_PAGES.google_ads.label, href: APP_PAGES.google_ads.href } });
+
+async function googleCreatedPost(store: CaptainStore, row: AdsEventRow, f: CaptainFollowup): Promise<Post | null> {
+  if (!f.ref || !row.workspaceId) return null;
+  const c = (await store.googleCampaigns(row.workspaceId)).find((r) => r.id === f.ref);
+  if (!c) return null;
+  if (c.status === "published") {
+    return { content: `Your Google campaign${c.campaignName ? ` "${clip(c.campaignName, 90)}"` : ""} is in Google Ads. It's paused and spends nothing. Google reviews new ads, usually within a day. Tell me when you want it started and I'll prepare the card.`, blocks: [], suggestions: ["Get my Google campaign ready to start"] };
+  }
+  const job = c.jobId ? await store.jobState(c.jobId) : null;
+  if (c.status !== "failed" && job?.status !== "failed") return null;
+  return { content: "Google didn't accept the campaign, so nothing is running and nothing was spent.", blocks: [googleNotice(c.error ?? "Google gave no clear reason. Check the setup page, then ask me to try again.")] };
+}
+
+/** Say what Google shows after a start or pause, not what we asked for. */
+async function googleStatePost(store: CaptainStore, row: AdsEventRow, f: CaptainFollowup): Promise<Post | null> {
+  if (!f.ref || !row.workspaceId) return null;
+  const job = await store.jobState(f.ref);
+  if (!job || (job.status !== "succeeded" && job.status !== "failed")) return null;
+  const start = job.payload.action === "enable";
+  const c = (await store.googleCampaigns(row.workspaceId)).find((r) => r.id === job.payload.publishId);
+  if (!c?.campaignResource) return null;
+  const g = await store.google(row.workspaceId);
+  const live = g.connected ? await g.live([c.campaignResource]).then((m) => m.get(c.campaignResource!) ?? null).catch(() => null) : null;
+  const name = `"${clip(live?.name || c.campaignName || "Your Google campaign", 90)}"`;
+  if (!live) return { content: `I asked Google to ${start ? "start" : "pause"} ${name}, but couldn't read it back, so I don't know its state for sure.`, blocks: [googleNotice("Please check this campaign in Google Ads.")] };
+  if (live.serving === (start ? "enabled" : "paused")) {
+    const budget = g.connected && g.currency && live.dailyBudgetMinor !== null ? ` Its budget is ${money(live.dailyBudgetMinor, g.currency)} a day.` : "";
+    return { content: start ? `${name} is on at Google.${budget} It only shows once Google has approved the ad. Ask me any time how it's doing.` : `${name} is paused at Google. It stops spending.`, blocks: [] };
+  }
+  return { content: `${name} is still ${live.serving === "enabled" ? "ON" : "paused"} at Google: the ${start ? "start" : "pause"} didn't go through.`, blocks: [googleNotice(live.serving === "enabled" ? "It can still spend. Pause it in Google Ads now, or ask me to try again." : "Nothing is being spent. Ask me to try again.")] };
+}
+
 /** One pass: post every finished follow-up once. Returns the posted message ids. */
 export async function captainFollowupTick(store: CaptainStore, now: Date): Promise<string[]> {
   // Captain on for everyone, or for admins during the canary (follow-ups only exist in chats where Captain already answered).
@@ -103,11 +150,14 @@ export async function captainFollowupTick(store: CaptainStore, now: Date): Promi
       const post = f.data.kind === "ads_ready" ? await adsPost(store, row, f.data)
         : f.data.kind === "video_ready" ? await videoPost(store, f.data)
         : f.data.kind === "proposal_done" ? await proposalPost(store, row, f.data, now)
+        : f.data.kind === "ad_edit" ? await editPost(store, row, f.data)
+        : f.data.kind === "google_created" ? await googleCreatedPost(store, row, f.data)
+        : f.data.kind === "google_state" ? await googleStatePost(store, row, f.data)
         : null;
       if (!post) continue;
       const id = await store.postFollowup({
         followupId: row.id, workspaceId: row.workspaceId, sessionId: f.data.sessionId, content: post.content,
-        attachments: [{ captain: { v: 1, steps: [], blocks: post.blocks, suggestions: [] } }],
+        attachments: [{ captain: { v: 1, steps: [], blocks: post.blocks, suggestions: post.suggestions ?? [] } }],
         marker: { kind: f.data.kind, sessionId: f.data.sessionId, ref: f.data.ref, at: now.toISOString(), followupId: row.id },
       });
       if (id) {

@@ -21,8 +21,9 @@ export const EVIDENCE_HELP: Record<EvidenceLevel, string> = {
 /** Softer evidence gets a dashed outline so it never reads like a measured number. */
 export const SOFT_EVIDENCE: ReadonlySet<EvidenceLevel> = new Set(["estimate", "unknown"]);
 
-export const SOURCE_LABEL: Record<"meta" | "komendly" | "stripe" | "owner" | "ozzy", string> = {
+export const SOURCE_LABEL: Record<"meta" | "google" | "komendly" | "stripe" | "owner" | "ozzy", string> = {
   meta: "From Meta",
+  google: "From Google",
   komendly: "From Komendly",
   stripe: "From Stripe",
   owner: "From you",
@@ -45,6 +46,9 @@ export const PROPOSAL_ACTION_LABEL: Record<CaptainProposal["action"], string> = 
   ads_pack: "New ad pack",
   pause: "Pause",
   turn_on: "Turn ads on",
+  google_create: "New Google campaign",
+  google_start: "Start on Google",
+  google_pause: "Pause on Google",
 };
 
 /** The primary button and the second-step confirm for each card (launches, limits and turn-on move real money). */
@@ -56,6 +60,9 @@ export const PROPOSAL_CTA: Record<CaptainProposal["action"], { button: string; c
   delegate: { button: "Approve", confirmTitle: "", confirmButton: "" },
   ads_pack: { button: "Make the ads", confirmTitle: "", confirmButton: "" },
   pause: { button: "Pause now", confirmTitle: "", confirmButton: "" },
+  google_create: { button: "Create it, paused", confirmTitle: "", confirmButton: "" },
+  google_start: { button: "Approve", confirmTitle: "Start this Google campaign?", confirmButton: "Yes, start it" },
+  google_pause: { button: "Pause now", confirmTitle: "", confirmButton: "" },
 };
 
 const NOTE_LINK_TEXT: Array<[RegExp, string]> = [[/^\/ads\/runs\//, "Open the pack"], [/^\/ads\/billing/, "Get credits"], [/^\/ads\/pricing/, "See plans"]];
@@ -91,7 +98,7 @@ export const PROPOSAL_STATUS: Record<ProposalStatus, { label: string; line: stri
 
 /** Launches and limits move real money: Approve opens a second, deliberate confirm. */
 export function needsConfirm(action: CaptainProposal["action"]): boolean {
-  return action === "launch" || action === "limits" || action === "turn_on";
+  return action === "launch" || action === "limits" || action === "turn_on" || action === "google_start";
 }
 
 /** "Expires in 3 h". Rounds down so it never promises more time than is left. */

@@ -77,6 +77,30 @@ export const EditJobResultSchema = z.union([
 ]);
 export type EditJobResult = z.infer<typeof EditJobResultSchema>;
 
+/** Edits per workspace per hour (an edit is a free re-render, so this only stops a runaway client or script). */
+export const EDIT_RATE = { limit: 30, windowSeconds: 3600 } as const;
+/** Above paid renders (100 + 50) and restores (120): the customer is watching a spinner. */
+export const EDIT_JOB_PRIORITY = 150;
+/** A job older than this no longer blocks the next edit (a lost worker must not lock an ad for good). */
+export const EDIT_INFLIGHT_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Where an edit job stands, in the customer's words. A written result wins over the queue status (the engine may record a
+ * plain failure on a finished or a failed row); a failed row that will be retried still reads as running.
+ */
+export function mapEditJob(job: { status: string; attempts: number; maxAttempts: number; result: unknown }): { state: "queued" | "running" | "done" | "failed"; result?: EditJobResult; error?: string } {
+  const parsed = EditJobResultSchema.safeParse(job.result);
+  if (parsed.success) {
+    const r = parsed.data;
+    return r.ok ? { state: "done", result: r } : { state: "failed", result: r, error: EDIT_ERROR_TEXT[r.code] };
+  }
+  if (job.status === "succeeded") return { state: "done" };
+  if (job.status === "queued") return { state: "queued" };
+  if (job.status === "running") return { state: "running" };
+  if (job.status === "failed" && job.attempts < job.maxAttempts) return { state: "running" }; // waiting for an engine retry
+  return { state: "failed", error: EDIT_ERROR_TEXT.render_failed };
+}
+
 /** One entry of Ad.visualBrief.edits (newest last, max MAX_EDIT_HISTORY). `before` is what undo restores. */
 export const EditHistoryEntrySchema = z.object({
   id: z.string(),

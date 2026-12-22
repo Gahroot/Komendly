@@ -2,6 +2,9 @@
 // Production: prismaCaptainStore (./prisma-store.ts). Tests: in-memory fakes. Nothing here executes a proposal.
 import type { GraphClient } from "../../../src/lib/ads/meta/core/graph-publisher";
 import type { LeadEvidence, OpportunityEvidence } from "../../../src/lib/ads/team/outcomes";
+import type { GoogleLive } from "../../../src/lib/ads/google/core/live";
+import type { GeoPick, Readiness } from "../../../src/lib/ads/google/core/types";
+import type { CaptainAdEdit } from "../../../src/lib/captain/contracts";
 
 export interface CaptainSessionRow { id: string; workspaceId: string; userId: string; status: string; archivedAt: Date | null }
 export interface CaptainMessageRow { id: string; sessionId: string; role: string; content: string; status: string; createdAt: Date }
@@ -25,7 +28,29 @@ export interface CreativeRow {
   id: string; runId: string; headline: string; body: string | null; kind: string; status: string; createdAt: Date;
   /** An image (or video poster) asset id the web serves at /api/ads/assets/<id>/preview to a signed-in member. */
   previewAssetId: string | null;
+  /** Newest edit id (null = never edited): stamps the picture address so an old copy isn't shown. */
+  version?: string | null;
 }
+/** One still ad as the edit rules see it. */
+export interface EditableAd { id: string; runId: string; kind: string; status: string; visualBrief: unknown; hasEdits: boolean }
+export interface AdEditProgress { state: "working" | "done" | "failed"; error?: string }
+/** busy = another change to this ad is still running (try again later). */
+export type EditQueued = { ok: true } | { ok: false; busy: boolean; reason: string };
+
+/** The owner's Google Ads account. Every function only READS Google. */
+export interface GoogleConnected {
+  connected: true; customerId: string; accountName: string | null; currency: string | null;
+  readiness: () => Promise<Readiness>;
+  geo: (query: string) => Promise<GeoPick[]>;
+  live: (campaignResources: readonly string[], signal?: AbortSignal) => Promise<Map<string, GoogleLive>>;
+}
+export type GoogleAccess = GoogleConnected | { connected: false; reason: string };
+export interface GoogleCampaignRow {
+  id: string; runId: string; jobId: string | null; kind: string; status: string; error: string | null; customerId: string; campaignName: string | null; campaignResource: string | null;
+  serving: string; policy: string; policyIssues: string[];
+  metrics: { impressions: number; clicks: number; cost: number; conversions: number; currency: string; since: string } | null;
+}
+
 export interface ActionRow { createdAt: Date; role: string; kind: string; summary: string; outcome: string }
 export interface BrandRow {
   name: string | null; url: string | null; mainOffer: string | null; audience: string | null; voice: string | null;
@@ -90,6 +115,26 @@ export interface CaptainStore {
   /** The subset of these Komendly ad ids that are ready ads of the workspace. */
   readyAdIds(workspaceId: string, ids: readonly string[]): Promise<string[]>;
   marketingActions(workspaceId: string, since: Date): Promise<ActionRow[]>;
+
+  // ---- editing a still ad (the Edit panel's own jobs) ----
+  newId(): string;
+  editableAd(workspaceId: string, adId: string): Promise<EditableAd | null>;
+  /** The one-time editor pass: newest purchase and refund inside its window. */
+  editPass(workspaceId: string, now: Date): Promise<{ boughtAt: Date | null; refundedAt: Date | null }>;
+  /** One edit per ad at a time, under the same lock and hourly cap as the web route. Queueing the same editId twice is a no-op. */
+  queueEdit(workspaceId: string, e: CaptainAdEdit): Promise<EditQueued>;
+  queueConvert(workspaceId: string, e: CaptainAdEdit): Promise<EditQueued>;
+  /** Null = that edit hasn't been queued yet. */
+  editState(workspaceId: string, adId: string, editId: string): Promise<AdEditProgress | null>;
+  convertState(workspaceId: string, adId: string, convertId: string): Promise<AdEditProgress>;
+
+  // ---- Google Ads ----
+  google(workspaceId: string): Promise<GoogleAccess>;
+  /** Campaigns Komendly created, newest first. */
+  googleCampaigns(workspaceId: string): Promise<GoogleCampaignRow[]>;
+  /** The owner's newest own ad pack a Google campaign is kept with, and a finished ad in it for the link tags. */
+  googleHostRun(workspaceId: string): Promise<{ runId: string; adId: string | null } | null>;
+  jobState(jobId: string): Promise<{ status: string; payload: Record<string, unknown> } | null>;
 
   // ---- delegated work ----
   /** Inputs of the Studio credit gate (canStartStudioTurn), read like the web messages route. */

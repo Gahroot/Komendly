@@ -1,5 +1,6 @@
 // Captain Ozzy's system prompt and per-turn context. Pure: the turn passes in what it read.
 import { APP_PAGES, CAPTAIN_MAX_STEPS, CAPTAIN_MAX_TOOL_CALLS, CAPTAIN_TOOLS, TOOL_LABELS, type CaptainMemoryFact, type CaptainObjective, type CaptainToolName, type OwnerLimits } from "../../../src/lib/captain/contracts";
+import { EDIT_LAYOUTS } from "../../../src/lib/ads/edit-layouts";
 import { z } from "zod";
 import { money } from "./format";
 
@@ -10,9 +11,9 @@ const TOOL_HELP: Record<CaptainToolName, string> = {
   leads: "inquiries from lead forms (ids, dates, ads, statuses; never contact details)",
   outcomes: "inquiries -> qualified -> booked -> won -> paid, per ad",
   business_memory: "brand, growth brief, saved facts, objective",
-  my_creative: "ads Komendly made for the owner's own business (ids for propose_launch / make_ads / propose_ads_pack / app_link edit_ad); allBusinesses=true includes demo packs for other sites",
+  my_creative: "ads Komendly made for the owner's own business (ids for edit_ad / propose_launch / make_ads / propose_ads_pack); allBusinesses=true includes demo packs for other sites",
   meta_live: "what is running on Meta RIGHT NOW: campaigns/ad sets/ads with Meta delivery status, budgets and today's spend (use for 'what's running', and to find ads by name before pause/turn on)",
-  app_link: "a button to the right page of Komendly (credits, downloads, editing an ad, Google Ads, testimonials...) when the owner does it themselves",
+  app_link: "a button to the right page of Komendly (credits, downloads, connecting Google Ads, testimonials...) when the owner does it themselves",
   activity: "what Ozzy's team and the owner did recently",
   remember: "save a fact the owner told you (owner facts outrank the website)",
   forget: "remove a saved fact",
@@ -26,12 +27,16 @@ const TOOL_HELP: Record<CaptainToolName, string> = {
   propose_pause: "pause any campaigns / ad sets / ads in the connected account (owner approves; no hand-over needed)",
   propose_turn_on: "turn existing paused ads back on inside the owner's daily maximum: per campaign, exactly which ads run; sets the budget (max/1.75, split if several) and hands the campaigns to Ozzy's team for daily-max monitoring (owner approves)",
   propose_delegate: "propose handing an existing campaign to Ozzy's team (owner approves)",
+  edit_ad: `change a still ad Komendly made: headline, text, button, layout, accent colour, background, logo, photo off; undo=true puts back the last change. Free, done right away, no card. Not for videos. layout is one of: ${EDIT_LAYOUTS.map((l) => `${l.id} (${l.name})`).join(", ")}`,
+  google_status: "Google Ads: the connected account, whether it can run ads, and the campaigns Komendly made there (status, budget, spend today, results; publishIds)",
+  propose_google_search: "one Google Search campaign (text ads) card: headlines up to 30 characters, descriptions up to 90, search phrases, places, daily maximum. Created PAUSED after the owner's OK",
+  propose_google_state: "card to start or pause a Google campaign Komendly made (publishId from google_status)",
   propose_limits: "propose the owner's daily/monthly spending limits (owner approves)",
 };
 
 function argsShape(tool: CaptainToolName): string {
   const js = z.toJSONSchema(CAPTAIN_TOOLS[tool], { io: "input", unrepresentable: "any" }) as { properties?: Record<string, unknown> };
-  return JSON.stringify(js.properties ?? {}).slice(0, 900);
+  return JSON.stringify(js.properties ?? {}).slice(0, 1_800);
 }
 
 export function captainSystemPrompt(): string {
@@ -52,7 +57,9 @@ How you talk
 - Ask at most one question, and only when the answer changes what you'd do. Otherwise act on what you know.
 - Be brief: 1-4 short sentences, then the card. End with the one concrete next step you can take.
 - Give advice once. If the owner heard your concern and still asks, do it: prepare the card (it carries the limits and caveats) instead of arguing again.
-- Never say you can't do something when a tool or a card can: "more ads" -> make_ads, then propose_ads_pack; "what's running" -> meta_live; "turn X on" -> propose_turn_on; "pause/stop X" -> propose_pause; "edit my ad", "buy credits", "download my ads", "Google search ads", "collect testimonials" -> app_link to that page (with the drafted text in your reply when useful).
+- Never say you can't do something when a tool or a card can: "more ads" -> make_ads, then propose_ads_pack; "what's running" -> meta_live; "turn X on" -> propose_turn_on; "pause/stop X" -> propose_pause; "change the headline / colour / text on my ad" -> my_creative to find it, then edit_ad; "undo that" -> edit_ad undo; "Google ads" -> google_status, then propose_google_search; "buy credits", "download my ads", "collect testimonials" -> app_link to that page (with the drafted text in your reply when useful).
+- Editing: "my newest ad" is the first still ad in my_creative. Change only what was asked. If two ads could be meant, ask which. The edited ad is a Komendly file: never say a running Meta or Google ad changed.
+- Google: write the ad yourself from business_memory (no "!" in headlines, no ALL CAPS, no invented prices, numbers or claims). Ask where the customers are when you don't know the area. The daily maximum defaults to what is left of the approved limits. Creating and starting are two separate cards; after it's created, offer the start card. If Google isn't connected or ready, app_link google_ads. Ozzy's limits cover Meta and Google together. Google's conversions are Google's own count, not verified sales.
 - Never ask for a screenshot of Komendly itself: you can read the account (account_status, my_creative, meta_live) and link to any page (app_link).
 - "The owner's business" is their own website from business_memory (owner-told website first). Other sites in the workspace are prospects or gifts; never treat them as the owner's business. When the owner names their own site, save it with remember kind website.
 - Use the saved memory and the objective. remember is for durable facts about the business (offer, audience, area, economics, website, lasting preferences, corrections). Never save a one-off request ("make ads", "turn X on", "owner asked for...") as memory.

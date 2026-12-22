@@ -2,7 +2,7 @@
 import { GraphClient } from "../../../src/lib/ads/meta/core/graph-publisher";
 import { captainAttachment, type CaptainStepOutput } from "../../../src/lib/captain/contracts";
 import type { AIProvider, TextRequest } from "../../src/providers/types";
-import type { AdsEventRow, CaptainMessageRow, CaptainSessionRow, CaptainStore, CaptainWorkspaceRow, CreativeRow, EventInput, MandateRow, MetaAccess } from "../../src/captain/store";
+import type { AdEditProgress, EditableAd, EditQueued, GoogleAccess, GoogleCampaignRow, AdsEventRow, CaptainMessageRow, CaptainSessionRow, CaptainStore, CaptainWorkspaceRow, CreativeRow, EventInput, MandateRow, MetaAccess } from "../../src/captain/store";
 
 export const NOW = new Date("2026-12-17T18:00:00Z");
 
@@ -39,6 +39,16 @@ export const metaRoutes = (): Record<string, unknown> => ({
 });
 
 export interface FakeState {
+  editable: Map<string, EditableAd>;
+  creatives: Map<string, CreativeRow>;
+  editJobs: Array<{ type: "edit" | "convert"; adId: string; id: string; patch: unknown }>;
+  /** Job progress by edit/convert id (default: done). */
+  jobProgress: Map<string, AdEditProgress>;
+  queueResult: EditQueued;
+  google: GoogleAccess;
+  googleRows: GoogleCampaignRow[];
+  hostRun: { runId: string; adId: string | null } | null;
+  jobStates: Map<string, { status: string; payload: Record<string, unknown> }>;
   sessions: Map<string, CaptainSessionRow>;
   messages: Map<string, CaptainMessageRow & { attachments?: unknown; error?: string | null; jobId?: string | null }>;
   workspaces: Map<string, CaptainWorkspaceRow>;
@@ -83,6 +93,8 @@ export function fakeStore(over: Partial<FakeState> = {}) {
     finishCalls: 0,
     posted: [],
     jobs: [],
+    editable: new Map(), creatives: new Map(), editJobs: [], jobProgress: new Map(), queueResult: { ok: true },
+    google: { connected: false, reason: "Google Ads isn't connected yet." }, googleRows: [], hostRun: { runId: "run1", adId: "ad1" }, jobStates: new Map(),
     ...over,
   };
   let clock = 0;
@@ -133,7 +145,18 @@ export function fakeStore(over: Partial<FakeState> = {}) {
     async brand() { return { name: "Joe's Plumbing", url: "https://joes.example", mainOffer: null, audience: null, voice: null, domain: "joes.example", source: "own_runs" as const }; },
     async growthBrief() { return null; },
     async creative() { return []; },
-    async adById() { return null; },
+    async adById(_w, aid) { return s.creatives.get(aid) ?? null; },
+    newId() { return id("e"); },
+    async editableAd(_w, aid) { return s.editable.get(aid) ?? null; },
+    async editPass() { return { boughtAt: null, refundedAt: null }; },
+    async queueEdit(_w, e) { if (s.queueResult.ok) s.editJobs.push({ type: "edit", adId: e.adId, id: e.editId, patch: e.patch }); return s.queueResult; },
+    async queueConvert(_w, e) { if (s.queueResult.ok) s.editJobs.push({ type: "convert", adId: e.adId, id: e.convertId!, patch: null }); return s.queueResult; },
+    async editState(_w, _a, eid) { return s.editJobs.some((j) => j.id === eid) ? s.jobProgress.get(eid) ?? { state: "done" } : null; },
+    async convertState(_w, _a, cid) { return s.jobProgress.get(cid) ?? { state: "done" }; },
+    async google() { return s.google; },
+    async googleCampaigns() { return s.googleRows; },
+    async googleHostRun() { return s.hostRun; },
+    async jobState(jid) { return s.jobStates.get(jid) ?? null; },
     async readyAdIds(_w, ids) { return ids.filter((x) => s.readyAds.includes(x)); },
     async marketingActions() { return []; },
     async studioGate() { return s.gate; },

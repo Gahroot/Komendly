@@ -8,7 +8,7 @@
 //    Meta), then executes ONLY through existing machinery: authorizeTeam (mandate), createDelegation (delegation), the delegated
 //    stop request (pause), and CAPTAIN_DAILY_MAX_EVENT records the engine applies. A campaign that isn't delegated is never touched.
 //  - Purchase launches fail closed (Komendly's own account: src/lib/exec/komendly-self.ts; EXEC_AUTHORITY.metaSpendCents is 0).
-import { Prisma, type AdsWorkspace, type PrismaClient, type User } from "@prisma/client";
+import { Prisma, type AdsWorkspace, type GoogleAdsConnection, type GooglePublish, type PrismaClient, type User } from "@prisma/client";
 import type { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCookieUser } from "@/lib/auth";
@@ -39,6 +39,16 @@ import { adAccountNameFromText } from "@/lib/ads/team/rules";
 import { formatMoney, MAX_MONTHLY_LIMIT_MINOR, MIN_MONTHLY_LIMIT_MINOR, TEAM_EVENTS, TEAM_TERMS_VERSION } from "@/lib/ads/team/contracts";
 import { CAPTAIN_DAILY_MAX_EVENT, captainDailyMaxSchema, foldCaptainMaxima, type CaptainDailyMax } from "@/lib/ads/team/captain-max";
 import { checkSelfAdChange, effectiveSelfAdCap, foldSelfMandate, SELF_AD_ACCOUNT, SELF_MANDATE_EVENT } from "@/lib/exec/komendly-self";
+import { googleAccess } from "@/lib/ads/google/access";
+import { enqueueGoogleActivate } from "@/lib/ads/google/activate-request";
+import { authFor, readinessFor } from "@/lib/ads/google/connection";
+import { readGoogleLive, type GoogleLive } from "@/lib/ads/google/core/live";
+import { googleAdsClient } from "@/lib/ads/google/core/ops";
+import type { Readiness } from "@/lib/ads/google/core/types";
+import { enqueueGooglePublish, GooglePublishSchema } from "@/lib/ads/google/publish-request";
+import {
+  CAPTAIN_GOOGLE_FLAG, CAPTAIN_GOOGLE_MAX_EVENT, captainGoogleMaxSchema, combinedLimitProblem, GOOGLE_DAILY_FLEX, googleBudgetPlan, googleCommitted, googleCreateArgsSchema, googleStateArgsSchema,
+} from "./google-plan";
 import { STUDIO_TURN_JOB_TYPE } from "@/lib/studio/contracts";
 import {
   CAPTAIN_ADMINS_FLAG, captainOnFor, CAPTAIN_ACTIONS_FLAG, CAPTAIN_DECISION_EVENT, CAPTAIN_FLAG, CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_LIMITS_EVENT, CAPTAIN_MEMORY_EVENT,
@@ -77,6 +87,14 @@ export interface CaptainDeps {
   /** Graph client on the owner's Meta token (writes for pause / turn on). */
   graph: (workspaceId: string) => Promise<GraphClient>;
   startRun: typeof startRun;
+  // ---- Google Ads (flag sys_ozzy_captain_google) ----
+  /** The Google dialog's own gate: google_publish flag + paid plan. */
+  googleAccess: (ws: AdsWorkspace) => Promise<"ok" | "not_paid" | "flag_off">;
+  googleReady: (conn: GoogleAdsConnection) => Promise<Readiness>;
+  /** One campaign as Google shows it now (network). Null = it no longer exists. */
+  googleLive: (conn: GoogleAdsConnection, campaignResource: string) => Promise<GoogleLive | null>;
+  googlePublish: typeof enqueueGooglePublish;
+  googleActivate: typeof enqueueGoogleActivate;
   /** The approving request's fingerprint (rate / abuse checks in startRun). */
   fp: RequestFingerprint;
 }
@@ -107,6 +125,15 @@ const defaults = (): CaptainDeps => ({
   publish: enqueueMetaPublish,
   graph: metaGraph,
   startRun,
+  googleAccess,
+  googleReady: (conn) => readinessFor(conn, { fresh: true }),
+  googleLive: async (conn, resource) => {
+    const auth = authFor(conn);
+    const client = googleAdsClient(auth, auth.kind === "manager" ? undefined : conn.loginCustomerId ?? null);
+    return (await readGoogleLive(client, conn.customerId!, [resource])).get(resource) ?? null;
+  },
+  googlePublish: enqueueGooglePublish,
+  googleActivate: enqueueGoogleActivate,
   fp: { ip: null, deviceId: null, userAgent: null },
 });
 
@@ -341,6 +368,25 @@ async function captainMaxima(db: Db, workspaceId: string, adAccountId: string, c
   return foldCaptainMaxima(rows.map((r) => r.props), adAccountId, currency);
 }
 
+/** What Ozzy's running Google campaigns can spend in a day: it shares the owner's limits with Meta. */
+async function googleDaily(db: Db, workspaceId: string, currency: string, now: Date, exceptPublishId?: string): Promise<number> {
+  const events = await db.adsEvent.findMany({ where: { workspaceId, name: CAPTAIN_GOOGLE_MAX_EVENT }, orderBy: NEWEST, take: 200, select: { props: true } });
+  if (!events.length) return 0;
+  const rows = await db.googlePublish.findMany({ where: { workspaceId, status: "published" }, select: { id: true, serving: true } });
+  const g = googleCommitted(events.map((e) => e.props), rows, currency, now, exceptPublishId);
+  if (g.mixed) throw new Refuse("One of your Google campaigns bills in a different currency, so I can't add it up with this one. Nothing changed.");
+  return g.dailyMinor;
+}
+
+/** Google's daily share next to this much Meta spend a day; refuses when the two together could pass the owner's daily or monthly maximum. */
+async function googleShare(db: Db, workspaceId: string, limits: OwnerLimits, metaDailyMinor: number, now: Date): Promise<number> {
+  const google = await googleDaily(db, workspaceId, limits.currency, now);
+  if (!google) return 0;
+  const problem = combinedLimitProblem({ limits, currency: limits.currency, googleDailyMinor: google, metaDailyMinor, metaMonthlyLimitMinor: null });
+  if (problem) throw new Refuse(`${problem} Nothing changed.`);
+  return google;
+}
+
 /** Owner limits must exist, be in the proposal's currency, and leave room for this daily max next to Captain's other maximums. */
 async function withinLimits(db: Db, ws: AdsWorkspace, p: CaptainProposal, dailyMaxMinor: number, target: { mandate: true } | { campaignId: string }): Promise<OwnerLimits> {
   const limits = await ownerLimits(db, ws.id);
@@ -351,6 +397,7 @@ async function withinLimits(db: Db, ws: AdsWorkspace, p: CaptainProposal, dailyM
     const max = await captainMaxima(db, ws.id, p.adAccountId, p.currency);
     let others = "mandate" in target ? 0 : max.mandate?.dailyMaxMinor ?? 0;
     for (const [id, r] of max.campaigns) if ("mandate" in target || id !== target.campaignId) others += r.dailyMaxMinor;
+    others += await googleShare(db, ws.id, limits, others + dailyMaxMinor, new Date());
     if (others + dailyMaxMinor > limits.dailyMaxMinor) {
       throw new Refuse(`With what Ozzy already runs (${formatMoney(others, p.currency)} a day at most), this would go over your approved daily maximum of ${formatMoney(limits.dailyMaxMinor, p.currency)}. Nothing changed.`);
     }
@@ -683,6 +730,119 @@ async function executeAdsPack(deps: CaptainDeps, a: TeamAccess, id: string, p: C
   };
 }
 
+// ---------- Google Ads (create paused / start / pause a campaign Komendly made) ----------
+
+const googleRefusal = (e: unknown): never => { throw e instanceof AdsHttpError ? new Refuse(`${e.message} Nothing changed.`) : e; };
+
+/** The connected Google Ads account, still the one on the card. `spends` also needs the switch, a paid plan and an account Google lets run ads. */
+async function googleConn(deps: CaptainDeps, a: TeamAccess, p: CaptainProposal, customerId: unknown, spends: boolean): Promise<GoogleAdsConnection> {
+  if (spends) {
+    if (!(await deps.flag(CAPTAIN_GOOGLE_FLAG))) throw new Refuse(`Google campaigns from this chat are switched off right now. You can still set one up here: ${APP_PAGES.google_ads.href}. Nothing changed.`);
+    const access = await deps.googleAccess(a.workspace);
+    if (access !== "ok") throw new Refuse(access === "not_paid" ? "Running your ads on Google is part of the paid plans. Nothing changed." : "Google Ads isn't switched on in Komendly right now. Nothing changed.");
+  }
+  const conn = await deps.db.googleAdsConnection.findUnique({ where: { workspaceId: a.workspace.id } });
+  if (!conn?.customerId) throw new Refuse(`Google Ads isn't connected anymore. Connect it, then ask Ozzy again: ${APP_PAGES.google_ads.href}. Nothing changed.`);
+  if (conn.customerId !== customerId) throw new Refuse("This card was made for a different Google Ads account than the one connected now. Nothing changed.");
+  if (spends) {
+    if (conn.currency !== p.currency) throw new Refuse(`Your Google Ads account bills in ${conn.currency ?? "an unknown currency"}, but this card is in ${p.currency}. Nothing changed.`);
+    const ready = await deps.googleReady(conn);
+    if (!ready.canPublish) throw new Refuse(`Google Ads isn't ready: ${ready.blockers.join(" ") || "Google didn't confirm this account can run ads."} Nothing changed.`);
+  }
+  return conn;
+}
+
+/** The owner's limits hold Google and Meta together, by day and by month. */
+async function googleWithinLimits(deps: CaptainDeps, a: TeamAccess, p: CaptainProposal, dailyMaxMinor: number, exceptPublishId?: string): Promise<void> {
+  const { db } = deps;
+  const limits = await ownerLimits(db, a.workspace.id);
+  if (!limits) throw new Refuse("You haven't approved spending limits with Ozzy yet, so nothing can spend. Ask Ozzy to propose limits first. Nothing changed.");
+  if (limits.currency !== p.currency) throw new Refuse(`Your approved limits are in ${limits.currency}, but this card is in ${p.currency}. Nothing changed.`);
+  const [mandate, meta, others] = await Promise.all([
+    db.marketingMandate.findUnique({ where: { workspaceId: a.workspace.id }, select: { adAccountId: true, monthlyLimitMinor: true } }),
+    db.metaConnection.findUnique({ where: { workspaceId: a.workspace.id }, select: { adAccountId: true } }),
+    googleDaily(db, a.workspace.id, p.currency, deps.now(), exceptPublishId),
+  ]);
+  const account = mandate?.adAccountId ?? meta?.adAccountId;
+  const max = account ? await captainMaxima(db, a.workspace.id, account, p.currency) : null;
+  const metaDailyMinor = max ? (max.mandate?.dailyMaxMinor ?? 0) + [...max.campaigns.values()].reduce((s, r) => s + r.dailyMaxMinor, 0) : 0;
+  const problem = combinedLimitProblem({ limits, currency: p.currency, googleDailyMinor: others + dailyMaxMinor, metaDailyMinor, metaMonthlyLimitMinor: mandate?.monthlyLimitMinor ?? null });
+  if (problem) throw new Refuse(`${problem} Nothing changed.`);
+}
+
+async function executeGoogleCreate(deps: CaptainDeps, a: TeamAccess, _id: string, p: CaptainProposal): Promise<Outcome> {
+  const r = googleCreateArgsSchema.safeParse(p.args);
+  if (!r.success) throw new Refuse("This proposal's details didn't check out. Ask Ozzy for a fresh one. Nothing changed.");
+  const args = r.data;
+  const conn = await googleConn(deps, a, p, args.customerId, true);
+  const plan = googleBudgetPlan(args.dailyMaxMinor, p.currency);
+  if (!plan.ok) throw new Refuse(`${plan.reason} Nothing changed.`);
+  if (plan.dailyBudgetMinor !== args.dailyBudgetMinor) throw new Refuse("The budget on this card doesn't match its daily maximum. Ask Ozzy for a fresh one. Nothing changed.");
+  await googleWithinLimits(deps, a, p, args.dailyMaxMinor);
+  const req = GooglePublishSchema.safeParse({
+    runId: args.runId, adIds: args.adId ? [args.adId] : [], customerId: args.customerId, campaigns: ["search"], dailyBudget: args.dailyBudgetMinor / 100, geo: args.geo, keywords: args.keywords,
+    search: { headlines: args.headlines, descriptions: args.descriptions, path1: args.path1, path2: args.path2 }, finalUrl: args.finalUrl,
+  });
+  if (!req.success) throw new Refuse("Google wouldn't accept this ad's details. Ask Ozzy for a fresh one. Nothing changed.");
+  const { jobId } = await deps.googlePublish(req.data, {
+    workspaceId: a.workspace.id, userId: a.user.id, conn: { mode: conn.mode, customerId: conn.customerId!, loginCustomerId: conn.loginCustomerId, currency: conn.currency },
+  }).catch(googleRefusal);
+  const row = await deps.db.googlePublish.findFirst({ where: { jobId, workspaceId: a.workspace.id }, select: { id: true } });
+  await googleFollowup(deps, a, p, "google_created", row?.id ?? null);
+  return {
+    note: "Creating your Google campaign now, paused. I'll post here when it's in Google Ads. Nothing is spent until you approve starting it.",
+    receipts: { jobId, publishId: row?.id ?? null, customerId: args.customerId, dailyBudgetMinor: args.dailyBudgetMinor },
+  };
+}
+
+async function googleFollowup(deps: CaptainDeps, a: TeamAccess, p: CaptainProposal, kind: "google_created" | "google_state", ref: string | null): Promise<void> {
+  await deps.db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_FOLLOWUP_EVENT, props: json({ kind, sessionId: p.sessionId, ref, postedMessageId: null, at: deps.now().toISOString() } satisfies CaptainFollowup) } });
+}
+
+/** The campaign on the card, as Google shows it right now. */
+async function googleCampaign(deps: CaptainDeps, a: TeamAccess, publishId: string, conn: GoogleAdsConnection): Promise<{ row: GooglePublish; live: GoogleLive }> {
+  const row = await deps.db.googlePublish.findFirst({ where: { id: publishId, workspaceId: a.workspace.id, status: "published" } });
+  if (!row?.campaignResource || row.customerId !== conn.customerId) throw new Refuse("I can't find that campaign in the Google Ads account you connected. Nothing changed.");
+  let live: GoogleLive | null;
+  try { live = await deps.googleLive(conn, row.campaignResource); } catch { throw new Refuse("I couldn't read that campaign from Google just now. Nothing changed; try again in a minute."); }
+  if (!live || live.serving === "removed") throw new Refuse("Google says that campaign no longer exists. Nothing changed.");
+  return { row, live };
+}
+
+async function googleSwitch(deps: CaptainDeps, a: TeamAccess, p: CaptainProposal, conn: GoogleAdsConnection, row: GooglePublish, action: "enable" | "pause"): Promise<string> {
+  const job = await deps.googleActivate(row, conn, { action, userId: a.user.id }).catch(googleRefusal);
+  if (job.action !== action) throw new Refuse(`Google is still ${job.action === "enable" ? "starting" : "pausing"} this campaign from your last request. Try again in a minute.`);
+  await googleFollowup(deps, a, p, "google_state", job.jobId);
+  return job.jobId;
+}
+
+async function executeGoogleStart(deps: CaptainDeps, a: TeamAccess, id: string, p: CaptainProposal): Promise<Outcome> {
+  const args = argsOf(googleStateArgsSchema, p.args);
+  if (!args.dailyMaxMinor) throw new Refuse("This card has no daily maximum. Ask Ozzy for a fresh one. Nothing changed.");
+  const conn = await googleConn(deps, a, p, p.checks.customerId, true);
+  const { row, live } = await googleCampaign(deps, a, args.publishId, conn);
+  if (live.serving === "enabled") return { note: `"${live.name}" is already on at Google.`, receipts: { publishId: row.id } };
+  // Fresh from Google: the budget the owner agreed to must still be the budget Google will use.
+  if (live.sharedBudget || live.dailyBudgetMinor === null || live.dailyBudgetMinor * GOOGLE_DAILY_FLEX !== args.dailyMaxMinor) {
+    throw new Refuse("This campaign's budget on Google changed since the card was made. Ask Ozzy for a fresh card. Nothing changed.");
+  }
+  await googleWithinLimits(deps, a, p, args.dailyMaxMinor, row.id);
+  // Recorded before Google is asked, so another approval can never miss this campaign's share of the limits.
+  await deps.db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_GOOGLE_MAX_EVENT,
+    props: json(captainGoogleMaxSchema.parse({ v: 1, publishId: row.id, dailyMaxMinor: args.dailyMaxMinor, currency: p.currency, proposalId: id, setByUserId: a.user.id, at: deps.now().toISOString() })) } });
+  const jobId = await googleSwitch(deps, a, p, conn, row, "enable");
+  return { note: `Starting "${live.name}" on Google. I'll post here once Google confirms it's on.`, receipts: { publishId: row.id, jobId, dailyMaxMinor: args.dailyMaxMinor } };
+}
+
+async function executeGooglePause(deps: CaptainDeps, a: TeamAccess, _id: string, p: CaptainProposal): Promise<Outcome> {
+  const { publishId } = argsOf(googleStateArgsSchema, p.args);
+  const conn = await googleConn(deps, a, p, p.checks.customerId, false);
+  const { row, live } = await googleCampaign(deps, a, publishId, conn);
+  if (live.serving === "paused") return { note: `"${live.name}" is already paused at Google.`, receipts: { publishId: row.id } };
+  const jobId = await googleSwitch(deps, a, p, conn, row, "pause");
+  return { note: `Pausing "${live.name}" on Google. I'll post here once Google confirms it's off.`, receipts: { publishId: row.id, jobId } };
+}
+
 // ---------- pause (any campaign / ad set / ad in the connected account) ----------
 
 const LEVEL_WORD: Record<LiveLevel, string> = { campaign: "Campaign", adset: "Ad set", ad: "Ad" };
@@ -752,6 +912,7 @@ async function executeTurnOn(deps: CaptainDeps, a: TeamAccess, id: string, p: Ca
   const max = await captainMaxima(db, ws.id, p.adAccountId, p.currency);
   let others = max.mandate?.dailyMaxMinor ?? 0;
   for (const [cid, r] of max.campaigns) if (!targets.has(cid)) others += r.dailyMaxMinor;
+  others += await googleShare(db, ws.id, limits, others + args.dailyMaxMinor, deps.now());
   if (others + args.dailyMaxMinor > limits.dailyMaxMinor) throw new Refuse(`With what Ozzy already runs (${formatMoney(others, p.currency)} a day at most), this would go over your approved daily maximum of ${formatMoney(limits.dailyMaxMinor, p.currency)}. Nothing changed.`);
   dailyPlan(Math.floor(args.dailyMaxMinor / args.campaigns.length));
   // Only the engine's team monitor enforces the daily (and monthly) maximum: if it isn't running, nothing may turn on.
@@ -937,8 +1098,8 @@ export async function decideProposal(a: TeamAccess, id: string, input: unknown, 
   let final: { status: "executed" | "failed"; note: string; receipts: Record<string, unknown> };
   try {
     // Pausing only lowers spend and an ad pack is paid in credits (startRun checks the plan): neither needs the self-manage plan.
-    if (p.action !== "pause" && p.action !== "ads_pack" && !canSelfManage(a.workspace)) throw new Refuse("Managing campaigns with Ozzy needs an active Ozzy Ad Department or Growth Autopilot plan. Nothing changed.");
-    const run = { limits: executeLimits, delegate: executeDelegate, change: executeChange, launch: executeLaunch, ads_pack: executeAdsPack, pause: executePause, turn_on: executeTurnOn }[p.action];
+    if (p.action !== "pause" && p.action !== "google_pause" && p.action !== "ads_pack" && !canSelfManage(a.workspace)) throw new Refuse("Managing campaigns with Ozzy needs an active Ozzy Ad Department or Growth Autopilot plan. Nothing changed.");
+    const run = { limits: executeLimits, delegate: executeDelegate, change: executeChange, launch: executeLaunch, ads_pack: executeAdsPack, pause: executePause, turn_on: executeTurnOn, google_create: executeGoogleCreate, google_start: executeGoogleStart, google_pause: executeGooglePause }[p.action];
     const out = await run(deps, a, id, p);
     final = { status: "executed", ...out };
   } catch (e) {

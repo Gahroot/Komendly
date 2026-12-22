@@ -68,6 +68,7 @@ COPY src/lib/shopify/follow-up-source.ts src/lib/shopify/follow-up-source.ts
 COPY src/lib/shopify/fixture-payment.ts src/lib/shopify/fixture-payment.ts
 COPY src/lib/ads/described-site.ts src/lib/ads/described-site.ts
 COPY src/lib/ads/edit-contract.ts src/lib/ads/edit-contract.ts
+COPY src/lib/ads/edit-access-rule.ts src/lib/ads/edit-access-rule.ts
 COPY src/lib/ads/edit-layouts.ts src/lib/ads/edit-layouts.ts
 COPY src/lib/ads/brand-refresh-contract.ts src/lib/ads/brand-refresh-contract.ts
 COPY src/lib/ads/convert-contract.ts src/lib/ads/convert-contract.ts
@@ -156,6 +157,7 @@ COPY src/lib/ads/results/insights.ts src/lib/ads/results/insights.ts
 COPY src/lib/ads/team/ src/lib/ads/team/
 # Captain Ozzy (engine/src/captain): the shared contract only; src/lib/captain/server.ts is web-only (Prisma/Next).
 COPY src/lib/captain/contracts.ts src/lib/captain/contracts.ts
+COPY src/lib/captain/google-plan.ts src/lib/captain/google-plan.ts
 # src/lib/ads/team/outcomes.ts (Captain outcomes tool) reads lead statuses from here.
 COPY src/lib/ads/running/lead-inbox.ts src/lib/ads/running/lead-inbox.ts
 COPY src/lib/ads/leads/ src/lib/ads/leads/

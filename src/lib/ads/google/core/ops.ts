@@ -135,6 +135,14 @@ export async function checkReadiness(auth: GoogleAuth, customerId: string, login
   return readinessFrom({ billing, account, managerLink }, viaManager);
 }
 
+export interface GoogleAccountInfo { currency: string; accountName: string | null; timeZone: string | null }
+/** Currency, name and time zone of one account. A manager-linked connection is saved without them, so they're read on first use. Null = Google didn't say. */
+export async function readAccountInfo(client: Pick<GoogleAdsClient, "search">, customerId: string): Promise<GoogleAccountInfo | null> {
+  const rows = await client.search<{ customer?: { currencyCode?: string; descriptiveName?: string; timeZone?: string } }>(customerId, "SELECT customer.currency_code, customer.descriptive_name, customer.time_zone FROM customer LIMIT 1");
+  const c = rows[0]?.customer;
+  return c?.currencyCode && /^[A-Z]{3}$/.test(c.currencyCode) ? { currency: c.currencyCode, accountName: c.descriptiveName || null, timeZone: c.timeZone || null } : null;
+}
+
 interface GeoSuggestion { geoTargetConstant?: { id?: string; name?: string; canonicalName?: string; targetType?: string; countryCode?: string; status?: string } }
 
 export async function suggestGeo(auth: GoogleAuth, q: string, countryCode?: string, env: Env = process.env): Promise<GeoPick[]> {

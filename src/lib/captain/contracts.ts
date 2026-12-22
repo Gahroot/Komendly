@@ -204,7 +204,7 @@ export function salesLaunchPlan(o: { dailyMaxMinor: number; days: number; ownerM
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Proposal kinds (cards the owner approves). ads_pack spends credits; pause only reduces spend; turn_on spends within limits. */
-export const PROPOSAL_ACTIONS = ["launch", "change", "delegate", "limits", "ads_pack", "pause", "turn_on"] as const;
+export const PROPOSAL_ACTIONS = ["launch", "change", "delegate", "limits", "ads_pack", "pause", "turn_on", "google_create", "google_start", "google_pause"] as const;
 
 /**
  * The platform's real pages (each href is a page under src/app; checked in contracts.test.ts). Ozzy links here whenever the
@@ -442,12 +442,45 @@ export const CAPTAIN_TOOLS = {
     dailyMaxMinor: z.number().int().positive(),
     why: z.string().min(10).max(600),
   }).strict(),
+  /** Change one still ad Komendly made (free re-render, undoable). Never touches a copy already live on Meta or Google. */
+  edit_ad: z.object({
+    adId: z.string().min(1).max(64),
+    headline: z.string().trim().min(1).max(90).optional(),
+    body: z.string().trim().max(220).nullable().optional(),
+    cta: z.string().trim().max(30).nullable().optional(),
+    layout: z.string().trim().min(1).max(40).optional(),
+    accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    theme: z.enum(["accent", "dark", "page"]).optional(),
+    logo: z.enum(["show", "hide"]).optional(),
+    removePhoto: z.literal(true).optional(),
+    /** Put back what the newest edit changed (no other field then). */
+    undo: z.literal(true).optional(),
+  }).strict(),
+  google_status: z.object({}).strict(),
+  /** One Google Search campaign, created PAUSED after the owner's OK. */
+  propose_google_search: z.object({
+    headlines: z.array(z.string().trim().min(1).max(60)).min(3).max(8),
+    descriptions: z.array(z.string().trim().min(1).max(180)).min(2).max(4),
+    keywords: z.array(z.object({ text: z.string().trim().min(1).max(80), match: z.enum(["PHRASE", "EXACT"]).default("PHRASE") }).strict()).min(1).max(15),
+    areas: z.array(z.string().trim().min(2).max(100)).min(1).max(5),
+    dailyMaxMinor: z.number().int().positive(),
+    landingUrl: z.string().url().max(500).optional(),
+    path1: z.string().max(30).optional(),
+    path2: z.string().max(30).optional(),
+    why: z.string().min(10).max(600),
+  }).strict(),
+  propose_google_state: z.object({
+    publishId: z.string().min(1).max(64),
+    change: z.enum(["start", "pause"]),
+    dailyMaxMinor: z.number().int().positive().optional(),
+    why: z.string().min(10).max(400),
+  }).strict(),
 } as const;
 export type CaptainToolName = keyof typeof CAPTAIN_TOOLS;
 export const CAPTAIN_TOOL_NAMES = Object.keys(CAPTAIN_TOOLS) as CaptainToolName[];
 export type CaptainToolArgs<T extends CaptainToolName> = z.infer<(typeof CAPTAIN_TOOLS)[T]>;
-export const READ_TOOLS: readonly CaptainToolName[] = ["account_status", "meta_performance", "meta_live", "meta_ad_detail", "leads", "outcomes", "business_memory", "my_creative", "activity", "app_link"];
-export const ACTION_TOOLS: readonly CaptainToolName[] = ["make_ads", "make_video", "propose_ads_pack", "propose_launch", "propose_change", "propose_delegate", "propose_limits", "propose_pause", "propose_turn_on"];
+export const READ_TOOLS: readonly CaptainToolName[] = ["account_status", "meta_performance", "meta_live", "meta_ad_detail", "leads", "outcomes", "business_memory", "my_creative", "activity", "app_link", "google_status"];
+export const ACTION_TOOLS: readonly CaptainToolName[] = ["make_ads", "make_video", "propose_ads_pack", "propose_launch", "propose_change", "propose_delegate", "propose_limits", "propose_pause", "propose_turn_on", "edit_ad", "propose_google_search", "propose_google_state"];
 
 /** Owner-facing label for a running tool (progress list). */
 export const TOOL_LABELS: Record<CaptainToolName, string> = {
@@ -474,6 +507,10 @@ export const TOOL_LABELS: Record<CaptainToolName, string> = {
   propose_change: "Preparing a change for your OK",
   propose_delegate: "Preparing a hand-over for your OK",
   propose_limits: "Preparing spending limits for your OK",
+  edit_ad: "Changing your ad",
+  google_status: "Checking your Google Ads",
+  propose_google_search: "Writing a Google campaign for your OK",
+  propose_google_state: "Preparing your Google campaign for your OK",
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -526,7 +563,7 @@ const metricItem = z.object({
   hint: z.string().max(160).optional(),
 });
 const rangeLabel = z.object({ since: isoDate, until: isoDate, label: z.string().max(60) });
-const source = z.enum(["meta", "komendly", "stripe", "owner", "ozzy"]);
+const source = z.enum(["meta", "google", "komendly", "stripe", "owner", "ozzy"]);
 
 export const captainBlockSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -689,7 +726,7 @@ export function proposalStatus(p: Pick<CaptainProposal, "expiresAt">, decisionsN
 }
 
 export const captainFollowupSchema = z.object({
-  kind: z.enum(["ads_ready", "video_ready", "proposal_done", "weekly_check", "renewal_report"]),
+  kind: z.enum(["ads_ready", "video_ready", "proposal_done", "weekly_check", "renewal_report", "ad_edit", "google_created", "google_state"]),
   sessionId: z.string(),
   ref: z.string().max(64).nullable(),
   /** Set once Captain posted about it (idempotency). */
@@ -697,6 +734,21 @@ export const captainFollowupSchema = z.object({
   at: z.string(),
 });
 export type CaptainFollowup = z.infer<typeof captainFollowupSchema>;
+
+/** AdsEvent: one ad change the owner asked for in chat (an "ad_edit" follow-up points at it by event id). */
+export const CAPTAIN_AD_EDIT_EVENT = "captain_ad_edit";
+export const captainAdEditSchema = z.object({
+  adId: z.string(),
+  runId: z.string(),
+  editId: z.string(),
+  /** Set when the ad was a flat picture: this conversion has to finish before the edit is queued. */
+  convertId: z.string().nullable(),
+  /** AdEditPatch (src/lib/ads/edit-contract.ts), parsed again before use; null = undo. */
+  patch: z.record(z.string(), z.unknown()).nullable(),
+  requestedBy: z.string(),
+  sessionId: z.string(),
+});
+export type CaptainAdEdit = z.infer<typeof captainAdEditSchema>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Meta reporting (implemented in src/lib/ads/meta/core/reporting.ts; engine + web both call it)

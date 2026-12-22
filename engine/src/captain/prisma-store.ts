@@ -1,6 +1,7 @@
 // The real CaptainStore over the engine's Prisma client. Read-only towards Meta (GET through GraphClient); every write is a
 // Komendly row. finishTurn and postFollowup are compare-and-set so a retried job, a second replica or a loop tick can't
 // double-post.
+import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_TURN_JOB_TYPE, CaptainTurnPayloadSchema } from "../../../src/lib/captain/contracts";
 import { GraphClient } from "../../../src/lib/ads/meta/core/graph-publisher";
@@ -11,7 +12,19 @@ import { errMsg } from "../log";
 import { workspaceToken } from "../jobs/publish-meta";
 import { startWeeklyRun } from "../jobs/weekly";
 import { ownBusiness, ownRunWhere } from "./own-business";
-import type { CaptainHomeRow, CaptainStore, CreativeRow } from "./store";
+import {
+  EDIT_INFLIGHT_WINDOW_MS, EDIT_JOB_PRIORITY, EDIT_JOB_TYPE, EDIT_PASS_DAYS, EDIT_PASS_NOTE, EDIT_RATE, AdEditPatchSchema, EditJobResultSchema, buildEditJobPayload, mapEditJob,
+} from "../../../src/lib/ads/edit-contract";
+import {
+  CONVERT_DAILY_LIMIT_PER_WORKSPACE, CONVERT_ERROR_TEXT, CONVERT_INFLIGHT_WINDOW_MS, CONVERT_JOB_PRIORITY, CONVERT_JOB_TYPE, CONVERT_PASS_LIMIT, CONVERT_PASS_PERIOD_DAYS, ConvertJobResultSchema,
+  buildConvertJobPayload, mapConvertJob,
+} from "../../../src/lib/ads/convert-contract";
+import { decideEditAccess } from "../../../src/lib/ads/edit-access-rule";
+import { EDITOR_PASS_REFUNDED_NOTE } from "../../../src/lib/ads/billing-config";
+import { checkReadiness, readAccountInfo, suggestGeo } from "../../../src/lib/ads/google/core/ops";
+import { readGoogleLive } from "../../../src/lib/ads/google/core/live";
+import { workspaceGoogle } from "../jobs/google-auth";
+import type { AdEditProgress, CaptainHomeRow, CaptainStore, CreativeRow, GoogleCampaignRow } from "./store";
 
 const NEWEST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
 const OPEN = ["queued", "streaming"];
@@ -19,12 +32,17 @@ const PRIORITY = { paid: 10, trial: 0 } as const; // src/lib/ads/run.ts PRIORITY
 const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 const PREVIEWABLE = (mime: string) => mime.startsWith("image/");
 
-type AdWithAssets = { id: string; runId: string; headline: string; body: string | null; kind: string; status: string; createdAt: Date; assets: Array<{ id: string; ratio: string; mime: string }> };
+type AdWithAssets = { id: string; runId: string; headline: string; body: string | null; kind: string; status: string; createdAt: Date; visualBrief: unknown; assets: Array<{ id: string; ratio: string; mime: string }> };
+/** Ids in the ad's edit history, oldest first. */
+const editIds = (visualBrief: unknown): string[] => {
+  const edits = (visualBrief as { edits?: unknown } | null)?.edits;
+  return Array.isArray(edits) ? edits.flatMap((e) => (typeof (e as { id?: unknown } | null)?.id === "string" ? [(e as { id: string }).id] : [])) : [];
+};
 function creativeRow(a: AdWithAssets): CreativeRow {
   const img = a.assets.find((x) => x.ratio === "poster") ?? a.assets.find((x) => PREVIEWABLE(x.mime));
-  return { id: a.id, runId: a.runId, headline: a.headline, body: a.body, kind: a.kind, status: a.status, createdAt: a.createdAt, previewAssetId: img?.id ?? null };
+  return { id: a.id, runId: a.runId, headline: a.headline, body: a.body, kind: a.kind, status: a.status, createdAt: a.createdAt, previewAssetId: img?.id ?? null, version: editIds(a.visualBrief).at(-1) ?? null };
 }
-const adSelect = { id: true, runId: true, headline: true, body: true, kind: true, status: true, createdAt: true, assets: { select: { id: true, ratio: true, mime: true } } } as const;
+const adSelect = { id: true, runId: true, headline: true, body: true, kind: true, status: true, createdAt: true, visualBrief: true, assets: { select: { id: true, ratio: true, mime: true } } } as const;
 
 /** Captain's video brief marker on the studio user message (attachments without uploadId are ignored by the studio turn). */
 interface BriefMarker { captainBriefFor: string; assistantMessageId?: string }
@@ -33,6 +51,30 @@ const briefMarker = (attachments: unknown, byMessageId: string): BriefMarker | n
   for (const a of attachments) if (a && typeof a === "object" && (a as BriefMarker).captainBriefFor === byMessageId) return a as BriefMarker;
   return null;
 };
+
+const jobSelect = { id: true, payload: true, status: true, attempts: true, maxAttempts: true, result: true } as const;
+const progress = (v: { state: string; error?: string }): AdEditProgress =>
+  v.state === "done" ? { state: "done" } : v.state === "failed" ? { state: "failed", ...(v.error ? { error: v.error } : {}) } : { state: "working" };
+const DAY = 86_400_000;
+type JobTx = Pick<Prisma.TransactionClient, "adJob">;
+
+/** Is another job of this type still changing the ad? (src/lib/ads/edit-server.ts and convert-server.ts use the same rule.) */
+async function inFlight(tx: JobTx, adId: string, type: string, windowMs: number, finished: (result: unknown) => boolean): Promise<boolean> {
+  const jobs = await tx.adJob.findMany({
+    where: { adId, type, status: { in: ["queued", "running", "failed"] }, createdAt: { gte: new Date(Date.now() - windowMs) } }, orderBy: { createdAt: "desc" }, take: 5, select: jobSelect,
+  });
+  return jobs.some((j) => j.status !== "failed" || (!finished(j.result) && j.attempts < j.maxAttempts));
+}
+const editing = (tx: JobTx, adId: string) => inFlight(tx, adId, EDIT_JOB_TYPE, EDIT_INFLIGHT_WINDOW_MS, (r) => EditJobResultSchema.safeParse(r).success);
+const converting = (tx: JobTx, adId: string) => inFlight(tx, adId, CONVERT_JOB_TYPE, CONVERT_INFLIGHT_WINDOW_MS, (r) => ConvertJobResultSchema.safeParse(r).success);
+
+async function editPassOf(db: Pick<Prisma.TransactionClient, "creditLedger">, workspaceId: string, now: Date) {
+  const rows = await db.creditLedger.findMany({
+    where: { workspaceId, note: { in: [EDIT_PASS_NOTE, EDITOR_PASS_REFUNDED_NOTE] }, createdAt: { gte: new Date(now.getTime() - EDIT_PASS_DAYS * DAY) } },
+    orderBy: { createdAt: "desc" }, select: { note: true, createdAt: true },
+  });
+  return { boughtAt: rows.find((r) => r.note === EDIT_PASS_NOTE)?.createdAt ?? null, refundedAt: rows.find((r) => r.note === EDITOR_PASS_REFUNDED_NOTE)?.createdAt ?? null };
+}
 
 export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): CaptainStore {
   return {
@@ -166,6 +208,97 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
     },
     async marketingActions(workspaceId, since) {
       return db.marketingAction.findMany({ where: { workspaceId, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, take: 40, select: { createdAt: true, role: true, kind: true, summary: true, outcome: true } });
+    },
+
+    newId() {
+      return `c${Date.now().toString(36)}${randomBytes(9).toString("hex")}`;
+    },
+    async editableAd(workspaceId, adId) {
+      const a = await db.ad.findFirst({ where: { id: adId, workspaceId }, select: { id: true, runId: true, kind: true, status: true, visualBrief: true } });
+      return a ? { ...a, hasEdits: editIds(a.visualBrief).length > 0 } : null;
+    },
+    async editPass(workspaceId, now) {
+      return editPassOf(db, workspaceId, now);
+    },
+    async queueEdit(workspaceId, e) {
+      const patch = e.patch === null ? null : AdEditPatchSchema.parse(e.patch);
+      // No baseEditId: chat edits apply to the ad as it is now (the job still refuses what the layout can't do).
+      const payload = patch ? buildEditJobPayload({ adId: e.adId, editId: e.editId, requestedBy: e.requestedBy, patch }) : buildEditJobPayload({ adId: e.adId, editId: e.editId, requestedBy: e.requestedBy, undo: true });
+      return db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"edit:" + e.adId}))`;
+        if (await tx.adJob.findFirst({ where: { adId: e.adId, type: EDIT_JOB_TYPE, payload: { path: ["editId"], equals: e.editId } }, select: { id: true } })) return { ok: true as const };
+        if ((await editing(tx, e.adId)) || (await converting(tx, e.adId))) return { ok: false as const, busy: true, reason: "This ad is still being changed. Try again when that's finished." };
+        const recent = await tx.adJob.count({ where: { workspaceId, type: EDIT_JOB_TYPE, createdAt: { gte: new Date(Date.now() - EDIT_RATE.windowSeconds * 1000) } } });
+        if (recent >= EDIT_RATE.limit) return { ok: false as const, busy: false, reason: "That's a lot of ad changes in a short time. Try again in a little while." };
+        await tx.adJob.create({ data: { type: EDIT_JOB_TYPE, runId: e.runId, adId: e.adId, workspaceId, payload: json(payload), priority: EDIT_JOB_PRIORITY, maxAttempts: 2 } });
+        return { ok: true as const };
+      });
+    },
+    async queueConvert(workspaceId, e) {
+      const payload = buildConvertJobPayload({ adId: e.adId, convertId: e.convertId!, requestedBy: e.requestedBy });
+      return db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"convert:" + e.adId}))`;
+        if ((await converting(tx, e.adId)) || (await editing(tx, e.adId))) return { ok: false as const, busy: true, reason: CONVERT_ERROR_TEXT.busy };
+        const since = (ms: number) => tx.adJob.count({ where: { type: CONVERT_JOB_TYPE, workspaceId, createdAt: { gte: new Date(Date.now() - ms) } } });
+        if ((await since(DAY)) >= CONVERT_DAILY_LIMIT_PER_WORKSPACE) return { ok: false as const, busy: false, reason: CONVERT_ERROR_TEXT.daily_limit };
+        const [ws, pass] = await Promise.all([tx.adsWorkspace.findUniqueOrThrow({ where: { id: workspaceId } }), editPassOf(tx, workspaceId, new Date())]);
+        const access = decideEditAccess({ workspace: ws, passBoughtAt: pass.boughtAt, passRefundedAt: pass.refundedAt });
+        if (access.reason === "pass" && (await since(CONVERT_PASS_PERIOD_DAYS * DAY)) >= CONVERT_PASS_LIMIT) return { ok: false as const, busy: false, reason: CONVERT_ERROR_TEXT.pass_limit };
+        await tx.adJob.create({ data: { type: CONVERT_JOB_TYPE, runId: e.runId, adId: e.adId, workspaceId, payload: json(payload), priority: CONVERT_JOB_PRIORITY, maxAttempts: 2 } });
+        return { ok: true as const };
+      });
+    },
+    async editState(workspaceId, adId, editId) {
+      const j = await db.adJob.findFirst({ where: { workspaceId, adId, type: EDIT_JOB_TYPE, payload: { path: ["editId"], equals: editId } }, orderBy: { createdAt: "desc" }, select: jobSelect });
+      return j ? progress(mapEditJob(j)) : null;
+    },
+    async convertState(workspaceId, adId, convertId) {
+      const j = await db.adJob.findFirst({ where: { workspaceId, adId, type: CONVERT_JOB_TYPE, payload: { path: ["convertId"], equals: convertId } }, orderBy: { createdAt: "desc" }, select: jobSelect });
+      return j ? progress(mapConvertJob(j)) : { state: "failed", error: CONVERT_ERROR_TEXT.erase_failed };
+    },
+
+    async google(workspaceId) {
+      const row = await db.googleAdsConnection.findUnique({ where: { workspaceId } });
+      if (!row) return { connected: false, reason: "Google Ads isn't connected yet." };
+      if (!row.customerId) return { connected: false, reason: "Pick which Google Ads account to use first." };
+      let g: Awaited<ReturnType<typeof workspaceGoogle>>;
+      try { g = await workspaceGoogle(db, workspaceId); } catch { return { connected: false, reason: "The Google sign-in expired. Please connect Google Ads again." }; }
+      const customerId = row.customerId;
+      const info = row.currency ? null : await readAccountInfo(g.client, customerId).catch(() => null);
+      // Saved only while this is still the connected account; the approve step compares the card with the saved currency.
+      if (info) await db.googleAdsConnection.updateMany({ where: { workspaceId, customerId, currency: null }, data: { currency: info.currency, accountName: row.accountName ?? info.accountName, timeZone: row.timeZone ?? info.timeZone } });
+      return {
+        connected: true, customerId, accountName: row.accountName ?? info?.accountName ?? null, currency: row.currency ?? info?.currency ?? null,
+        readiness: () => checkReadiness(g.auth, customerId, row.loginCustomerId ?? undefined),
+        geo: (q) => suggestGeo(g.auth, q),
+        live: (resources, signal) => readGoogleLive(g.client, customerId, resources, signal),
+      };
+    },
+    async googleCampaigns(workspaceId) {
+      const rows = await db.googlePublish.findMany({ where: { workspaceId }, orderBy: NEWEST, take: 100 });
+      return rows.map((r): GoogleCampaignRow => {
+        const m = r.metrics as Partial<NonNullable<GoogleCampaignRow["metrics"]>> | null;
+        const metrics = m && typeof m.cost === "number" && typeof m.impressions === "number" && typeof m.clicks === "number" && typeof m.conversions === "number"
+          ? { cost: m.cost, impressions: m.impressions, clicks: m.clicks, conversions: m.conversions, currency: typeof m.currency === "string" ? m.currency : "USD", since: String(m.since ?? "").slice(0, 10) } : null;
+        return {
+          id: r.id, runId: r.runId, jobId: r.jobId, kind: r.kind, status: r.status, error: r.error, customerId: r.customerId, campaignName: r.campaignName, campaignResource: r.campaignResource,
+          serving: r.serving, policy: r.policy, policyIssues: Array.isArray(r.policyIssues) ? r.policyIssues.filter((x): x is string => typeof x === "string") : [], metrics,
+        };
+      });
+    },
+    async googleHostRun(workspaceId) {
+      const own = ownRunWhere(await ownBusiness(db, workspaceId)) as Prisma.AdRunWhereInput;
+      const run = await db.adRun.findFirst({
+        where: { AND: [{ workspaceId, status: { in: ["completed", "partial"] } }, own] }, orderBy: NEWEST,
+        select: { id: true, ads: { where: { status: "ready" }, orderBy: { index: "asc" }, select: { id: true, qcReport: true } } },
+      });
+      if (!run) return null;
+      return { runId: run.id, adId: run.ads.find((a) => (a.qcReport as { pass?: unknown } | null)?.pass === true)?.id ?? null };
+    },
+    async jobState(jobId) {
+      const j = await db.adJob.findUnique({ where: { id: jobId }, select: { status: true, payload: true, attempts: true, maxAttempts: true } });
+      // A failed row with tries left is about to run again.
+      return j ? { status: j.status === "failed" && j.attempts < j.maxAttempts ? "running" : j.status, payload: (j.payload ?? {}) as Record<string, unknown> } : null;
     },
 
     async studioGate(sessionId) {

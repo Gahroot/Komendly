@@ -109,7 +109,7 @@ export function ProposalCard({ b }: { b: ProposalBlock }) {
     <section id={`proposal-${b.proposalId}`} className="cpt-card scroll-mt-24 space-y-3 p-3 sm:p-5" aria-labelledby={titleId} data-block="proposal" data-status={status}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--studio-gold)]">
-          <ShieldCheck className="size-4" aria-hidden />{status === "pending" ? `Needs your OK: ${PROPOSAL_ACTION_LABEL[action].toLowerCase()}` : PROPOSAL_ACTION_LABEL[action]}
+          <ShieldCheck className="size-4" aria-hidden />{status === "pending" ? `Needs your OK: ${PROPOSAL_ACTION_LABEL[action].toLowerCase().replace("google", "Google")}` : PROPOSAL_ACTION_LABEL[action]}
         </p>
         <ProposalStatusBadge status={status} />
       </div>
@@ -155,7 +155,9 @@ export function ProposalCard({ b }: { b: ProposalBlock }) {
             {PROPOSAL_CTA[action].confirmTitle}
           </h4>
           <p className="cpt-consent px-3 py-2.5 text-[13.5px] leading-6" data-testid="consent">{consentText}</p>
-          <p className="text-[13px] leading-5 text-muted-foreground">Meta can spend above a daily budget on some days. These limits are what Ozzy sets and watches; Meta doesn&apos;t guarantee them.</p>
+          <p className="text-[13px] leading-5 text-muted-foreground">{action === "google_start"
+                ? "The daily budget is set so that even a busy day stays at or under the amount above. Ozzy doesn't watch Google spend for you; ask any time and it reads it from Google."
+                : "Meta can spend above a daily budget on some days. These limits are what Ozzy sets and watches; Meta doesn't guarantee them."}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="spellbar__cta min-h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-50" disabled={!!busy || !decidable} onClick={() => void decide("approve")}>
               {busy === "approve" ? "Approving…" : PROPOSAL_CTA[action].confirmButton}

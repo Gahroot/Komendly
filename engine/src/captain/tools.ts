@@ -25,7 +25,9 @@ import { canSelfManage, isUnlimitedPlan } from "../../../src/lib/ads/billing-con
 import { isPaidWorkspace } from "../../../src/lib/ads/billing-gates";
 import { isAdDepartment, isoWeekKey } from "../../../src/lib/ads/weekly-drop";
 import { canStartStudioTurn } from "../../../src/lib/studio/contracts";
-import type { CaptainSessionRow, CaptainStore, CaptainWorkspaceRow, MetaAccess } from "./store";
+import type { CaptainSessionRow, CaptainStore, CaptainWorkspaceRow, CreativeRow, MetaAccess } from "./store";
+import { editAdTool } from "./edit-ad";
+import { googleStatus, proposeGoogleSearch, proposeGoogleState } from "./google-ads";
 import { clip, count, daysBetween, delta, money, pct } from "./format";
 
 export interface ToolEnv {
@@ -64,6 +66,16 @@ export function appUrl(env: NodeJS.ProcessEnv = process.env): string {
   return (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
 }
 
+/** One Komendly ad in an "ads" block. The edit id in the picture's address keeps a browser from showing the picture from before an edit. */
+export function adItem(a: CreativeRow, badge?: "new" | "draft"): Extract<CaptainBlock, { kind: "ads" }>["items"][number] {
+  const base = appUrl();
+  return {
+    id: a.id, name: clip(a.headline || "Untitled ad", 140), headline: clip(a.headline, 200), ...(a.body ? { body: clip(a.body, 600) } : {}),
+    ...(a.previewAssetId && base.startsWith("https://") ? { imageUrl: `${base}/api/ads/assets/${encodeURIComponent(a.previewAssetId)}/preview${a.version ? `?v=${encodeURIComponent(a.version)}` : ""}` } : {}),
+    status: a.status, ...(badge ? { badge } : {}), metrics: [],
+  };
+}
+
 const metaAccess = (env: ToolEnv): Promise<MetaAccess> => memo(env, "meta", () => env.store.meta(env.ws.id, env.now));
 
 /** Connected Meta + the account's name/currency/time zone, or a refusal the model can pass on. */
@@ -93,14 +105,14 @@ export async function loadMemory(env: Pick<ToolEnv, "store" | "ws">): Promise<Ca
 
 /** Safety switch for anything that spends credits, starts work or proposes a money change. Off unless the flag is explicitly on
  * (the web approve route uses the same rule, so Captain never proposes what the owner couldn't approve). */
-async function requireActions(env: ToolEnv): Promise<void> {
+export async function requireActions(env: ToolEnv): Promise<void> {
   if ((await env.store.flag(CAPTAIN_ACTIONS_FLAG)) !== true) {
     throw new ToolRefusal("My actions are switched off right now (safety switch), so I can't start work or prepare changes. I can still read and explain your results.");
   }
 }
 
 const rangeLabel = (r: { since: string; until: string; label: string }) => ({ since: r.since, until: r.until, label: clip(r.label, 60) });
-const blockList = (blocks: readonly CaptainBlock[]) => (blocks.length ? `\nBlocks you can attach: ${blocks.map((b) => `${b.id} (${b.kind})`).join(", ")}` : "");
+export const blockList = (blocks: readonly CaptainBlock[]) => (blocks.length ? `\nBlocks you can attach: ${blocks.map((b) => `${b.id} (${b.kind})`).join(", ")}` : "");
 const GOAL_NOUN: Record<ReportGoal, [string, string]> = {
   leads: ["lead", "leads"], purchases: ["purchase", "purchases"], traffic: ["link click", "link clicks"], awareness: ["impression", "impressions"],
   engagement: ["engagement", "engagements"], other: ["result", "results"],
@@ -392,16 +404,11 @@ async function myCreative(env: ToolEnv, args: CaptainToolArgs<"my_creative">): P
   const rows = await env.store.creative(env.ws.id, { since: new Date(env.now.getTime() - args.sinceDays * DAY_MS), take: args.limit, ownOnly: !args.allBusinesses });
   const whose = args.allBusinesses ? "every business in this workspace (incl. demo packs for others)" : "the owner's own business only";
   if (!rows.length) return { text: `No ads for ${whose} in the last ${args.sinceDays} days.`, blocks: [] };
-  const base = appUrl();
   const blocks: CaptainBlock[] = [{
     kind: "ads", id: env.nextBlockId(), title: "Ads I made you", source: "komendly",
-    items: rows.slice(0, 12).map((a) => ({
-      id: a.id, name: clip(a.headline || "Untitled ad", 140), headline: clip(a.headline, 200), ...(a.body ? { body: clip(a.body, 600) } : {}),
-      ...(a.previewAssetId && base.startsWith("https://") ? { imageUrl: `${base}/api/ads/assets/${encodeURIComponent(a.previewAssetId)}/preview` } : {}),
-      status: a.status, ...(a.status === "ready" ? {} : { badge: "draft" as const }), metrics: [],
-    })),
+    items: rows.slice(0, 12).map((a) => adItem(a, a.status === "ready" ? undefined : "draft")),
   }];
-  const lines = [`Komendly ads for ${whose}, last ${args.sinceDays} days (newest first; ids usable in propose_launch adIds, make_ads/propose_ads_pack fromAdId, app_link edit_ad with its run id):`,
+  const lines = [`Komendly ads for ${whose}, last ${args.sinceDays} days (newest first; ids usable in propose_launch adIds, make_ads/propose_ads_pack fromAdId, edit_ad):`,
     ...rows.map((a) => `- ad ${a.id} (${a.kind}, ${a.status}, ${a.createdAt.toISOString().slice(0, 10)}, run ${a.runId}): "${clip(a.headline, 120)}"${a.body ? ` / ${clip(a.body, 160)}` : ""}`)];
   return { text: lines.join("\n") + blockList(blocks), blocks };
 }
@@ -485,7 +492,7 @@ async function followupOf(env: ToolEnv, kind: CaptainFollowup["kind"]): Promise<
   }
   return null;
 }
-async function recordFollowup(env: ToolEnv, kind: CaptainFollowup["kind"], ref: string): Promise<void> {
+export async function recordFollowup(env: ToolEnv, kind: CaptainFollowup["kind"], ref: string): Promise<void> {
   const f: CaptainFollowup = { kind, sessionId: env.session.id, ref, postedMessageId: null, at: env.now.toISOString() };
   await env.store.addEvent({ workspaceId: env.ws.id, userId: env.userId, name: CAPTAIN_FOLLOWUP_EVENT, props: { ...captainFollowupSchema.parse(f), byMessageId: env.assistantMessageId } });
 }
@@ -577,7 +584,7 @@ async function liveCampaign(env: ToolEnv, c: ProposalCtx, id: string): Promise<A
 
 const accountName = (c: ProposalCtx) => `"${c.account.name ?? c.account.id}" (${c.account.id})`;
 
-async function writeProposal(env: ToolEnv, c: { currency: string; adAccountId: string | null }, o: { action: CaptainProposal["action"]; title: string; summary: string; consentText: string; args: Record<string, unknown>; checks: Record<string, unknown>; details: Array<{ label: string; value: string }> }): Promise<ToolOutput> {
+export async function writeProposal(env: ToolEnv, c: { currency: string; adAccountId: string | null }, o: { action: CaptainProposal["action"]; title: string; summary: string; consentText: string; args: Record<string, unknown>; checks: Record<string, unknown>; details: Array<{ label: string; value: string }> }): Promise<ToolOutput> {
   if (o.consentText.length > 1600) throw new ToolRefusal("The approval text came out too long (the account or campaign name is very long). Ask the owner to make this change on the team page.");
   const expiresAt = new Date(env.now.getTime() + CAPTAIN_PROPOSAL_TTL_HOURS * 3_600_000).toISOString();
   const props = captainProposalSchema.parse({
@@ -946,6 +953,10 @@ export const TOOL_IMPLS: Record<CaptainToolName, Impl> = {
   propose_ads_pack: proposeAdsPack,
   propose_pause: proposePause,
   propose_turn_on: proposeTurnOn,
+  edit_ad: (env: ToolEnv, args: CaptainToolArgs<"edit_ad">) => editAdTool(env, args),
+  google_status: (env: ToolEnv) => googleStatus(env),
+  propose_google_search: (env: ToolEnv, args: CaptainToolArgs<"propose_google_search">) => proposeGoogleSearch(env, args),
+  propose_google_state: (env: ToolEnv, args: CaptainToolArgs<"propose_google_state">) => proposeGoogleState(env, args),
 };
 
 /** Run one validated tool call. */
