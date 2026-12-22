@@ -5,7 +5,8 @@ import { inMonthlyTest } from "./monthly-fit";
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { ADS_GUARANTEE, ADS_PLANS } from "../../src/lib/ads/billing-config";
+import { ADS_GUARANTEE, PLANS_FOR_SALE } from "../../src/lib/ads/billing-config";
+import { OZZY_DEPT_ONE_LINE, OZZY_DEPT_PRICE_LINE, OZZY_OK_LINE, OZZY_SPEND_LINE } from "../../src/lib/ads/ozzy-offer";
 import { claimLink, signature, unsubscribeHeaders, unsubscribeLink } from "../../src/lib/ads/outbound/copy";
 import { emailDomain, type MailboxEnv } from "../../src/lib/ads/outbound/policy";
 import type { InboundClass } from "../../src/lib/ads/outbound/inbound";
@@ -55,13 +56,15 @@ export async function classifyIntent(provider: AIProvider | null, c: Pick<Inboun
 
 /** The only things Kly may say about Komendly (prices come from the live billing config). */
 export function komendlyFacts(): string {
-  const plans = ADS_PLANS.map((p) => `${p.name}: $${(p.priceCents / 100).toFixed(0)}/month`).join("; ");
+  // Only plans a new buyer can actually buy (hidden ones were quoted before), led by the main offer's own lines (ozzy-offer.ts).
+  const plans = PLANS_FOR_SALE.map((p) => `${p.name}: $${(p.priceCents / 100).toFixed(0)}/month`).join("; ");
   return [
     "Komendly turns a business's own website into Facebook and Instagram ads. Its ad wizard is called Ozzy.",
     "The ad we sent is free to keep and use, no strings attached. The claim link lets them get it plus a few more made the same way, free.",
-    "After that there's a free trial, then monthly plans: " + plans + ".",
+    `The main plan is Ozzy Ad Department: ${OZZY_DEPT_ONE_LINE} ${OZZY_DEPT_PRICE_LINE}. ${OZZY_SPEND_LINE} ${OZZY_OK_LINE}`,
+    "All monthly plans: " + plans + ".",
     ADS_GUARANTEE,
-    "Komendly can publish ads to their Facebook/Instagram once they connect their Meta account; they can also download the images and run them themselves.",
+    "They can also download the images and run them themselves.",
     "They can unsubscribe anytime; we won't email again unless they reply.",
   ].join("\n");
 }

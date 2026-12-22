@@ -17,7 +17,7 @@ COPY src/lib/ads/contracts.ts src/lib/ads/contracts.ts
 COPY src/lib/writing-style.ts src/lib/writing-style.ts
 COPY src/lib/ads/billing-config.ts src/lib/ads/billing-config.ts
 # The hot follow-up copy quotes the public offer (hot-followup.ts imports public-offer.ts, which imports bonus-access.ts).
-COPY src/lib/ads/public-offer.ts src/lib/ads/bonus-access.ts src/lib/ads/
+COPY src/lib/ads/public-offer.ts src/lib/ads/bonus-access.ts src/lib/ads/ozzy-offer.ts src/lib/ads/
 COPY src/lib/ads/meta/core/crypto.ts src/lib/ads/meta/core/crypto.ts
 COPY src/lib/kly/social-core.ts src/lib/kly/social-core.ts
 # Gift-page experiment: Kly stamps the stable 50/50 "landing" arm at the first send (docs/exec/experiments/kly-one-tap-claim.md).

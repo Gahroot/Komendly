@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handleReply, MAX_AUTO_REPLIES, planReply } from "../src/replies";
+import { handleReply, komendlyFacts, MAX_AUTO_REPLIES, planReply } from "../src/replies";
 import { outboundEnv } from "../src/sender";
 import { fakeDb, scriptedProvider } from "./fakes";
 
@@ -59,5 +59,16 @@ describe("handleReply", () => {
     expect(await handleReply(d, { lead: lead as never, sendId: "S1", mailboxId: "M1", c, inboundMessageId: null })).toBe("alerted (question)");
     expect(sent).toHaveLength(0);
     expect(alerts).toHaveLength(1);
+  });
+});
+
+describe("komendlyFacts (what the AI may tell a prospect)", () => {
+  it("leads with the Ozzy Ad Department first-month price and never quotes plans new buyers can't buy", () => {
+    const f = komendlyFacts();
+    expect(f).toContain("Ozzy Ad Department");
+    expect(f).toContain("$97 the first month");
+    expect(f).toContain("You pay Facebook directly for your ad spend.");
+    expect(f).not.toMatch(/Growth: \$119|Scale: \$229/);
+    expect(f).not.toMatch(/free trial/i);
   });
 });
