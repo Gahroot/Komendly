@@ -22,6 +22,9 @@ import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { prisma } from "@/lib/prisma";
 import { getAutopilotLaunchState } from "@/lib/ads/autopilot-launch";
 import { loadTeamStatus, requireTeamAccess } from "@/lib/ads/team/server";
+import { loadOzzyWatch } from "@/lib/ads/team/watch-server";
+import { showsLeadUi, watchesOwnerCampaigns } from "@/lib/ads/team/watch";
+import { OzzyWatchPage } from "@/components/ads/team/ozzy-watch";
 
 export const metadata: Metadata = { title: { absolute: "Your marketing team" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -38,7 +41,19 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   const status = await loadTeamStatus(access);
   // Growth Autopilot paused for new buyers (AUTOPILOT_ON_SALE false): nothing to sell here before a hire. Customers with
   // a team (Autopilot, Agency) keep their page; everyone else sees ONE plain card with the do-it-yourself alternative.
-  const view = teamPageView({ hired: status.hired, checkoutSuccess: checkout === "success" });
+  // A mandate Ozzy created in chat with no lead campaign (turn-on approval / sales launch): whatever the plan, the owner sees
+  // which campaigns the team watches and can stop it (an Ad Department owner gets only that panel, not the team sales page).
+  const noLead = !!status.mandate && !showsLeadUi(status.mandate);
+  const watch = noLead ? await loadOzzyWatch(ws.id) : null;
+  const view = teamPageView({ hired: status.hired, checkoutSuccess: checkout === "success", watching: !!watch && watchesOwnerCampaigns(status.mandate) });
+  if (view === "watch" && watch) {
+    return (
+      <div className="min-h-screen bg-background text-foreground">
+        <AdsNav signedIn />
+        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6"><OzzyWatchPage watch={watch} isOwner={status.isOwner} feed={status.feed} /></main>
+      </div>
+    );
+  }
   if (view === "paused") {
     return (
       <div className="min-h-screen bg-background text-foreground">
@@ -78,8 +93,8 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         {checkout === "success" && <CheckoutReturnTracker outcome="success" pixel={await loadCheckoutPixel(session_id, ws.id)} />}
         {nextStep && <NextStepBanner action={nextStep} />}
-        {status.hired && <LiveTracker workspaceId={ws.id} />}
-        {status.hired ? <TeamApp initial={status} /> : checkout === "success" ? <CheckoutPending /> : offer && <TeamOffer {...offer} />}
+        {status.hired && !noLead && <LiveTracker workspaceId={ws.id} />}
+        {status.hired ? <TeamApp initial={status} watch={watch} /> : checkout === "success" ? <CheckoutPending /> : offer && <TeamOffer {...offer} />}
       </main>
     </div>
   );

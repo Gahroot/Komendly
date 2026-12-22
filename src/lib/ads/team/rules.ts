@@ -92,9 +92,20 @@ export function feedItem(a: { id: string; role: string; kind: string; summary: s
   return { id: a.id, role: a.role, roleLabel, byOwner, kind: a.kind, summary: a.summary, outcome: a.outcome, at: a.createdAt.toISOString() };
 }
 
-/** Team roster: each role with its latest real (non-owner) action, or what it will do next. */
-export function buildRoster(latest: Partial<Record<TeamRole, TeamFeedItem>>, leadEmail: string | null): TeamRosterItem[] {
-  return (Object.keys(TEAM_ROLES) as TeamRole[]).map((role) => ({ role, label: TEAM_ROLES[role].label, latest: latest[role] ?? null, next: roleNextStep(role, leadEmail) }));
+/** What a role does for a mandate with no lead campaign (it only watches the campaigns handed to the team). */
+const NO_LEAD_NEXT: Partial<Record<TeamRole, string>> = {
+  director: "Next: keeps the campaigns you handed over inside the limits you approved.",
+  launch: "Next: keeps each handed-over campaign's daily budget at or under what you approved, and pauses it when a day's measured spend reaches its daily maximum.",
+  analyst: "Next: reads the handed-over campaigns' results and pauses ads that keep costing too much.",
+};
+
+/**
+ * Team roster: each role with its latest real (non-owner) action, or what it will do next. A no-lead mandate (captain-max.ts
+ * isSalesOnlyMandate) lists only the roles that work on it, plus any role that really did something.
+ */
+export function buildRoster(latest: Partial<Record<TeamRole, TeamFeedItem>>, leadEmail: string | null, o: { noLead?: boolean } = {}): TeamRosterItem[] {
+  const roles = (Object.keys(TEAM_ROLES) as TeamRole[]).filter((role) => !o.noLead || NO_LEAD_NEXT[role] || latest[role]);
+  return roles.map((role) => ({ role, label: TEAM_ROLES[role].label, latest: latest[role] ?? null, next: (o.noLead && NO_LEAD_NEXT[role]) || roleNextStep(role, leadEmail) }));
 }
 
 /** First day of the month and the day count for a YYYY-MM key. */

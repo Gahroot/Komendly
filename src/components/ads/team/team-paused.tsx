@@ -6,11 +6,16 @@ import { AUTOPILOT_ON_SALE, PLAN_PRICE_LOCK } from "@/lib/ads/billing-config";
 import { DIY_OUTCOME } from "@/lib/ads/dream-copy";
 import { PUBLIC_OFFER } from "@/lib/ads/public-offer";
 
-export type TeamPageView = "app" | "pending" | "paused" | "offer";
+export type TeamPageView = "app" | "watch" | "pending" | "paused" | "offer";
 
-/** What /ads/team shows: the team's own page once hired; "pending" while a payment is being confirmed; the paused card; or (only when on sale) the offer. */
-export function teamPageView(i: { hired: boolean; checkoutSuccess: boolean; onSale?: boolean }): TeamPageView {
+/**
+ * What /ads/team shows: the team's own page once hired; "watch" when the owner isn't on the team plan but approved a no-lead
+ * mandate in chat with Ozzy (watch.ts watchesOwnerCampaigns: they must see and be able to stop it); "pending" while a payment
+ * is being confirmed; the paused card; or (only when on sale) the offer.
+ */
+export function teamPageView(i: { hired: boolean; checkoutSuccess: boolean; onSale?: boolean; watching?: boolean }): TeamPageView {
   if (i.hired) return "app";
+  if (i.watching) return "watch";
   if (i.checkoutSuccess) return "pending";
   return (i.onSale ?? AUTOPILOT_ON_SALE) ? "offer" : "paused";
 }

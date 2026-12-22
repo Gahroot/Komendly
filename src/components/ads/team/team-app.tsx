@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TeamStatus } from "@/lib/ads/team/rules";
+import type { OzzyWatchView } from "@/lib/ads/team/watch";
 import { TeamSetup } from "./team-setup";
 import { TeamDashboard } from "./team-dashboard";
 
@@ -42,7 +43,7 @@ export function openMetaConnect(next = "/ads/team") {
   if (!w || w.closed) window.location.assign(metaConnectUrl(next, "redirect"));
 }
 
-export function TeamApp({ initial }: { initial: TeamStatus }) {
+export function TeamApp({ initial, watch = null }: { initial: TeamStatus; watch?: OzzyWatchView | null }) {
   const [status, setStatus] = useState(initial);
   const [loading, setLoading] = useState(false);
   const lastFocusRefresh = useRef(0);
@@ -87,6 +88,6 @@ export function TeamApp({ initial }: { initial: TeamStatus }) {
   }, [settling, refresh]);
 
   return status.mandate
-    ? <TeamDashboard status={status} refresh={refresh} loading={loading} />
+    ? <TeamDashboard status={status} refresh={refresh} loading={loading} watch={watch} />
     : <TeamSetup status={status} refresh={refresh} loading={loading} />;
 }

@@ -19,6 +19,7 @@ import {
   TEAM_EVENTS, TEAM_RESUMING_REASON, TEAM_ROLES, TEAM_TERMS_VERSION, authorizationText, formatMoney, monthKey, parseMandateInput, type TeamRole,
 } from "./contracts";
 import { enqueueTeamPause } from "./stop";
+import { isSalesOnlyMandate } from "./captain-max";
 import {
   adAccountNameFromText, buildRoster, feedItem, monthStartDay, planOwnerChange, statusLine, teamNumbers,
   type MandateView, type TeamFeedItem, type TeamMetaView, type TeamStatus,
@@ -171,7 +172,7 @@ export async function loadTeamStatus(a: TeamAccess, d: Partial<TeamDeps> = {}): 
   }
   return {
     hired, isOwner: a.role === "owner", ownerEmail: a.user.email, businessName, meta, mandate: view, numbers,
-    statusLine: statusLine(view, hired), roster: buildRoster(latest, mandate?.leadEmail ?? null), feed, leads,
+    statusLine: statusLine(view, hired), roster: buildRoster(latest, mandate?.leadEmail ?? null, { noLead: !!mandate && isSalesOnlyMandate(mandate) }), feed, leads,
   };
 }
 

@@ -9,14 +9,19 @@ import { authorizationText, formatMoney, parseMandateInput, type LabeledNumber }
 import { adAccountNameFromText, teamControlMode, type TeamStatus } from "@/lib/ads/team/rules";
 import { cn } from "@/lib/utils";
 import { BudgetFields, budgetBody, type BudgetForm } from "./budget-fields";
-import { CertaintyTag, OzzyImg, ROLE_OZZY, when } from "./team-bits";
+import { showsLeadUi, watchHeadline, type OzzyWatchView } from "@/lib/ads/team/watch";
+import { CertaintyTag, OzzyImg, ROLE_OZZY } from "./team-bits";
 import { DelegationCard } from "./delegation-card";
+import { LocalTime } from "./local-time";
+import { OzzyWatchPanel } from "./ozzy-watch";
 import { openMetaConnect, teamFetch } from "./team-app";
 
 const NEEDS_YOU = new Set(["blocked", "needs_reconnect", "capped"]);
 
-export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus; refresh: () => Promise<void>; loading: boolean }) {
+export function TeamDashboard({ status, refresh, loading, watch = null }: { status: TeamStatus; refresh: () => Promise<void>; loading: boolean; watch?: OzzyWatchView | null }) {
   const m = status.mandate!;
+  // A mandate Ozzy created in chat with no lead campaign (captain-max.ts isSalesOnlyMandate): no ZIPs, lead form or leads.
+  const leadUi = showsLeadUi(m);
   const n = status.numbers;
   const cur = m.currency;
   const money = (x: number) => formatMoney(x, cur);
@@ -40,15 +45,15 @@ export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus
           <OzzyImg src={NEEDS_YOU.has(m.state) || mode === "paused_hold" ? "/brand/ozzy-classic-confused.png" : m.state === "live" ? "/brand/ozzy-joyful-happy.png" : "/brand/ozzy-classic-happy.png"} size={88} />
           <div className="space-y-1">
             <p className="font-mono text-xs uppercase tracking-widest text-[var(--studio-gold)]">Ozzy, Marketing Director</p>
-            <p role="status" className="font-display text-xl leading-snug sm:text-2xl">{status.statusLine}</p>
+            <p role="status" className="font-display text-xl leading-snug sm:text-2xl">{!leadUi && watch ? watchHeadline(watch) : status.statusLine}</p>
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        {leadUi && <div className="flex shrink-0 flex-wrap gap-2">
           {showPause
             ? <Button variant="outline" onClick={() => void pause()} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Pause />} Pause my ads</Button>
             : status.isOwner && <Button className="spellbar__cta" onClick={() => setEditing("resume")}><Play /> Resume</Button>}
           {status.isOwner && <Button variant="ghost" onClick={() => setEditing(editing === "update" ? null : "update")}>Edit budget & ZIPs</Button>}
-        </div>
+        </div>}
       </section>
 
       {m.state === "needs_reconnect" && (
@@ -65,12 +70,14 @@ export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus
 
       {editing && <ChangeCard status={status} mode={editing} onDone={async () => { setEditing(null); await refresh(); }} onCancel={() => setEditing(null)} />}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {!leadUi && watch && <OzzyWatchPanel watch={watch} isOwner={status.isOwner} headline={false} />}
+
+      {leadUi && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat title="Spent this month" n={n?.spend} fmt={money} extra={`of your ${money(m.monthlyLimitMinor)} limit`} bar={n?.spend.value != null ? n.spend.value / m.monthlyLimitMinor : null} />
         <Stat title="Month-end spend" n={n?.projected} fmt={money} extra={n?.projected.note} />
         <Stat title="Leads received" n={n?.leadsReceived} fmt={String} extra={n?.metaLeads.value != null && n.metaLeads.value !== n.leadsReceived.value ? `Meta reports ${n.metaLeads.value}. The two can differ for a while: Meta updates its numbers with a delay, and a lead counts here once it reaches your inbox.` : "this month"} />
         <Stat title="Cost per lead" n={n?.costPerLead} fmt={money} extra={n?.costPerLead.note} />
-      </div>
+      </div>}
 
       <div className="grid gap-6 lg:grid-cols-5">
         <section className="space-y-3 lg:col-span-3">
@@ -83,7 +90,7 @@ export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus
                   <div className="min-w-0 space-y-1">
                     <p className="text-sm font-semibold">{r.label}</p>
                     {r.latest
-                      ? <p className="text-sm">{r.latest.summary} <span className="block text-xs text-muted-foreground">{when(r.latest.at)}</span></p>
+                      ? <p className="text-sm">{r.latest.summary} <LocalTime iso={r.latest.at} className="block text-xs text-muted-foreground" /></p>
                       : <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">Nothing yet.</span> <span className="block">{r.next}</span></p>}
                   </div>
                 </CardContent>
@@ -99,7 +106,7 @@ export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus
                 <ol className="divide-y divide-border">
                   {status.feed.map((f) => (
                     <li key={f.id} className="py-3 text-sm">
-                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"><span className="font-medium text-foreground">{f.roleLabel}</span>{when(f.at)}{f.outcome !== "done" && <span className="text-[var(--warning)]">{f.outcome === "failed" ? "didn't work" : "skipped"}</span>}</p>
+                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"><span className="font-medium text-foreground">{f.roleLabel}</span><LocalTime iso={f.at} />{f.outcome !== "done" && <span className="text-[var(--warning)]">{f.outcome === "failed" ? "didn't work" : "skipped"}</span>}</p>
                       <p>{f.summary}</p>
                     </li>
                   ))}
@@ -110,17 +117,17 @@ export function TeamDashboard({ status, refresh, loading }: { status: TeamStatus
         </section>
       </div>
 
-      <Leads status={status} refresh={refresh} />
+      {leadUi && <Leads status={status} refresh={refresh} />}
 
-      <DelegationCard status={status} />
+      <DelegationCard status={status} showList={leadUi || !watch} />
 
-      <Card className="gap-2">
+      {leadUi && <Card className="gap-2">
         <CardHeader>
           <CardTitle className="text-base">What you agreed to</CardTitle>
-          <CardDescription>{when(m.authorizedAt)} · terms version {m.termsVersion} · ZIPs {m.zips.join(", ")} · leads to {m.leadEmail}</CardDescription>
+          <CardDescription><LocalTime iso={m.authorizedAt} /> · terms version {m.termsVersion} · ZIPs {m.zips.join(", ")} · leads to {m.leadEmail}</CardDescription>
         </CardHeader>
         <CardContent><p className="text-sm text-muted-foreground">{m.authorizationText}</p></CardContent>
-      </Card>
+      </Card>}
     </div>
   );
 }
@@ -215,7 +222,7 @@ function Leads({ status, refresh }: { status: TeamStatus; refresh: () => Promise
                 {l.email && <p><a className="text-primary underline-offset-4 hover:underline" href={`mailto:${l.email}`}>{l.email}</a></p>}
                 {l.zip && <p className="text-muted-foreground">ZIP {l.zip}</p>}
                 {l.answers.filter((a) => a.text).map((a, i) => <p key={i} className="text-muted-foreground"><span className="text-foreground">{a.label}:</span> {a.text}</p>)}
-                <p className={cn("text-xs text-muted-foreground")}>Received {when(l.receivedAt)}</p>
+                <p className={cn("text-xs text-muted-foreground")}>Received <LocalTime iso={l.receivedAt} /></p>
               </CardContent>
             </Card>
           ))}

@@ -18,7 +18,7 @@ const STATE_LABEL: Record<string, string> = {
 };
 
 /** Owner-only: hand an existing Meta campaign to the team (consent), or take it back. Only a signed-in person can do this. */
-export function DelegationCard({ status }: { status: TeamStatus }) {
+export function DelegationCard({ status, showList = true }: { status: TeamStatus; showList?: boolean }) {
   const m = status.mandate!;
   const [data, setData] = useState<Data | null>(null);
   const [pick, setPick] = useState("");
@@ -71,7 +71,7 @@ export function DelegationCard({ status }: { status: TeamStatus }) {
         <CardDescription>Optionally let the team look after a campaign you made yourself. It only ever touches the ones you hand over here, stays inside your monthly limit and the daily ceiling you set, and never raises a budget.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 text-sm">
-        {shown.length > 0 && (
+        {showList && shown.length > 0 && (
           <ul className="divide-y divide-border">
             {shown.map((d) => (
               <li key={d.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
