@@ -278,14 +278,29 @@ export async function sendWeeklyDigests(db: Db, deps: { env?: Env; now?: () => n
   };
   let transport: ReturnType<typeof nodemailer.createTransport> | null = null;
   try {
-    for (const s of states) {
+    const activeStates = states.flatMap((s) => {
       const st = workflowState.safeParse(s.props);
-      const ws = s.workspaceId;
-      if (!ws || !st.success || st.data.status !== "active" || st.data.activatedAt >= thisWeek) continue;
-      const w = await db.adsWorkspace.findUnique({ where: { id: ws }, select: { ownerId: true } });
-      const owner = w && await db.user.findUnique({ where: { id: w.ownerId }, select: { id: true, email: true } });
-      if (!owner?.email) continue;
-      if (await db.adsEvent.findFirst({ where: { name: "email_unsubscribed", userId: owner.id }, select: { id: true } })) continue;
+      return s.workspaceId && st.success && st.data.status === "active" && st.data.activatedAt < thisWeek
+        ? [{ ws: s.workspaceId, shopDomain: st.data.shopDomain }]
+        : [];
+    });
+    if (!activeStates.length) return 0;
+    const wsIds = [...new Set(activeStates.map((s) => s.ws))];
+    const wsRows = await db.adsWorkspace.findMany({ where: { id: { in: wsIds } }, select: { id: true, ownerId: true } });
+    const ownerByWs = new Map(wsRows.map((w) => [w.id, w.ownerId]));
+    const ownerIds = [...new Set(wsRows.map((w) => w.ownerId))];
+    const [ownerRows, unsubRows] = ownerIds.length
+      ? await Promise.all([
+          db.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, email: true } }),
+          db.adsEvent.findMany({ where: { name: "email_unsubscribed", userId: { in: ownerIds } }, select: { userId: true } }),
+        ])
+      : [[], []];
+    const owners = new Map(ownerRows.map((u) => [u.id, u]));
+    const unsubscribed = new Set(unsubRows.map((u) => u.userId).filter((id): id is string => Boolean(id)));
+    for (const { ws, shopDomain } of activeStates) {
+      const ownerId = ownerByWs.get(ws);
+      const owner = ownerId ? owners.get(ownerId) : undefined;
+      if (!owner?.email || unsubscribed.has(owner.id)) continue;
       const claimed = await db.adsEvent.createMany({ data: [{ id: `fu-week:${ws}:${thisWeek}`, name: "follow_up_digest", workspaceId: ws, userId: owner.id, props: { week: lastWeek, at: now } }], skipDuplicates: true });
       if (!claimed.count) continue;
       const [rawRows, rawHist] = await Promise.all([
@@ -294,7 +309,7 @@ export async function sendWeeklyDigests(db: Db, deps: { env?: Env; now?: () => n
       ]);
       const rows = rawRows.map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt.getTime(), props: r.props }));
       const sum = summarize(rows, lastWeek);
-      const next = nextCreative(rows, thisWeek, `https://${st.data.shopDomain}`);
+      const next = nextCreative(rows, thisWeek, `https://${shopDomain}`);
       const hist = rawHist.map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt.getTime(), props: r.props }));
       const focus = storeConstraints(hist, thisWeek)[0];
       const base = (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");

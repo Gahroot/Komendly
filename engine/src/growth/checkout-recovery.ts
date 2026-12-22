@@ -54,36 +54,89 @@ export async function syncStripeCheckouts(d: RecoveryDeps, since: Date, now: Dat
   const f = d.fetchImpl ?? fetch;
   let added = 0;
   let after: string | null = null;
+  let seenSessionIds: Set<string> | null = null;
+  let wsStarts: Map<string, number[]> | null = null;
+  const ensureExisting = async () => {
+    if (seenSessionIds && wsStarts) return { seenSessionIds, wsStarts };
+    const existing = await d.db.adsEvent.findMany({
+      where: { name: "checkout_started", createdAt: { gte: new Date(since.getTime() - 300_000) } },
+      select: { workspaceId: true, createdAt: true, props: true },
+    });
+    seenSessionIds = new Set<string>();
+    wsStarts = new Map<string, number[]>();
+    for (const e of existing) {
+      const sid = (e.props as { sessionId?: unknown } | null)?.sessionId;
+      if (typeof sid === "string") seenSessionIds.add(sid);
+      if (e.workspaceId) {
+        let arr = wsStarts.get(e.workspaceId);
+        if (!arr) {
+          arr = [];
+          wsStarts.set(e.workspaceId, arr);
+        }
+        arr.push(e.createdAt.getTime());
+      }
+    }
+    return { seenSessionIds, wsStarts };
+  };
   for (let page = 0; page < 10; page++) {
     const q = new URLSearchParams({ limit: "100", "created[gte]": String(Math.floor(since.getTime() / 1000)) });
     if (after) q.set("starting_after", after);
     const res = await f(`https://api.stripe.com/v1/checkout/sessions?${q}`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) throw new Error(`stripe sessions list ${res.status}`);
+    if (!res.ok) {
+      void res.body?.cancel?.().catch(() => {});
+      throw new Error(`stripe sessions list ${res.status}`);
+    }
     const body = (await res.json()) as { data?: SessionLike[]; has_more?: boolean };
     const list = body.data ?? [];
+    const candidates: Array<{ x: SessionLike; c: NonNullable<ReturnType<typeof checkoutFromSession>> }> = [];
     for (const x of list) {
       // Still open and young: not abandoned yet (the route recorded the start anyway).
       if (x.status === "open" && now.getTime() - x.created * 1000 < RECOVERY.abandonAfterMs) continue;
       const c = checkoutFromSession(x);
-      if (!c) continue;
-      if (await d.db.adsEvent.findFirst({ where: { name: "checkout_started", props: { path: ["sessionId"], equals: x.id } }, select: { id: true } })) continue;
-      let userId: string | null = null;
-      let workspaceId: string | null = null;
-      if (c.billing === "ads" && c.workspaceId) {
-        const ws = await d.db.adsWorkspace.findUnique({ where: { id: c.workspaceId }, select: { id: true, ownerId: true } });
-        if (ws) [userId, workspaceId] = [ws.ownerId, ws.id];
-        // Older route rows have no session id: same workspace within 5 min = the same checkout.
-        const near = workspaceId && (await d.db.adsEvent.findFirst({ where: { name: "checkout_started", workspaceId, createdAt: { gte: new Date(c.startedAt.getTime() - 300_000), lte: new Date(c.startedAt.getTime() + 300_000) } }, select: { id: true } }));
-        if (near) continue;
-      } else {
-        const u = c.userId ? await d.db.user.findUnique({ where: { id: c.userId }, select: { id: true } }) : c.email ? await d.db.user.findUnique({ where: { email: c.email.toLowerCase() }, select: { id: true } }) : null;
-        userId = u?.id ?? null;
+      if (c) candidates.push({ x, c });
+    }
+    if (candidates.length) {
+      const { seenSessionIds: seen, wsStarts: starts } = await ensureExisting();
+      const fresh = candidates.filter(({ x }) => !seen.has(x.id));
+      const adsWsIds = [...new Set(fresh.flatMap(({ c }) => (c.billing === "ads" && c.workspaceId ? [c.workspaceId] : [])))];
+      const lookupUserIds = [...new Set(fresh.flatMap(({ c }) => (!(c.billing === "ads" && c.workspaceId) && c.userId ? [c.userId] : [])))];
+      const lookupEmails = [...new Set(fresh.flatMap(({ c }) => (!(c.billing === "ads" && c.workspaceId) && !c.userId && c.email ? [c.email.toLowerCase()] : [])))];
+      const [wsRows, userIdRows, emailRows] = await Promise.all([
+        adsWsIds.length ? d.db.adsWorkspace.findMany({ where: { id: { in: adsWsIds } }, select: { id: true, ownerId: true } }) : Promise.resolve([]),
+        lookupUserIds.length ? d.db.user.findMany({ where: { id: { in: lookupUserIds } }, select: { id: true } }) : Promise.resolve([]),
+        lookupEmails.length ? d.db.user.findMany({ where: { email: { in: lookupEmails } }, select: { id: true, email: true } }) : Promise.resolve([]),
+      ]);
+      const wsById = new Map(wsRows.map((w) => [w.id, w]));
+      const validUserIds = new Set(userIdRows.map((u) => u.id));
+      const userIdByEmail = new Map(emailRows.map((u) => [u.email.toLowerCase(), u.id]));
+      for (const { x, c } of fresh) {
+        if (seen.has(x.id)) continue;
+        let userId: string | null = null;
+        let workspaceId: string | null = null;
+        if (c.billing === "ads" && c.workspaceId) {
+          const ws = wsById.get(c.workspaceId);
+          if (ws) [userId, workspaceId] = [ws.ownerId, ws.id];
+          // Older route rows have no session id: same workspace within 5 min = the same checkout.
+          const ms = c.startedAt.getTime();
+          if (workspaceId && (starts.get(workspaceId) ?? []).some((t) => Math.abs(t - ms) <= 300_000)) continue;
+        } else {
+          userId = c.userId ? (validUserIds.has(c.userId) ? c.userId : null) : c.email ? (userIdByEmail.get(c.email.toLowerCase()) ?? null) : null;
+        }
+        if (!userId) continue;
+        await d.db.adsEvent.create({
+          data: { name: "checkout_started", userId, workspaceId, createdAt: c.startedAt, props: { kind: c.item.kind, key: c.item.key, ...(c.item.interval ? { interval: c.item.interval } : {}), billing: c.billing, sessionId: x.id, source: "stripe_sync", amountCents: c.amountCents } },
+        });
+        seen.add(x.id);
+        if (workspaceId) {
+          let arr = starts.get(workspaceId);
+          if (!arr) {
+            arr = [];
+            starts.set(workspaceId, arr);
+          }
+          arr.push(c.startedAt.getTime());
+        }
+        added++;
       }
-      if (!userId) continue;
-      await d.db.adsEvent.create({
-        data: { name: "checkout_started", userId, workspaceId, createdAt: c.startedAt, props: { kind: c.item.kind, key: c.item.key, ...(c.item.interval ? { interval: c.item.interval } : {}), billing: c.billing, sessionId: x.id, source: "stripe_sync", amountCents: c.amountCents } },
-      });
-      added++;
     }
     if (!body.has_more || !list.length) break;
     after = list[list.length - 1]?.id ?? null;

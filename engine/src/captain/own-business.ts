@@ -18,14 +18,25 @@ export async function ownBusiness(db: Db, workspaceId: string): Promise<OwnBusin
     db.growthService.findUnique({ where: { workspaceId }, select: { brandProfileId: true, briefConfirmedAt: true } }).catch(() => null),
     db.brandProfile.findMany({
       where: { workspaceId }, orderBy: { updatedAt: "desc" }, take: 200,
-      select: { id: true, name: true, url: true, domain: true, landingPage: true, mainOffer: true, audience: true, voice: true, updatedAt: true,
-        runs: { where: { kind: { notIn: NOT_OWN } }, orderBy: { createdAt: "desc" }, take: 50, select: { createdAt: true } } },
+      select: { id: true, name: true, url: true, domain: true, landingPage: true, mainOffer: true, audience: true, voice: true, updatedAt: true },
     }),
   ]);
+  const stats = brands.length
+    ? await db.adRun.groupBy({
+        by: ["brandProfileId"],
+        where: { workspaceId, brandProfileId: { in: brands.map((b) => b.id) }, kind: { notIn: NOT_OWN } },
+        _count: { _all: true },
+        _max: { createdAt: true },
+      })
+    : [];
+  const byBrand = new Map(stats.flatMap((s) => (s.brandProfileId ? [[s.brandProfileId, { ownRuns: s._count._all, lastOwnRunAt: s._max.createdAt ?? null }]] : [])));
   const pick = pickOwnBusiness({
     memoryDomain: ownWebsiteFromMemory(foldMemory(memRows)),
     briefBrandProfileId: growth?.briefConfirmedAt ? growth.brandProfileId : null,
-    brands: brands.map((b) => ({ id: b.id, domain: b.domain, ownRuns: b.runs.length, lastOwnRunAt: b.runs[0]?.createdAt ?? null, updatedAt: b.updatedAt })),
+    brands: brands.map((b) => {
+      const s = byBrand.get(b.id);
+      return { id: b.id, domain: b.domain, ownRuns: s?.ownRuns ?? 0, lastOwnRunAt: s?.lastOwnRunAt ?? null, updatedAt: b.updatedAt };
+    }),
   });
   if (!pick) return null;
   const b = pick.brandId ? brands.find((x) => x.id === pick.brandId) : undefined;
