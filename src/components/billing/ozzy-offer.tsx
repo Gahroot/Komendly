@@ -13,9 +13,11 @@ import { AUTOPILOT_SELLING, checkoutTerms, DIY_PLAN, FOUNDING_SPOTS_LINE, HERO_P
 import { OZZY_DEPT_ONE_LINE, OZZY_OK_LINE, OZZY_SPEND_LINE } from "@/lib/ads/ozzy-offer";
 import { cn } from "@/lib/utils";
 
+const FIRST_MONTH_ENDS_FMT = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
+
 /** "Thu, Dec 3, 4:12 PM PT": the first-month deadline in one fixed zone so every viewer reads the same time. */
 export function firstMonthEndsLabel(expiresAt: Date): string {
-  return `${new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).format(expiresAt)} PT`;
+  return `${FIRST_MONTH_ENDS_FMT.format(expiresAt)} PT`;
 }
 
 export interface OzzyOfferProps {

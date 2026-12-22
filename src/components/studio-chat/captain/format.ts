@@ -147,12 +147,15 @@ export function isExternal(href: string): boolean {
   return /^https:\/\//i.test(href);
 }
 
+let DAY_FMT: Intl.DateTimeFormat | null = null;
+
 /** "12 Jan 2027" from an ISO date, in the owner's locale, without shifting the day by time zone. */
 export function formatDay(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
   if (!m) return iso;
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  DAY_FMT ??= new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return DAY_FMT.format(d);
 }
 
 /** "2 h ago" for the away strip. */
@@ -193,13 +196,24 @@ export const CAPTAIN_STARTERS = [
   { id: "plan", title: "Plan next month with $300", prompt: "Plan next month with $300" },
 ] as const;
 
+const MONEY_FMTS = new Map<string, { fmt: Intl.NumberFormat; digits: number }>();
+const MONEY_FMTS_MAX = 64;
+
 /** Money from minor units + ISO currency ("$300.00", "¥3,000"). Never a float of dollars on the wire. */
 export function formatMoney(minor: number, currency: string | null | undefined): string {
   if (!currency || !/^[A-Z]{3}$/.test(currency)) return `${(minor / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })} in your ad account's currency`;
   try {
-    const f = new Intl.NumberFormat(undefined, { style: "currency", currency });
-    const digits = f.resolvedOptions().maximumFractionDigits ?? 2;
-    return f.format(minor / 10 ** digits);
+    let entry = MONEY_FMTS.get(currency);
+    if (!entry) {
+      const fmt = new Intl.NumberFormat(undefined, { style: "currency", currency });
+      entry = { fmt, digits: fmt.resolvedOptions().maximumFractionDigits ?? 2 };
+      if (MONEY_FMTS.size >= MONEY_FMTS_MAX) {
+        const oldest = MONEY_FMTS.keys().next().value;
+        if (oldest !== undefined) MONEY_FMTS.delete(oldest);
+      }
+      MONEY_FMTS.set(currency, entry);
+    }
+    return entry.fmt.format(minor / 10 ** entry.digits);
   } catch {
     return `${(minor / 100).toFixed(2)} ${currency}`;
   }

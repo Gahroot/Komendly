@@ -25,8 +25,10 @@ export function diyOfferFor(c: Pick<LifecycleCandidate, "offerReadyAt" | "trialC
   return withOfferExtension(base, c.offerExtendedUntil ?? null, now);
 }
 
+const DEADLINE_FMT = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
 /** A real deadline in words, Los Angeles time: "Sat, Dec 5, 3:00 pm PT". */
 export function deadlineWords(d: Date): string {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(d);
+  const parts = DEADLINE_FMT.format(d);
   return `${parts.replace(/\s?([AP])M$/, (_, x: string) => ` ${x.toLowerCase()}m`)} PT`;
 }

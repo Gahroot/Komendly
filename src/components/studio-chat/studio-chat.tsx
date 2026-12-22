@@ -130,7 +130,13 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
   }, [t.messages, t.renders, t.paywall, sync]);
 
   const lastIdx = t.messages.length - 1;
-  const lastUserIdx = t.messages.map((m) => m.role).lastIndexOf("user");
+  let lastUserIdx = -1;
+  for (let i = t.messages.length - 1; i >= 0; i--) {
+    if (t.messages[i]?.role === "user") {
+      lastUserIdx = i;
+      break;
+    }
+  }
   const price = studioNextPrice({ priorRenders: studioDeliveredTurns(t.renders), freeVideosLeft: t.account.freeVideosLeft, isPaidWorkspace: t.account.paid, unlimited: t.account.unlimited, autopilot: t.session.autopilot });
   const lastReply = t.messages[lastIdx];
   const failedLast = lastReply?.role === "assistant" && lastReply.status === "error";

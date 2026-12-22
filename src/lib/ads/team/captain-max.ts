@@ -76,9 +76,21 @@ export function splitWithin(totalMinor: number, n: number): number[] | null {
   return each >= 100 ? Array.from({ length: n }, () => each) : null;
 }
 
+const MAX_CURRENCY_FMTS = new Map<string, Intl.NumberFormat>();
+const MAX_CURRENCY_FMTS_MAX = 64;
+
 /** Owner-facing reason when the monitor pauses at the max. Stable per max (state changes, and emails, happen once). */
 export function dailyMaxReachedReason(dailyMaxMinor: number, currency: string): string {
-  const amount = new Intl.NumberFormat("en-US", { style: "currency", currency }).format(dailyMaxMinor / 100);
+  let fmt = MAX_CURRENCY_FMTS.get(currency);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat("en-US", { style: "currency", currency });
+    if (MAX_CURRENCY_FMTS.size >= MAX_CURRENCY_FMTS_MAX) {
+      const oldest = MAX_CURRENCY_FMTS.keys().next().value;
+      if (oldest !== undefined) MAX_CURRENCY_FMTS.delete(oldest);
+    }
+    MAX_CURRENCY_FMTS.set(currency, fmt);
+  }
+  const amount = fmt.format(dailyMaxMinor / 100);
   return `Today's measured spend reached your hard daily maximum of ${amount}, so I paused this campaign. It starts again tomorrow (ad account time zone).`;
 }
 

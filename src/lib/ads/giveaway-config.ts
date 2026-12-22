@@ -100,16 +100,21 @@ export const isReminderDue = (now: Date): boolean => now >= REMINDER_AT && now <
 /** When the winner must reply by: WINNER_REPLY_DAYS after they were drawn (end of that day is not assumed). */
 export const winnerReplyBy = (drawnAt: Date): Date => new Date(drawnAt.getTime() + WINNER_REPLY_DAYS * 86_400_000);
 
+const DAY_LONG_FMT = new Intl.DateTimeFormat("en-US", { timeZone: GIVEAWAY_TZ, weekday: "long", month: "long", day: "numeric", year: "numeric" });
+const DAY_SHORT_FMT = new Intl.DateTimeFormat("en-US", { timeZone: GIVEAWAY_TZ, weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const TIME_FMT = new Intl.DateTimeFormat("en-US", { timeZone: GIVEAWAY_TZ, hour: "numeric", minute: "2-digit" });
+const SHORT_DAY_FMT = new Intl.DateTimeFormat("en-US", { timeZone: GIVEAWAY_TZ, month: "short", day: "numeric" });
+
 /** "Thursday, December 31, 2026" in Eastern time. */
 export function dayWords(d: Date, weekday: "long" | "short" = "long"): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: GIVEAWAY_TZ, weekday, month: weekday === "long" ? "long" : "short", day: "numeric", year: "numeric" }).format(d);
+  return (weekday === "long" ? DAY_LONG_FMT : DAY_SHORT_FMT).format(d);
 }
 /** "11:59 pm ET" / "12:00 pm ET". */
 export function timeWords(d: Date): string {
-  const t = new Intl.DateTimeFormat("en-US", { timeZone: GIVEAWAY_TZ, hour: "numeric", minute: "2-digit" }).format(d);
+  const t = TIME_FMT.format(d);
   return `${t.replace(/\s?([AP])M$/i, (_, x: string) => ` ${x.toLowerCase()}m`)} ET`;
 }
 /** "Thursday, December 31, 2026 at 11:59 pm ET". */
 export const whenWords = (d: Date, weekday: "long" | "short" = "long"): string => `${dayWords(d, weekday)} at ${timeWords(d)}`;
 /** "Jan 2" in Eastern time (short labels). */
-export const shortDay = (d: Date): string => new Intl.DateTimeFormat("en-US", { timeZone: GIVEAWAY_TZ, month: "short", day: "numeric" }).format(d);
+export const shortDay = (d: Date): string => SHORT_DAY_FMT.format(d);

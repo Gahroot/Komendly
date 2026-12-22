@@ -13,8 +13,22 @@ const button = `inline-flex min-h-11 items-center justify-center gap-2 rounded-x
 const primary = `${button} bg-[#6038c5] text-white hover:bg-[#4e2ba9]`;
 const quiet = `${button} border border-[#ded7eb] bg-white text-[#35274d] hover:bg-violet-50`;
 const muted = "text-[#625970]";
-const when = (t: number) => `${new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(t)} UTC`;
-const money = (minor: number, cur: string | null) => new Intl.NumberFormat("en", { style: "currency", currency: cur ?? "USD" }).format(minor / 100);
+const WHEN_FMT = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+const MONEY_FMTS = new Map<string, Intl.NumberFormat>();
+const when = (t: number) => `${WHEN_FMT.format(t)} UTC`;
+const money = (minor: number, cur: string | null) => {
+  const key = cur ?? "USD";
+  let fmt = MONEY_FMTS.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat("en", { style: "currency", currency: key });
+    if (MONEY_FMTS.size >= 32) {
+      const oldest = MONEY_FMTS.keys().next().value;
+      if (oldest !== undefined) MONEY_FMTS.delete(oldest);
+    }
+    MONEY_FMTS.set(key, fmt);
+  }
+  return fmt.format(minor / 100);
+};
 const REASONS: Record<string, string> = {
   paid: "Buyer completed the purchase, so Ozzy stopped.", opted_out: "Buyer hasn't agreed to marketing email or unsubscribed, so Ozzy stopped.",
   existing_flow_acted: "Shopify's own abandoned-checkout email already handled this buyer, so Ozzy stood down.", paused: "You paused Ozzy.",
