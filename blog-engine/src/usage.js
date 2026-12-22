@@ -47,6 +47,7 @@ export async function codexUsage(env = process.env) {
       if (accountId) headers['chatgpt-account-id'] = accountId;
       const res = await f(USAGE_URL, { headers, signal: AbortSignal.timeout(15_000) });
       if (res && res.ok) value = parseUsage(await res.json(), now);
+      else res?.body?.cancel?.().catch(() => {});
     }
   } catch { value = null; } // never log: errors could echo request details
   cache = { at: now, value };

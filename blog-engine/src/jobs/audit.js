@@ -12,6 +12,7 @@ import { runtimeKnowledge } from '../knowledge.js';
 import { loadCompetitors } from '../seed.js';
 import { reviseFromFeedback, finalizePost } from './draft.js';
 
+const NY_DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 export const auditEveryDays = (env = process.env) => Number(env.AUDIT_EVERY_DAYS ?? 30);
 export const auditMaxPerRun = (env = process.env) => Math.max(1, Number(env.AUDIT_MAX_PER_RUN ?? 2));
 
@@ -19,11 +20,14 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
   if (!llmConfigured(env)) return { skipped: 'not configured: LLM_PROVIDER_ORDER must be codex' };
   if (!githubConfigured(env)) return { skipped: 'not configured: GITHUB_TOKEN' };
   const d = { gh, list: listMainPosts, openPr: openPostPr, gate: gateOne, factCheck, revise: reviseFromFeedback, finalize: finalizePost,
-    knowledge: runtimeKnowledge, competitors: loadCompetitors, today: () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), ...deps };
-  const open = await d.gh('GET', `/repos/${env.GITHUB_REPO || 'Gahroot/Komendly'}/pulls?state=open&per_page=100`, null, env);
+    knowledge: runtimeKnowledge, competitors: loadCompetitors, today: () => NY_DAY_FMT.format(new Date()), ...deps };
+  const [open, mainFiles] = await Promise.all([
+    d.gh('GET', `/repos/${env.GITHUB_REPO || 'Gahroot/Komendly'}/pulls?state=open&per_page=100`, null, env),
+    d.list(env, d.gh),
+  ]);
   const busy = new Set((open || []).map((p) => (p.head && p.head.ref) || '').filter((r) => r.startsWith('blog/')).map((r) => r.slice(5).replace(/-refresh-\d{4}-\d{2}-\d{2}$/, '')));
   const posts = [];
-  for (const f of await d.list(env, d.gh)) {
+  for (const f of mainFiles) {
     try { const post = parsePost(f.text); if (post.published !== false) posts.push({ slug: f.name.replace(/\.mdx?$/, ''), file: f.path, post }); } catch {}
   }
   posts.sort((a, b) => a.slug.localeCompare(b.slug));
@@ -31,8 +35,7 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
   const recent = new Set((await db.query('SELECT DISTINCT slug FROM post_audits WHERE checked_at > $1', [cutoff])).rows.map((r) => r.slug));
   const due = posts.filter((p) => !recent.has(p.slug) && !busy.has(p.slug));
   if (!due.length) return { skipped: 'every published post was audited recently or has an open PR', posts: posts.length };
-  const knowledge = await d.knowledge(env);
-  const competitors = await d.competitors();
+  const [knowledge, competitors] = await Promise.all([d.knowledge(env), d.competitors()]);
   const results = [];
   for (const { slug, file, post } of due.slice(0, auditMaxPerRun(env))) {
     const p = { ...post, slug: post.slug || slug };

@@ -22,7 +22,8 @@ import { pingIndexNow, waitLive } from '../indexnow.js';
 
 export const AUTO_APPROVER = 'auto-review (Komendly blog engine)';
 export const autoPublish = (env = process.env) => String(env.AUTO_PUBLISH ?? 'true').toLowerCase() !== 'false';
-const nyDay = (d = new Date()) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const NY_DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const nyDay = (d = new Date()) => NY_DAY_FMT.format(new Date(d));
 const UA = 'Mozilla/5.0 (compatible; KomendlyBlogEngine-FactCheck/1.0; +https://komendly.com)';
 const POST_RE = new RegExp(`^${GH.CONTENT_DIR}/[a-z0-9-]+\\.mdx?$`);
 
@@ -45,7 +46,10 @@ export async function fetchSourceText(url, fetchImpl = globalThis.fetch) {
   if (!isAcceptableUrl(url)) return null;
   try {
     const res = await fetchImpl(url, { method: 'GET', redirect: 'follow', headers: { 'User-Agent': UA, Accept: 'text/html,*/*' }, signal: AbortSignal.timeout(20_000) });
-    if (res.status < 200 || res.status >= 400 || typeof res.text !== 'function') return null;
+    if (res.status < 200 || res.status >= 400 || typeof res.text !== 'function') {
+      res.body?.cancel?.().catch(() => {});
+      return null;
+    }
     const t = pageText(await res.text());
     return t.length >= 40 ? t : null;
   } catch { return null; }
@@ -71,20 +75,36 @@ async function saveCheck(db, key, verdict, reason) {
 
 /** Independent fact-check: a separate, fresh Codex session (with live web search to open source pages). */
 export async function factCheck(post, { env = process.env, fetchImpl = globalThis.fetch, completeImpl, db } = {}) {
-  const verdicts = [];
-  const items = [];
   const claims = post.claims || [];
-  for (let i = 0; i < claims.length; i++) {
-    const c = claims[i];
-    const src = (post.sources || []).find((s) => String(s.id) === String(c.source));
+  const sourceById = new Map((post.sources || []).map((s) => [String(s.id), s]));
+  const inFlightText = new Map();
+  const getSourceText = (url) => {
+    let p = inFlightText.get(url);
+    if (!p) {
+      p = cachedSourceText(db, url, fetchImpl);
+      inFlightText.set(url, p);
+    }
+    return p;
+  };
+  const checked = await Promise.all(claims.map(async (c, i) => {
+    const src = sourceById.get(String(c.source));
     const row = { claim: c.text, source: c.source ?? '', url: src ? src.url : '', verdict: 'unsupported', reason: '' };
-    verdicts.push(row);
-    if (!src) { row.reason = 'cited source does not exist'; continue; }
+    if (!src) {
+      row.reason = 'cited source does not exist';
+      return { row, item: null };
+    }
     row.key = claimKey(c.text, src.url);
-    if (await cachedSupported(db, row.key)) { row.verdict = 'supported'; row.reason = 'cached verdict (< 30 days)'; row.cached = true; continue; }
-    const text = await cachedSourceText(db, src.url, fetchImpl);
-    items.push({ index: i, claim: c.text, source: `${src.title || ''} (${src.publisher || ''})`, url: src.url, excerpt: text || '(page text could not be fetched by a plain HTTP client; open the URL yourself)' });
-  }
+    if (await cachedSupported(db, row.key)) {
+      row.verdict = 'supported';
+      row.reason = 'cached verdict (< 30 days)';
+      row.cached = true;
+      return { row, item: null };
+    }
+    const text = await getSourceText(src.url);
+    return { row, item: { index: i, claim: c.text, source: `${src.title || ''} (${src.publisher || ''})`, url: src.url, excerpt: text || '(page text could not be fetched by a plain HTTP client; open the URL yourself)' } };
+  }));
+  const verdicts = checked.map((x) => x.row);
+  const items = checked.flatMap((x) => (x.item ? [x.item] : []));
   const llm = completeImpl || (llmConfigured(env) ? complete : null);
   let unlisted = [];
   const bKey = bodyKey(post);
@@ -104,8 +124,11 @@ export async function factCheck(post, { env = process.env, fetchImpl = globalThi
       verdicts[it.index].reason = v ? String(v.reason || '') : 'no verdict returned';
     }
     unlisted = (out.unlisted_statements || out.unlisted_medical_statements || []).map(String).filter((s) => s.trim());
-    for (const it of items) if (verdicts[it.index].verdict === 'supported') await saveCheck(db, verdicts[it.index].key, 'supported', verdicts[it.index].reason);
-    if (!unlisted.length) await saveCheck(db, bKey, 'supported', 'no unlisted statements');
+    const saves = items
+      .filter((it) => verdicts[it.index].verdict === 'supported')
+      .map((it) => saveCheck(db, verdicts[it.index].key, 'supported', verdicts[it.index].reason));
+    if (!unlisted.length) saves.push(saveCheck(db, bKey, 'supported', 'no unlisted statements'));
+    await Promise.all(saves);
   }
   for (const v of verdicts) { delete v.key; delete v.cached; }
   const ok = claims.length > 0 && verdicts.every((v) => v.verdict === 'supported') && unlisted.length === 0;
@@ -138,9 +161,8 @@ export async function runChecks(dir, posts, { env, deps, db, pr }) {
   const add = (name, ok, detail) => checks.push({ name, ok, detail });
   const today = nyDay(deps.now());
   const prDay = pr && pr.created_at ? nyDay(pr.created_at) : today;
-  const knowledge = await deps.knowledge(env);
-  const competitors = await deps.competitors();
-  const knownSlugs = new Set(await deps.knownSlugs(env));
+  const [knowledge, competitors, knownList] = await Promise.all([deps.knowledge(env), deps.competitors(), deps.knownSlugs(env)]);
+  const knownSlugs = new Set(knownList);
   const approved = {};
   for (const rel of posts) {
     const text = await readFile(path.join(dir, rel), 'utf8');
@@ -148,10 +170,12 @@ export async function runChecks(dir, posts, { env, deps, db, pr }) {
     let post;
     try { post = parsePost(text); } catch (e) { add(`validator (${slug})`, false, `unparseable frontmatter: ${e.message}`); continue; }
     knownSlugs.add(slug);
-    const originalDate = await mainDate(rel, env, deps);
+    const [originalDate, { dropped }] = await Promise.all([
+      mainDate(rel, env, deps),
+      verifySources(post.sources || [], { fetchImpl: deps.fetch }),
+    ]);
     approved[rel] = setApproval(text, AUTO_APPROVER, today, { originalDate });
     const final = parsePost(approved[rel]);
-    const { dropped } = await verifySources(post.sources || [], { fetchImpl: deps.fetch });
     add(`sources resolve (${slug})`, dropped.length === 0 && (post.sources || []).length > 0,
       dropped.length ? dropped.map((d) => `${d.source.url} (${d.reason})`).join(', ') : `${(post.sources || []).length} sources resolved`);
     const v = [...validatePost(final, { filename: rel, knownSlugs, requireApproved: true }),
