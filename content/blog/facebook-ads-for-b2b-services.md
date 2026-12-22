@@ -16,8 +16,9 @@ image:
   alt: "Illustration of facebook ads for b2b services using a sample report, linked work tiles, and a phone-shaped ad card"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads for b2b services"
 secondary_keywords:
   - "b2b service advertising"
