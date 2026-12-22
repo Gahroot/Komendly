@@ -91,8 +91,10 @@ async function onlineCopyStats(db: Db, since: Date, sequence: { dryRun: boolean;
   const ids = (arms ?? []).filter((a) => (a.content as { audience?: unknown } | null)?.audience === "online" && typeof a.id === "string").map((a) => a.id);
   if (!ids.length) return {};
   const used = { ...sequence, armIds: { hasSome: ids } };
-  const copySends = await db.outboundSend.count({ where: { ...used, sentAt: { gte: since } } });
-  const positive = await db.outboundLead.findMany({ where: { replyIntent: { in: POSITIVE_INTENTS }, repliedAt: { gte: since } }, select: { id: true } });
+  const [copySends, positive] = await Promise.all([
+    db.outboundSend.count({ where: { ...used, sentAt: { gte: since } } }),
+    db.outboundLead.findMany({ where: { replyIntent: { in: POSITIVE_INTENTS }, repliedAt: { gte: since } }, select: { id: true } }),
+  ]);
   if (!positive.length) return { copySends, copyPositive: 0 };
   const hit = await db.outboundSend.findMany({ where: { ...used, sentAt: { gte: since }, leadId: { in: positive.map((l) => l.id) } }, distinct: ["leadId"], select: { leadId: true } });
   return { copySends, copyPositive: hit.length };
@@ -105,16 +107,18 @@ export async function governorStats(db: Db, now: Date, env: NodeJS.ProcessEnv = 
   // "no positive reply" window counts the cold sequence only.
   const cold = { dryRun: false, kind: { in: CAPPED_KINDS } };
   const sequence = { dryRun: false, kind: SEQUENCE_KIND };
-  const copyStart = after(await copyLiveSince(db));
   const weekStart = after(new Date(now.getTime() - BOUNCE_WINDOW_MS));
-  const [complaints, sends7d, bounces7d, sendsSinceCopy, positiveSinceCopy] = await Promise.all([
+  const [complaints, sends7d, bounces7d, copyStart] = await Promise.all([
     db.outboundSend.count({ where: { ...cold, complained: true, sentAt: { gte: after(null) } } }),
     db.outboundSend.count({ where: { ...cold, sentAt: { gte: weekStart } } }),
     db.outboundSend.count({ where: { ...cold, bounced: true, sentAt: { gte: weekStart } } }),
+    copyLiveSince(db).then(after),
+  ]);
+  const [sendsSinceCopy, positiveSinceCopy, copy] = await Promise.all([
     db.outboundSend.count({ where: { ...sequence, sentAt: { gte: copyStart } } }),
     db.outboundLead.count({ where: { replyIntent: { in: POSITIVE_INTENTS }, repliedAt: { gte: copyStart } } }),
+    onlineCopyStats(db, copyStart, sequence),
   ]);
-  const copy = await onlineCopyStats(db, copyStart, sequence);
   return { complaints, sends7d, bounces7d, sendsSinceCopy, positiveSinceCopy, ...copy, copySince: copyStart };
 }
 

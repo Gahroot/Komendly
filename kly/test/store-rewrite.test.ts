@@ -57,6 +57,27 @@ describe("rewriteStoreCopy", () => {
     expect(await rewriteStoreCopy(db().db, null, now, "x")).toBeNull();
     expect(await rewriteStoreCopy(db({ id: "D1" }).db, scriptedProvider([]), now, "x")).toBeNull();
   });
+  it("retires an older live online arm even when more than 60 newer arms exist", async () => {
+    const oldOnline = { id: "S-old", dimension: "body", key: "old-store", status: "active", content: { audience: "online", template: "x" }, sends: 2100, clicks: 5, replies: 0, positiveReplies: 0, signups: 0, paid: 0 };
+    const manyAgency = Array.from({ length: 65 }, (_, i) => ({ id: `A-${i}`, dimension: "body", key: `a-${i}`, status: "retired", content: { audience: "agency", template: "x" }, sends: 10, clicks: 0, replies: 0, positiveReplies: 0, signups: 0, paid: 0 }));
+    const f = fakeDb({
+      klyDecision: { findFirst: () => null },
+      klyArm: {
+        findMany: (a) => {
+          const q = a as { where?: { status?: { not?: string } }; select?: unknown; take?: number };
+          if (q.select) return [];
+          if (q.where?.status?.not === "retired") return [oldOnline];
+          return manyAgency.slice(0, q.take ?? manyAgency.length);
+        },
+      },
+      outboundSend: { findMany: () => [] },
+    });
+    const ai = scriptedProvider([{ variants: [good("fresh1", "Who writes the ads for {business}?"), good("fresh2", "How often do new ads go up for {business}?")] }]);
+    const r = await rewriteStoreCopy(f.db, ai, now, "2000 emails, no positive reply");
+    expect(r).toMatch(/retired old-store/);
+    const retired = f.of("klyArm", "updateMany") as Array<{ where: { id: { in: string[] } }; data: { status: string } }>;
+    expect(retired[0]?.where.id.in).toEqual(["S-old"]);
+  });
 });
 
 describe("governor: the no-positive rule rewrites instead of stopping", () => {

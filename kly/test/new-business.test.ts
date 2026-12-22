@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ctDomain, firstCertAt, isNewSite, newBusinessCycle, createNewBizRuntime, recentCtDomains, usLocation } from "../src/new-business";
+import { ctDomain, firstCertAt, isNewSite, newBusinessCycle, createNewBizRuntime, recentCtDomains, rememberSeen, usLocation } from "../src/new-business";
 import { leadSystemAllowed, systemVariant } from "../src/growth";
 import { buildOutboundEmail, checkOutboundEmail } from "../../src/lib/ads/outbound/copy";
 import { fakeDb } from "./fakes";
@@ -78,4 +78,16 @@ describe("system copy passes the compliance gate", () => {
       });
     }
   }
+});
+
+describe("rememberSeen", () => {
+  it("caps seen domains with FIFO eviction", () => {
+    const seen = new Set<string>();
+    rememberSeen(seen, "a.com", 2);
+    rememberSeen(seen, "b.com", 2);
+    rememberSeen(seen, "a.com", 2);
+    expect([...seen]).toEqual(["a.com", "b.com"]);
+    rememberSeen(seen, "c.com", 2);
+    expect([...seen]).toEqual(["b.com", "c.com"]);
+  });
 });

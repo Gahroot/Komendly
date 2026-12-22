@@ -141,4 +141,23 @@ describe("the store message is judged on its own (21 Dec 2026)", () => {
     expect(stats.copyPositive).toBe(0); // L1 (the one positive) was not sent store copy
     expect(governorVerdict(stats)?.rule).toBe("no_positive");
   });
+  it("governorStats runs independent queries concurrently", async () => {
+    let active = 0;
+    let maxActive = 0;
+    const wait = async <T,>(v: T): Promise<T> => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 15));
+      active--;
+      return v;
+    };
+    const f = fakeDb({
+      klyArm: { findMany: () => wait([{ id: "S1", createdAt: new Date("2026-12-17T20:46:33Z"), content: { audience: "online", template: "x" } }]) },
+      outboundSend: { count: () => wait(10), findMany: () => wait([]) },
+      outboundLead: { count: () => wait(1), findMany: () => wait([{ id: "L1" }]) },
+    });
+    const { governorStats } = await import("../src/governor");
+    await governorStats(f.db, now, {});
+    expect(maxActive).toBeGreaterThanOrEqual(4);
+  });
 });
