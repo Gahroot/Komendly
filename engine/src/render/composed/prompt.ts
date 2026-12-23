@@ -52,6 +52,18 @@ function palette(brand: ComposedPromptInput["brand"]): string {
   return (cols.map((c) => `${c.hex} (${c.role})`).join(", ") || "neutral") + (muddy ? "; no flat grey or taupe panels" : "");
 }
 
+/**
+ * One ad in three sits on a light ground, so a pack from a dark brand isn't ten dark ads. Uses the brand's own light colour
+ * when it has one, else a soft white (neutrals count as on-brand). "" = leave the ground to the model.
+ */
+export function lightGround(brand: ComposedPromptInput["brand"], index: number): string {
+  if (index % 3 !== 1) return "";
+  const cols = brand.colors.map((c) => (normalizeHex(c.hex) ?? "").toLowerCase()).filter(Boolean);
+  if (!cols.some((h) => hslL(h) < 0.2)) return "";
+  const light = cols.filter((h) => hslL(h) > 0.88)[0] ?? "#f7f6f3";
+  return `This ad has a LIGHT, bright background (${light}) with dark text; use the dark brand colour only for the text and small accents, never as a panel or highlight behind words.`;
+}
+
 function fontFeel(brand: ComposedPromptInput["brand"]): string {
   const f = brand.fonts.map((x) => x.family).filter(Boolean);
   return f.length ? `${f.slice(0, 2).join(" / ")}-style type` : "clean modern sans-serif";
@@ -82,7 +94,9 @@ export function buildComposedPrompt(i: ComposedPromptInput): string {
       `Never draw the brand name, logo or wordmark (it is added later); a label already on the real product is fine.`,
       i.refLabels.length ? `Show only products and devices that appear in the references. Do not invent products, remotes, gadgets or hardware; generic props (furniture, plants, a ladder) are fine.` : "",
       text,
-      `Colours ${palette(brand)}; ${fontFeel(brand)}. Big headline, lots of space. Keep the top-left corner (18% of width) completely empty.`,
+      `Colours ${palette(brand)}; ${fontFeel(brand)}. ${lightGround(brand, spec.index)}`.trim(),
+      `The call to action stands out as strongly as the headline.`,
+      `Big headline, lots of space. Keep the top-left corner (18% of width) completely empty.`,
       `No other text at all: no quotes, names, numbers, badges, stars. No people or faces. No other companies’ logos or signage. No frame or border around the ad; fill edge to edge. No charts, graphs or data visuals. No fake app UI: no buttons, pills, notification cards, play buttons, checkboxes, polls or chat bubbles.`,
       i.strictNote ?? "",
     ].filter(Boolean).join("\n");

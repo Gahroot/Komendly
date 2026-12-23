@@ -228,3 +228,30 @@ describe("promptColors", () => {
     expect(promptColors(brand).map((c) => c.hex)).toEqual(["#05796c", "#191918"]);
   });
 });
+
+import { lightGround } from "./prompt";
+describe("lightGround", () => {
+  const dark = { brandName: "4U", fonts: [], colors: [{ hex: "#061406", role: "bg" as const }, { hex: "#eff5ef", role: "text" as const }] };
+  it("puts one ad in three of a dark brand on its own light colour", () => {
+    expect([0, 1, 2, 3, 4, 5].map((i) => lightGround(dark, i) !== "")).toEqual([false, true, false, false, true, false]);
+    expect(lightGround(dark, 1)).toContain("#eff5ef");
+  });
+  it("uses a soft white when the brand has no light colour, and leaves a light brand alone", () => {
+    expect(lightGround({ ...dark, colors: [{ hex: "#111111", role: "bg" as const }] }, 1)).toContain("#f7f6f3");
+    expect(lightGround({ ...dark, colors: [{ hex: "#3f7ae0", role: "accent" as const }] }, 1)).toBe("");
+  });
+});
+
+import sharp from "sharp";
+import { overlayLogo } from "./logo-overlay";
+describe("logo shade", () => {
+  it("never greys a headline that sits beside the logo", async () => {
+    const W = 1024, H = 1280;
+    const text = await sharp({ create: { width: 640, height: 70, channels: 3, background: "#ffffff" } }).png().toBuffer();
+    const ad = await sharp({ create: { width: W, height: H, channels: 3, background: "#061406" } }).composite([{ input: text, left: 300, top: 70 }]).png().toBuffer();
+    const out = await overlayLogo(ad, null, { brandName: "4U Clothing store", textBoxes: [{ x: 300 / W, y: 70 / H, w: 640 / W, h: 70 / H }] });
+    expect(out.box).not.toBeNull();
+    const px = await sharp(out.png).extract({ left: 320, top: 80, width: 600, height: 50 }).greyscale().raw().toBuffer();
+    expect(Math.min(...px)).toBeGreaterThan(245);
+  });
+});

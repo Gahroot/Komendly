@@ -67,6 +67,27 @@ async function logoLuminances(logo: Buffer): Promise<number[]> {
   return out;
 }
 
+/**
+ * The shade behind the logo runs the full width, so a headline beside the logo came out greyed. When text shares that band, this
+ * returns mask stops that end the shade between the logo and the text; "" = nothing in the way, keep the full-width shade.
+ */
+export function shadeFade(logo: Region, band: { left: boolean; top: number; bottom: number }, W: number, H: number, boxes: Box[]): string {
+  const near = boxes.filter((b) => b.y * H < band.bottom && (b.y + b.h) * H > band.top);
+  if (!near.length) return "";
+  const pct = (px: number) => Math.min(1, Math.max(0, px / W));
+  const stop = (o: number, white: boolean) => `<stop offset="${o.toFixed(4)}" stop-color="${white ? "#fff" : "#000"}"/>`;
+  const feather = W * 0.08;
+  if (band.left) {
+    const inner = logo.left + logo.width;
+    const beside = near.map((b) => b.x * W).filter((x) => x >= logo.left + logo.width * 0.6);
+    const end = Math.min(inner + feather, ...beside);
+    return stop(pct(Math.min(inner, end - feather / 2)), true) + stop(pct(end), false);
+  }
+  const beside = near.map((b) => (b.x + b.w) * W).filter((x) => x <= logo.left + logo.width * 0.4);
+  const end = Math.max(logo.left - feather, ...beside);
+  return stop(pct(end), false) + stop(pct(Math.max(logo.left, end + feather / 2)), true);
+}
+
 export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { topLeftEmpty?: boolean; brandHexes?: string[]; textBoxes?: Box[]; brandName?: string; headingFont?: string; domain?: string } = {}): Promise<{ png: Buffer; corner: Corner | null; chip: boolean; box: Box | null; kind: "file" | "wordmark" | null }> {
   const real = await crispLogo(logoPath);
   if (!real && !opts.brandName) return { png: ad, corner: null, chip: false, box: null, kind: null };
@@ -110,8 +131,9 @@ export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { t
         // A feathered edge shade (like a photo's own vignette) across the full width behind the corner: no visible shape.
         const top = calm.c[0] === "t";
         const gh = Math.min(H, Math.round(pad + r.height + H * 0.1));
+        const fade = shadeFade(r, { left: calm.c[1] === "l", top: top ? 0 : H - gh, bottom: top ? gh : H }, W, H, boxes);
         const gl = `<linearGradient id="g" x1="0" y1="${top ? 0 : 1}" x2="0" y2="${top ? 1 : 0}"><stop offset="0" stop-color="rgb(${rgb})" stop-opacity="${strength}"/><stop offset="0.45" stop-color="rgb(${rgb})" stop-opacity="${(strength * 0.55).toFixed(2)}"/><stop offset="1" stop-color="rgb(${rgb})" stop-opacity="0"/></linearGradient>`;
-        layers.push({ input: Buffer.from(`<svg width="${W}" height="${gh}" xmlns="http://www.w3.org/2000/svg"><defs>${gl}</defs><rect width="${W}" height="${gh}" fill="url(#g)"/></svg>`), left: 0, top: top ? 0 : H - gh });
+        layers.push({ input: Buffer.from(`<svg width="${W}" height="${gh}" xmlns="http://www.w3.org/2000/svg"><defs>${gl}${fade ? `<linearGradient id="h" x1="0" y1="0" x2="1" y2="0">${fade}</linearGradient><mask id="m"><rect width="${W}" height="${gh}" fill="url(#h)"/></mask>` : ""}</defs><rect width="${W}" height="${gh}" fill="url(#g)"${fade ? ' mask="url(#m)"' : ""}/></svg>`), left: 0, top: top ? 0 : H - gh });
         // A soft shadow of the mark's own silhouette in the same tone.
         const pad2 = 20;
         const sil = await sharp({ create: { width: logoInfo.width + pad2 * 2, height: logoInfo.height + pad2 * 2, channels: 4, background: dark ? "#0a0b0e" : "#ffffff" } })

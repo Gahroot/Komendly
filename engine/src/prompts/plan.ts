@@ -22,6 +22,7 @@ ${DOCTRINE}
 ${COPY_DOCTRINE}
 
 COPY
+- REAL DEAL: when the facts state a customer deal that is running now (percent or money off, a buy-more deal, a first-order code), use it in 2 or 3 of the ads, worded exactly as the fact with its code and conditions, in the headline or body, and map it as a claim. Skip a deal whose stated end date has passed. No deal in the facts: say nothing about deals.
 - headline does all the work: one complete thought, ideally under 50 characters (max 80). It must stop the scroll alone.
 - Hook format by slot (slot N uses format N mod 10): ${HOOK_FORMATS.map((f, i) => `${i}=${f}`).join("; ")}.
 - Never use the "X. Y." two-fragment pattern or a colon/dash formula. Quotes only when they sound like a real person mid-thought, never like a slogan.
