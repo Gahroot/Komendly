@@ -24,7 +24,7 @@ const Read = z.object({
   dataOnlyInReference: z.boolean().describe("true when every chart/graph/data visual in the ad is part of a reproduced reference image (the brand's real screenshot), not invented").optional(),
 });
 export type ReadBack = z.infer<typeof Read>;
-export interface Allowed { headline: string; cta?: string; body?: string; brandName: string; screenshotRef?: { mediaType: string; base64: string }; productRefs?: Array<{ mediaType: string; base64: string }> }
+export interface Allowed { headline: string; cta?: string; body?: string; brandName: string; screenshotRef?: { mediaType: string; base64: string }; productRefs?: Array<{ mediaType: string; base64: string }>; /** Service business (isServiceBrand): the things it works on (luggage, a roof) are not invented products. */ service?: boolean }
 export interface TextCheck { ok: boolean; reasons: string[]; read: ReadBack | null; costMicros: number }
 
 export function normText(s: string): string {
@@ -76,7 +76,7 @@ export function judge(read: ReadBack, a: Allowed): string[] {
   if (read.hasInventedData && !(hasRefs && read.dataOnlyInReference)) reasons.push("invented chart or data visual");
   // With no references at all there is nothing to compare against: every product/fixture the scene shows would
   // "not be in the references" (maxteriors: 100% of lighting scenes failed). Third-party brands/UI are still checked.
-  if (read.productNotInReferences && hasRefs) reasons.push("product_not_in_references");
+  if (read.productNotInReferences && hasRefs && !a.service) reasons.push("product_not_in_references");
   if (read.screenUi === "other" || (read.screenUi === "matches_reference" && !a.screenshotRef)) reasons.push("invented screen UI");
   return [...new Set(reasons)];
 }

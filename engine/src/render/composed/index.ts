@@ -8,7 +8,7 @@ import type { AIProvider, UsageMeter } from "../../providers/types";
 import type { BrandKit, RenderedFile } from "../static/types";
 import { overlayLogo, type Box } from "./logo-overlay";
 import { buildComposedPrompt, renderedBody, type PromptStyle } from "./prompt";
-import { buildReferences } from "./references";
+import { buildReferences, isServiceBrand } from "./references";
 import { GEN_SIZE, outPixels } from "./sizes";
 import { dHash, tooSimilar } from "./diversity";
 import { verifyText, type TextCheck } from "./verify-text";
@@ -30,6 +30,7 @@ export async function composeAd(provider: AIProvider, spec: AdSpec, brand: Brand
   const t0 = Date.now();
   const refs = await buildReferences(spec, brand);
   timings.refsMs += Date.now() - t0;
+  const service = isServiceBrand(brand);
   const usage: UsageMeter[] = [];
   let strictNote: string | undefined;
   let last: TextCheck | null = null;
@@ -37,7 +38,7 @@ export async function composeAd(provider: AIProvider, spec: AdSpec, brand: Brand
   let sceneShift = sceneOffset;
   let similarRetried = false;
   for (let attempt = 1; attempt <= 3; attempt++) {
-    const prompt = buildComposedPrompt({ spec, brand, refLabels: refs.map((r) => r.label), style, ratio, strictNote, sceneShift, hasScreens: refs.some((r) => r.screenshot) });
+    const prompt = buildComposedPrompt({ spec, brand, refLabels: refs.map((r) => r.label), style, ratio, strictNote, sceneShift, hasScreens: refs.some((r) => r.screenshot), service });
     const tImg = Date.now();
     const img = await provider.image({ prompt, size: GEN_SIZE[ratio], quality: "medium", references: refs.map(({ mediaType, base64 }) => ({ mediaType, base64 })), signal });
     usage.push(img.usage);
@@ -48,7 +49,7 @@ export async function composeAd(provider: AIProvider, spec: AdSpec, brand: Brand
     const { width, height } = outPixels(ratio);
     const sized = await sharp(img.png).resize(width, height, { fit: "cover" }).png().toBuffer();
     const tVerify = Date.now();
-    const check = await verifyText(provider, sized, { headline: spec.headline, cta: spec.cta, body: renderedBody(spec), brandName: brand.brandName, screenshotRef: refs.find((r) => r.screenshot), productRefs: refs.map(({ mediaType, base64 }) => ({ mediaType, base64 })) }, signal);
+    const check = await verifyText(provider, sized, { headline: spec.headline, cta: spec.cta, body: renderedBody(spec), brandName: brand.brandName, screenshotRef: refs.find((r) => r.screenshot), productRefs: refs.map(({ mediaType, base64 }) => ({ mediaType, base64 })), service }, signal);
     timings.verifyMs += Date.now() - tVerify;
     usage.push({ costMicros: check.costMicros, latencyMs: 0 });
     last = check;
@@ -68,7 +69,7 @@ export async function composeAd(provider: AIProvider, spec: AdSpec, brand: Brand
     }
     failedReasons.push(...check.reasons);
     if (attempt >= 2 && !similarRetried) break;
-    strictNote = `STRICT: the previous version was rejected (${check.reasons.join("; ")}). Render ONLY the exact text above, nothing else.`;
+    strictNote = `STRICT: the previous version was rejected (${check.reasons.join("; ")}). Render ONLY the exact text above, nothing else.${check.reasons.includes("human face") ? " Show NO people at all, not even from behind or far away: only objects and the place." : ""}`;
   }
   throw Object.assign(new ComposedRejectedError(last?.reasons ?? ["unknown"]), { usage });
 }

@@ -18,6 +18,8 @@ export interface ComposedPromptInput {
   strictNote?: string;
   /** True when the brand has real screenshots (software); enables device scenes. */
   hasScreens?: boolean;
+  /** Service business: everyday things it works on may appear even when no reference shows them. */
+  service?: boolean;
   /** Alternative scene index offset (diversity regeneration). */
   sceneShift?: number;
 }
@@ -92,7 +94,7 @@ export function buildComposedPrompt(i: ComposedPromptInput): string {
       i.refLabels.length ? `References: ${refs(i.refLabels)}. Show the real product/photo faithfully. Ignore any words inside the references; never copy them.` : NO_REFS,
       i.hasScreens ? `Any screen shows exactly the reference screenshot, nothing invented.` : `No visible screen UI: any phone or laptop is off or out of frame.`,
       `Never draw the brand name, logo or wordmark (it is added later); a label already on the real product is fine.`,
-      i.refLabels.length ? `Show only products and devices that appear in the references. Do not invent products, remotes, gadgets or hardware; generic props (furniture, plants, a ladder) are fine.` : "",
+      !i.refLabels.length ? "" : i.service ? `This is a service: clearly show the real thing it works on (e.g. suitcases for luggage delivery, a roof for a roofer), plain and unbranded.` : `Show only products and devices that appear in the references. Do not invent products, remotes, gadgets or hardware; generic props (furniture, plants, a ladder) are fine.`,
       text,
       `Colours ${palette(brand)}; ${fontFeel(brand)}. ${lightGround(brand, spec.index)}`.trim(),
       `The call to action stands out as strongly as the headline.`,
