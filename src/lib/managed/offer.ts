@@ -9,7 +9,7 @@ export const MANAGED_MIN_SPEND_USD = 2000;
 export const MANAGED_RECOMMENDED_SPEND_USD = 3000;
 /** New Year's offer (founder yes, 23 Dec 2026). The page hides it by itself after 15 Jan ET; set spots to 0 when both are sold. */
 export const NEW_YEAR_ENDS_AT = new Date("2027-01-16T05:00:00Z");
-export const NEW_YEAR_SPOTS = 2;
+export const NEW_YEAR_SPOTS: number = 2;
 export const newYearOpen = (now: Date): boolean => NEW_YEAR_SPOTS > 0 && now < NEW_YEAR_ENDS_AT;
 export const MANAGED_REQUEST_EVENT = "managed_request";
 
