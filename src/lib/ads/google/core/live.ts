@@ -27,11 +27,18 @@ export async function readGoogleLive(client: GoogleAdsClient, customerId: string
     client.search<Row>(customerId, `SELECT campaign.resource_name, campaign.name, campaign.status, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.period FROM campaign WHERE ${where}`, signal),
     client.search<Row>(customerId, `SELECT campaign.resource_name, metrics.cost_micros FROM campaign WHERE ${where} AND segments.date DURING TODAY`, signal).catch(() => null),
   ]);
+  const spentByRn = today === null ? null : new Map<string, string | undefined>();
+  if (today !== null && spentByRn) {
+    for (const t of today) {
+      const rn = t.campaign?.resourceName;
+      if (rn && !spentByRn.has(rn)) spentByRn.set(rn, t.metrics?.costMicros);
+    }
+  }
   for (const c of camps) {
     const rn = c.campaign?.resourceName;
     if (!rn) continue;
     // Google leaves campaigns with no activity out of a dated report, so "no row" in a good answer is a measured zero.
-    const spent = today === null ? null : minor(today.find((t) => t.campaign?.resourceName === rn)?.metrics?.costMicros ?? "0");
+    const spent = spentByRn === null ? null : minor(spentByRn.get(rn) ?? "0");
     const daily = !c.campaignBudget?.period || c.campaignBudget.period === "DAILY";
     out.set(rn, {
       serving: mapServing(c.campaign?.status), name: c.campaign?.name ?? "", sharedBudget: c.campaignBudget?.explicitlyShared === true,

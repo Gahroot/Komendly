@@ -2,7 +2,6 @@
 import { loadInternalIds } from "@/lib/internal-accounts";
 import { prisma } from "@/lib/prisma";
 import { loadAdsOverview } from "@/lib/ads/metrics-queries";
-import { loadSignups } from "@/lib/ads/signups-queries";
 import { attentionList, creditsSpentByApp, legacyMrr, windowCounts } from "./hq";
 
 const DAY_MS = 86_400_000;
@@ -19,7 +18,15 @@ export async function loadHq(now: Date = new Date()) {
     legacyUsers, packs, ledger, testiVideos, testiCost, testiFailed, beats, deadJobs, abuse, payable, refunds, studioErrors,
   ] = await Promise.all([
     loadAdsOverview(now),
-    loadSignups(since30, now, { source: "all", stage: "all", showTest: false }),
+    prisma.adsEvent.findMany({
+      where: {
+        name: "signed_up",
+        createdAt: { gte: since30, lt: now },
+        workspaceId: { not: null, notIn: internal.workspaceIds },
+        OR: [{ userId: null }, { userId: { notIn: internal.userIds } }],
+      },
+      select: { createdAt: true },
+    }),
     prisma.adsEvent.findMany({ where: { name: "trial_started", createdAt: { gte: since30 }, workspaceId: ws }, select: { createdAt: true } }),
     prisma.adRun.count({ where: { isTrial: true, status: { in: ["completed", "partial"] }, completedAt: { gte: since30 }, workspaceId: ws } }),
     prisma.studioSession.findMany({ where: { createdAt: { gte: since30 }, userId: uid }, select: { createdAt: true } }),
@@ -56,7 +63,7 @@ export async function loadHq(now: Date = new Date()) {
   ]);
   return {
     generatedAt: now.toISOString(),
-    signups: windowCounts(signups.rows.map((r) => r.signedUpAt), now),
+    signups: windowCounts(signups.map((s) => s.createdAt), now),
     trials: { started30d: trialsStarted.length, startedWindows: windowCounts(trialsStarted.map((t) => t.createdAt), now), finished30d: trialsFinished },
     studio: { sessions: windowCounts(studioSessions.map((s) => s.createdAt), now), renders30d: studioRenders, freeRenders30d: studioFree },
     money: {
@@ -90,22 +97,31 @@ export async function loadStudioSessions(limit = 50) {
       id: true, title: true, status: true, freeVideo: true, createdAt: true, lastActivityAt: true, userId: true,
       workspace: { select: { name: true } },
       _count: { select: { renders: true, messages: true } },
-      renders: { select: { creditsCharged: true, costMicros: true } },
     },
   });
-  const users = await prisma.user.findMany({ where: { id: { in: [...new Set(sessions.map((s) => s.userId))] } }, select: { id: true, email: true } });
+  if (sessions.length === 0) return [];
+  const sessionIds = sessions.map((s) => s.id);
+  const userIds = [...new Set(sessions.map((s) => s.userId))];
+  const [users, renderSums] = await Promise.all([
+    prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } }),
+    prisma.studioRender.groupBy({ by: ["sessionId"], where: { sessionId: { in: sessionIds } }, _sum: { creditsCharged: true, costMicros: true } }),
+  ]);
   const email = new Map(users.map((u) => [u.id, u.email]));
-  return sessions.map((s) => ({
-    id: s.id,
-    title: s.title,
-    status: s.status,
-    freeVideo: s.freeVideo,
-    workspace: s.workspace.name,
-    email: email.get(s.userId) ?? "—",
-    renders: s._count.renders,
-    messages: s._count.messages,
-    credits: s.renders.reduce((t, r) => t + r.creditsCharged, 0),
-    costUsd: s.renders.reduce((t, r) => t + Number(r.costMicros), 0) / 1e6,
-    lastActivityAt: s.lastActivityAt,
-  }));
+  const sumsBySession = new Map(renderSums.map((r) => [r.sessionId, r._sum]));
+  return sessions.map((s) => {
+    const sum = sumsBySession.get(s.id);
+    return {
+      id: s.id,
+      title: s.title,
+      status: s.status,
+      freeVideo: s.freeVideo,
+      workspace: s.workspace.name,
+      email: email.get(s.userId) ?? "—",
+      renders: s._count.renders,
+      messages: s._count.messages,
+      credits: sum?.creditsCharged ?? 0,
+      costUsd: Number(sum?.costMicros ?? BigInt(0)) / 1e6,
+      lastActivityAt: s.lastActivityAt,
+    };
+  });
 }

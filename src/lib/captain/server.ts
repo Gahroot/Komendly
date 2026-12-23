@@ -444,10 +444,10 @@ async function executeLimits(deps: CaptainDeps, a: TeamAccess, id: string, p: Ca
   const account = p.adAccountId ?? mandate?.adAccountId;
   if (account) {
     const max = await captainMaxima(db, a.workspace.id, account, p.currency);
-    for (const r of [max.mandate, ...max.campaigns.values()]) {
-      if (!r || r.dailyMaxMinor <= limits.dailyMaxMinor) continue;
-      await db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_DAILY_MAX_EVENT, props: maxRecord({ ...r, dailyMaxMinor: limits.dailyMaxMinor, proposalId: id, setByUserId: a.user.id, at: now.toISOString() }) } });
-      lowered++;
+    const toLower = [max.mandate, ...max.campaigns.values()].filter((r): r is NonNullable<typeof r> => !!r && r.dailyMaxMinor > limits.dailyMaxMinor);
+    if (toLower.length) {
+      await Promise.all(toLower.map((r) => db.adsEvent.create({ data: { workspaceId: a.workspace.id, userId: a.user.id, name: CAPTAIN_DAILY_MAX_EVENT, props: maxRecord({ ...r, dailyMaxMinor: limits.dailyMaxMinor, proposalId: id, setByUserId: a.user.id, at: now.toISOString() }) } })));
+      lowered = toLower.length;
     }
   }
   return {
@@ -736,12 +736,15 @@ const googleRefusal = (e: unknown): never => { throw e instanceof AdsHttpError ?
 
 /** The connected Google Ads account, still the one on the card. `spends` also needs the switch, a paid plan and an account Google lets run ads. */
 async function googleConn(deps: CaptainDeps, a: TeamAccess, p: CaptainProposal, customerId: unknown, spends: boolean): Promise<GoogleAdsConnection> {
+  const [flagOn, access, conn] = await Promise.all([
+    spends ? deps.flag(CAPTAIN_GOOGLE_FLAG) : Promise.resolve(true),
+    spends ? deps.googleAccess(a.workspace) : Promise.resolve("ok" as const),
+    deps.db.googleAdsConnection.findUnique({ where: { workspaceId: a.workspace.id } }),
+  ]);
   if (spends) {
-    if (!(await deps.flag(CAPTAIN_GOOGLE_FLAG))) throw new Refuse(`Google campaigns from this chat are switched off right now. You can still set one up here: ${APP_PAGES.google_ads.href}. Nothing changed.`);
-    const access = await deps.googleAccess(a.workspace);
+    if (!flagOn) throw new Refuse(`Google campaigns from this chat are switched off right now. You can still set one up here: ${APP_PAGES.google_ads.href}. Nothing changed.`);
     if (access !== "ok") throw new Refuse(access === "not_paid" ? "Running your ads on Google is part of the paid plans. Nothing changed." : "Google Ads isn't switched on in Komendly right now. Nothing changed.");
   }
-  const conn = await deps.db.googleAdsConnection.findUnique({ where: { workspaceId: a.workspace.id } });
   if (!conn?.customerId) throw new Refuse(`Google Ads isn't connected anymore. Connect it, then ask Ozzy again: ${APP_PAGES.google_ads.href}. Nothing changed.`);
   if (conn.customerId !== customerId) throw new Refuse("This card was made for a different Google Ads account than the one connected now. Nothing changed.");
   if (spends) {

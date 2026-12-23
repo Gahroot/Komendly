@@ -10,14 +10,21 @@ const INTERNAL_PATTERNS: readonly RegExp[] = [
   /\.test$/i,
   /^apprevtest\d*@shopify\.com$/i, // Shopify's app reviewer logins (not customers)
 ];
-const INTERNAL_EXACT = ["test@gmail.com", "ngrout70@gmail.com", "ngrout71@gmail.com"];
+const INTERNAL_EXACT = new Set(["test@gmail.com", "ngrout70@gmail.com", "ngrout71@gmail.com"]);
 
-function extraEmails(env: Record<string, string | undefined> = process.env): string[] {
-  return (env.INTERNAL_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+let lastExtraRaw: string | undefined;
+let lastExtraSet: Set<string> = new Set();
+
+function extraEmailSet(env: Record<string, string | undefined> = process.env): Set<string> {
+  const raw = env.INTERNAL_EMAILS;
+  if (raw === lastExtraRaw) return lastExtraSet;
+  lastExtraRaw = raw;
+  lastExtraSet = new Set((raw ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
+  return lastExtraSet;
 }
 
 export function isInternalEmail(email: string | null | undefined, env: Record<string, string | undefined> = process.env): boolean {
   if (!email) return false;
   const e = email.trim().toLowerCase();
-  return INTERNAL_PATTERNS.some((re) => re.test(e)) || INTERNAL_EXACT.includes(e) || extraEmails(env).includes(e);
+  return INTERNAL_EXACT.has(e) || extraEmailSet(env).has(e) || INTERNAL_PATTERNS.some((re) => re.test(e));
 }
