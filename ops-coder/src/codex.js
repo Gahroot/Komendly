@@ -40,7 +40,10 @@ export async function planUsage(creds, fetchImpl = fetch) {
     const headers = { authorization: `Bearer ${creds.accessToken}`, 'user-agent': 'codex_cli_rs', accept: 'application/json' };
     if (creds.accountId) headers['chatgpt-account-id'] = creds.accountId;
     const res = await fetchImpl(USAGE_URL, { headers, signal: AbortSignal.timeout(15_000) });
-    if (!res || !res.ok) return null;
+    if (!res || !res.ok) {
+      void res?.body?.cancel?.().catch(() => {});
+      return null;
+    }
     const w = (await res.json())?.rate_limit?.primary_window;
     const pct = Number(w?.used_percent);
     return w && w.used_percent != null && Number.isFinite(pct) ? { pct } : null;

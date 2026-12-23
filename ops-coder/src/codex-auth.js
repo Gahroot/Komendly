@@ -86,7 +86,10 @@ export function createCodexAuth({ pool, env = process.env, fetchImpl = fetch, no
         body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: stored.refreshToken, client_id: CLIENT_ID }),
         signal: AbortSignal.timeout(30_000),
       });
-      if (!res.ok) throw Object.assign(new Error(`Codex token refresh failed (${res.status}); log in again`), { kind: 'auth' });
+      if (!res.ok) {
+        void res.body?.cancel?.().catch(() => {});
+        throw Object.assign(new Error(`Codex token refresh failed (${res.status}); log in again`), { kind: 'auth' });
+      }
       const d = await res.json();
       const next = { accessToken: d.access_token, refreshToken: d.refresh_token, expiresAt: now() + d.expires_in * 1000, accountId: accountIdFromToken(d.access_token) ?? stored.accountId };
       await writeRow(c, next, key());
