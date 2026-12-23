@@ -46,6 +46,8 @@ const publicPrefixes = [
   "/api/experiments",      // Offer experiments: assign + exposure/conversion events (cookie kmd_vid, flag sys_offer_intel)
   "/ad-examples/feed.xml", // Public RSS of indexable, dated trade examples
   "/blog",                 // Blog pages, hubs and /blog/feed.xml (RSS)
+  "/lp/",                  // Done-for-you clients' own landing pages (their brand) + their lead form below
+  "/api/lp/",
   "/done-for-you",         // Nolan's done-for-you service (unlisted page) + its contact form below
   "/api/done-for-you",
   "/giveaway",             // Giveaway page + Official Rules (entries go through the free-pack sign-up; src/lib/ads/giveaway-config.ts)
@@ -167,6 +169,9 @@ export async function middleware(request: NextRequest) {
   const isPublicPrefix = publicPrefixes.some((prefix) =>
     pathname.startsWith(prefix)
   );
+
+  // A client's landing page never gets Komendly's visitor cookies.
+  if (pathname.startsWith("/lp/")) return NextResponse.next();
 
   // Allow public routes and prefixes
   if (isPublicRoute || isPublicPrefix) {

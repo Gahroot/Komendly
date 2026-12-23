@@ -49,6 +49,7 @@ const navGroups = [
       { label: "Sign-ups", href: "/admin/ads/signups", icon: UserPlus },
       { label: "Funnel", href: "/admin/ads/funnel", icon: BarChart3, also: ["/admin/ads/growth"] },
       { label: "Referrals & partners", href: "/admin/ads/referrals", icon: Gift, also: ["/admin/ads/partners"] },
+      { label: "Client pages", href: "/admin/ads/client-pages", icon: Megaphone },
       { label: "Refunds", href: "/admin/ads/refunds", icon: RotateCcw },
       { label: "Churn", href: "/admin/ads/churn", icon: TrendingDown },
     ],

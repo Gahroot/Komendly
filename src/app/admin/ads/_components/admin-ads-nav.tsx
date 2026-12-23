@@ -21,6 +21,7 @@ const TABS = [
   { href: "/admin/ads/outbound", label: "Kly" },
   { href: "/admin/ads/intent", label: "Intent" },
   { href: "/admin/ads/partners", label: "Partners" },
+  { href: "/admin/ads/client-pages", label: "Client pages" },
   { href: "/admin/ads/features", label: "Ad of week" },
   { href: "/admin/ads/workspaces", label: "Workspaces" },
   { href: "/admin/ads/refunds", label: "Refunds" },
