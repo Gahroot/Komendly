@@ -6,19 +6,27 @@ export async function buildReport(db, { since = 7, env = process.env } = {}) {
   const q = (sql, p = []) => db.query(sql, p).then((r) => r.rows);
   const table = (head, rows) => rows.length ? [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.join(' | ')} |`)].join('\n') : '_No data yet._';
   const n1 = (x) => (x == null ? '–' : Number(x).toFixed(1));
-  const traffic = await q(`SELECT provider, COALESCE(SUM(clicks),0)::int AS clicks, COALESCE(SUM(impressions),0)::int AS impressions FROM metrics_daily WHERE day > CURRENT_DATE - ${since} GROUP BY provider ORDER BY provider`);
-  const topQueries = await q(`SELECT query, SUM(clicks)::int AS clicks, SUM(impressions)::int AS impressions, AVG(position) AS position FROM metrics_daily WHERE provider='gsc' AND query <> '' AND day > CURRENT_DATE - ${since} GROUP BY query ORDER BY 3 DESC LIMIT 10`);
-  const indexing = await q("SELECT slug, COALESCE(index_status,'unknown') AS index_status FROM posts WHERE status='published' ORDER BY slug");
-  const ai = await q(`SELECT COUNT(*)::int AS asked, COUNT(*) FILTER (WHERE cited)::int AS cited, COUNT(*) FILTER (WHERE mentioned)::int AS mentioned, COUNT(*) FILTER (WHERE recommended)::int AS recommended FROM ai_visibility WHERE day > CURRENT_DATE - 14`);
-  const jobs = await q(`SELECT job, COUNT(*)::int AS runs, COUNT(*) FILTER (WHERE status='failed')::int AS failed, COUNT(*) FILTER (WHERE status='deferred')::int AS deferred FROM job_runs WHERE started_at > now() - interval '${since} days' GROUP BY job ORDER BY job`);
-  const gateRows = await q(`SELECT pr_number, slugs, outcome, mode, detail FROM gate_results WHERE created_at > now() - interval '${since} days' ORDER BY id DESC`);
+  const [traffic, topQueries, indexing, ai, jobs, gateRows, backlog, next, callsRows, usageAt, sitemap] = await Promise.all([
+    q(`SELECT provider, COALESCE(SUM(clicks),0)::int AS clicks, COALESCE(SUM(impressions),0)::int AS impressions FROM metrics_daily WHERE day > CURRENT_DATE - ${since} GROUP BY provider ORDER BY provider`),
+    q(`SELECT query, SUM(clicks)::int AS clicks, SUM(impressions)::int AS impressions, AVG(position) AS position FROM metrics_daily WHERE provider='gsc' AND query <> '' AND day > CURRENT_DATE - ${since} GROUP BY query ORDER BY 3 DESC LIMIT 10`),
+    q("SELECT slug, COALESCE(index_status,'unknown') AS index_status FROM posts WHERE status='published' ORDER BY slug"),
+    q(`SELECT COUNT(*)::int AS asked, COUNT(*) FILTER (WHERE cited)::int AS cited, COUNT(*) FILTER (WHERE mentioned)::int AS mentioned, COUNT(*) FILTER (WHERE recommended)::int AS recommended FROM ai_visibility WHERE day > CURRENT_DATE - 14`),
+    q(`SELECT job, COUNT(*)::int AS runs, COUNT(*) FILTER (WHERE status='failed')::int AS failed, COUNT(*) FILTER (WHERE status='deferred')::int AS deferred FROM job_runs WHERE started_at > now() - interval '${since} days' GROUP BY job ORDER BY job`),
+    q(`SELECT pr_number, slugs, outcome, mode, detail FROM gate_results WHERE created_at > now() - interval '${since} days' ORDER BY id DESC`),
+    q("SELECT status, COUNT(*)::int AS n FROM topics GROUP BY status ORDER BY status"),
+    q("SELECT slug, priority FROM topics WHERE status='open' ORDER BY priority, id LIMIT 5"),
+    q("SELECT COUNT(*)::int AS n FROM ai_usage WHERE provider = 'codex' AND created_at > now() - interval '7 days'"),
+    getState(db, 'usage_limit_at').catch(() => null),
+    q("SELECT ok, detail FROM checks WHERE name='sitemap' ORDER BY id DESC LIMIT 1"),
+  ]);
+  const seenPr = new Set();
   const gate = [];
-  for (const r of gateRows) if (!gate.some((g) => g.pr_number === r.pr_number)) gate.push(r);
-  const backlog = await q("SELECT status, COUNT(*)::int AS n FROM topics GROUP BY status ORDER BY status");
-  const next = await q("SELECT slug, priority FROM topics WHERE status='open' ORDER BY priority, id LIMIT 5");
-  const calls = (await q("SELECT COUNT(*)::int AS n FROM ai_usage WHERE provider = 'codex' AND created_at > now() - interval '7 days'"))[0].n;
-  const usageAt = await getState(db, 'usage_limit_at').catch(() => null);
-  const sitemap = await q("SELECT ok, detail FROM checks WHERE name='sitemap' ORDER BY id DESC LIMIT 1");
+  for (const r of gateRows) {
+    if (seenPr.has(r.pr_number)) continue;
+    seenPr.add(r.pr_number);
+    gate.push(r);
+  }
+  const calls = callsRows[0].n;
   return [
     '## Traffic', table(['Provider', 'Clicks', 'Impressions'], traffic.map((r) => [r.provider, r.clicks, r.impressions])),
     '', '## Top queries (GSC)', table(['Query', 'Clicks', 'Impr.', 'Pos.'], topQueries.map((r) => [r.query, r.clicks, r.impressions, n1(r.position)])),
