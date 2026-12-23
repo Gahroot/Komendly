@@ -186,3 +186,23 @@ test('fixTask LIVE: web regression -> revert pushed -> rolled_back; engine -> pu
   assert.equal(eng.status, 'needs_human');
   assert.match(eng.note, /^pushed sha1, needs Railway deploy/);
 });
+
+test('probePages probes pages concurrently and cancels unread response bodies', async () => {
+  const { probePages } = await import('../src/deploy.js');
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let cancelled = 0;
+  const out = await probePages(
+    { siteUrl: 'https://example.test', webPages: ['/', '/pricing', '/free-ads'] },
+    async () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 15));
+      inFlight--;
+      return { status: 200, body: { cancel: async () => { cancelled++; } } };
+    },
+  );
+  assert.equal(maxInFlight, 3);
+  assert.equal(cancelled, 3);
+  assert.deepEqual(out, { '/': 200, '/pricing': 200, '/free-ads': 200 });
+});

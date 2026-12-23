@@ -32,15 +32,19 @@ export async function waitForStatus(sha, { cfg, env = process.env, getStatus, sl
 
 /** { url: status } for the key pages (status 0 = network error). */
 export async function probePages(cfg, fetchImpl = fetch) {
-  const out = {};
-  for (const p of cfg.webPages) {
-    const url = cfg.siteUrl + p;
-    try {
-      const r = await fetchImpl(url, { redirect: 'follow', headers: { 'user-agent': 'komendly-ops-coder/1 healthcheck', 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(30_000) });
-      out[p] = r.status;
-    } catch { out[p] = 0; }
-  }
-  return out;
+  const entries = await Promise.all(
+    cfg.webPages.map(async (p) => {
+      const url = cfg.siteUrl + p;
+      try {
+        const r = await fetchImpl(url, { redirect: 'follow', headers: { 'user-agent': 'komendly-ops-coder/1 healthcheck', 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(30_000) });
+        void r?.body?.cancel?.().catch(() => {});
+        return [p, r.status];
+      } catch {
+        return [p, 0];
+      }
+    }),
+  );
+  return Object.fromEntries(entries);
 }
 
 /** Pages that were healthy at baseline but are not now (a page already broken before the push is not our regression). */

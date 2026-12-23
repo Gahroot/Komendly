@@ -64,10 +64,17 @@ export function createWorker({ pool, env = process.env, log = console, deps = {}
       for (const t of exhausted) await addUpdate(pool, { key: t.key, status: 'failed', note: `gave up after ${cfg.maxClaims} attempts (the worker restarted or crashed mid-task)` });
       if (!next) { state.lastBlock = 'no open tasks'; return { skipped: 'idle' }; }
 
+      const claimsToday = await claimsLastDay(pool);
+      const earlyBlock = politeBlock({ cfg, task: next, backoffUntil: state.backoffUntil, claimsToday, usage: null, engineQueue: 0 });
+      if (earlyBlock) { state.lastBlock = `${next.key}: ${earlyBlock}`; return { skipped: earlyBlock }; }
+
       const auth = deps.auth || createCodexAuth({ pool, env });
       const creds = await auth.lease(cfg.codexTimeoutMs + 15 * 60_000);
-      const block = politeBlock({ cfg, task: next, backoffUntil: state.backoffUntil, claimsToday: await claimsLastDay(pool),
-        usage: await (deps.planUsage || planUsage)(creds), engineQueue: await engineQueueDepth(pool) });
+      const [usage, engineQueue] = await Promise.all([
+        (deps.planUsage || planUsage)(creds),
+        engineQueueDepth(pool),
+      ]);
+      const block = politeBlock({ cfg, task: next, backoffUntil: state.backoffUntil, claimsToday, usage, engineQueue });
       if (block) { state.lastBlock = `${next.key}: ${block}`; return { skipped: block }; }
 
       const lock = await acquireLocks(pool, next.key);
