@@ -126,8 +126,8 @@ describe("the store message is judged on its own (21 Dec 2026)", () => {
       klyArm: { findMany: () => [{ id: "S1", createdAt: new Date("2026-12-17T20:46:33Z"), content: { audience: "online", template: "x" } }, { id: "A1", createdAt: new Date("2026-11-26T00:00:00Z"), content: { audience: "agency", template: "x" } }] },
       outboundSend: {
         count: (a) => {
-          const w = (a as { where: { armIds?: unknown; complained?: boolean; bounced?: boolean } }).where;
-          return w.complained || w.bounced ? 0 : w.armIds ? 2100 : 2680;
+          const w = (a as { where: { lead?: { armIds: { hasSome: string[] } }; complained?: boolean; bounced?: boolean } }).where;
+          return w.complained || w.bounced ? 0 : w.lead?.armIds.hasSome.join() === "S1" ? 2100 : 2680; // by lead, so follow-ups count
         },
         findMany: (a) => ((a as { where: { leadId?: { in: string[] } } }).where.leadId?.in.includes("L1") ? [] : [{ leadId: "L1" }]),
       },

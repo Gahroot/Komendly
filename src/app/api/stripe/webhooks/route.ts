@@ -1,3 +1,4 @@
+import { isManagedStripeObject } from "@/lib/managed/offer";
 import { NextRequest, NextResponse } from "next/server";
 import { recordWebhookFailure } from "@/lib/ops/webhook-failure";
 import Stripe from "stripe";
@@ -40,6 +41,11 @@ export async function POST(request: NextRequest) {
   // Website2ads events are handled by /api/ads-billing/webhook; ignore them here.
   if (isAdsStripeObject(event.data.object)) {
     return NextResponse.json({ received: true, ignored: "ads" });
+  }
+
+  // Nolan's done-for-you clients (payment links): not a Komendly account, so no plan, minutes or recovery email.
+  if (isManagedStripeObject(event.data.object)) {
+    return NextResponse.json({ received: true, ignored: "managed" });
   }
 
   try {

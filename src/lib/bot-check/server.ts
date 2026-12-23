@@ -9,7 +9,7 @@ export const BOT_BLOCKED_EVENT = "bot_blocked";
 export const BOT_BLOCKED_MESSAGE = "We couldn't confirm this came from a person. Please refresh the page and try again.";
 
 /** `userId` (checkout): someone who confirmed their email is a proven person and is never stopped from paying. */
-export async function botDetected(request: Request, where: "signup" | "checkout", userId?: string): Promise<boolean> {
+export async function botDetected(request: Request, where: "signup" | "checkout" | "done_for_you", userId?: string): Promise<boolean> {
   try {
     if (!(await checkBotId()).isBot) return false;
     const flag = await prisma.adsFeatureFlag.findUnique({ where: { key: BOT_CHECK_FLAG }, select: { enabled: true } }).catch(() => null);

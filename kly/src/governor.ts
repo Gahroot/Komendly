@@ -85,12 +85,16 @@ export async function copyLiveSince(db: Db): Promise<Date | null> {
   return t.length ? new Date(Math.min(...t)) : null;
 }
 
-/** Sends and positive replies attributable to the online-store body arms created since `since` (any status). Empty when there are none. */
+/**
+ * Sends and positive replies attributable to the online-store body arms created since `since` (any status). Empty when there
+ * are none. Counts EVERY sequence email to a lead that got one of those bodies, follow-ups included: the 2,000 limit is about
+ * emails, and first emails alone were 1,199 of 1,725 (23 Dec 2026). lead.armIds keeps the arms of all the lead's emails.
+ */
 async function onlineCopyStats(db: Db, since: Date, sequence: { dryRun: boolean; kind: string }): Promise<{ copySends?: number; copyPositive?: number }> {
   const arms = await db.klyArm.findMany({ where: { dimension: "body", createdAt: { gte: since } }, select: { id: true, content: true } });
   const ids = (arms ?? []).filter((a) => (a.content as { audience?: unknown } | null)?.audience === "online" && typeof a.id === "string").map((a) => a.id);
   if (!ids.length) return {};
-  const used = { ...sequence, armIds: { hasSome: ids } };
+  const used = { ...sequence, lead: { armIds: { hasSome: ids } } };
   const [copySends, positive] = await Promise.all([
     db.outboundSend.count({ where: { ...used, sentAt: { gte: since } } }),
     db.outboundLead.findMany({ where: { replyIntent: { in: POSITIVE_INTENTS }, repliedAt: { gte: since } }, select: { id: true } }),

@@ -3,4 +3,5 @@
 export const BOT_PROTECTED = [
   { path: "/api/ads/auth/signup", method: "POST" },
   { path: "/api/ads-billing/checkout", method: "POST" },
+  { path: "/api/done-for-you", method: "POST" },
 ] as const;
