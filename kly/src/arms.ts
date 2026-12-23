@@ -289,7 +289,7 @@ export function pinnedReopens(arms: ReadonlyArray<{ id: string; dimension: strin
 }
 
 export async function ensureSeeds(db: Db): Promise<number> {
-  const existing = await db.klyArm.findMany({ select: { id: true, dimension: true, key: true, status: true, content: true, origin: true, createdAt: true } });
+  const existing = await db.klyArm.findMany({ select: { id: true, dimension: true, key: true, status: true, retiredAt: true, content: true, origin: true, createdAt: true } });
   const have = new Set(existing.map((a) => `${a.dimension}:${a.key}`));
   const partnerOn = await syncPartnerArms(db, existing);
   const rows = [...seedArms(), ...(partnerOn ? partnerSeedArms() : [])].filter((a) => !have.has(`${a.dimension}:${a.key}`) && !checkArmContent(a.dimension, a.content));

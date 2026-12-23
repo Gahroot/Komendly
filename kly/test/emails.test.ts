@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { candidatePages, decodeCfEmail, deobfuscate, extractEmails } from "../src/emails";
+import { candidatePages, decodeCfEmail, decodeEntities, deobfuscate, extractEmails } from "../src/emails";
 import { findOwnSiteEmail, listedEmail } from "../src/finder";
 
 // "info@acme.com" XOR 0x42
@@ -53,5 +53,11 @@ describe("listedEmail", () => {
     expect(listedEmail({ website: "https://acme.com", email: "acme@gmail.com" })).toBeNull();
     expect(listedEmail({ website: "https://acme.com", email: "x@other.com" })).toBeNull();
     expect(listedEmail({ website: "https://acme.com", email: null })).toBeNull();
+  });
+});
+
+describe("decodeEntities", () => {
+  it("leaves out-of-range numeric entities intact without throwing while decoding valid ones", () => {
+    expect(decodeEntities("&#xFFFFFF; &#9999999; a&#x40;b &#64;")).toBe("&#xFFFFFF; &#9999999; a@b @");
   });
 });

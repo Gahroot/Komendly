@@ -53,15 +53,43 @@ export async function autoscaleTick(db: Db, s: KlySettingsRow, now: Date): Promi
   if ((await db.klyDecision.count({ where: { kind: "scale", createdAt: { gte: dayStart(now) } } })) > 0) return cur;
   const wk = new Date(now.getTime() - 7 * 86_400_000);
   const base = new Date(now.getTime() - 28 * 86_400_000);
-  const recent = await db.outboundSend.findMany({ where: { dryRun: false, kind: "sequence", sentAt: { gte: wk } }, select: { bounced: true, complained: true, replied: true } });
-  const older = await db.outboundSend.findMany({ where: { dryRun: false, kind: "sequence", sentAt: { gte: base, lt: wk } }, select: { replied: true } });
-  if (recent.length === 0) return cur;
+  let sends: number, bounces: number, complaints: number, replies: number, olderSends: number, olderReplies: number;
+  if (typeof (db as { $queryRaw?: unknown }).$queryRaw === "function") {
+    type Row = { sends: number; bounces: number; complaints: number; replies: number; older_sends: number; older_replies: number };
+    const [row] = await db.$queryRaw<Row[]>`
+      SELECT
+        COUNT(*) FILTER (WHERE "sentAt" >= ${wk})::int AS sends,
+        COUNT(*) FILTER (WHERE "sentAt" >= ${wk} AND bounced = true)::int AS bounces,
+        COUNT(*) FILTER (WHERE "sentAt" >= ${wk} AND complained = true)::int AS complaints,
+        COUNT(*) FILTER (WHERE "sentAt" >= ${wk} AND replied = true)::int AS replies,
+        COUNT(*) FILTER (WHERE "sentAt" < ${wk})::int AS older_sends,
+        COUNT(*) FILTER (WHERE "sentAt" < ${wk} AND replied = true)::int AS older_replies
+      FROM "OutboundSend"
+      WHERE "dryRun" = false AND kind = 'sequence' AND "sentAt" >= ${base}
+    `;
+    sends = Number(row?.sends ?? 0);
+    bounces = Number(row?.bounces ?? 0);
+    complaints = Number(row?.complaints ?? 0);
+    replies = Number(row?.replies ?? 0);
+    olderSends = Number(row?.older_sends ?? 0);
+    olderReplies = Number(row?.older_replies ?? 0);
+  } else {
+    [sends, bounces, complaints, replies, olderSends, olderReplies] = await Promise.all([
+      db.outboundSend.count({ where: { dryRun: false, kind: "sequence", sentAt: { gte: wk } } }),
+      db.outboundSend.count({ where: { dryRun: false, kind: "sequence", sentAt: { gte: wk }, bounced: true } }),
+      db.outboundSend.count({ where: { dryRun: false, kind: "sequence", sentAt: { gte: wk }, complained: true } }),
+      db.outboundSend.count({ where: { dryRun: false, kind: "sequence", sentAt: { gte: wk }, replied: true } }),
+      db.outboundSend.count({ where: { dryRun: false, kind: "sequence", sentAt: { gte: base, lt: wk } } }),
+      db.outboundSend.count({ where: { dryRun: false, kind: "sequence", sentAt: { gte: base, lt: wk }, replied: true } }),
+    ]);
+  }
+  if (sends === 0) return cur;
   const h: Health = {
-    sends: recent.length,
-    bounces: recent.filter((r) => r.bounced).length,
-    complaints: recent.filter((r) => r.complained).length,
-    replyRate: recent.filter((r) => r.replied).length / recent.length,
-    baselineReplyRate: older.length >= 50 ? older.filter((r) => r.replied).length / older.length : null,
+    sends,
+    bounces,
+    complaints,
+    replyRate: replies / sends,
+    baselineReplyRate: olderSends >= 50 ? olderReplies / olderSends : null,
   };
   const n = nextVolume(cur, s.dailySendCeiling, h);
   const verb = n.volume > cur ? "Raised" : n.volume < cur ? "Lowered" : "Kept";
