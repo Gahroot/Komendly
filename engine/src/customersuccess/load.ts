@@ -49,22 +49,37 @@ export async function loadPeople(db: Db, now: Date, days = 120): Promise<Person[
     if (e.workspaceId) (evByWs.get(e.workspaceId) ?? evByWs.set(e.workspaceId, []).get(e.workspaceId)!).push(ev);
     if (e.userId) (evByUser.get(e.userId) ?? evByUser.set(e.userId, []).get(e.userId)!).push(ev);
   }
+  const brandsByWs = new Map<string, typeof brands>();
+  for (const b of brands) {
+    let bucket = brandsByWs.get(b.workspaceId);
+    if (!bucket) { bucket = []; brandsByWs.set(b.workspaceId, bucket); }
+    bucket.push(b);
+  }
+  const codeByWs = new Map<string, string>();
+  for (const c of codes) if (!codeByWs.has(c.workspaceId)) codeByWs.set(c.workspaceId, c.code);
+  const runsByWs = new Map<string, typeof runs>();
+  for (const r of runs) {
+    let bucket = runsByWs.get(r.workspaceId);
+    if (!bucket) { bucket = []; runsByWs.set(r.workspaceId, bucket); }
+    bucket.push(r);
+  }
+  const metaWs = new Set(metas.map((m) => m.workspaceId));
   const out: Person[] = [];
   for (const w of wss) {
     const user = userBy.get(w.ownerId);
     if (!user?.email) continue;
     const merged = new Map<string, Ev>();
     for (const e of [...(evByWs.get(w.id) ?? []), ...(evByUser.get(w.ownerId) ?? [])]) merged.set(e.id, e);
-    const bs = brands.filter((b) => b.workspaceId === w.id);
-    const code = codes.find((c) => c.workspaceId === w.id)?.code;
+    const bs = brandsByWs.get(w.id) ?? [];
+    const code = codeByWs.get(w.id);
     out.push({
       user, ws: w,
       events: [...merged.values()].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()),
-      runs: runs.filter((r) => r.workspaceId === w.id).map((r) => ({ id: r.id, status: r.status, isTrial: r.isTrial, completedAt: r.completedAt, createdAt: r.createdAt, error: r.error, ready: readyBy.get(r.id) ?? 0 })),
+      runs: (runsByWs.get(w.id) ?? []).map((r) => ({ id: r.id, status: r.status, isTrial: r.isTrial, completedAt: r.completedAt, createdAt: r.createdAt, error: r.error, ready: readyBy.get(r.id) ?? 0 })),
       brandDomains: new Set(bs.map((b) => b.domain.toLowerCase().replace(/^www\./, ""))).size,
       brandName: bs[0]?.name ?? null,
       referralUrl: code ? shareUrl(code) : null,
-      metaConnected: metas.some((m) => m.workspaceId === w.id),
+      metaConnected: metaWs.has(w.id),
       test: isTestEmail(user.email),
     });
   }

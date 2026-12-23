@@ -54,11 +54,21 @@ async function abandonedCheckouts(db: Db, now: Date): Promise<string> {
 
 async function liveAndLifecyclePages(d: OfferIntelDeps): Promise<PageText[]> {
   const base = (d.env?.LIFECYCLE_APP_URL || d.env?.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
-  const get = d.fetchPage ?? (async (u: string) => (await fetch(u, { signal: AbortSignal.timeout(15_000) })).text());
-  const pages: PageText[] = [];
-  for (const p of ["/", "/free-ads", "/pricing", "/ads/team"]) {
-    try { pages.push({ id: `live:${p}`, text: htmlToText(await get(base + p)) }); } catch (e) { log("warn", "offer-intel page fetch failed", { p, error: errMsg(e) }); }
-  }
+  const get = d.fetchPage ?? (async (u: string) => {
+    const r = await fetch(u, { signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) {
+      void r.body?.cancel().catch(() => undefined);
+      throw new Error(`http_${r.status}`);
+    }
+    return r.text();
+  });
+  const paths = ["/", "/free-ads", "/pricing", "/ads/team"];
+  const settled = await Promise.all(
+    paths.map(async (p) => {
+      try { return { id: `live:${p}`, text: htmlToText(await get(base + p)) } satisfies PageText; } catch (e) { log("warn", "offer-intel page fetch failed", { p, error: errMsg(e) }); return null; }
+    }),
+  );
+  const pages: PageText[] = settled.filter((x): x is PageText => x !== null);
   try {
     const { readdirSync } = await import("node:fs");
     const dir = join(process.cwd(), "src/lib/ads/lifecycle");

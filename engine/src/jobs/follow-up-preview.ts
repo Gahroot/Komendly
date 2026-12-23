@@ -14,7 +14,11 @@ async function fetchPilotPayment(): Promise<PaymentEvidence> {
     method: "POST", headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token },
     body: JSON.stringify({ query: FIXTURE_PAYMENT_COUNT_QUERY }), signal: AbortSignal.timeout(10_000), redirect: "error",
   });
-  return response.ok ? classifyFixturePaymentCount(await response.json()) : "unverified";
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
+    return "unverified";
+  }
+  return classifyFixturePaymentCount(await response.json());
 }
 
 const installedPilot = {

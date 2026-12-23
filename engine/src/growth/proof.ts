@@ -40,8 +40,8 @@ export async function proofTick(d: ProofDeps): Promise<ProofTickResult> {
   const env = d.env ?? process.env;
   const now = (d.now ?? (() => new Date()))();
   const out: ProofTickResult = { sent: {}, errors: [] };
-  const on = new Map<SystemKey, boolean>();
-  for (const k of ["activation", "proof", "cancel_save", "guarantee_watch"] as SystemKey[]) on.set(k, await systemEnabled(d.db, k));
+  const proofKeys: SystemKey[] = ["activation", "proof", "cancel_save", "guarantee_watch"];
+  const on = new Map<SystemKey, boolean>(await Promise.all(proofKeys.map(async (k) => [k, await systemEnabled(d.db, k)] as const)));
   if (![...on.values()].some(Boolean)) return out;
   const secret = env.LIFECYCLE_EMAIL_SECRET ?? "";
   const base = appUrl(env);
@@ -54,16 +54,32 @@ export async function proofTick(d: ProofDeps): Promise<ProofTickResult> {
     const wss = await d.db.adsWorkspace.findMany({ where: { adsPlan: { in: [...TEAM_PLANS, "ad_department"] }, subscriptionStatus: { in: ACTIVE_STATUSES }, suspendedAt: null }, take: 500, select: { id: true, name: true, ownerId: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true } });
     if (!wss.length) return await finish();
     const ids = wss.map((w) => w.id);
-    const [users, events, conns, mandates, brands] = await Promise.all([
-      d.db.user.findMany({ where: { id: { in: wss.map((w) => w.ownerId) } }, select: { id: true, email: true, name: true } }),
+    const ownerIds = [...new Set(wss.map((w) => w.ownerId))];
+    const [users, events, conns, mandates, brands, unsubs, refCodes, firstLeads] = await Promise.all([
+      d.db.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, email: true, name: true } }),
       d.db.adsEvent.findMany({ where: { workspaceId: { in: ids }, name: { in: NAMES } }, select: { id: true, name: true, props: true, createdAt: true, workspaceId: true, userId: true } }),
       d.db.metaConnection.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, createdAt: true, viaPartner: true, adAccountId: true, pageId: true } }),
       d.db.marketingMandate.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, authorizedAt: true, launchedAt: true, currency: true } }),
       d.db.brandProfile.findMany({ where: { workspaceId: { in: ids }, name: { not: null } }, orderBy: { updatedAt: "desc" }, select: { workspaceId: true, name: true } }),
+      d.db.adsEvent.findMany({ where: { userId: { in: ownerIds }, name: "email_unsubscribed" }, distinct: ["userId"], select: { userId: true } }),
+      d.db.adsReferralCode.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true, code: true } }),
+      on.get("activation") ? d.db.metaLead.groupBy({ by: ["workspaceId"], where: { workspaceId: { in: ids }, deletedAt: null }, _min: { receivedAt: true } }) : Promise.resolve([]),
     ]);
     const userBy = new Map(users.map((u) => [u.id, u]));
+    const eventsByWs = new Map<string, typeof events>();
+    for (const e of events) {
+      if (!e.workspaceId) continue;
+      let bucket = eventsByWs.get(e.workspaceId);
+      if (!bucket) { bucket = []; eventsByWs.set(e.workspaceId, bucket); }
+      bucket.push(e);
+    }
+    const connByWs = new Map(conns.map((x) => [x.workspaceId, x]));
+    const mandateByWs = new Map(mandates.map((x) => [x.workspaceId, x]));
     const brandBy = new Map<string, string>();
     for (const b of brands) if (b.name && !brandBy.has(b.workspaceId)) brandBy.set(b.workspaceId, b.name.trim());
+    const unsubUsers = new Set(unsubs.flatMap((u) => (u.userId ? [u.userId] : [])));
+    const refByWs = new Map(refCodes.map((r) => [r.workspaceId, r.code]));
+    const firstLeadByWs = new Map(firstLeads.map((l) => [l.workspaceId, l._min.receivedAt]));
 
     const mail = async (system: SystemKey, c: Ctx, claim: { name: string; props: Record<string, unknown> }, note: Note, to = c.user.email, unsub?: string): Promise<boolean> => {
       if (budget <= 0) return false;
@@ -85,23 +101,23 @@ export async function proofTick(d: ProofDeps): Promise<ProofTickResult> {
     for (const ws of wss) {
       const user = userBy.get(ws.ownerId);
       if (!user) continue;
-      const ev = events.filter((e) => e.workspaceId === ws.id);
+      const ev = eventsByWs.get(ws.id) ?? [];
       const count = (n: string) => ev.filter((e) => e.name === n);
-      const conn = conns.find((x) => x.workspaceId === ws.id);
-      const m = mandates.find((x) => x.workspaceId === ws.id);
+      const conn = connByWs.get(ws.id);
+      const m = mandateByWs.get(ws.id);
       const c: Ctx = {
         ws, user, events: ev,
         paidAt: count("team_hired").map((e) => e.createdAt).sort((a, b) => a.getTime() - b.getTime())[0] ?? null,
         metaAt: conn?.createdAt ?? null, partnerRequestedAt: partnerRequestedAt(count("partner_access_requested")), accountPicked: partnerAccountPicked(conn), budgetAt: m?.authorizedAt ?? null, liveAt: m?.launchedAt ?? null, currency: m?.currency ?? "USD",
       };
       const isTeam = (TEAM_PLANS as readonly string[]).includes(ws.adsPlan);
-      const unsubscribed = ev.some((e) => e.name === "email_unsubscribed") || (await d.db.adsEvent.count({ where: { userId: user.id, name: "email_unsubscribed" } })) > 0;
+      const unsubscribed = ev.some((e) => e.name === "email_unsubscribed") || unsubUsers.has(user.id);
       const unsub = `${base}/api/ads/email-unsubscribe?t=${signEmailToken({ p: "unsub", u: user.id }, secret)}`;
       const teamUrl = `${base}/ads/team?utm_source=activation&utm_medium=email`;
       const firstName = user.name?.trim().split(/\s+/)[0] ?? null;
       const business = brandBy.get(ws.id) ?? ws.name;
-      const refCode = await d.db.adsReferralCode.findUnique({ where: { workspaceId: ws.id }, select: { code: true } });
-      const referralUrl = refCode ? shareUrl(refCode.code) : null;
+      const refCode = refByWs.get(ws.id);
+      const referralUrl = refCode ? shareUrl(refCode) : null;
       const quiet = isTestEmail(user.email) || unsubscribed;
 
       if (isTeam && secret) {
@@ -116,9 +132,9 @@ export async function proofTick(d: ProofDeps): Promise<ProofTickResult> {
         if (on.get("activation")) {
           const step = nudgeDue(c, count("live_nudge_sent").map((e) => String(prop(e.props, "step"))), now);
           if (step) await mail("activation", c, { name: "live_nudge_sent", props: { step } }, nudgeNote(step, { firstName, teamUrl, unsubscribeUrl: unsub }), user.email, unsub);
-          const firstLead = await d.db.metaLead.findFirst({ where: { workspaceId: ws.id, deletedAt: null }, orderBy: { receivedAt: "asc" }, select: { receivedAt: true } });
-          const win = firstWinDue({ liveAt: c.liveAt, firstLeadAt: firstLead?.receivedAt ?? null, sent: count("first_win_email_sent").map((e) => String(prop(e.props, "kind"))), now });
-          if (win) await mail("activation", c, { name: "first_win_email_sent", props: { kind: win, at: (win === "first_lead" ? firstLead?.receivedAt : c.liveAt)?.toISOString() } }, firstWinNote(win, { firstName, businessName: business, teamUrl, referralUrl, unsubscribeUrl: unsub }), user.email, unsub);
+          const firstLeadAt = firstLeadByWs.get(ws.id) ?? null;
+          const win = firstWinDue({ liveAt: c.liveAt, firstLeadAt, sent: count("first_win_email_sent").map((e) => String(prop(e.props, "kind"))), now });
+          if (win) await mail("activation", c, { name: "first_win_email_sent", props: { kind: win, at: (win === "first_lead" ? firstLeadAt : c.liveAt)?.toISOString() } }, firstWinNote(win, { firstName, businessName: business, teamUrl, referralUrl, unsubscribeUrl: unsub }), user.email, unsub);
         }
         if (on.get("proof") && c.liveAt) {
           const day = proofDayDue({ liveAt: c.liveAt, sentDays: count("proof_report_sent").map((e) => Number(prop(e.props, "day"))), now });

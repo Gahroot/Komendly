@@ -49,8 +49,8 @@ export async function csTick(d: CsDeps): Promise<CsTickResult> {
   const now = (d.now ?? (() => new Date()))();
   const out: CsTickResult = { sent: {}, stuck: 0, alerts: 0, errors: [], dry: false, wouldSend: {} };
   const keys: SystemKey[] = ["nurture", "activation_rescue", "reactivation", "expansion", "success_agent"];
-  const on = new Map<SystemKey, boolean>();
-  for (const k of keys) on.set(k, await systemEnabled(d.db, k));
+  const entries = await Promise.all(keys.map(async (k) => [k, await systemEnabled(d.db, k)] as const));
+  const on = new Map<SystemKey, boolean>(entries);
   if (![...on.values()].some(Boolean)) return out;
   const secret = env.LIFECYCLE_EMAIL_SECRET ?? "";
   const base = appUrl(env);

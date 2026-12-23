@@ -92,6 +92,7 @@ export async function fetchFromArchive(url: string, opts: { maxBytes?: number; t
     u.protocol = "https:";
     const res = await fetch(u.toString(), { redirect: "manual", signal, headers: { "User-Agent": ARCHIVE_UA, Accept: "*/*" } });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      void res.body?.cancel().catch(() => undefined);
       current = new URL(res.headers.get("location") ?? "", u).toString();
       continue;
     }
@@ -100,7 +101,10 @@ export async function fetchFromArchive(url: string, opts: { maxBytes?: number; t
     if (res.body) {
       for await (const chunk of res.body) {
         total += (chunk as Uint8Array).byteLength;
-        if (total > maxBytes) throw new Error("archive response too large");
+        if (total > maxBytes) {
+          void res.body.cancel().catch(() => undefined);
+          throw new Error("archive response too large");
+        }
         chunks.push(Buffer.from(chunk as Uint8Array));
       }
     }

@@ -12,9 +12,9 @@ function fakeDb(over: Record<string, unknown> = {}) {
   const jobs: { type: string; adId: string; payload: unknown }[] = [];
   const events: { props: Record<string, unknown> }[] = [];
   const db: Record<string, unknown> = {
-    ad: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    ad: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), groupBy: vi.fn().mockResolvedValue([]), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     adAsset: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
-    adJob: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), create: vi.fn(async (a: { data: (typeof jobs)[number] }) => (jobs.push(a.data), { id: "j" })) },
+    adJob: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), groupBy: vi.fn().mockResolvedValue([]), create: vi.fn(async (a: { data: (typeof jobs)[number] }) => (jobs.push(a.data), { id: "j" })) },
     adRun: { findMany: vi.fn().mockResolvedValue([]) },
     creditLedger: { findMany: vi.fn().mockResolvedValue([]) },
     adsEvent: {
@@ -53,7 +53,7 @@ describe("delivery watch detectors", () => {
   it("(c) stuck run: finalize only when nothing is left", async () => {
     const f = fakeDb();
     f.raw.adRun!.findMany!.mockResolvedValue([{ id: "r1", workspaceId: "w", status: "generating" }]);
-    f.raw.adJob!.count!.mockResolvedValue(2);
+    f.raw.adJob!.groupBy!.mockResolvedValue([{ runId: "r1", _count: { _all: 2 } }]);
     const [x] = await detectStuckRuns({ db: f.db, now }, ["w"]);
     expect(x).toMatchObject({ kind: "stuck_run", runId: "r1" });
     expect(x!.heal).toBeUndefined();
@@ -64,9 +64,10 @@ describe("delivery watch detectors", () => {
   it("(d) stuck ad without an open job is re-queued; one with a job is left alone", async () => {
     const f = fakeDb();
     f.raw.ad!.findMany!.mockResolvedValue([{ ...ad, status: "rendering", visualBrief: {}, qcReport: null }, { ...ad, id: "a2", status: "qc", visualBrief: {}, qcReport: null }]);
-    f.raw.adJob!.count!.mockImplementation(async (a: { where: { adId: string } }) => (a.where.adId === "a2" ? 1 : 0));
+    f.raw.adJob!.findMany!.mockResolvedValue([{ adId: "a2" }]);
     const out = await detectStuckAds({ db: f.db, now }, ["w"]);
     expect(out.map((o) => o.adId)).toEqual(["a1"]);
+    expect(f.raw.adJob!.findMany).toHaveBeenCalledTimes(1);
     expect(await out[0]!.heal!()).toBe(true);
     expect(f.raw.ad!.updateMany!.mock.calls[0]![0].where.status).toEqual({ in: ["planned", "rendering", "qc"] });
   });
@@ -115,8 +116,9 @@ describe("delivery watch detectors", () => {
       { id: "l2", workspaceId: "w", reason: "topup", delta: 10, createdAt: now },
       { id: "l3", workspaceId: "ok", reason: "subscription_grant", delta: 40, createdAt: now },
     ]);
-    f.raw.ad!.count!.mockImplementation(async (a: { where: { workspaceId: string } }) => (a.where.workspaceId === "ok" ? 3 : 0));
+    f.raw.ad!.findMany!.mockResolvedValue([{ workspaceId: "ok" }]);
     const out = await detectUndeliveredCheckouts({ db: f.db, now }, ["w", "ok"]);
+    expect(f.raw.ad!.findMany).toHaveBeenCalledTimes(1);
     expect(out.map((o) => o.key)).toEqual(["undelivered_checkout:w"]);
   });
 });
