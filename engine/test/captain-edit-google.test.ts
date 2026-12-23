@@ -8,7 +8,7 @@ import { briefIsOwn, siteFacts } from "../src/captain/own-business";
 import { editAdTool } from "../src/captain/edit-ad";
 import { captainFollowupTick } from "../src/captain/followup";
 import type { GoogleCampaignRow } from "../src/captain/store";
-import { runTool, ToolRefusal, type ToolEnv } from "../src/captain/tools";
+import { jsonEqual, runTool, ToolRefusal, writeProposal, type ToolEnv } from "../src/captain/tools";
 import { fakeStore, NOW } from "./helpers/captain-fakes";
 
 type F = ReturnType<typeof fakeStore>;
@@ -210,5 +210,39 @@ describe("whose business the copy is about", () => {
     const brand = f.store.brand;
     f.store.brand = async (w) => ({ ...(await brand(w))!, facts: ["10 static ads free"], readAt: NOW });
     expect((await run(f, "business_memory", {})).text).toMatch(/What their website says \(read \d{4}-\d\d-\d\d\): 10 static ads free\./);
+  });
+});
+
+describe("proposal jsonb dedupe and abort listener cleanup", () => {
+  it("reuses an existing proposal even when Postgres jsonb reorders object keys", async () => {
+    expect(jsonEqual({ b: 1, a: { y: 2, x: undefined }, arr: [1, 2] }, { a: { y: 2 }, arr: [1, 2], b: 1 })).toBe(true);
+    expect(jsonEqual({ arr: [1, 2] }, { arr: [2, 1] })).toBe(false);
+    const f = fakeStore();
+    const e = env(f);
+    const out1 = await writeProposal(e, { currency: "USD", adAccountId: null }, {
+      action: "google_start", title: "Start", summary: "s", consentText: "I approve.",
+      args: { publishId: "gp1", dailyMaxMinor: 1000, nested: { b: 2, a: 1 } }, checks: {}, details: [],
+    });
+    // Simulate Postgres jsonb key reordering on the stored proposal event.
+    const stored = f.state.adsEvents.find((ev) => ev.name === CAPTAIN_PROPOSAL_EVENT)!;
+    const p = stored.props as { args: Record<string, unknown> };
+    p.args = { nested: { a: 1, b: 2 }, publishId: "gp1", dailyMaxMinor: 1000 };
+    const out2 = await writeProposal(e, { currency: "USD", adAccountId: null }, {
+      action: "google_start", title: "Start", summary: "s", consentText: "I approve.",
+      args: { publishId: "gp1", dailyMaxMinor: 1000, nested: { b: 2, a: 1 } }, checks: {}, details: [],
+    });
+    expect(out2.blocks[0]).toMatchObject({ kind: "proposal", proposalId: (out1.blocks[0] as { proposalId: string }).proposalId });
+    expect(f.state.adsEvents.filter((ev) => ev.name === CAPTAIN_PROPOSAL_EVENT)).toHaveLength(1);
+  });
+
+  it("removes abort listeners after each editAdTool poll timeout", async () => {
+    const f = withAd();
+    const ac = new AbortController();
+    const addSpy = vi.spyOn(ac.signal, "addEventListener");
+    const remSpy = vi.spyOn(ac.signal, "removeEventListener");
+    f.store.editState = async () => ({ state: "working" });
+    await editAdTool({ ...env(f), signal: ac.signal }, CAPTAIN_TOOLS.edit_ad.parse({ adId: "ad1", headline: "Updated headline" }) as CaptainToolArgs<"edit_ad">, { waitMs: 12, pollMs: 2 });
+    expect(addSpy.mock.calls.length).toBeGreaterThan(0);
+    expect(remSpy).toHaveBeenCalledTimes(addSpy.mock.calls.length);
   });
 });

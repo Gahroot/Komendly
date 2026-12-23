@@ -30,10 +30,12 @@ export async function ownBusiness(db: Db, workspaceId: string): Promise<OwnBusin
   const bare = memoryDomain?.toLowerCase().replace(/^www\./, "");
   const select = { id: true, name: true, url: true, domain: true, landingPage: true, mainOffer: true, audience: true, voice: true, facts: true, updatedAt: true } as const;
   const [likely, newest] = await Promise.all([
-    db.brandProfile.findMany({
-      where: { workspaceId, OR: [{ id: { in: ids } }, ...(bare ? [bare, `www.${bare}`].map((d) => ({ domain: { equals: d, mode: "insensitive" as const } })) : [])] },
-      orderBy: { updatedAt: "desc" }, select,
-    }),
+    ids.length || bare
+      ? db.brandProfile.findMany({
+          where: { workspaceId, OR: [...(ids.length ? [{ id: { in: ids } }] : []), ...(bare ? [bare, `www.${bare}`].map((d) => ({ domain: { equals: d, mode: "insensitive" as const } })) : [])] },
+          orderBy: { updatedAt: "desc" }, select,
+        })
+      : Promise.resolve([]),
     db.brandProfile.findMany({ where: { workspaceId }, orderBy: { updatedAt: "desc" }, take: 1, select }),
   ]);
   const brands = [...likely, ...newest.filter((n) => !likely.some((l) => l.id === n.id))];
