@@ -83,8 +83,30 @@ export async function requeueAd(db: Db, ad: AdLite, from: readonly ("ready" | "p
 /** Bonus stories are framed from their source ad's image: they can only re-render once the source has files. */
 async function storyWaiting(db: Db, visualBrief: unknown): Promise<boolean> {
   if (bonusKindOf(visualBrief) !== "story") return false;
+  return isStoryWaiting(visualBrief, await loadPresentStorySources(db, [visualBrief]));
+}
+
+function storySourceIds(briefs: readonly unknown[]): string[] {
+  const ids = new Set<string>();
+  for (const vb of briefs) {
+    if (bonusKindOf(vb) !== "story") continue;
+    const src = (vb as { bonusOf?: unknown } | null)?.bonusOf;
+    if (typeof src === "string") ids.add(src);
+  }
+  return [...ids];
+}
+
+async function loadPresentStorySources(db: Db, briefs: readonly unknown[]): Promise<Set<string>> {
+  const srcIds = storySourceIds(briefs);
+  if (!srcIds.length) return new Set();
+  const rows = await db.adAsset.findMany({ where: { adId: { in: srcIds } }, distinct: ["adId"], select: { adId: true } });
+  return new Set(rows.map((r) => r.adId));
+}
+
+function isStoryWaiting(visualBrief: unknown, presentSources: Set<string>): boolean {
+  if (bonusKindOf(visualBrief) !== "story") return false;
   const src = (visualBrief as { bonusOf?: unknown } | null)?.bonusOf;
-  return typeof src !== "string" || (await db.adAsset.count({ where: { adId: src } })) === 0;
+  return typeof src !== "string" || !presentSources.has(src);
 }
 
 /** A dead job that is just a bonus story giving up on its source image: expected and terminal (the story ad stays failed). */
@@ -101,9 +123,11 @@ export async function detectNoAssets(d: WatchDeps, paid: string[], limit = 40): 
     select: { id: true, kind: true, runId: true, workspaceId: true, visualBrief: true },
     take: limit,
   });
+  if (!ads.length) return [];
+  const present = await loadPresentStorySources(d.db, ads.map((a) => a.visualBrief));
   const out: Finding[] = [];
   for (const ad of ads) {
-    if (await storyWaiting(d.db, ad.visualBrief)) continue; // its source ad is reported/healed first
+    if (isStoryWaiting(ad.visualBrief, present)) continue; // its source ad is reported/healed first
     out.push({ kind: "no_assets", key: `no_assets:${ad.id}`, workspaceId: ad.workspaceId, adId: ad.id, runId: ad.runId, detail: "ready ad has no files", heal: () => requeueAd(d.db, ad, ["ready"], "assets_expired_restore") });
   }
   return out;
@@ -116,18 +140,34 @@ export async function detectMissingObjects(d: WatchDeps, paid: string[], sample 
   const where = { ad: { workspaceId: { in: paid }, status: "ready" as const, run: { kind: { notIn: FREE_RUN_KINDS } } } };
   const select = { id: true, storageKey: true, ad: { select: { id: true, kind: true, runId: true, workspaceId: true } } } as const;
   const half = Math.ceil(sample / 2);
-  const newest = await d.db.adAsset.findMany({ where, select, orderBy: { createdAt: "desc" }, take: half });
-  const total = await d.db.adAsset.count({ where });
+  const [newest, total] = await Promise.all([
+    d.db.adAsset.findMany({ where, select, orderBy: { createdAt: "desc" }, take: half }),
+    d.db.adAsset.count({ where }),
+  ]);
   const skip = total > half ? half + Math.floor(rand() * Math.max(1, total - sample)) : 0;
   const older = skip ? await d.db.adAsset.findMany({ where, select, orderBy: { createdAt: "desc" }, skip, take: sample - half }) : [];
   const seen = new Set<string>();
-  const out: Finding[] = [];
-  for (const a of [...newest, ...older]) {
-    if (seen.has(a.id) || out.some((f) => f.adId === a.ad.id)) continue;
+  const unique = [...newest, ...older].filter((a) => {
+    if (seen.has(a.id)) return false;
     seen.add(a.id);
-    let ok: boolean;
-    try { ok = await exists.call(d.storage, a.storageKey); } catch { continue; } // only a definite 404 counts
-    if (ok) continue;
+    return true;
+  });
+  // Bounded-concurrency HEAD probes (6 at a time), then preserve original ordering + 1 finding per adId.
+  const results = new Array<boolean | null>(unique.length).fill(null);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(6, unique.length) }, async () => {
+    while (cursor < unique.length) {
+      const idx = cursor++;
+      try { results[idx] = await exists.call(d.storage, unique[idx]!.storageKey); } catch { results[idx] = null; } // only a definite 404 counts
+    }
+  });
+  await Promise.all(workers);
+  const missingAdIds = new Set<string>();
+  const out: Finding[] = [];
+  for (let i = 0; i < unique.length; i++) {
+    const a = unique[i]!;
+    if (results[i] !== false || missingAdIds.has(a.ad.id)) continue;
+    missingAdIds.add(a.ad.id);
     const ad = a.ad;
     out.push({ kind: "missing_object", key: `missing_object:${ad.id}`, workspaceId: ad.workspaceId, adId: ad.id, runId: ad.runId, detail: `S3 object missing: ${a.storageKey}`, heal: () => requeueAd(d.db, ad, ["ready"], "asset_object_missing") });
   }
@@ -142,20 +182,24 @@ export async function detectStuckRuns(d: WatchDeps, paid: string[]): Promise<Fin
     select: { id: true, workspaceId: true, status: true },
     take: 50,
   });
-  const out: Finding[] = [];
-  for (const run of runs) {
-    const [openJobs, unfinished] = await Promise.all([
-      d.db.adJob.count({ where: { runId: run.id, status: { in: [...OPEN_JOB] } } }),
-      d.db.ad.count({ where: { runId: run.id, status: { in: [...UNFINISHED_AD] } } }),
-    ]);
+  if (!runs.length) return [];
+  const runIds = runs.map((r) => r.id);
+  const [jobGroups, adGroups] = await Promise.all([
+    d.db.adJob.groupBy({ by: ["runId"], where: { runId: { in: runIds }, status: { in: [...OPEN_JOB] } }, _count: { _all: true } }),
+    d.db.ad.groupBy({ by: ["runId"], where: { runId: { in: runIds }, status: { in: [...UNFINISHED_AD] } }, _count: { _all: true } }),
+  ]);
+  const openJobsByRun = new Map(jobGroups.flatMap((g) => (g.runId ? [[g.runId, g._count._all] as const] : [])));
+  const unfinishedByRun = new Map(adGroups.map((g) => [g.runId, g._count._all] as const));
+  return runs.map((run) => {
+    const openJobs = openJobsByRun.get(run.id) ?? 0;
+    const unfinished = unfinishedByRun.get(run.id) ?? 0;
     const idle = openJobs === 0 && unfinished === 0;
-    out.push({
-      kind: "stuck_run", key: `stuck_run:${run.id}`, workspaceId: run.workspaceId, runId: run.id,
+    return {
+      kind: "stuck_run" as const, key: `stuck_run:${run.id}`, workspaceId: run.workspaceId, runId: run.id,
       detail: `run ${run.status} > 45 min (${openJobs} open jobs, ${unfinished} unfinished ads)`,
       ...(idle ? { heal: async () => Boolean(await maybeFinalizeRun(d.db, run.id, d.now)) } : {}),
-    });
-  }
-  return out;
+    };
+  });
 }
 
 /** (d) Ads stuck planned/rendering/qc past 30 min with no open AdJob (the job was lost). Heal: re-render. */
@@ -165,13 +209,19 @@ export async function detectStuckAds(d: WatchDeps, paid: string[], limit = 50): 
     select: { id: true, kind: true, runId: true, workspaceId: true, status: true, visualBrief: true, qcReport: true },
     take: limit,
   });
+  const candidates = ads.filter((ad) => !replaced(ad.qcReport));
+  if (!candidates.length) return [];
+  const [openJobs, present] = await Promise.all([
+    d.db.adJob.findMany({ where: { adId: { in: candidates.map((a) => a.id) }, status: { in: [...OPEN_JOB] } }, distinct: ["adId"], select: { adId: true } }),
+    loadPresentStorySources(d.db, candidates.map((a) => a.visualBrief)),
+  ]);
+  const busyAdIds = new Set(openJobs.flatMap((j) => (j.adId ? [j.adId] : [])));
   const out: Finding[] = [];
-  for (const ad of ads) {
-    if (replaced(ad.qcReport)) continue;
-    if ((await d.db.adJob.count({ where: { adId: ad.id, status: { in: [...OPEN_JOB] } } })) > 0) continue;
+  for (const ad of candidates) {
+    if (busyAdIds.has(ad.id)) continue;
     // A locked bonus story waiting for its source image is not a delivery problem (like detectNoAssets): the source ad
     // is reported/healed first, and the story is built once it has files. No alert, no re-queue.
-    if (await storyWaiting(d.db, ad.visualBrief)) continue;
+    if (isStoryWaiting(ad.visualBrief, present)) continue;
     out.push({
       kind: "stuck_ad", key: `stuck_ad:${ad.id}`, workspaceId: ad.workspaceId, adId: ad.id, runId: ad.runId,
       detail: `ad ${ad.status} > 30 min with no open job`,
@@ -212,13 +262,18 @@ export async function detectUndeliveredCheckouts(d: WatchDeps, paid: string[]): 
     orderBy: { createdAt: "desc" },
     take: 200,
   });
+  const latestByWs = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) if (!latestByWs.has(r.workspaceId)) latestByWs.set(r.workspaceId, r);
+  if (!latestByWs.size) return [];
+  const withReady = await d.db.ad.findMany({
+    where: { workspaceId: { in: [...latestByWs.keys()] }, status: "ready", run: { status: { in: ["completed", "partial"] } } },
+    distinct: ["workspaceId"],
+    select: { workspaceId: true },
+  });
+  const readyWs = new Set(withReady.map((a) => a.workspaceId));
   const out: Finding[] = [];
-  const done = new Set<string>();
-  for (const r of rows) {
-    if (done.has(r.workspaceId)) continue;
-    done.add(r.workspaceId);
-    const ready = await d.db.ad.count({ where: { workspaceId: r.workspaceId, status: "ready", run: { status: { in: ["completed", "partial"] } } } });
-    if (ready > 0) continue;
+  for (const r of latestByWs.values()) {
+    if (readyWs.has(r.workspaceId)) continue;
     out.push({ kind: "undelivered_checkout", key: `undelivered_checkout:${r.workspaceId}`, workspaceId: r.workspaceId, detail: `${r.reason} +${r.delta} credits on ${r.createdAt.toISOString().slice(0, 16)}Z, no completed run with ready ads` });
   }
   return out;
@@ -242,18 +297,27 @@ export async function detectShortPaidRuns(d: WatchDeps, paid: string[]): Promise
   });
   if (!runs.length) return [];
   const ids = runs.map((r) => r.id);
-  const seen = await d.db.adsEvent.findMany({ where: { name: DELIVERY_EVENT, runId: { in: ids } }, select: { props: true } });
+  const wsIds = [...new Set(runs.map((r) => r.workspaceId))];
+  const [seen, ws, ads] = await Promise.all([
+    d.db.adsEvent.findMany({ where: { name: DELIVERY_EVENT, runId: { in: ids } }, select: { props: true } }),
+    d.db.adsWorkspace.findMany({ where: { id: { in: wsIds } }, select: { id: true, ownerId: true } }),
+    d.db.ad.findMany({ where: { runId: { in: ids }, status: "ready" }, select: { runId: true, qcReport: true, visualBrief: true } }),
+  ]);
   const alerted = new Set(seen.map((e) => (e.props as { key?: unknown } | null)?.key).filter((k): k is string => typeof k === "string"));
-  const ws = await d.db.adsWorkspace.findMany({ where: { id: { in: [...new Set(runs.map((r) => r.workspaceId))] } }, select: { id: true, ownerId: true } });
-  const users = await d.db.user.findMany({ where: { id: { in: ws.map((w) => w.ownerId) } }, select: { id: true, email: true } });
-  const internal = new Set(ws.filter((w) => isInternalEmail(users.find((u) => u.id === w.ownerId)?.email)).map((w) => w.id));
-  const ads = await d.db.ad.findMany({ where: { runId: { in: ids }, status: "ready" }, select: { runId: true, qcReport: true, visualBrief: true } });
+  const ownerIds = [...new Set(ws.map((w) => w.ownerId))];
+  const users = ownerIds.length ? await d.db.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, email: true } }) : [];
+  const emailByUser = new Map(users.map((u) => [u.id, u.email]));
+  const internal = new Set(ws.filter((w) => isInternalEmail(emailByUser.get(w.ownerId))).map((w) => w.id));
+  const readyByRun = new Map<string, number>();
+  for (const a of ads) {
+    if (!replaced(a.qcReport) && !isLocked(a.visualBrief)) readyByRun.set(a.runId, (readyByRun.get(a.runId) ?? 0) + 1);
+  }
   const out: Finding[] = [];
   for (const run of runs) {
     const key = `short_pack:${run.id}`;
     if (alerted.has(key) || internal.has(run.workspaceId)) continue;
     const promised = run.staticCount + run.motionCount;
-    const ready = ads.filter((a) => a.runId === run.id && !replaced(a.qcReport) && !isLocked(a.visualBrief)).length;
+    const ready = readyByRun.get(run.id) ?? 0;
     const reaped = /^reaped/.test(run.error ?? "");
     if (run.status !== "failed" && !reaped && ready >= promised) continue;
     const reason = run.status === "failed" ? `run failed: ${(run.error ?? "unknown").slice(0, 160)}` : reaped ? `run reaped: ${(run.error ?? "").slice(0, 160)}` : "short pack";

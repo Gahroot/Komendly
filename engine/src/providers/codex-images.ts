@@ -81,14 +81,15 @@ export async function codexImage(c: CodexImageCall): Promise<Buffer> {
         body,
         signal,
       });
+      if (res.status >= 500 && attempt < MAX_RETRIES) {
+        void res.body?.cancel().catch(() => undefined);
+        await sleep(retryDelayMs(attempt + 1, res.headers.get("retry-after")), signal);
+        continue;
+      }
       text = await res.text();
     } catch (err) {
       if (signal.aborted || attempt >= MAX_RETRIES) throw err;
       await sleep(retryDelayMs(attempt + 1, null), signal);
-      continue;
-    }
-    if (res.status >= 500 && attempt < MAX_RETRIES) {
-      await sleep(retryDelayMs(attempt + 1, res.headers.get("retry-after")), signal);
       continue;
     }
     return parseImageResponse(res.status, text, attempt + 1);
