@@ -103,6 +103,31 @@ export async function syncConversions(db: Db, now: Date = new Date()): Promise<n
     }
   }
   // Domain-match fallback for contacted leads the cookie didn't link.
+  // Use a single SQL JOIN on Postgres so >32k contacted domains never exceed the 65,535 bind-parameter limit.
+  if (typeof (db as { $queryRaw?: unknown }).$queryRaw === "function") {
+    type JoinRow = { id: string; status: string; signedUpAt: Date | null; paidAt: Date | null; matchedWorkspaceId: string; adsPlan: string; subscriptionStatus: string; suspendedAt: Date | null };
+    const matched = await db.$queryRaw<JoinRow[]>`
+      SELECT l.id, l.status, l."signedUpAt", l."paidAt", b."workspaceId" AS "matchedWorkspaceId", w."adsPlan", w."subscriptionStatus", w."suspendedAt"
+      FROM "OutboundLead" l
+      JOIN "BrandProfile" b ON b.domain IN (l.domain, 'www.' || l.domain)
+      JOIN "AdsWorkspace" w ON w.id = b."workspaceId" AND w."createdAt" > l."createdAt"
+      WHERE l."workspaceId" IS NULL
+        AND l.status IN ('sent', 'opened', 'clicked', 'replied', 'signed_up')
+        AND EXISTS (SELECT 1 FROM "AdRun" r WHERE r."brandProfileId" = b.id AND r.kind NOT IN ('gift', 'nurture'))
+      ORDER BY w."createdAt" ASC
+    `;
+    const seen = new Set<string>();
+    for (const row of matched) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      const paid = isPaidWorkspace(row);
+      const data = domainMatchUpdate(row, paid ? "paid" : "signed_up", paid, row.matchedWorkspaceId, now);
+      if (!data) continue;
+      await db.outboundLead.update({ where: { id: row.id }, data });
+      n++;
+    }
+    return n;
+  }
   const leads = await db.outboundLead.findMany({ where: { workspaceId: null, status: { in: ["sent", "opened", "clicked", "replied", "signed_up"] } }, select: { id: true, domain: true, status: true, signedUpAt: true, paidAt: true, createdAt: true } });
   if (leads.length === 1) {
     const l = leads[0]!;

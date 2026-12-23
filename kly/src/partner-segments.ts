@@ -49,24 +49,42 @@ export async function partnerSegmentsEnabled(db: Db): Promise<boolean> {
   return (await db.adsFeatureFlag.findUnique({ where: { key: PARTNER_FLAG } }))?.enabled === true;
 }
 
+const lastPartnerSyncSig = new WeakMap<object, string>();
+
 /**
  * Keeps the partner arms in line with the flag: off = retire them (stats stay), on = revive the ones the FLAG retired. Arms
  * retired on their results stay retired (reviving those too made Kly retire and revive them every minute, 10-22 Dec 2026).
  * Returns the flag state; the caller seeds missing arms only when it is on.
  */
-export async function syncPartnerArms(db: Db, existing: { id: string; dimension: string; key: string; status: string }[]): Promise<boolean> {
+export async function syncPartnerArms(db: Db, existing: { id: string; dimension: string; key: string; status: string; retiredAt?: Date | null }[]): Promise<boolean> {
   const on = await partnerSegmentsEnabled(db);
   const mine = existing.filter((a) => PARTNER_ARM_KEYS.has(`${a.dimension}:${a.key}`));
-  let toChange = mine.filter((a) => (on ? a.status === "retired" : a.status !== "retired")).map((a) => a.id);
-  if (on && toChange.length) {
-    const off = await db.klyDecision.findFirst({ where: { kind: "arm_retire", summary: { contains: `(flag ${PARTNER_FLAG} off)` } }, orderBy: { createdAt: "desc" }, select: { data: true } });
-    const byFlag = new Set(((off?.data as { ids?: string[] } | null)?.ids ?? []));
-    toChange = toChange.filter((id) => byFlag.has(id));
+  const candidates = mine.filter((a) => (on ? a.status === "retired" : a.status !== "retired"));
+  if (!candidates.length) {
+    lastPartnerSyncSig.delete(db);
+    return on;
+  }
+  const sig = `${on ? 1 : 0}:${candidates.map((a) => `${a.id}@${a.retiredAt ? a.retiredAt.getTime() : ""}`).sort().join(",")}`;
+  if (on && lastPartnerSyncSig.get(db) === sig) return on;
+  let toChange = candidates.map((a) => a.id);
+  if (on) {
+    const [off, onDec] = await Promise.all([
+      db.klyDecision.findFirst({ where: { kind: "arm_retire", summary: { contains: `(flag ${PARTNER_FLAG} off)` } }, orderBy: { createdAt: "desc" }, select: { data: true, createdAt: true } }),
+      db.klyDecision.findFirst({ where: { kind: "arm_new", summary: { contains: `(flag ${PARTNER_FLAG} on)` } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+    ]);
+    const unconsumed = !!off && (!onDec || !onDec.createdAt || !off.createdAt || onDec.createdAt < off.createdAt);
+    const byFlag = unconsumed ? new Set(((off.data as { ids?: string[] } | null)?.ids ?? [])) : new Set<string>();
+    toChange = candidates
+      .filter((a) => byFlag.has(a.id) && (!a.retiredAt || !off?.createdAt || a.retiredAt <= off.createdAt))
+      .map((a) => a.id);
   }
   if (toChange.length) {
     await db.klyArm.updateMany({ where: { id: { in: toChange } }, data: on ? { status: "active", retiredAt: null } : { status: "retired", retiredAt: new Date() } as Prisma.KlyArmUpdateManyMutationInput });
     await decide(db, on ? "arm_new" : "arm_retire", `${on ? "Reactivated" : "Retired"} ${toChange.length} partner-channel arms (flag ${PARTNER_FLAG} ${on ? "on" : "off"}).`, { ids: toChange });
     for (const a of mine) if (toChange.includes(a.id)) a.status = on ? "active" : "retired";
+    lastPartnerSyncSig.delete(db);
+  } else if (on) {
+    lastPartnerSyncSig.set(db, sig);
   }
   return on;
 }

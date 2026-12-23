@@ -102,4 +102,20 @@ describe("domain-match fallback", () => {
       { where: { id: "U1" }, data: { workspaceId: "W_EARLY", status: "paid", signedUpAt: now, paidAt: now } },
     ]);
   });
+
+  it("uses a single SQL JOIN via $queryRaw when available and deduplicates per lead", async () => {
+    const f = fakeDb({
+      outboundLead: { findMany: () => [] },
+    });
+    const $queryRaw = async () => [
+      { id: "U1", status: "clicked", signedUpAt: null, paidAt: null, matchedWorkspaceId: "W1", adsPlan: "pro", subscriptionStatus: "active", suspendedAt: null },
+      { id: "U1", status: "clicked", signedUpAt: null, paidAt: null, matchedWorkspaceId: "W2", adsPlan: "trial", subscriptionStatus: "active", suspendedAt: null },
+    ];
+    const dbWithRaw = new Proxy(f.db, { get: (t, k) => (k === "$queryRaw" ? $queryRaw : Reflect.get(t, k)) });
+    expect(await syncConversions(dbWithRaw, now)).toBe(1);
+    expect(f.of("brandProfile", "findMany")).toHaveLength(0);
+    expect(f.of("outboundLead", "update")).toEqual([
+      { where: { id: "U1" }, data: { workspaceId: "W1", status: "paid", signedUpAt: now, paidAt: now } },
+    ]);
+  });
 });

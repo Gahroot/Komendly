@@ -156,9 +156,17 @@ async function start(d: ReviewDeps, r: ReviewCycle): Promise<void> {
   let presenterLeft = videosLeft(presenterCap(d.env), presentersToday);
   const gifts = await db.klyReviewGift.findMany({ where: { status: "pending" }, orderBy: { createdAt: "asc" }, take: left });
   if (!gifts.length) return;
+  const leadIds = [...new Set(gifts.map((g) => g.leadId))];
+  const leads = await db.outboundLead.findMany({ where: { id: { in: leadIds } }, select: { id: true, domain: true } });
+  const domainByLead = new Map(leads.map((l) => [l.id, l.domain]));
+  let presenterCache: Promise<{ sender: Awaited<ReturnType<typeof senderWorkspace>>; actors: Array<{ id: string; voiceId: string | null }> }> | null = null;
+  const loadPresenter = () => (presenterCache ??= Promise.all([
+    senderWorkspace(db, d.env),
+    db.falActor.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { id: true, voiceId: true } }),
+  ]).then(([sender, actors]) => ({ sender, actors })));
   for (const g of gifts) {
     const kind = nextKind(presenterLeft);
-    const ok = kind === "presenter" ? await startPresenter(d, g) : await startQuote(d, g);
+    const ok = kind === "presenter" ? await startPresenter(d, g, loadPresenter, domainByLead) : await startQuote(d, g, domainByLead);
     if (ok) {
       r.started++;
       if (kind === "presenter") presenterLeft--;
@@ -169,12 +177,12 @@ async function start(d: ReviewDeps, r: ReviewCycle): Promise<void> {
 type GiftRow = NonNullable<Awaited<ReturnType<Db["klyReviewGift"]["findFirst"]>>>;
 
 /** $0: the engine draws the quote video itself (AdJob review_quote_video). */
-async function startQuote(d: ReviewDeps, g: GiftRow): Promise<boolean> {
-  const lead = await d.db.outboundLead.findUnique({ where: { id: g.leadId }, select: { domain: true } });
+async function startQuote(d: ReviewDeps, g: GiftRow, domainByLead?: Map<string, string>): Promise<boolean> {
+  const domain = domainByLead ? domainByLead.get(g.leadId) : (await d.db.outboundLead.findUnique({ where: { id: g.leadId }, select: { domain: true } }))?.domain;
   return d.db.$transaction(async (tx) => {
     const c = await tx.klyReviewGift.updateMany({ where: { id: g.id, status: "pending" }, data: { status: "generating", kind: "quote", startedAt: d.now } });
     if (c.count !== 1) return false;
-    const payload: ReviewQuotePayload = { giftId: g.id, businessName: g.businessName.slice(0, 120), domain: lead?.domain ?? new URL(g.sourceUrl).hostname, reviewerName: g.reviewerName.slice(0, 60), quote: g.reviewText.slice(0, 600), rating: g.rating && g.rating >= 1 && g.rating <= 5 ? g.rating : null, brandColor: g.brandColor };
+    const payload: ReviewQuotePayload = { giftId: g.id, businessName: g.businessName.slice(0, 120), domain: domain ?? new URL(g.sourceUrl).hostname, reviewerName: g.reviewerName.slice(0, 60), quote: g.reviewText.slice(0, 600), rating: g.rating && g.rating >= 1 && g.rating <= 5 ? g.rating : null, brandColor: g.brandColor };
     const job = await tx.adJob.create({ data: { type: REVIEW_QUOTE_JOB_TYPE, payload, priority: GIFT_PRIORITY, maxAttempts: 2 }, select: { id: true } });
     await tx.klyReviewGift.update({ where: { id: g.id }, data: { jobId: job.id } });
     return true;
@@ -182,12 +190,16 @@ async function startQuote(d: ReviewDeps, g: GiftRow): Promise<boolean> {
 }
 
 /** PAID (~$2.10, FAL): AI presenter through the testimonial pipeline (sender admin's account, no minutes reserved). */
-async function startPresenter(d: ReviewDeps, g: GiftRow): Promise<boolean> {
+async function startPresenter(
+  d: ReviewDeps,
+  g: GiftRow,
+  loadPresenter: () => Promise<{ sender: Awaited<ReturnType<typeof senderWorkspace>>; actors: Array<{ id: string; voiceId: string | null }> }>,
+  domainByLead?: Map<string, string>,
+): Promise<boolean> {
   const { db } = d;
-  const sender = await senderWorkspace(db, d.env);
+  const { sender, actors } = await loadPresenter();
   if (!sender) throw new Error("kly: no sender workspace (set OUTBOUND_GIFT_WORKSPACE_ID or OUTBOUND_ADMIN_EMAIL)");
-  const actors = await db.falActor.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { id: true, voiceId: true } });
-  if (!actors.length) return startQuote(d, g);
+  if (!actors.length) return startQuote(d, g, domainByLead);
   const actor = actors[pickActorIndex(g.leadId, actors.length)] ?? actors[0]!;
   return db.$transaction(async (tx) => {
     const c = await tx.klyReviewGift.updateMany({ where: { id: g.id, status: "pending" }, data: { status: "generating", kind: "presenter", startedAt: d.now } });
@@ -216,9 +228,18 @@ async function failGift(db: Db, g: { id: string; leadId: string }, error: string
 async function sync(d: ReviewDeps, r: ReviewCycle): Promise<void> {
   const { db } = d;
   const gifts = await db.klyReviewGift.findMany({ where: { status: "generating" }, take: 50 });
+  if (!gifts.length) return;
+  const quoteJobIds = gifts.filter((g) => g.kind === "quote" && g.jobId).map((g) => g.jobId!);
+  const presenterVideoIds = gifts.filter((g) => g.kind !== "quote" && g.videoId).map((g) => g.videoId!);
+  const [jobs, videos] = await Promise.all([
+    quoteJobIds.length ? db.adJob.findMany({ where: { id: { in: quoteJobIds } }, select: { id: true, status: true, lastError: true } }) : Promise.resolve([]),
+    presenterVideoIds.length ? db.falCompositeVideo.findMany({ where: { id: { in: presenterVideoIds } }, select: { id: true, status: true, finalVideoUrl: true, costMicros: true, errorMessage: true } }) : Promise.resolve([]),
+  ]);
+  const jobById = new Map(jobs.map((j) => [j.id, j]));
+  const videoById = new Map(videos.map((v) => [v.id, v]));
   for (const g of gifts) {
     if (g.kind === "quote") {
-      const job = g.jobId ? await db.adJob.findUnique({ where: { id: g.jobId }, select: { status: true, lastError: true } }) : null;
+      const job = g.jobId ? jobById.get(g.jobId) ?? null : null;
       if (g.videoKey) {
         await db.klyReviewGift.update({ where: { id: g.id }, data: { status: "ready", readyAt: d.now, costMicros: 0 } });
         await db.outboundLead.updateMany({ where: { id: g.leadId, status: REVIEW_VIDEO_STATUS }, data: { status: "ad_made", qualityNotes: "review quote video gift", error: null } });
@@ -230,7 +251,7 @@ async function sync(d: ReviewDeps, r: ReviewCycle): Promise<void> {
       }
       continue;
     }
-    const v = g.videoId ? await db.falCompositeVideo.findUnique({ where: { id: g.videoId }, select: { status: true, finalVideoUrl: true, costMicros: true, errorMessage: true } }) : null;
+    const v = g.videoId ? videoById.get(g.videoId) ?? null : null;
     if (v?.status === "completed" && v.finalVideoUrl) {
       await db.klyReviewGift.update({ where: { id: g.id }, data: { status: "ready", videoUrl: v.finalVideoUrl, costMicros: v.costMicros, readyAt: d.now } });
       await db.outboundLead.updateMany({ where: { id: g.leadId, status: REVIEW_VIDEO_STATUS }, data: { status: "ad_made", qualityNotes: "review video gift", error: null } });

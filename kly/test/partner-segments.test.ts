@@ -37,4 +37,23 @@ describe("syncPartnerArms", () => {
     const r = await run(["a"]);
     expect(r.arms.map((a) => a.status)).toEqual(["active", "retired"]);
   });
+  it("flag on: does not re-revive an arm retired on stats after a flag-on reactivation, and memoizes unchanged state", async () => {
+    const offAt = new Date("2026-12-10T00:00:00Z");
+    const onAt = new Date("2026-12-11T00:00:00Z");
+    const statsRetireAt = new Date("2026-12-12T00:00:00Z");
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const create = vi.fn(async () => ({}));
+    const findFirst = vi.fn(async ({ where }: { where: { kind: string } }) =>
+      where.kind === "arm_retire" ? { data: { ids: ["a"] }, createdAt: offAt } : { createdAt: onAt },
+    );
+    const db = { adsFeatureFlag: { findUnique: async () => ({ enabled: true }) }, klyArm: { updateMany }, klyDecision: { create, findFirst } };
+    const arms = [{ id: "a", dimension: "body", key: one!.key, status: "retired", retiredAt: statsRetireAt }];
+    expect(await syncPartnerArms(db as never, arms)).toBe(true);
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(arms[0]!.status).toBe("retired");
+    const callsAfterFirst = findFirst.mock.calls.length;
+    expect(await syncPartnerArms(db as never, arms)).toBe(true);
+    expect(findFirst).toHaveBeenCalledTimes(callsAfterFirst);
+  });
 });

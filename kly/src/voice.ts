@@ -296,6 +296,7 @@ async function postSms(d: VoiceDeps, b: BridgeConfig, body: { external_id: strin
   const f: FetchFn = d.fetch ?? ((url, init) => fetch(url, init));
   try {
     const res = await f(`${b.url}/sms`, { method: "POST", headers: { Authorization: `Bearer ${b.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+    void res.body?.cancel?.().catch(() => undefined);
     return res.status;
   } catch (e) {
     log("warn", "kly voice sms failed", { error: errMsg(e) });
