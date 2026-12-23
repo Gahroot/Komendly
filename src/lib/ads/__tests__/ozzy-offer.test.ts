@@ -10,7 +10,7 @@ import { OzzyOffer } from "@/components/billing/ozzy-offer";
 import { OzzySteps } from "@/components/billing/ozzy-steps";
 import { FREE_TRIAL_ADS } from "../bonus-access";
 import { AUTOPILOT_SELLING, PUBLIC_OFFER } from "../public-offer";
-import { OZZY_DEPT_ONE_LINE, OZZY_DEPT_PRICE_LINE, OZZY_HEADLINE, OZZY_LAUNCH_LINE, OZZY_OK_LINE, OZZY_SPEND_LINE, OZZY_STEPS, OZZY_SUB } from "../ozzy-offer";
+import { BIZ_KINDS, OZZY_COPY, parseBizKind, OZZY_DEPT_ONE_LINE, OZZY_DEPT_PRICE_LINE, OZZY_HEADLINE, OZZY_LAUNCH_LINE, OZZY_OK_LINE, OZZY_SPEND_LINE, OZZY_STEPS, OZZY_SUB } from "../ozzy-offer";
 import { DEPT_GETS } from "../pricing-copy";
 
 const src = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
@@ -18,7 +18,7 @@ const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").r
 const COPY = [OZZY_HEADLINE, OZZY_SUB, OZZY_SPEND_LINE, OZZY_OK_LINE, OZZY_LAUNCH_LINE, OZZY_DEPT_ONE_LINE, OZZY_DEPT_PRICE_LINE, ...OZZY_STEPS.flatMap((s) => [s.title, s.text, s.tag]), ...DEPT_GETS].join(" ");
 const BANNED = [/captain/i, /unlimited/i, /one[- ]click/i, /guarantee[ds]? (leads|sales|revenue|roi)/i, /\bget \d+ (leads|sales|customers|orders)/i, /\bmore (sales|leads)\b/i, /\bROI\b/, /watermark(?!s? on| on your)/i, /\| Komendly/];
 const PUBLIC_FILES = [
-  "src/app/page.tsx", "src/components/studio/studio-hero.tsx", "src/components/studio/studio-journey.tsx", "src/components/studio/studio-closing.tsx",
+  "src/app/page.tsx", "src/components/studio/studio-hero.tsx", "src/components/studio/biz-kind.tsx", "src/components/studio/studio-journey.tsx", "src/components/studio/studio-closing.tsx",
   "src/app/pricing/layout.tsx", "src/app/pricing/page.tsx", "src/app/pricing/_components/public-pricing.tsx", "src/app/ads/pricing/page.tsx",
   "src/components/billing/ads-pricing.tsx", "src/components/billing/ozzy-offer.tsx", "src/components/billing/ozzy-steps.tsx",
   "src/app/free-ads/online/page.tsx", "src/components/ads/trial-upsell.tsx", "src/components/ads/launch-quarter-card.tsx", "src/lib/ads/ozzy-offer.ts",
@@ -26,12 +26,25 @@ const PUBLIC_FILES = [
 
 describe("Ozzy offer copy", () => {
   it("headline and the three steps, in order, free pack first", () => {
-    expect(OZZY_HEADLINE).toBe("Ozzy runs your store's Facebook and Instagram ads");
+    expect(OZZY_HEADLINE).toBe("Ozzy runs your business's ads");
     expect(OZZY_STEPS.map((s) => s.title)).toEqual([`Get ${FREE_TRIAL_ADS} free ads`, "Chat with Ozzy", "Say OK and Ozzy sets them up"]);
     expect(OZZY_STEPS[0]!.tag).toBe("Free");
     expect(OZZY_STEPS[0]!.text).toContain("No card");
     expect(OZZY_STEPS[2]!.text).toContain("nothing runs until you turn it on");
-    expect(OZZY_SPEND_LINE).toBe("You pay Facebook directly for your ad spend. You set the limit.");
+    expect(OZZY_SPEND_LINE).toBe("You pay Facebook and Google directly for your ad spend. You set the limit.");
+  });
+  it("three versions of the page: any business, online store, service business; all name Google and keep the free pack first", () => {
+    expect(BIZ_KINDS.map((k) => OZZY_COPY[k].headline)).toEqual(["Ozzy runs your business's ads", "Ozzy runs your store's ads", "Ozzy runs your service business's ads"]);
+    for (const k of BIZ_KINDS) {
+      const c = OZZY_COPY[k];
+      const all = [c.headline, c.sub, c.madeFrom, ...c.steps.flatMap((s) => [s.title, s.text])].join(" ");
+      expect(c.headline).toContain(c.em);
+      expect(c.sub).toContain("Facebook, Instagram and Google");
+      expect(c.steps[2]!.text).toContain("Google Search ads");
+      if (k !== "store") expect(all).not.toMatch(/\bstore\b/i);
+      for (const re of BANNED) expect(all).not.toMatch(re);
+    }
+    expect([parseBizKind("store"), parseBizKind("service"), parseBizKind("x"), parseBizKind(undefined), parseBizKind(["store"])]).toEqual(["store", "service", "business", "business", "business"]);
   });
   it("prices come from config", () => {
     expect(OZZY_DEPT_PRICE_LINE).toBe(`${PUBLIC_OFFER.diyFirstMonth} the first month if you start within ${PUBLIC_OFFER.launchWindowHours} hours of your free ads, then ${PUBLIC_OFFER.diyPrice}/month`);
@@ -83,8 +96,8 @@ describe("OzzyOffer render", () => {
 describe("homepage and the in-app offer use the shared offer", () => {
   it("homepage: hero headline, three steps, then the plans", () => {
     const page = src("src/app/page.tsx");
-    expect(src("src/components/studio/studio-hero.tsx")).toContain("OZZY_HEADLINE");
-    expect(src("src/components/studio/studio-journey.tsx")).toContain("OZZY_STEPS");
+    expect(src("src/components/studio/studio-hero.tsx")).toContain("<HeroCopy");
+    expect(src("src/components/studio/studio-journey.tsx")).toContain("useOzzyCopy().steps");
     expect(page.indexOf("<StudioJourney")).toBeLessThan(page.indexOf("<OzzyOffer"));
     expect(page).not.toMatch(/getVariant\("home_hero"\)|home_headline_outcome_vs_free_first/);
   });

@@ -22,7 +22,7 @@ const geistMono = Geist_Mono({
 const siteConfig = {
   name: "Komendly",
   tagline: "Your AI ad department. Fresh ads every week.",
-  description: "Paste your store or website and Ozzy, your AI ad department, makes on-brand Facebook and Instagram ads, plans what to post and coaches you on what's working. You approve. 10 free ads and a free account audit, no card required.",
+  description: "Paste your store or website and Ozzy, your AI ad department, makes your Facebook, Instagram and Google ads, sets them up in your own ad accounts and tells you what's working. You approve. 10 free ads and a free account audit, no card required.",
   url: "https://www.komendly.com",
   twitterHandle: "@komendly",
 };

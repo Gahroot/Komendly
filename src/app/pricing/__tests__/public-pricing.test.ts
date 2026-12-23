@@ -38,7 +38,7 @@ describe("public /pricing: signed-out visitor (what the cached page renders)", (
   });
   it("cancel/refund is the first FAQ question; the exact guarantee and the no-promise line stay", () => {
     expect(t.indexOf("Can I cancel? What about a refund?")).toBeGreaterThan(t.indexOf("Questions"));
-    expect(t.indexOf("Can I cancel? What about a refund?")).toBeLessThan(t.indexOf("Who puts the ads on Facebook?"));
+    expect(t.indexOf("Can I cancel? What about a refund?")).toBeLessThan(t.indexOf("Who puts the ads on Facebook and Google?"));
     expect(t).toContain(ADS_GUARANTEE);
     expect(t).not.toContain("within 7 days of you connecting Meta");
     expect(t).toContain("We can't promise a number of leads or sales.");
@@ -51,18 +51,18 @@ describe("public /pricing: signed-out visitor (what the cached page renders)", (
     expect(t).toContain("No watermark on your ads");
   });
   it("Ozzy runs your ads: the headline, the three steps, the ad-spend line, and every launch waits for the owner's OK", () => {
-    expect(t).toContain("Ozzy runs your store's Facebook and Instagram ads");
+    expect(t).toContain("Ozzy runs your business's ads");
     for (const s of ["Get 10 free ads", "Chat with Ozzy", "Say OK and Ozzy sets them up"]) expect(t).toContain(s);
     expect(t.indexOf("Get 10 free ads")).toBeLessThan(t.indexOf("Chat with Ozzy"));
-    expect(t).toContain("You pay Facebook directly for your ad spend. You set the limit.");
+    expect(t).toContain("You pay Facebook and Google directly for your ad spend. You set the limit.");
     expect(t).toContain("Nothing goes live or changes until you say OK.");
   });
-  it("Growth Autopilot (founding price) comes first as the anchor, Ozzy Ad Department is the recommended pick, both buyable", () => {
-    expect(h.indexOf('data-plan-role="anchor"')).toBeGreaterThan(-1);
-    expect(h.indexOf('data-plan-role="anchor"')).toBeLessThan(h.indexOf('data-plan-role="recommended"'));
-    expect(text(h.slice(h.indexOf('data-plan-role="anchor"'), h.indexOf('data-plan-role="recommended"')))).toMatch(/Growth Autopilot \$297 \/ month founding price/);
-    expect(t).toContain("Recommended for online stores");
-    expect(h).toContain('href="/ads/signup?next=%2Fads%2Fbilling%3Fplan%3Dautopilot"');
+  it("Growth Autopilot is off sale (23 Dec 2026): not shown, not buyable; Ozzy Ad Department is the one plan card", () => {
+    expect(h).not.toContain('data-plan-role="anchor"');
+    expect(t).not.toMatch(/Growth Autopilot|\$297/);
+    expect(h).not.toContain("plan%3Dautopilot");
+    expect(h).toContain('data-plan-role="recommended"');
+    expect(t).not.toContain("for online stores");
   });
 });
 
@@ -115,7 +115,7 @@ describe("public /pricing: page and SEO source", () => {
   const src = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
   it("the title never gets the ' | Komendly' suffix (absolute), the page does not read the session on the server", () => {
     expect(src("src/app/pricing/layout.tsx")).toMatch(/title: \{ absolute: TITLE \}/);
-    expect(src("src/app/pricing/layout.tsx")).toContain("Pricing: Ozzy runs your store's Facebook and Instagram ads");
+    expect(src("src/app/pricing/layout.tsx")).toContain("Pricing: Ozzy runs your business's ads");
     expect(src("src/app/pricing/page.tsx")).not.toMatch(/getCurrentUser|cookies\(|headers\(\)/);
     expect(src("src/app/pricing/page.tsx")).toContain("pricingViewer(null)");
   });

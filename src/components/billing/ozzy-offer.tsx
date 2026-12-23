@@ -49,7 +49,7 @@ export function OzzyOffer({ deptHref, autopilotHref, freeHref, firstMonth, onPla
   const free = freeFirst && state === "after_free_ads";
   const full = spotsLeft !== null && spotsLeft <= 0;
   return (
-    <div className={cn("grid gap-4 md:grid-cols-2 md:items-start", className)}>
+    <div className={cn(AUTOPILOT_SELLING ? "grid gap-4 md:grid-cols-2 md:items-start" : "mx-auto max-w-xl", className)}>
       {AUTOPILOT_SELLING ? (
         <section aria-labelledby="anchor-card-h" className="glass rounded-2xl p-5 sm:p-6" data-plan-role="anchor">
           <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">Done for you · founding offer</p>
@@ -70,7 +70,7 @@ export function OzzyOffer({ deptHref, autopilotHref, freeHref, firstMonth, onPla
       ) : null}
 
       <section aria-labelledby="price-card-h" data-plan-role="recommended" data-first-month={onPlan ? "on_plan" : state} className="glass relative rounded-2xl p-5 ring-2 ring-[var(--studio-gold)] sm:p-6">
-        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Recommended for online stores</p>
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">{AUTOPILOT_SELLING ? "Recommended" : "The main plan"}</p>
         <Heading id="price-card-h" className="font-display mt-2 text-2xl font-medium">{PUBLIC_OFFER.diyName}</Heading>
         <p className="mt-1 text-sm text-muted-foreground">{OZZY_DEPT_ONE_LINE}</p>
         {open ? (

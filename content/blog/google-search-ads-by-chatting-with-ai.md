@@ -22,7 +22,7 @@ key_takeaways:
   - "Creating and starting are two separate approvals."
   - "Google can spend up to twice your average daily budget on one day, so Ozzy sets the budget at half your daily limit."
   - "The campaign lives in your own Google Ads account."
-  - "You need a paid plan: Ozzy Ad Department, Agency or Growth Autopilot."
+  - "You need a paid plan: Ozzy Ad Department or Agency."
 cta: ads
 faq:
   - q: "Do I need a Google Ads account first?"

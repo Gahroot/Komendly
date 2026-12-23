@@ -67,7 +67,7 @@ describe("komendlyFacts (what the AI may tell a prospect)", () => {
     const f = komendlyFacts();
     expect(f).toContain("Ozzy Ad Department");
     expect(f).toContain("$97 the first month");
-    expect(f).toContain("You pay Facebook directly for your ad spend.");
+    expect(f).toContain("You pay Facebook and Google directly for your ad spend.");
     expect(f).not.toMatch(/Growth: \$119|Scale: \$229/);
     expect(f).not.toMatch(/free trial/i);
   });

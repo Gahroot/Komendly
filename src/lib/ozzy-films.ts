@@ -30,14 +30,14 @@ export const OZZY_STORE_FILM: OzzyFilm = { id: "ozzy-runs-your-ads", title: "Ozz
 
 /** 23 December: what's newest. The Studio card opens on the first one. */
 export const OZZY_NEW_FILMS = [
-  { id: "ozzy-google-ads", title: "Google Ads, in the chat", seconds: 24, tallSeconds: 24, date: "2026-12-23", about: "Ask Ozzy for a Google Search campaign. He writes the ad, you approve it, and it's created paused in your own Google Ads account. Nothing is spent until you start it.", note: "Sample account shown. Running campaigns needs Ozzy Ad Department, Agency or Growth Autopilot." },
+  { id: "ozzy-google-ads", title: "Google Ads, in the chat", seconds: 24, tallSeconds: 24, date: "2026-12-23", about: "Ask Ozzy for a Google Search campaign. He writes the ad, you approve it, and it's created paused in your own Google Ads account. Nothing is spent until you start it.", note: "Sample account shown. Running campaigns needs Ozzy Ad Department or Agency." },
   { id: "ozzy-clients", title: "All your clients, one login", seconds: 20, tallSeconds: 20, date: "2026-12-23", about: "Switch clients in one dropdown. Each keeps its own chats, ads, limits, and Meta and Google accounts, and they all share one plan.", note: "Sample accounts shown. Client workspaces come with the Agency plan." },
   { id: "ozzy-edit-ads", title: "Change an ad by asking", seconds: 19, tallSeconds: 19, date: "2026-12-23", about: "Tell Ozzy what to change on an ad, see the new version in the chat, and ask him to undo it if you liked the old one better.", note: "Sample account shown. Editing needs a paid plan or the editor pass." },
 ] as const satisfies readonly OzzyFilm[];
 
 /** The full tour cut upright for phones. */
 export const OZZY_TOUR_TALL: OzzyFilm = { ...OZZY_FILMS[0], id: "ozzy-in-studio-9x16", seconds: 30, tall: true, about: "The short tour: ask Ozzy about your ads, get answers from your Meta account, and approve each change." };
-export const OZZY_FILMS_NOTE = "Sample account shown. Campaign changes need Ozzy Ad Department or Growth Autopilot.";
+export const OZZY_FILMS_NOTE = "Sample account shown. Campaign changes need Ozzy Ad Department or Agency.";
 export const filmSrc = (f: OzzyFilm) => `/demo-films/${f.id}.mp4`;
 export const filmPoster = (f: OzzyFilm) => `/demo-films/${f.id}.jpg`;
 

@@ -3,12 +3,12 @@ import { ADS_GUARANTEE, ADS_GUARANTEE_NAME, ADS_GUARANTEE_WHY, AUTOPILOT_ON_SALE
 import { AUTOPILOT_WAITLIST_NOTE, OFFER_LADDER } from "../public-offer";
 
 describe("offer ladder by delegated responsibility (docs/product/offer-hormozi-2026-12.md)", () => {
-  it("has four tiers at the live prices, in order of delegation", () => {
-    expect(OFFER_LADDER.map((t) => [t.key, t.priceLabel])).toEqual([["starter", "$49/month"], ["ad_department", "$197/month"], ["autopilot", "$297/month"], ["agency", "$497/month"]]);
+  it("has four tiers at the unchanged prices, in order of delegation", () => {
+    expect(OFFER_LADDER.map((t) => [t.key, t.priceLabel])).toEqual([["starter", "$49/month"], ["ad_department", "$197/month"], ["autopilot", "$497/month"], ["agency", "$497/month"]]);
   });
-  it("Growth Autopilot is open for sale now that Meta App Review passed", () => {
-    expect(AUTOPILOT_ON_SALE).toBe(true);
-    expect(OFFER_LADDER.find((t) => t.key === "autopilot")!.status).toBe("for_sale");
+  it("Growth Autopilot is a waitlist anchor, never for_sale, while it is paused", () => {
+    expect(AUTOPILOT_ON_SALE).toBe(false);
+    expect(OFFER_LADDER.find((t) => t.key === "autopilot")!.status).toBe("waitlist");
     expect(AUTOPILOT_WAITLIST_NOTE).not.toMatch(/\bbuy|checkout|limited|only \d+ left/i);
   });
   it("Agency never claims the done-for-you team, and does not get it (TEAM_PLAN_KEYS)", () => {

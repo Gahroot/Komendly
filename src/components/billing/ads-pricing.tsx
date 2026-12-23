@@ -1,4 +1,4 @@
-// /ads/pricing and /pricing: "Ozzy runs your store's Facebook and Instagram ads" (founder decision 21 Dec 2026). A short
+// /ads/pricing and /pricing: "Ozzy runs your business's ads" (founder decision 23 Dec 2026). A short
 // heading, Max's video, the three steps, then the plans: Growth Autopilot first as the anchor (while on sale), Ozzy Ad
 // Department as the recommended pick with the ONE gold button (OzzyOffer). Then a plain "What you get", "All plans" as a
 // compact secondary list (Starter, Agency, one-time packs, monthly/yearly toggle) and ONE FAQ with cancel/refund first.
@@ -46,8 +46,8 @@ export function adsPricingFaq(firstMonth: FirstMonthView): { q: string; a: strin
   const starter = getPlan("starter")!;
   const list: { q: string; a: string }[] = [
     { q: "Can I cancel? What about a refund?", a: `Yes, any time, online: open Billing and choose Manage subscription. Your plan runs to the end of the period you paid for. ${ADS_GUARANTEE} ${ADS_GUARANTEE_WHY}` },
-    { q: "Who puts the ads on Facebook?", a: `Ozzy does, when you say OK. On ${PUBLIC_OFFER.diyName} he sets the ads you pick up in your own Facebook ad account, paused, and nothing runs until you turn it on. You can also download them in every size and post them yourself.` },
-    { q: "Who pays for the ads on Facebook?", a: `${OZZY_SPEND_LINE} Komendly never bills your ad spend.` },
+    { q: "Who puts the ads on Facebook and Google?", a: `Ozzy does, when you say OK. On ${PUBLIC_OFFER.diyName} he sets the ads you pick up in your own Facebook ad account, and writes Google Search ads for your own Google Ads account. They start paused, and nothing runs until you turn it on. You can also download them in every size and post them yourself.` },
+    { q: "Who pays for the ads on Facebook and Google?", a: `${OZZY_SPEND_LINE} Komendly never bills your ad spend.` },
     { q: "What do I get each week?", a: "Every Monday Ozzy makes fresh ads and a short video from your website, steered by what you tell him to push. Send Ozzy Ad Coach your results and he tells you which ads to keep and which to stop." },
   ];
   if (firstMonth.state === "open") list.push({ q: `How does the ${PUBLIC_OFFER.diyFirstMonth} first month work?`, a: `You can have it right now. Start before it ends and your first month is ${PUBLIC_OFFER.diyFirstMonth}. After that it's ${PUBLIC_OFFER.diyPrice}/month. ${PLAN_PRICE_LOCK}` });

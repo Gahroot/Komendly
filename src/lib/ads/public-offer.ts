@@ -72,7 +72,7 @@ export const LAUNCH_PRICE_NOTE = `${PUBLIC_OFFER.diyFirstMonth} first month: sta
 export function checkoutTerms(plan: Pick<AdsPlanTier, "priceCents">, opts: { yearly?: boolean; firstPaymentCents?: number } = {}): string {
   const renew = opts.yearly ? `${usd(annualPriceCents(plan as AdsPlanTier))}/year, renews yearly` : `${usd(plan.priceCents)}/month, renews monthly`;
   const today = opts.firstPaymentCents !== undefined && !opts.yearly ? `${usd(opts.firstPaymentCents)} today, then ` : "";
-  return `${today}${renew}. Cancel anytime online. Ad spend is paid to Meta separately.`;
+  return `${today}${renew}. Cancel anytime online. You pay for ad spend separately.`;
 }
 
 /** The team: role labels for real jobs the system does (prd.md §4). Ozzy is the only character. */
@@ -152,6 +152,6 @@ export const OFFER_LADDER: readonly LadderTier[] = [
 // sales or ROI). Likelihood: you see your own free ads and a free account audit BEFORE you pay, and the guarantee covers
 // the work. Time delay: free ads in minutes, fresh ones every Monday. Effort: Ozzy makes them, you approve.
 // "AI ad generator" stays a search keyword only (layout keywords, metadata tail); it is no longer what we say we are.
-export const POSITIONING_TITLE = "Komendly: Your AI Ad Department for Facebook and Instagram";
+export const POSITIONING_TITLE = "Komendly: Your AI Ad Department for Facebook, Instagram and Google";
 export const POSITIONING_ONE_LINE = "Your AI ad department: Ozzy makes your ads every week and tells you what's working. You approve and post.";
-export const POSITIONING_DESCRIPTION = `Komendly is your AI ad department for Facebook and Instagram. Paste your website: see ${PUBLIC_OFFER.freeAds} free ads and a free account audit, no card. Ozzy then makes fresh ads every week and coaches you on what to keep. You approve and post.`;
+export const POSITIONING_DESCRIPTION = `Komendly is your AI ad department for Facebook, Instagram and Google. Paste your website: see ${PUBLIC_OFFER.freeAds} free ads and a free account audit, no card. Ozzy then makes fresh ads every week and coaches you on what to keep. You approve and post.`;

@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { DeviceCookie } from "@/components/ads/device-cookie";
 import { TrackOnMount } from "@/components/analytics/track-on-mount";
 import { fraunces } from "@/components/studio/fonts";
+import { BizKindProvider } from "@/components/studio/biz-kind";
 import { StudioClosing } from "@/components/studio/studio-closing";
 import { ProofCard } from "@/components/proof/proof-card";
 import { CustomerVoices } from "@/components/proof/customer-voices";
@@ -18,7 +19,7 @@ import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
 import { graph, jsonLdString, softwareApplicationJsonLd } from "@/lib/seo/jsonld";
 import { AUTOPILOT_SELLING, DIY_PLAN, HERO_PLAN, PUBLIC_OFFER } from "@/lib/ads/public-offer";
-import { OZZY_HEADLINE, OZZY_OK_LINE, OZZY_SPEND_LINE } from "@/lib/ads/ozzy-offer";
+import { OZZY_HEADLINE, OZZY_OK_LINE, OZZY_SPEND_LINE, parseBizKind } from "@/lib/ads/ozzy-offer";
 import { planCheckoutPath } from "@/lib/ads/plan-checkout";
 import { pricingViewer, type PricingViewer } from "@/lib/ads/first-month-viewer";
 import { OzzyOffer } from "@/components/billing/ozzy-offer";
@@ -32,7 +33,7 @@ import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 export const metadata: Metadata = {
   // The one main offer (founder decision 21 Dec 2026): "Ozzy runs your ads". "AI ad generator" stays a keyword in layout.tsx.
   title: { absolute: `Komendly — ${OZZY_HEADLINE}` },
-  description: `${OZZY_HEADLINE}. Start with ${PUBLIC_OFFER.freeAds} free ads, no card. ${OZZY_OK_LINE} ${OZZY_SPEND_LINE}`,
+  description: `${OZZY_HEADLINE} on Facebook, Instagram and Google. Start with ${PUBLIC_OFFER.freeAds} free ads, no card. ${OZZY_OK_LINE} ${OZZY_SPEND_LINE}`,
   alternates: { canonical: "/" },
 };
 
@@ -42,8 +43,8 @@ const hirePath = planCheckoutPath(HERO_PLAN.key, false);
 const diyPath = planCheckoutPath(DIY_PLAN.key, false);
 const withSignup = (signedIn: boolean, path: string) => (signedIn ? path : `/ads/signup?next=${encodeURIComponent(path)}`);
 
-export default async function HomePage() {
-  const [user, spotsLeft] = await Promise.all([getCurrentUser(), AUTOPILOT_SELLING ? foundingSpotsLeft(prisma).catch(() => null) : null]);
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ for?: string | string[] }> }) {
+  const [{ for: forKind }, user, spotsLeft] = await Promise.all([searchParams, getCurrentUser(), AUTOPILOT_SELLING ? foundingSpotsLeft(prisma).catch(() => null) : null]);
   const signedIn = Boolean(user);
   // The $97 first month is shown only to a viewer who can really buy it (same server facts the checkout enforces).
   // If the lookup fails, say nothing about $97 rather than guess.
@@ -55,13 +56,14 @@ export default async function HomePage() {
       <TrackOnMount event="landing_view" params={{ signed_in: signedIn }} />
       <div className="absolute inset-x-0 top-0 z-20"><StudioNav signedIn={signedIn} /></div>
       <main>
+        <BizKindProvider initial={parseBizKind(forKind)}>
         <StudioHero signedIn={signedIn} />
         <div className="relative bg-[linear-gradient(180deg,#140818,#0c0820_30%)]">
           <GiveawayBanner className="pt-6" />
           <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 sm:pt-12" aria-label="A customer on video"><ProofCard who="max" placement="home_under_hero" /></section>
           {isBfcmActive() && <div className="px-4 pt-6"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} href="/black-friday" cta="Get my free ads" text={`Cyber Week: ${PUBLIC_OFFER.freeAds} free ads from your website. Then get the rest of your pack for $${UNLOCK_PACK.priceCents / 100} with ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits for new ads (normally ${UNLOCK_PACK.credits}).`} /></div>}
           <section className="mx-auto max-w-5xl px-4 pt-14 text-center sm:px-6 sm:pt-20" aria-labelledby="film-title">
-            <h2 id="film-title" className="font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl">See how Ozzy runs a store&apos;s ads</h2>
+            <h2 id="film-title" className="font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Watch Ozzy run the ads</h2>
             <FilmShowcase className="mt-6" films={films("ozzy-runs-your-ads", "ozzy-approve-changes", "ozzy-ask-your-ads", "ozzy-google-ads")} placement="home" />
           </section>
           <StudioJourney />
@@ -78,6 +80,7 @@ export default async function HomePage() {
           <StudioClosing />
           <StudioFooter />
         </div>
+        </BizKindProvider>
       </main>
     </StudioRoot>
   );

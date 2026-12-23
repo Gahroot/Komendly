@@ -14,7 +14,7 @@ export function StudioClosing() {
           <div className="max-w-xl space-y-3">
             <>
               <h2 id="closing-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">See your free ads first. Then let Ozzy run them.</h2>
-              <p className="text-muted-foreground">Free: {PUBLIC_OFFER.freeAds} ads from your store, no card. Like them? {PUBLIC_OFFER.diyName} makes fresh ads every week, sets them up in your own Facebook ad account when you say OK and tells you which ones to keep. {OZZY_OK_LINE}</p>
+              <p className="text-muted-foreground">Free: {PUBLIC_OFFER.freeAds} ads from your website, no card. Like them? {PUBLIC_OFFER.diyName} makes fresh ads every week, sets them up in your own Facebook or Google ad account when you say OK and tells you which ones to keep. {OZZY_OK_LINE}</p>
               <p className="text-sm text-muted-foreground">Pay {PUBLIC_OFFER.diyFirstMonth} the first month if you start within {PUBLIC_OFFER.launchWindowHours} hours of your free ads. Then it&apos;s {PUBLIC_OFFER.diyPrice}/month. Your price stays the same while you stay subscribed. It renews monthly. Cancel anytime online. {OZZY_SPEND_LINE}</p>
             </>
             <p className="text-xs text-muted-foreground">{ADS_GUARANTEE} {NO_GUARANTEE_LINE}</p>

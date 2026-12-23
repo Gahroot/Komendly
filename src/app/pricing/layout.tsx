@@ -5,7 +5,7 @@ import { OZZY_DEPT_PRICE_LINE, OZZY_HEADLINE, OZZY_SPEND_LINE } from "@/lib/ads/
 
 // The one main offer (founder decision 21 Dec 2026): Ozzy runs your store's ads; Ozzy Ad Department is the recommended plan.
 const DESC = `${OZZY_HEADLINE}, with your OK on every launch. ${PUBLIC_OFFER.diyName}: ${OZZY_DEPT_PRICE_LINE}. ${OZZY_SPEND_LINE} Start with ${PUBLIC_OFFER.freeAds} free ads, no card.`;
-const TITLE = "Pricing: Ozzy runs your store's Facebook and Instagram ads";
+const TITLE = "Pricing: Ozzy runs your business's ads";
 
 export const metadata: Metadata = {
   // absolute: the root title template would append " | Komendly".

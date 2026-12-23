@@ -85,7 +85,7 @@ export function nextBestAction(s: CustomerState): NextAction {
       ? A("unlock_more", "Want ads like these every week?", "Pick a plan and Ozzy makes a fresh set each Monday, ready for Meta.", "See plans", "/ads/pricing")
       : A("download_first", "Download the ads you like", "Pick your favourites and download them. They're yours to use.", "Choose my ads", packLink(s, "pack-ads"));
   }
-  const teamPath = s.hasTeam === false ? false : AUTOPILOT_ON_SALE || !!s.metaConnected;
+  const teamPath = s.hasTeam ?? (AUTOPILOT_ON_SALE || !!s.metaConnected);
   if (!s.downloaded && (s.readyAds ?? 0) > 0 && !s.adsLive) return A("use_ads", "Pick the ads you'll use", teamPath || !!s.metaConnected ? "Download your favourites, or send them straight to Meta." : "Download your favourites and post them on Facebook and Instagram.", "Choose my ads", packLink(s, "pack-ads"));
   if (s.hasTeam === false) {
     if (s.metaConnected && !s.adsLive) return A("go_live", "Put your finished ads in Meta", "Pick the ads you want and set a daily budget. Nothing spends until you confirm.", "Publish to Meta", packLink(s, "publish-meta"));

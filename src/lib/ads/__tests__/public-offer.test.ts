@@ -24,9 +24,9 @@ describe("public offer facts", () => {
     expect(UNLOCK_LINE).toContain('$9 "Unlock this pack"');
   });
   it("checkout terms state price, renewal, cancel path and ad spend", () => {
-    expect(checkoutTerms(HERO_PLAN)).toBe("$297/month, renews monthly. Cancel anytime online. Ad spend is paid to Meta separately.");
-    expect(checkoutTerms(DIY_PLAN, { firstPaymentCents: 9700 })).toBe("$97 today, then $197/month, renews monthly. Cancel anytime online. Ad spend is paid to Meta separately.");
-    expect(checkoutTerms(DIY_PLAN, { yearly: true })).toBe("$1,970/year, renews yearly. Cancel anytime online. Ad spend is paid to Meta separately.");
+    expect(checkoutTerms(HERO_PLAN)).toBe("$297/month, renews monthly. Cancel anytime online. You pay for ad spend separately.");
+    expect(checkoutTerms(DIY_PLAN, { firstPaymentCents: 9700 })).toBe("$97 today, then $197/month, renews monthly. Cancel anytime online. You pay for ad spend separately.");
+    expect(checkoutTerms(DIY_PLAN, { yearly: true })).toBe("$1,970/year, renews yearly. Cancel anytime online. You pay for ad spend separately.");
   });
   it("never promises results, describes direct self-serve Meta connect, and keeps ad spend separate", () => {
     const copy = [HERO_OUTCOME, HERO_INCLUDES, ...HERO_TEAM.map((t) => t.does)].join(" ");

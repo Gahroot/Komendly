@@ -85,25 +85,18 @@ describe("AdsPricing: one decision, price first", () => {
     for (const re of [/unlimited/i, /20x/i, /stacked value/i, /1,119/, /720/, /awareness/i, /\$19\b/, /\$9\b/, /website2ads/i, /one[- ]click publish/i, /guarantee[ds]? (leads|sales|roi)/i, /\| Komendly/]) expect(t).not.toMatch(re);
     expect(t).toContain("No watermark on your ads");
   });
-  it("Growth Autopilot (founding price) is the anchor shown first; Ozzy Ad Department is recommended and has the gold button", () => {
+  it("Growth Autopilot is off sale: no anchor card, no checkout link; Ozzy Ad Department has the gold button", () => {
     const h = html();
-    const anchor = h.indexOf('data-plan-role="anchor"');
-    const rec = h.indexOf('data-plan-role="recommended"');
-    expect(anchor).toBeGreaterThan(-1);
-    expect(anchor).toBeLessThan(rec);
-    expect(text(h.slice(anchor, rec))).toMatch(/Growth Autopilot \$297 \/ month founding price/);
-    expect(text(h.slice(anchor, rec))).toContain("Regular price $497");
-    expect(h.slice(anchor, rec)).not.toContain("spellbar__cta");
-    expect(h.slice(rec)).toContain("spellbar__cta");
-    expect(h).not.toContain("Join the waitlist");
-    expect(h).toContain('href="/ads/billing?plan=autopilot"');
-    expect(h).toContain('data-pricing-plan="autopilot"');
+    expect(h).not.toContain('data-plan-role="anchor"');
+    expect(h).not.toContain("plan=autopilot");
+    expect(text(h)).not.toMatch(/Growth Autopilot|\$297/);
+    expect(h.slice(h.indexOf('data-plan-role="recommended"'))).toContain("spellbar__cta");
   });
   it("tells the one offer in three steps, with the ad-spend line and the owner's OK, without promising results", () => {
-    expect(t.indexOf("Ozzy runs your store's Facebook and Instagram ads")).toBeGreaterThan(-1);
+    expect(t.indexOf("Ozzy runs your business's ads")).toBeGreaterThan(-1);
     for (const s of ["Get 10 free ads", "Chat with Ozzy", "Say OK and Ozzy sets them up"]) expect(t).toContain(s);
     expect(t.indexOf("Chat with Ozzy")).toBeLessThan(t.indexOf("Plans"));
-    expect(t).toContain("You pay Facebook directly for your ad spend. You set the limit.");
+    expect(t).toContain("You pay Facebook and Google directly for your ad spend. You set the limit.");
     expect(t).toContain("Nothing goes live or changes until you say OK.");
     expect(t).not.toMatch(/one[- ]click|unlimited|Captain/i);
   });
@@ -131,13 +124,8 @@ describe("AdsPricing: All plans toggle and the Cyber Week yearly price", () => {
     expect(h).toContain('href="/ads/billing?plan=starter&amp;billing=year"');
     expect(h).toContain('aria-pressed="true"');
   });
-  it("yearly keeps Growth Autopilot visible at its monthly price (no annual price exists)", () => {
-    const h = html({ yearly: true });
-    const t = text(h);
-    expect(t).toContain("Growth Autopilot");
-    expect(t).toContain("$297 / month");
-    expect(h).toContain('href="/ads/billing?plan=autopilot"');
-    expect(h).not.toContain("plan=autopilot&amp;billing=year");
+  it("yearly does not sell Growth Autopilot either", () => {
+    expect(text(html({ yearly: true }))).not.toMatch(/Growth Autopilot|\$297/);
   });
   it("Cyber Week yearly shows the sale price, the saving base and the real deadline, not the regular yearly price", () => {
     const t = text(html({ yearly: true, cyber: { price: "$1,497", twelveMonthly: "$2,364", href: "/ads/bfcm" } }));

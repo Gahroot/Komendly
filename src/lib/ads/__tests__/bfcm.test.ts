@@ -61,14 +61,13 @@ describe("BFCM prices and plan mapping", () => {
   });
 });
 
-describe("BFCM annual offers with Growth Autopilot switch", () => {
-  it("includes annual Growth Autopilot by default (switch is on) and hides it when paused", async () => {
+describe("BFCM annual offers while Growth Autopilot is paused", () => {
+  it("never offers the annual Growth Autopilot price (default switch is off)", async () => {
     const { bfcmAnnualViewsForSale, bfcmAnnualPlanForSale, bfcmPricingLine } = await import("@/lib/ads/bfcm");
-    expect(bfcmAnnualPlanForSale("autopilot")).toBe(true);
+    expect(bfcmAnnualPlanForSale("autopilot")).toBe(false);
     expect(bfcmAnnualPlanForSale("ad_department")).toBe(true);
-    expect(bfcmAnnualViewsForSale().map((v) => v.plan)).toEqual(["ad_department", "autopilot"]);
-    expect(bfcmPricingLine()).toMatch(/AI Marketing Team.*\$2,497/);
-    expect(bfcmAnnualPlanForSale("autopilot", false)).toBe(false);
-    expect(bfcmAnnualViewsForSale(false).map((v) => v.plan)).toEqual(["ad_department"]);
+    expect(bfcmAnnualViewsForSale().map((v) => v.plan)).toEqual(["ad_department"]);
+    expect(bfcmPricingLine()).not.toMatch(/Autopilot/);
+    expect(bfcmAnnualViewsForSale(true).map((v) => v.plan)).toEqual(["ad_department", "autopilot"]);
   });
 });

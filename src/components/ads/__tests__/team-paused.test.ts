@@ -16,8 +16,8 @@ describe("teamPageView: who sees what on /ads/team", () => {
     expect(teamPageView({ hired: false, checkoutSuccess: false, onSale: false })).toBe("paused");
     expect(teamPageView({ hired: false, checkoutSuccess: true, onSale: false })).toBe("pending");
   });
-  it("the default follows the real switch (AUTOPILOT_ON_SALE is true): shows the offer", () => {
-    expect(teamPageView({ hired: false, checkoutSuccess: false })).toBe("offer");
+  it("the default follows the real switch (AUTOPILOT_ON_SALE is false): never the offer", () => {
+    expect(teamPageView({ hired: false, checkoutSuccess: false })).toBe("paused");
   });
   it("Autopilot on (switch flipped back): the offer, and the team page for customers", () => {
     expect(teamPageView({ hired: false, checkoutSuccess: false, onSale: true })).toBe("offer");

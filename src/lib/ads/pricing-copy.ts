@@ -9,7 +9,7 @@ import { TESTIMONIALS_PER_MONTH } from "../hub/money-model";
 export const DEPT_GETS: readonly string[] = [
   "Fresh ads and a short video made from your website every Monday",
   "Tell Ozzy what to push and the weekly ads follow it. Chat with him for video ads from your words",
-  "Say OK and Ozzy sets your ads up in your own Facebook ad account, paused until you turn them on",
+  "Say OK and Ozzy sets your ads up in your own Facebook or Google ad account, paused until you turn them on",
   "Send Ozzy Ad Coach your results and he tells you which ads to keep and which to stop",
   "Change any ad: the words, colors, style and photo",
   "A website check-up, a 30-day ad plan and a caption library for your business",

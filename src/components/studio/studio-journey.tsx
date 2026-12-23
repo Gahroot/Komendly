@@ -3,20 +3,21 @@
 import { useEffect, useRef, useState } from "react";
 import { OzzyLazy } from "@/components/ozzy/OzzyLazy";
 import type { OzzyExpression, OzzyForm, OzzyMotion } from "@/components/ozzy/types";
-import { OZZY_STEPS } from "@/lib/ads/ozzy-offer";
 import { cn } from "@/lib/utils";
+import { useOzzyCopy } from "./biz-kind";
 
-// The three steps of the one main offer ("Ozzy runs your ads", copy in OZZY_STEPS), one Ozzy pose per step.
+// The three steps of the one main offer ("Ozzy runs your ads", copy in OZZY_COPY, per business type), one Ozzy pose per step.
 const POSES: { form: OzzyForm; expression: OzzyExpression; motion: OzzyMotion }[] = [
   { form: "explorer", expression: "focused", motion: "scan" },
   { form: "creator", expression: "focused", motion: "type" },
   { form: "classic", expression: "focused", motion: "nod" },
 ];
-const STEPS = OZZY_STEPS.map((s, i) => ({ ...s, n: `0${s.n}`, ...POSES[i % POSES.length]! }));
+const STEP_COUNT = POSES.length;
 const DWELL_MS = 3800;
 
 /** How it works: one Ozzy walks the trail, changing outfit at each stop. Auto-advances only while visible; click a step to jump. */
 export function StudioJourney() {
+  const STEPS = useOzzyCopy().steps.map((s, i) => ({ ...s, n: `0${s.n}`, ...POSES[i % STEP_COUNT]! }));
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   const ref = useRef<HTMLElement>(null);
@@ -32,11 +33,11 @@ export function StudioJourney() {
 
   useEffect(() => {
     if (!visible || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const t = window.setTimeout(() => setActive((a) => (a + 1) % STEPS.length), DWELL_MS);
+    const t = window.setTimeout(() => setActive((a) => (a + 1) % STEP_COUNT), DWELL_MS);
     return () => window.clearTimeout(t);
   }, [active, visible, paused]);
 
-  const step = STEPS[active];
+  const step = STEPS[active]!;
   return (
     <section ref={ref} className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24" aria-labelledby="journey-title" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
       <div className="max-w-2xl space-y-3">

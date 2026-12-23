@@ -162,33 +162,17 @@ describe("/ads/billing for a paying customer", () => {
   });
 });
 
-describe("/ads/billing Growth Autopilot on yearly view", () => {
-  it("keeps Growth Autopilot visible and monthly-only when ?billing=year and STRIPE_ADS_AUTOPILOT_PRICE_ID is configured", async () => {
-    state.spots = 3;
-    process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID = "price_autopilot";
-    try {
-      const t = text(await render({ billing: "year" }));
-      expect(t).toContain("Ozzy's AI Marketing Team");
-      expect(t).toContain("$297 / month");
-      expect(t).toContain("Monthly only.");
-    } finally {
-      delete process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID;
-    }
-  });
-  it("does not repeat Growth Autopilot at $297 when the $97 first-month offer is already open", async () => {
-    state.spots = 3;
+describe("/ads/billing with Growth Autopilot off sale (23 Dec 2026)", () => {
+  it.each<Record<string, string>>([{}, { billing: "year" }, { plan: "autopilot" }])("never offers it, even when its Stripe price is configured (%o)", async (q) => {
     process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID = "price_autopilot";
     process.env.STRIPE_ADS_AUTOPILOT_LAUNCH_COUPON_ID = "coup_autopilot";
-    db.adRun.findFirst.mockResolvedValue({ completedAt: new Date(NOW.getTime() - 3_600_000), id: "run_free" });
     try {
-      const h = await render();
-      const t = text(h);
-      expect(t).toContain("$97 today, then $297/month");
+      const t = text(await render(q));
+      expect(t).not.toContain("$297");
       expect(t).not.toContain("Choose Growth Autopilot");
     } finally {
       delete process.env.STRIPE_ADS_AUTOPILOT_PRICE_ID;
       delete process.env.STRIPE_ADS_AUTOPILOT_LAUNCH_COUPON_ID;
-      db.adRun.findFirst.mockResolvedValue(null);
     }
   });
 });

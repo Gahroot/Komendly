@@ -72,11 +72,11 @@ export const AGENCY_USAGE_MULTIPLE = 50;
 /** Founding offer: Growth and Scale are hidden from new buyers while it runs. */
 export const FOUNDING_OFFER_ACTIVE = true;
 /**
- * THE switch for Growth Autopilot (done for you). Reopened 16 Dec 2026 after Meta App Review approval: every public
- * page, checkout, email and AI fact can now sell Growth Autopilot again. Set ADS_AUTOPILOT_ON_SALE_TEST=0 ONLY in
- * unit tests that exercise the paused fallback paths (with vi.hoisted before imports).
+ * THE switch for Growth Autopilot (done for you). OFF again 23 Dec 2026 (founder yes): it promises to email every lead,
+ * which needs Meta permissions still in review. Off = no public page, checkout, email or AI fact sells it; existing customers
+ * keep it. Set ADS_AUTOPILOT_ON_SALE_TEST=1 ONLY in unit tests of the on-sale paths (with vi.hoisted before imports).
  */
-export const AUTOPILOT_ON_SALE: boolean = !(typeof process !== "undefined" && process.env?.ADS_AUTOPILOT_ON_SALE_TEST === "0");
+export const AUTOPILOT_ON_SALE: boolean = typeof process !== "undefined" && process.env?.ADS_AUTOPILOT_ON_SALE_TEST === "1";
 /** One plain line on what the hero plan's usage means (no credit count). */
 export const PLAN_USAGE_NOTE = `${AD_DEPARTMENT_USAGE_MULTIPLE}x the usage of Starter: far more ads and Studio videos than most businesses ever make.`;
 /** Ozzy Ad Department terms. "Founding" is reserved for the 10 Growth Autopilot spots, so it never appears here. */

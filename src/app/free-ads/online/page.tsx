@@ -16,7 +16,7 @@ import { OzzyOffer } from "@/components/billing/ozzy-offer";
 import { GiveawayBanner } from "@/components/giveaway/giveaway-banner";
 import { ADS_GUARANTEE, UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
-import { OZZY_HEADLINE, OZZY_OK_LINE, OZZY_SPEND_LINE, OZZY_STEPS } from "@/lib/ads/ozzy-offer";
+import { OZZY_COPY, OZZY_OK_LINE, OZZY_SPEND_LINE } from "@/lib/ads/ozzy-offer";
 import { planCheckoutPath } from "@/lib/ads/plan-checkout";
 import { DIY_PLAN, HERO_PLAN, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 
@@ -37,8 +37,8 @@ export const metadata: Metadata = {
 
 const ONLINE_HERO = {
   badge: "For online stores",
-  headline: OZZY_HEADLINE,
-  sub: `Start with ${FREE_TRIAL_ADS} free ads made from your store, no card. Like them? Ozzy keeps going: fresh ads every week, set up in your own Facebook ad account when you say OK.`,
+  headline: OZZY_COPY.store.headline,
+  sub: `Start with ${FREE_TRIAL_ADS} free ads made from your store, no card. Like them? Ozzy keeps going: fresh ads every week, set up in your own Facebook or Google ad account when you say OK.`,
 };
 
 const STACK = [
@@ -53,8 +53,8 @@ const FAQ = [
   { q: "Is it free?", a: `Yes. Your ${FREE_TRIAL_ADS} free ads need no card. You pay only if you want the rest of the pack ($${UNLOCK_PACK.priceCents / 100} once) or a plan.` },
   { q: "Does it work for a Shopify store?", a: "Yes. Paste the page where people buy from you. If we can't read it, you can describe what you sell in a few words instead." },
   { q: "Do I need to be good with computers?", a: "No. If you can paste a link, you can do this. We do the design and the writing." },
-  { q: "Where can I run the ads?", a: `Download your free ads and post them anywhere you like. The free pack does not launch campaigns. On ${PUBLIC_OFFER.diyName}, Ozzy sets the ads you pick up in your own Facebook ad account when you say OK, paused until you turn them on.` },
-  { q: "Who pays for the ads on Facebook?", a: `${OZZY_SPEND_LINE} Komendly never bills your ad spend.` },
+  { q: "Where can I run the ads?", a: `Download your free ads and post them anywhere you like. The free pack does not launch campaigns. On ${PUBLIC_OFFER.diyName}, Ozzy sets the ads you pick up in your own Facebook or Google ad account when you say OK, paused until you turn them on.` },
+  { q: "Who pays for the ads on Facebook and Google?", a: `${OZZY_SPEND_LINE} Komendly never bills your ad spend.` },
   { q: "What if I upgrade and don't like it?", a: `Paid plans are covered by ${ADS_GUARANTEE} We can't promise leads or sales.` },
 ];
 
@@ -106,7 +106,7 @@ export default function FreeAdsOnlinePage() {
         <section className="mx-auto max-w-5xl px-4 pb-14 sm:px-6" aria-labelledby="how-title">
           <h2 id="how-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">How Ozzy runs your ads</h2>
           <ol className="mt-6 grid gap-4 md:grid-cols-3">
-            {OZZY_STEPS.map((s) => (
+            {OZZY_COPY.store.steps.map((s) => (
               <li key={s.n} className="rounded-xl border border-border p-5">
                 <div className="flex items-center gap-3">
                   <p className="grid size-9 place-items-center rounded-full bg-[var(--studio-gold)] text-lg font-bold text-[#2a0f10]">{s.n}</p>
