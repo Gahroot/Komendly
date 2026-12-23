@@ -73,30 +73,34 @@ export function serializeFirstTouch(ft: FirstTouch): string {
   return encodeURIComponent(JSON.stringify(ft));
 }
 
+/** Validate and sanitize an already-parsed first-touch object. Unknown keys are dropped, values re-sanitised. */
+export function sanitizeFirstTouch(data: unknown): FirstTouch | null {
+  if (!data || typeof data !== "object") return null;
+  const rec = data as Record<string, unknown>;
+  const str = (k: string, max = 100) => (typeof rec[k] === "string" ? clean(rec[k] as string, max) : undefined);
+  const out: FirstTouch = {};
+  for (const k of KEYS) {
+    const v = str(k);
+    if (v) out[k] = v;
+  }
+  const fbclid = str("fbclid", 500);
+  const fbc = str("fbc", 600);
+  const referrer = str("referrer");
+  if (fbclid) out.fbclid = fbclid;
+  if (fbc) out.fbc = fbc;
+  if (referrer) out.referrer = referrer;
+  if (!out.utm_source && !out.utm_campaign && !out.fbclid && !out.referrer) return null;
+  const landing = str("landing", 200);
+  if (landing) out.landing = landing;
+  if (typeof rec.at === "string" && !Number.isNaN(Date.parse(rec.at))) out.at = new Date(rec.at).toISOString();
+  return out;
+}
+
 /** Parse the cookie defensively: it is user-controlled. Unknown keys are dropped, values re-sanitised. */
 export function parseFirstTouch(raw: string | null | undefined): FirstTouch | null {
   if (!raw) return null;
   try {
-    const data: unknown = JSON.parse(decodeURIComponent(raw));
-    if (!data || typeof data !== "object") return null;
-    const rec = data as Record<string, unknown>;
-    const str = (k: string, max = 100) => (typeof rec[k] === "string" ? clean(rec[k] as string, max) : undefined);
-    const out: FirstTouch = {};
-    for (const k of KEYS) {
-      const v = str(k);
-      if (v) out[k] = v;
-    }
-    const fbclid = str("fbclid", 500);
-    const fbc = str("fbc", 600);
-    const referrer = str("referrer");
-    if (fbclid) out.fbclid = fbclid;
-    if (fbc) out.fbc = fbc;
-    if (referrer) out.referrer = referrer;
-    if (!out.utm_source && !out.utm_campaign && !out.fbclid && !out.referrer) return null;
-    const landing = str("landing", 200);
-    if (landing) out.landing = landing;
-    if (typeof rec.at === "string" && !Number.isNaN(Date.parse(rec.at))) out.at = new Date(rec.at).toISOString();
-    return out;
+    return sanitizeFirstTouch(JSON.parse(decodeURIComponent(raw)));
   } catch {
     return null;
   }

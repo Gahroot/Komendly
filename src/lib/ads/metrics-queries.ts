@@ -4,8 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { ADS_TOPUPS, EDITOR_PASS_PRICE_CENTS } from "./billing-config";
 import { EDIT_PASS_NOTE } from "./edit-contract";
 import {
-  averageCostPerAdUsd, churnRate, computeMrr, failureRate, grossMargin, percentile,
-  qcPassRate, runsPerDay, timeToFirstAdSeconds, trialConversionByCohort,
+  churnRate, computeMrr, failureRate, grossMargin, percentile,
+  runsPerDay, timeToFirstAdSeconds, trialConversionByCohort,
 } from "./metrics";
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -19,7 +19,7 @@ export async function loadAdsOverview(now: Date = new Date()) {
   const since30 = new Date(now.getTime() - 30 * DAY_MS);
   const since90 = new Date(now.getTime() - 90 * DAY_MS);
   const ws = { notIn: (await loadInternalIds()).workspaceIds };
-  const [subs, churned30, events, runs, ads, topups, editorPasses] = await Promise.all([
+  const [subs, churned30, events, runs, adStatusCounts, adCost, topups, editorPasses] = await Promise.all([
     prisma.adsWorkspace.findMany({ where: { id: ws }, select: { adsPlan: true, subscriptionStatus: true } }),
     prisma.adsEvent.count({ where: { name: "churned", createdAt: { gte: since30 }, workspaceId: ws } }),
     prisma.adsEvent.findMany({
@@ -30,7 +30,8 @@ export async function loadAdsOverview(now: Date = new Date()) {
       where: { createdAt: { gte: since30 }, workspaceId: ws },
       select: { createdAt: true, confirmedAt: true, firstAdAt: true, status: true },
     }),
-    prisma.ad.findMany({ where: { createdAt: { gte: since30 }, workspaceId: ws }, select: { status: true, costMicros: true } }),
+    prisma.ad.groupBy({ by: ["status"], where: { createdAt: { gte: since30 }, workspaceId: ws }, _count: true }),
+    prisma.ad.aggregate({ where: { createdAt: { gte: since30 }, workspaceId: ws, costMicros: { gt: 0 } }, _sum: { costMicros: true }, _count: { _all: true } }),
     prisma.creditLedger.aggregate({ where: { reason: "topup", createdAt: { gte: since30 }, workspaceId: ws }, _sum: { delta: true } }),
     // The editor pass adds no credits (a 0-credit topup row), so credits x price misses it: count its rows at the list price.
     prisma.creditLedger.count({ where: { reason: "topup", note: EDIT_PASS_NOTE, createdAt: { gte: since30 }, workspaceId: ws } }),
@@ -38,8 +39,14 @@ export async function loadAdsOverview(now: Date = new Date()) {
 
   const mrr = computeMrr(subs);
   const ttfa = timeToFirstAdSeconds(runs);
-  const costs = ads.filter((a) => a.costMicros > BigInt(0)).map((a) => Number(a.costMicros));
-  const totalCost = costs.reduce((s, c) => s + c, 0);
+  let readyAds = 0, failedQcAds = 0;
+  for (const row of adStatusCounts) {
+    if (row.status === "ready") readyAds += row._count;
+    else if (row.status === "failed_qc") failedQcAds += row._count;
+  }
+  const decidedAds = readyAds + failedQcAds;
+  const totalCost = Number(adCost._sum.costMicros ?? BigInt(0));
+  const costCount = adCost._count._all;
   const revenue30 = mrr.mrrCents + Math.round((topups._sum.delta ?? 0) * TOPUP_CENTS_PER_CREDIT) + editorPasses * EDITOR_PASS_PRICE_CENTS;
   const conversion = trialConversionByCohort(events, now, 30);
 
@@ -53,9 +60,9 @@ export async function loadAdsOverview(now: Date = new Date()) {
     ttfa: { p50: percentile(ttfa, 50), p90: percentile(ttfa, 90), samples: ttfa.length, targetSeconds: TTFA_TARGET_SECONDS },
     runsPerDay: runsPerDay(runs.map((r) => r.createdAt), now, 30),
     runs30d: runs.length,
-    qcPassRate: qcPassRate(ads.map((a) => a.status)),
+    qcPassRate: decidedAds ? readyAds / decidedAds : null,
     failureRate: failureRate(runs.map((r) => r.status)),
-    avgCostPerAdUsd: averageCostPerAdUsd(costs),
+    avgCostPerAdUsd: costCount ? totalCost / costCount / 1e6 : null,
     revenue30dCents: revenue30,
     cost30dUsd: totalCost / 1e6,
     grossMargin: grossMargin(revenue30, totalCost),

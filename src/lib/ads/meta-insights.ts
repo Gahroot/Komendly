@@ -24,25 +24,35 @@ export async function loadMetaCampaignSpend(since: string, until: string, signal
   let url: string | undefined = `${GRAPH}/${actOf(account)}/insights?${params}`;
   const campaigns: CampaignSpend[] = [];
   try {
-    for (let page = 0; url && page < 10; page++) {
-      const res: Response = await fetch(url, { signal: signal ?? AbortSignal.timeout(8000), cache: "no-store" });
-      const json: unknown = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg = (json as { error?: { message?: string } }).error?.message;
-        return { campaigns: [], status: "error", error: msg ?? `http_${res.status}` };
-      }
-      const parsed = Page.parse(json);
-      for (const r of parsed.data) {
-        campaigns.push({ campaignId: r.campaign_id, campaignName: r.campaign_name, spendCents: Math.round(Number(r.spend) * 100) || 0, clicks: Number(r.clicks) || 0, impressions: Number(r.impressions) || 0 });
-      }
-      url = parsed.paging?.next;
-    }
     // Our campaigns only (the account also holds unrelated ones), plus ACTIVE ones with no spend in range.
     const prefix = campaignPrefix();
+    const [insightsErr, active] = await Promise.all([
+      (async (): Promise<SpendResult | null> => {
+        for (let page = 0; url && page < 10; page++) {
+          const res: Response = await fetch(url, { signal: signal ?? AbortSignal.timeout(8000), cache: "no-store" });
+          const json: unknown = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = (json as { error?: { message?: string } }).error?.message;
+            return { campaigns: [], status: "error", error: msg ?? `http_${res.status}` };
+          }
+          const parsed = Page.parse(json);
+          for (const r of parsed.data) {
+            campaigns.push({ campaignId: r.campaign_id, campaignName: r.campaign_name, spendCents: Math.round(Number(r.spend) * 100) || 0, clicks: Number(r.clicks) || 0, impressions: Number(r.impressions) || 0 });
+          }
+          url = parsed.paging?.next;
+        }
+        return null;
+      })(),
+      listActiveCampaigns(account, token, signal),
+    ]);
+    if (insightsErr) return insightsErr;
     const ours = campaigns.filter((c) => c.campaignName.startsWith(prefix));
-    const active = await listActiveCampaigns(account, token, signal);
+    const seen = new Set(ours.map((o) => o.campaignId));
     for (const c of active) {
-      if (c.name.startsWith(prefix) && !ours.some((o) => o.campaignId === c.id)) ours.push({ campaignId: c.id, campaignName: c.name, spendCents: 0, clicks: 0, impressions: 0 });
+      if (c.name.startsWith(prefix) && !seen.has(c.id)) {
+        seen.add(c.id);
+        ours.push({ campaignId: c.id, campaignName: c.name, spendCents: 0, clicks: 0, impressions: 0 });
+      }
     }
     return { campaigns: ours, status: "ok" };
   } catch (error) {
@@ -66,7 +76,10 @@ async function listActiveCampaigns(account: string, token: string, signal?: Abor
   try {
     for (let page = 0; url && page < 5; page++) {
       const res: Response = await fetch(url, { signal: signal ?? AbortSignal.timeout(8000), cache: "no-store" });
-      if (!res.ok) return out;
+      if (!res.ok) {
+        void res.body?.cancel().catch(() => undefined);
+        return out;
+      }
       const parsed = NamedPage.parse(await res.json());
       out.push(...parsed.data);
       url = parsed.paging?.next;
@@ -112,9 +125,19 @@ export async function loadMetaAdSpend(campaignId: string, since: string, until: 
   }
 }
 
-// In-memory id -> name cache (per server instance; names rarely change). Deliberate process-level cache.
+// In-memory id -> name cache (per server instance; names rarely change). Bounded to avoid unbounded growth.
 const NAME_TTL_MS = 6 * 3600 * 1000;
+const MAX_NAME_CACHE = 2000;
 const nameCache = new Map<string, { name: string; at: number }>();
+
+function cacheName(id: string, name: string, at: number): void {
+  if (nameCache.has(id)) nameCache.delete(id);
+  else if (nameCache.size >= MAX_NAME_CACHE) {
+    const oldest = nameCache.keys().next().value;
+    if (oldest !== undefined) nameCache.delete(oldest);
+  }
+  nameCache.set(id, { name, at });
+}
 
 /** Resolve Meta object ids (campaign/ad set/ad) to names via batched `?ids=` reads (50 per call). Unknown ids are omitted; never throws. */
 export async function resolveMetaNames(ids: readonly string[], now: number = Date.now()): Promise<Map<string, string>> {
@@ -127,24 +150,28 @@ export async function resolveMetaNames(ids: readonly string[], now: number = Dat
     if (hit && now - hit.at < NAME_TTL_MS) out.set(id, hit.name);
     else missing.push(id);
   }
-  if (!token) return out;
-  for (let i = 0; i < missing.length && i < 500; i += 50) {
-    const chunk = missing.slice(i, i + 50);
+  if (!token || missing.length === 0) return out;
+  const chunks: string[][] = [];
+  for (let i = 0; i < missing.length && i < 500; i += 50) chunks.push(missing.slice(i, i + 50));
+  await Promise.all(chunks.map(async (chunk) => {
     try {
       const params = new URLSearchParams({ ids: chunk.join(","), fields: "name", access_token: token });
       const res = await fetch(`${GRAPH}/?${params}`, { signal: AbortSignal.timeout(8000), cache: "no-store" });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        void res.body?.cancel().catch(() => undefined);
+        return;
+      }
       const json = (await res.json()) as Record<string, { name?: unknown } | undefined>;
       for (const id of chunk) {
         const name = json[id]?.name;
         if (typeof name === "string" && name) {
           out.set(id, name);
-          nameCache.set(id, { name, at: now });
+          cacheName(id, name, now);
         }
       }
     } catch {
       // fail soft to ids
     }
-  }
+  }));
   return out;
 }

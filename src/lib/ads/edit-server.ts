@@ -172,19 +172,18 @@ async function previewState(db: PreviewDb, ad: { id: string; visualBrief: unknow
     take: 6,
     select: { id: true, status: true, attempts: true, maxAttempts: true, result: true, createdAt: true },
   });
-  for (const j of jobs) {
-    const parsed = StylePreviewResultSchema.safeParse(j.result);
+  const parsedJobs = jobs.map((j) => ({ j, parsed: StylePreviewResultSchema.safeParse(j.result) }));
+  for (const { parsed } of parsedJobs) {
     if (parsed.success && parsed.data.ok && parsed.data.version === version) {
       return { view: { state: "ready", ratio: parsed.data.ratio, tiles: [] }, keys: parsed.data.layouts.map((l) => ({ layout: l.id, key: l.key })) };
     }
   }
   const recent = (j: { createdAt: Date }) => now - j.createdAt.getTime() < STYLE_PREVIEW_INFLIGHT_WINDOW_MS;
-  const inFlight = jobs.find((j) => recent(j) && (j.status === "queued" || j.status === "running" || (j.status === "failed" && !StylePreviewResultSchema.safeParse(j.result).success && j.attempts < j.maxAttempts)));
+  const inFlight = parsedJobs.find(({ j, parsed }) => recent(j) && (j.status === "queued" || j.status === "running" || (j.status === "failed" && !parsed.success && j.attempts < j.maxAttempts)));
   if (inFlight) return { view: { state: "pending", tiles: [] }, keys: [] };
   // The newest attempt ended badly a moment ago: don't hammer the engine, the picker keeps its plain names.
-  const newest = jobs[0];
-  const newestParsed = newest ? StylePreviewResultSchema.safeParse(newest.result) : null;
-  if (newest && recent(newest) && (newest.status === "failed" || (newestParsed?.success && !newestParsed.data.ok))) return { view: { state: "failed", tiles: [] }, keys: [] };
+  const newest = parsedJobs[0];
+  if (newest && recent(newest.j) && (newest.j.status === "failed" || (newest.parsed.success && !newest.parsed.data.ok))) return { view: { state: "failed", tiles: [] }, keys: [] };
   return { view: { state: "none", tiles: [] }, keys: [] };
 }
 
@@ -211,13 +210,14 @@ export async function ensureStylePreviews(input: { ad: Pick<EditableAdRow, "id" 
     throw new AdsHttpError(429, "rate_limited", "That's a lot of previews in a short time. Try again in a little while.");
   }
   const payload = buildStylePreviewPayload({ adId: ad.id, previewId: newEditId(), requestedBy: userId });
-  await prisma.$transaction(async (tx) => {
+  const resolved = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"style_previews:" + ad.id}))`;
     const again = await previewState(tx, ad);
-    if (again.view.state !== "none") return;
+    if (again.view.state !== "none") return again;
     await tx.adJob.create({
       data: { type: STYLE_PREVIEW_JOB_TYPE, runId: ad.runId, adId: ad.id, workspaceId: ad.workspaceId, payload: payload as unknown as Prisma.InputJsonValue, priority: STYLE_PREVIEW_JOB_PRIORITY, maxAttempts: 2 },
     });
+    return { view: { state: "pending" as const, tiles: [] }, keys: [] };
   });
-  return withUrls(await previewState(prisma, ad));
+  return withUrls(resolved);
 }

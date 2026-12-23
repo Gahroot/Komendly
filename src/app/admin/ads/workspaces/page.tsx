@@ -20,7 +20,7 @@ export default async function AdminAdsWorkspacesPage({ searchParams }: { searchP
 }
 
 async function Workspaces({ showAll }: { showAll: boolean }) {
-  const hidden = (await loadInternalIds()).workspaceIds;
+  const hidden = showAll ? [] : (await loadInternalIds()).workspaceIds;
   const rows = await prisma.adsWorkspace.findMany({
     where: showAll ? {} : { id: { notIn: hidden } },
     orderBy: { updatedAt: "desc" },
