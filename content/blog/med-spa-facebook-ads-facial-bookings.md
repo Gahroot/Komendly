@@ -36,7 +36,7 @@ faq:
   - q: "How do you explain what a facial appointment includes?"
     a: "List the steps your base fee covers. State the visit length, full fee and any deposit. Keep paid extras separate. Ask the person who gives the facial to check the details."
   - q: "Can a med spa use before-and-after photos in facial ads?"
-    a: "For this workflow, choose room and staff photos. Meta's guidance flags before-and-after images that show idealised results in health-related ads.[^3]"
+    a: "For this workflow, choose room and staff photos. In guidance for diet, weight loss or other health-related products, Meta warns against before-and-after images that show idealised results.[^3] Have your reviewer check which rules apply to your facial."
   - q: "Should the ad book a facial or a consult?"
     a: "Match the action to the first step. Use Book a facial when guests can secure that visit. Use Book a consult when a consult must come first. Use Request a time when staff must confirm the slot."
   - q: "When should I make free facial ad variations?"
@@ -69,9 +69,9 @@ claims:
     source: 1
   - text: "Meta lists copy that states or hints at personal traits, health or looks as a reason for rejection."
     source: 2
-  - text: "Meta says health-related ads must not create a negative view of one's own looks."
+  - text: "Meta says ads for diet, weight loss or other health-related products must not try to make people feel bad about themselves."
     source: 3
-  - text: "Meta's guidance flags before-and-after images that show idealised results."
+  - text: "In guidance for diet, weight loss or other health-related products, Meta warns against before-and-after images that show idealised results."
     source: 3
   - text: "Meta bars promises or hints of health results that are not realistic."
     source: 3
@@ -81,8 +81,6 @@ claims:
     source: 4
   - text: "Meta lets advertisers edit a rejected ad or ask for another review."
     source: 1
-  - text: "Meta's guidance flags before-and-after images that show idealised results in health-related ads."
-    source: 3
 ---
 
 Build facial treatment Facebook ads around one named visit. Show the room, the person who gives the facial and the steps in the visit. State the length, full fee and booking action. Check the words, images and booking page before you make more versions. Keep each ad tied to the same service.
@@ -104,7 +102,7 @@ This is a work checklist. It does not predict bookings or ad approval.
 
 For this campaign, aim at people who want a facial and need to choose a spa. Use plain service facts to help them choose. Save broad skin-care tips for a separate campaign.
 
-Use the [med spa ad examples](/ad-examples/med-spas) for layout ideas. Then build your brief around the visit you sell.
+Use your past spa ads for layout ideas. Then build your brief around the visit you sell.
 
 ## What should a facial treatment ad show?
 
@@ -216,9 +214,9 @@ Try “Explore our facial menu” or “Meet the team behind this facial.” Kee
 
 ### Does the image imply a result?
 
-Meta says health-related ads must not create a negative view of one's own looks. Its guidance also flags before-and-after images that show idealised results.[^3]
+Meta says ads for diet, weight loss or other health-related products must not try to make people feel bad about themselves. In guidance for those products, Meta warns against before-and-after images that show idealised results.[^3]
 
-For this campaign, use room, staff and service photos. Leave out split-face result shots. Keep skin texture true to the original photo.
+For this campaign, use room, staff and service photos. Leave out split-face result shots. Keep skin texture true to the original photo. Have your reviewer check which rules apply to your facial.
 
 Review crops too. Ask whether the image shows the visit or singles out a skin flaw.
 
