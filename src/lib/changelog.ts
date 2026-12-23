@@ -1,4 +1,4 @@
-import { OZZY_FILMS_DATE } from "./ozzy-films";
+import { OZZY_FILMS_DATE, OZZY_NEW_FILMS_DATE } from "./ozzy-films";
 
 /**
  * "What's new with Ozzy": the public changelog at /changelog (and /changelog/feed.xml).
@@ -20,11 +20,23 @@ export interface ChangelogEntry {
   /** One customer-visible improvement per bullet; backticks highlight buttons, plans and names. */
   items: string[];
   /** Show Ozzy's showcase films (src/lib/ozzy-films.ts) under the bullets. */
-  films?: boolean;
+  films?: "tour" | "new";
 }
 
 /** Newest first. Prepend new entries. */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: OZZY_NEW_FILMS_DATE,
+    title: "Google Ads in the chat, and a workspace for every client",
+    items: [
+      "Ask me for a Google Search campaign in `Studio`. I write the ad and pick the search phrases, and you approve it. It's created paused in your own Google Ads account, and nothing is spent until you start it. This comes with `Ozzy Ad Department`, `Ozzy Agency` and `Growth Autopilot`.",
+      "You can connect, check or switch your Google Ads account without leaving the chat.",
+      "Want a different headline, photo or colour on a picture ad? Just ask me in the chat. If you liked the old one better, ask me to put it back.",
+      "With `Ozzy Agency`, each client gets their own workspace: their own chats, ads, limits, and Meta and Google accounts. Switch clients from the menu at the top of the sidebar. They all share your plan and credits.",
+      "I made three more short films to show you how it works. They're below, and on your `Studio` home page too.",
+    ],
+    films: "new",
+  },
   {
     date: OZZY_FILMS_DATE,
     title: "Your ad department, in one chat",
@@ -35,7 +47,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "On paid plans I check in every week, and you get a plain report before your plan renews.",
       "I made five short films to show you how it works. They're below, and on your `Studio` home page too.",
     ],
-    films: true,
+    films: "tour",
   },
   {
     date: "2026-11-30",

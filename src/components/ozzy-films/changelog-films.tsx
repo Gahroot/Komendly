@@ -1,5 +1,39 @@
-import { OZZY_FILMS, OZZY_FILMS_NOTE, OZZY_TOUR_TALL } from "@/lib/ozzy-films";
+import { OZZY_FILMS, OZZY_FILMS_NOTE, OZZY_NEW_FILMS, OZZY_TOUR_TALL, type OzzyFilm } from "@/lib/ozzy-films";
 import { FilmVideo } from "./film-video";
+
+function FilmGrid({ films }: { films: readonly OzzyFilm[] }) {
+  return (
+    <ul className="mt-6 grid gap-x-5 gap-y-6 sm:grid-cols-2">
+      {films.map((f) => (
+        <li key={f.id}>
+          <figure>
+            <FilmVideo film={f} className="rounded-xl" />
+            <figcaption className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
+              <span className="block font-medium text-foreground">{f.title}</span>
+              {f.about}
+              {f.note ? <span className="mt-1.5 block text-xs">{f.note}</span> : null}
+            </figcaption>
+          </figure>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 23 December: Google Ads in full width, then clients and editing. */
+export function ChangelogNewFilms() {
+  const [lead, ...rest] = OZZY_NEW_FILMS;
+  return (
+    <div className="mt-6">
+      <figure>
+        <FilmVideo film={lead} className="rounded-xl" />
+        <figcaption className="mt-3 text-[15px] leading-relaxed text-foreground/90">{lead.about}<span className="mt-1.5 block text-xs text-muted-foreground">{lead.note}</span></figcaption>
+      </figure>
+      <FilmGrid films={rest} />
+      <p className="mt-5 text-xs text-muted-foreground">The films are silent, with words on screen.</p>
+    </div>
+  );
+}
 
 /** The films inside a changelog entry: the full tour, then the four short ones. */
 export function ChangelogFilms() {
@@ -12,19 +46,7 @@ export function ChangelogFilms() {
           <figcaption className="mt-3 text-[15px] leading-relaxed text-foreground/90">{f.about}</figcaption>
         </figure>
       ))}
-      <ul className="mt-6 grid gap-x-5 gap-y-6 sm:grid-cols-2">
-        {clips.map((f) => (
-          <li key={f.id}>
-            <figure>
-              <FilmVideo film={f} className="rounded-xl" />
-              <figcaption className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-                <span className="block font-medium text-foreground">{f.title}</span>
-                {f.about}
-              </figcaption>
-            </figure>
-          </li>
-        ))}
-      </ul>
+      <FilmGrid films={clips} />
       <p className="mt-5 text-xs text-muted-foreground">The films are silent, with words on screen. {OZZY_FILMS_NOTE}</p>
     </div>
   );

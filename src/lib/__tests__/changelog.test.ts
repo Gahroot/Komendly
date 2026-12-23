@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
 import { CHANGELOG } from "@/lib/changelog";
-import { filmPoster, filmSrc, OZZY_FILMS, OZZY_TOUR_TALL } from "@/lib/ozzy-films";
+import { filmPoster, filmSrc, OZZY_FILMS, OZZY_NEW_FILMS, OZZY_TOUR_TALL } from "@/lib/ozzy-films";
 
 const BANNED = [/unlimited/i, /guaranteed? (leads|sales|results|roi)/i, /one[- ]click/i, /\broi\b/i, /email verification/i, /verify your email/i, /publish(es)? .*to meta/i];
 
@@ -29,12 +29,12 @@ describe("CHANGELOG", () => {
   });
 
   it("every showcase film and its poster ships in public/", () => {
-    for (const f of [...OZZY_FILMS, OZZY_TOUR_TALL]) for (const p of [filmSrc(f), filmPoster(f)]) expect(existsSync(`public${p}`), p).toBe(true);
+    for (const f of [...OZZY_FILMS, ...OZZY_NEW_FILMS, OZZY_TOUR_TALL]) for (const p of [filmSrc(f), filmPoster(f)]) expect(existsSync(`public${p}`), p).toBe(true);
   });
 
   it("never uses banned claims", () => {
     for (const e of CHANGELOG) {
-      for (const text of [e.title ?? "", ...e.items, ...OZZY_FILMS.flatMap((f) => [f.title, f.about])]) {
+      for (const text of [e.title ?? "", ...e.items, ...[...OZZY_FILMS, ...OZZY_NEW_FILMS].flatMap((f) => [f.title, f.about])]) {
         for (const re of BANNED) expect(text, `${e.date}: ${text}`).not.toMatch(re);
       }
     }
