@@ -5,6 +5,7 @@ import { AlertTriangle, BookOpen, CheckCircle2, ChevronRight, Circle, Clock, Ref
 import { useEffect, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import type { CaptainMemoryFact, CaptainStateView } from "@/lib/captain/contracts";
+import { openGoogleConnect } from "../google-connect";
 import { MetaMark } from "../meta-mark";
 import { ago, expiresIn, formatDay, formatMoney, MEMORY_KIND_LABEL, MEMORY_SOURCE_LABEL, PROPOSAL_ACTION_LABEL } from "./format";
 import type { CaptainStateResult } from "./use-captain-state";
@@ -205,6 +206,12 @@ export function KnowsDrawer({ open, onOpenChange, focus, result, sessionId, onFo
                 {s.meta.connected ? <>Connected{s.meta.accountName ? <> to <strong>{s.meta.accountName}</strong></> : null}{s.meta.currency ? `, reporting in ${s.meta.currency}` : ""}.</> : "Not connected. Ozzy can't read your Meta results yet."}
                 {(s.meta.needsReconnect || !s.meta.connected) && <> <a href="/ads/meta" className="cpt-link font-medium">{s.meta.needsReconnect ? "Reconnect Meta" : "Connect Meta"}</a></>}
               </p>
+            </Section>
+            <Section title="Google Ads">
+              <div className="text-sm leading-6">
+                <p>Ozzy makes your Google campaigns in one Google Ads account.</p>
+                <button type="button" aria-haspopup="dialog" onClick={() => { onOpenChange(false); openGoogleConnect(); }} className="cpt-link inline-flex min-h-11 items-center font-medium sm:min-h-6">See or change it</button>
+              </div>
             </Section>
             <Section title={`Facts${s.memory.length ? ` (${s.memory.length})` : ""}`}>
               {s.memory.length === 0 ? (

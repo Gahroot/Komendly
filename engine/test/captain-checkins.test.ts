@@ -232,4 +232,17 @@ describe("Captain follow-ups: proposal card details", () => {
     expect(await post({})).toEqual([{ label: "Ad account", value: "77" }]);
     expect(await post({ details: "garbage" })).toEqual([{ label: "Ad account", value: "77" }]);
   });
+
+  it("posts the card's own note before what it produced, even when the result was queued first", async () => {
+    const { store, state } = fakeStore();
+    state.sessions.get("sess1")!.status = "idle";
+    state.flags.set(CAPTAIN_FLAG, true);
+    store.googleCampaigns = async () => [{ id: "pub1", status: "published", campaignName: "Cedar search" }] as never;
+    const pid = await store.addEvent({ workspaceId: "ws1", userId: "owner1", name: "captain_proposal", props: proposal({}) as unknown as Record<string, unknown> });
+    await store.addEvent({ workspaceId: "ws1", userId: null, name: "captain_followup", props: { kind: "google_created", sessionId: "sess1", ref: "pub1", postedMessageId: null, at: NOW.toISOString() } });
+    await store.addEvent({ workspaceId: "ws1", userId: "owner1", name: "captain_decision", props: { proposalId: pid, status: "executed", byUserId: "owner1", at: NOW.toISOString(), note: "Creating your Google campaign now, paused.", receipts: {} } });
+    await store.addEvent({ workspaceId: "ws1", userId: null, name: "captain_followup", props: { kind: "proposal_done", sessionId: "sess1", ref: pid, postedMessageId: null, at: NOW.toISOString() } });
+    expect(await captainFollowupTick(store, NOW)).toHaveLength(2);
+    expect(state.posted.map((p) => p.content.slice(0, 20))).toEqual(["Creating your Google ", "Your Google campaign "].map((x) => x.slice(0, 20)));
+  });
 });

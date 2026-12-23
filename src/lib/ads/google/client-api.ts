@@ -141,8 +141,9 @@ async function call<T>(path: string, init: { method?: "GET" | "POST"; body?: unk
 const post = <T>(path: string, body: unknown, fallback: string) => call<T>(path, { method: "POST", body }, fallback);
 
 export const googleApi = {
+  /** One run's Google status; an empty runId = only the workspace's connection. */
   status: (runId: string, signal?: AbortSignal) =>
-    call<GoogleStatus>(`/api/ads/google/status?runId=${encodeURIComponent(runId)}`, { signal }, "We couldn't load your Google Ads details."),
+    call<GoogleStatus>(`/api/ads/google/status${runId ? `?runId=${encodeURIComponent(runId)}` : ""}`, { signal }, "We couldn't load your Google Ads details."),
   connect: (returnTo: string) => post<{ url: string }>("/api/ads/google/connect", { returnTo }, "We couldn't start Google sign-in."),
   accounts: (signal?: AbortSignal) =>
     call<{ accounts: GoogleAccount[] }>("/api/ads/google/accounts", { signal }, "We couldn't load your Google Ads accounts."),

@@ -143,7 +143,9 @@ export async function captainFollowupTick(store: CaptainStore, now: Date): Promi
     if (typeof p?.followupId === "string" && typeof p.postedMessageId === "string") done.add(p.followupId);
   }
   const posted: string[] = [];
-  for (const row of [...rows].reverse()) {
+  // Oldest first; an approved card's own note goes before what it produced (both can be due in the same pass).
+  const rank = (r: AdsEventRow) => ((r.props as { kind?: unknown } | null)?.kind === "proposal_done" ? 0 : 1);
+  for (const row of [...rows].reverse().sort((a, b) => rank(a) - rank(b))) {
     const f = captainFollowupSchema.safeParse(row.props);
     if (!f.success || f.data.postedMessageId || done.has(row.id) || !row.workspaceId) continue;
     try {

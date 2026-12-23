@@ -13,6 +13,12 @@ describe("googleApi", () => {
     expect(s.available).toBe(true);
     expect(f).toHaveBeenCalledWith("/api/ads/google/status?runId=run%201", expect.objectContaining({ method: "GET" }));
   });
+  it("asks for the workspace's connection when there is no run", async () => {
+    const f = reply(200, { available: true, connection: null, publishes: [] });
+    vi.stubGlobal("fetch", f);
+    await googleApi.status("");
+    expect(f).toHaveBeenCalledWith("/api/ads/google/status", expect.objectContaining({ method: "GET" }));
+  });
   it("POSTs JSON bodies", async () => {
     const f = reply(200, { status: "pending", acceptUrl: "https://ads.google.com" });
     vi.stubGlobal("fetch", f);

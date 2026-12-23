@@ -222,7 +222,7 @@ export const APP_PAGES = {
   pricing: { href: "/ads/pricing", label: "See plans", what: "Plans and prices" },
   meta: { href: "/ads/meta", label: "Meta settings", what: "Connect Meta, pick the ad account and Facebook Page" },
   team: { href: "/ads/team", label: "Open Marketing team", what: "Ozzy's team: monthly limit, handed-over campaigns, pause/stop" },
-  google_ads: { href: "/ads/app/help/google-ads", label: "Google Ads setup", what: "Connect Google Ads; then publish search ads from any ad pack (Publish to Google)" },
+  google_ads: { href: "/ads/app/help/google-ads", label: "Google Ads setup", what: "Connect Google Ads, see which account is used, or switch it. In Studio the button opens this right in the chat" },
   studio: { href: "/studio", label: "Open Ozzy Studio", what: "Ozzy Studio: chat-made videos" },
   testimonials: { href: "/dashboard/testimonials", label: "Open Testimonials", what: "Testimonial videos made from your customers' reviews" },
   new_testimonial: { href: "/dashboard/create-fal", label: "Make a testimonial video", what: "Paste a customer's review and turn it into a testimonial video" },

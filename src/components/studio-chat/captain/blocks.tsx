@@ -2,7 +2,8 @@
 // Captain's cards. Every number arrives formatted by the tool that read it; the UI never computes or invents one.
 import { AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Ban, Check, Circle, Clock, Film, ImageOff, Info, Loader2, Megaphone, Scissors, Sparkles, Star, Target, Eye, PencilLine, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import type { CaptainBlock } from "@/lib/captain/contracts";
+import { APP_PAGES, type CaptainBlock } from "@/lib/captain/contracts";
+import { openGoogleConnect } from "../google-connect";
 import { EvidenceChip } from "./evidence";
 import { AD_BADGE_LABEL, formatDay, isExternal, safeHref, SOURCE_LABEL } from "./format";
 import { ProposalCard } from "./proposal";
@@ -273,9 +274,11 @@ export function NoticeBlock({ b }: { b: Of<"notice"> }) {
     <div className="cpt-notice flex flex-wrap items-start gap-x-3 gap-y-1 rounded-r-xl px-3 py-2.5 text-sm leading-6" data-tone={b.tone} data-block="notice" role={b.tone === "info" ? undefined : "note"}>
       <Icon className={`mt-1 size-4 shrink-0 ${b.tone === "warning" ? "cpt-tone-wait" : b.tone === "blocked" ? "cpt-tone-bad" : "text-muted-foreground"}`} aria-hidden />
       <p className="min-w-0 flex-1 basis-48"><span className="sr-only">{NOTICE_WORD[b.tone]}: </span>{b.text}</p>
-      {b.action && href && (
+      {b.action && href && (href === APP_PAGES.google_ads.href ? (
+        <button type="button" onClick={openGoogleConnect} aria-haspopup="dialog" className="cpt-link inline-flex min-h-11 items-center font-medium sm:min-h-6">{b.action.label}</button>
+      ) : (
         <a href={href} className="cpt-link inline-flex min-h-11 items-center font-medium sm:min-h-6" {...(isExternal(href) ? { target: "_blank", rel: "noopener noreferrer" } : {})}>{b.action.label}</a>
-      )}
+      ))}
     </div>
   );
 }

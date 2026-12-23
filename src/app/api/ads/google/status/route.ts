@@ -7,33 +7,35 @@ import { buildGoogleSyncPayload } from "@/lib/ads/google/core/publish";
 import { googleJobView, plainGoogleError } from "@/lib/ads/google/job-view";
 import { readinessFor } from "@/lib/ads/google/connection";
 import { googleAdsUrl } from "@/lib/ads/google/core/ops";
-import { AdsHttpError, adsErrorResponse, requireWorkspaceMember } from "@/lib/ads/workspace";
+import { adsErrorResponse, getOrCreateWorkspace, requireUser, requireWorkspaceMember } from "@/lib/ads/workspace";
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
-/** Everything the Google dialog and gallery panel need for one run. Publishes come from the DB; stale ones get a background sync. */
+/**
+ * Everything the Google dialog and gallery panel need for one run. Publishes come from the DB; stale ones get a background sync.
+ * Without a runId (Studio chat): just this workspace's connection.
+ */
 export async function GET(request: Request) {
   try {
     const runId = new URL(request.url).searchParams.get("runId");
-    if (!runId) throw new AdsHttpError(400, "invalid", "Missing run.");
-    const { workspace } = await requireWorkspaceMember({ runId });
+    const workspace = runId ? (await requireWorkspaceMember({ runId })).workspace : await getOrCreateWorkspace(await requireUser());
     const access = await googleAccess(workspace);
     if (access !== "ok") return NextResponse.json({ available: false, locked: access, canCreateAccounts: false, oauthVerified: oauthVerified(), connection: null, publishes: [] });
 
     const [conn, rows, job] = await Promise.all([
       prisma.googleAdsConnection.findUnique({ where: { workspaceId: workspace.id } }),
-      prisma.googlePublish.findMany({ where: { runId, workspaceId: workspace.id }, orderBy: { createdAt: "desc" } }),
+      runId ? prisma.googlePublish.findMany({ where: { runId, workspaceId: workspace.id }, orderBy: { createdAt: "desc" } }) : [],
       // The job the owner is waiting on (publish or start/pause). Background sync jobs never mask it.
-      prisma.adJob.findFirst({
+      runId ? prisma.adJob.findFirst({
         where: { runId, workspaceId: workspace.id, type: { in: [GOOGLE_JOBS.publish, GOOGLE_JOBS.activate] } }, orderBy: { createdAt: "desc" },
         select: { id: true, type: true, status: true, attempts: true, maxAttempts: true, lastError: true },
-      }),
+      }) : null,
     ]);
 
     // Stale serving/policy/metrics: queue a sync, never wait for it.
     const now = Date.now();
     const stale = rows.some((r) => r.status === "published" && (!r.metricsAt || now - r.metricsAt.getTime() > SYNC_STALE_MS));
-    if (stale) {
+    if (runId && stale) {
       const inFlight = await prisma.adJob.findFirst({ where: { runId, workspaceId: workspace.id, type: GOOGLE_JOBS.sync, status: { in: ["queued", "running"] } }, select: { id: true } });
       if (!inFlight) await enqueueJob({ type: GOOGLE_JOBS.sync, runId, workspaceId: workspace.id, payload: buildGoogleSyncPayload({ runId }), priority: 1, maxAttempts: 1 }).catch(() => undefined);
     }

@@ -16,6 +16,7 @@ import { messageKey } from "@/lib/studio/thread";
 import { useStickToBottom } from "./use-stick-to-bottom";
 import { useStudioThread } from "./use-studio-thread";
 import { useUploads } from "./use-uploads";
+import { GoogleConnectHost } from "./google-connect";
 import { AwayStrip, CaptainBar, KnowsDrawer } from "./captain/captain-bar";
 import { CaptainStarters } from "./captain/suggestions";
 import { useCaptainState } from "./captain/use-captain-state";
@@ -215,6 +216,10 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
           </p>
         </div>
       </div>
+      <GoogleConnectHost
+        onReady={() => { if (!value.trim()) prefill("My Google Ads account is ready. What should we do next?"); }}
+        onLeave={() => { try { if (value.trim()) localStorage.setItem(draftKey, value); } catch { /* private mode */ } }}
+      />
       {captainOn && (
         <KnowsDrawer
           open={drawer.open}

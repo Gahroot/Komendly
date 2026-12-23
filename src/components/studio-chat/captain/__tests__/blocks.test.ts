@@ -7,6 +7,7 @@ import { CaptainBlocks, CaptainBlockView } from "../blocks";
 import { AwayStrip, CaptainBar } from "../captain-bar";
 import { decisionErrorMessage, EVIDENCE_LABEL, expiresIn, formatMoney, needsConfirm, noteParts, readErrorMessage, safeHref, shownProposalStatus } from "../format";
 import { CaptainSteps } from "../steps";
+import { connectView } from "../../google-connect";
 import { CaptainStarters, CaptainSuggestions } from "../suggestions";
 
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
@@ -198,5 +199,25 @@ describe("helpers", () => {
     expect(formatMoney(30000, "USD")).toMatch(/300/);
     expect(formatMoney(3000, "JPY")).toMatch(/3,000/);
     expect(formatMoney(500, null)).toBe("5 in your ad account's currency");
+  });
+});
+
+describe("Google Ads in the chat", () => {
+  const notice = (href: string) => render({ kind: "notice", id: "n1", tone: "warning", text: "Google Ads isn't connected yet.", action: { label: "Google Ads setup", href } });
+  it("opens the setup in the chat instead of leaving for the guide", () => {
+    const html = notice("/ads/app/help/google-ads");
+    expect(html).toMatch(/<button[^>]*aria-haspopup="dialog"[^>]*>Google Ads setup<\/button>/);
+    expect(html).not.toContain("<a ");
+  });
+  it("keeps every other page a link", () => expect(notice("/ads/billing")).toContain('<a href="/ads/billing"'));
+  it("shows the screen that fits the connection", () => {
+    const manager = { mode: "manager" as const, customerId: "1" }, oauth = { mode: "oauth" as const, customerId: "1" };
+    expect(connectView(null, "ready")).toBe("connect");
+    expect(connectView(manager, null)).toBe("ready");
+    expect(connectView(manager, "account")).toBe("ready"); // no picker without a Google sign-in
+    expect(connectView(oauth, null)).toBe("ready");
+    expect(connectView(oauth, "account")).toBe("account");
+    expect(connectView({ mode: "oauth", customerId: undefined }, null)).toBe("account");
+    expect(connectView(manager, "connect")).toBe("connect");
   });
 });
