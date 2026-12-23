@@ -5,7 +5,7 @@ import { decideEditAccess } from "../../../src/lib/ads/edit-access-rule";
 import { MAKE_EDITABLE_FLAG, isFlatAd } from "../../../src/lib/ads/convert-contract";
 import { APP_PAGES, CAPTAIN_AD_EDIT_EVENT, appPageHref, captainAdEditSchema, type CaptainAdEdit, type CaptainBlock, type CaptainToolArgs } from "../../../src/lib/captain/contracts";
 import type { AdEditProgress, CaptainStore } from "./store";
-import { adItem, blockList, recordFollowup, requireActions, ToolRefusal, type ToolEnv, type ToolOutput } from "./tools";
+import { adItem, blockList, jsonEqual, recordFollowup, requireActions, ToolRefusal, type ToolEnv, type ToolOutput } from "./tools";
 
 /** A plain text/colour edit renders in seconds, so the turn waits this long to show it in the same reply. */
 export const EDIT_WAIT_MS = 45_000;
@@ -38,8 +38,13 @@ export async function advanceAdEdit(store: CaptainStore, workspaceId: string, e:
 }
 
 const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((res) => {
-  const t = setTimeout(res, ms);
-  signal?.addEventListener("abort", () => { clearTimeout(t); res(); }, { once: true });
+  if (signal?.aborted) { res(); return; }
+  const onAbort = () => { clearTimeout(t); res(); };
+  const t = setTimeout(() => {
+    signal?.removeEventListener("abort", onAbort);
+    res();
+  }, ms);
+  signal?.addEventListener("abort", onAbort, { once: true });
 });
 
 export async function editAdTool(env: ToolEnv, args: CaptainToolArgs<"edit_ad">, o: { waitMs?: number; pollMs?: number } = {}): Promise<ToolOutput> {
@@ -64,13 +69,17 @@ export async function editAdTool(env: ToolEnv, args: CaptainToolArgs<"edit_ad">,
   const what = patch ? describePatch(patch) : "Undo the last change.";
 
   // A restarted turn asks for the same change again: follow the first one instead of editing twice.
-  const prior = (await store.events(ws.id, [CAPTAIN_AD_EDIT_EVENT], { since: new Date(env.now.getTime() - 86_400_000), take: 50 })).find((r) => {
+  let prior: { id: string; edit: CaptainAdEdit } | undefined;
+  for (const r of await store.events(ws.id, [CAPTAIN_AD_EDIT_EVENT], { since: new Date(env.now.getTime() - 86_400_000), take: 50 })) {
     const p = captainAdEditSchema.safeParse(r.props);
-    return p.success && (r.props as { byMessageId?: unknown }).byMessageId === env.assistantMessageId && p.data.adId === ad.id && JSON.stringify(p.data.patch) === JSON.stringify(patch);
-  });
+    if (p.success && (r.props as { byMessageId?: unknown }).byMessageId === env.assistantMessageId && p.data.adId === ad.id && jsonEqual(p.data.patch, patch)) {
+      prior = { id: r.id, edit: p.data };
+      break;
+    }
+  }
   let eventId = prior?.id;
   let edit: CaptainAdEdit;
-  if (prior) edit = captainAdEditSchema.parse(prior.props);
+  if (prior) edit = prior.edit;
   else {
     edit = { adId: ad.id, runId: ad.runId, editId: store.newId(), convertId: needsConvert ? store.newId() : null, patch, requestedBy: env.userId, sessionId: env.session.id };
     const q = needsConvert ? await store.queueConvert(ws.id, edit) : await store.queueEdit(ws.id, edit);

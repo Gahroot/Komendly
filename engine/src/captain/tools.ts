@@ -585,6 +585,24 @@ async function liveCampaign(env: ToolEnv, c: ProposalCtx, id: string): Promise<A
 
 const accountName = (c: ProposalCtx) => `"${c.account.name ?? c.account.id}" (${c.account.id})`;
 
+/** Order-insensitive JSON equality (Postgres jsonb reorders object keys by length then ASCII). Treats undefined object properties as omitted. */
+export function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!jsonEqual(a[i], b[i])) return false;
+    return true;
+  }
+  const ao = a as Record<string, unknown>;
+  const bo = b as Record<string, unknown>;
+  const aKeys = Object.keys(ao).filter((k) => ao[k] !== undefined);
+  const bKeys = Object.keys(bo).filter((k) => bo[k] !== undefined);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const k of aKeys) if (!Object.prototype.hasOwnProperty.call(bo, k) || bo[k] === undefined || !jsonEqual(ao[k], bo[k])) return false;
+  return true;
+}
+
 export async function writeProposal(env: ToolEnv, c: { currency: string; adAccountId: string | null }, o: { action: CaptainProposal["action"]; title: string; summary: string; consentText: string; args: Record<string, unknown>; checks: Record<string, unknown>; details: Array<{ label: string; value: string }> }): Promise<ToolOutput> {
   if (o.consentText.length > 1600) throw new ToolRefusal("The approval text came out too long (the account or campaign name is very long). Ask the owner to make this change on the team page.");
   const expiresAt = new Date(env.now.getTime() + CAPTAIN_PROPOSAL_TTL_HOURS * 3_600_000).toISOString();
@@ -596,12 +614,16 @@ export async function writeProposal(env: ToolEnv, c: { currency: string; adAccou
     currency: c.currency, adAccountId: c.adAccountId,
   });
   // A restarted turn proposes the same thing again: reuse the first proposal instead of showing two cards.
-  const same = (await env.store.events(env.ws.id, [CAPTAIN_PROPOSAL_EVENT], { since: new Date(env.now.getTime() - DAY_MS), take: NEWEST_TAKE })).find((r) => {
+  let same: { id: string; expiresAt: string } | undefined;
+  for (const r of await env.store.events(env.ws.id, [CAPTAIN_PROPOSAL_EVENT], { since: new Date(env.now.getTime() - DAY_MS), take: NEWEST_TAKE })) {
     const p = captainProposalSchema.safeParse(r.props);
-    return p.success && p.data.messageId === env.assistantMessageId && p.data.action === props.action && JSON.stringify(p.data.args) === JSON.stringify(props.args);
-  });
+    if (p.success && p.data.messageId === env.assistantMessageId && p.data.action === props.action && jsonEqual(p.data.args, props.args)) {
+      same = { id: r.id, expiresAt: p.data.expiresAt };
+      break;
+    }
+  }
   const proposalId = same?.id ?? (await env.store.addEvent({ workspaceId: env.ws.id, userId: env.userId, name: CAPTAIN_PROPOSAL_EVENT, props: props as unknown as Record<string, unknown> }));
-  const shownExpiry = same ? (captainProposalSchema.safeParse(same.props).data?.expiresAt ?? expiresAt) : expiresAt;
+  const shownExpiry = same?.expiresAt ?? expiresAt;
   const blocks: CaptainBlock[] = [{
     kind: "proposal", id: env.nextBlockId(), proposalId, action: o.action, title: props.title, summary: props.summary,
     details: o.details.slice(0, 10).map((d) => ({ label: clip(d.label, 40), value: clip(d.value, 160) })), consentText: props.consentText, expiresAt: shownExpiry, status: "pending",
@@ -883,17 +905,25 @@ async function proposeTurnOn(env: ToolEnv, args: CaptainToolArgs<"propose_turn_o
   const c = await proposalBase(env, true);
   withinDailyMax(c, args.dailyMaxMinor);
   // The daily-max monitor (engine team ops) must be running, or nothing would enforce the maximum: refuse instead.
-  if ((await env.store.flag(systemFlagKey(TEAM_SYSTEM_KEY))) !== true || (await env.store.flag(TEAM_KILL_FLAG)) === true) {
+  const [teamOn, teamKilled, mandate] = await Promise.all([
+    env.store.flag(systemFlagKey(TEAM_SYSTEM_KEY)),
+    env.store.flag(TEAM_KILL_FLAG),
+    env.store.mandate(env.ws.id),
+  ]);
+  if (teamOn !== true || teamKilled === true) {
     throw new ToolRefusal("Ozzy's team monitor is switched off right now, so nothing would hold these ads to the daily maximum. I can't turn them on until it's back; the owner can turn them on in Ads Manager themselves.");
   }
-  const mandate = await env.store.mandate(env.ws.id);
   if (mandate && stripAct(mandate.adAccountId) !== stripAct(c.adAccountId)) throw new ToolRefusal("Ozzy's team was set up for a different ad account than the one connected now, so it couldn't watch these campaigns.");
   if (mandate && mandate.status !== "active") throw new ToolRefusal(`Ozzy's team is ${mandate.status} on the team page. Turn the team back on there first (${APP_PAGES.team.href}), then I can prepare this.`);
   if (mandate && mandate.currency !== c.currency) throw new ToolRefusal(`Ozzy's team budget is in ${mandate.currency} but the ad account bills in ${c.currency}.`);
   const { meta } = await connectedAccount(env);
+  const treeResults = await Promise.all(
+    args.campaigns.map((w) => readCampaignTree(meta.graph, w.metaCampaignId, env.signal).then((tree) => ({ ok: true as const, tree }), () => ({ ok: false as const, id: w.metaCampaignId }))),
+  );
   const trees: CampaignTree[] = [];
-  for (const w of args.campaigns) {
-    try { trees.push(await readCampaignTree(meta.graph, w.metaCampaignId, env.signal)); } catch { throw new ToolRefusal(`I couldn't read campaign #${w.metaCampaignId} from Meta.`); }
+  for (const r of treeResults) {
+    if (!r.ok) throw new ToolRefusal(`I couldn't read campaign #${r.id} from Meta.`);
+    trees.push(r.tree);
   }
   const plan = planTurnOn(trees, args.campaigns, args.dailyMaxMinor, c.adAccountId);
   if (!plan.ok) throw new ToolRefusal(plan.reason);

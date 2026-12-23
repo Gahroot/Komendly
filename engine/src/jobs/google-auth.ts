@@ -20,8 +20,10 @@ export function refreshTokenFromSealed(plain: string): string {
 
 export interface WorkspaceGoogle { auth: GoogleAuth; client: GoogleAdsClient; conn: { customerId: string | null; loginCustomerId: string | null; currency: string | null; mode: string } }
 
-export async function workspaceGoogle(db: Db, workspaceId: string, env: NodeJS.ProcessEnv = process.env): Promise<WorkspaceGoogle> {
-  const conn = await db.googleAdsConnection.findUnique({ where: { workspaceId } });
+export type GoogleConnRow = { customerId: string | null; loginCustomerId: string | null; currency: string | null; mode: string; encryptedToken: string | null };
+
+export async function workspaceGoogle(db: Db, workspaceId: string, env: NodeJS.ProcessEnv = process.env, preloadedConn?: GoogleConnRow | null): Promise<WorkspaceGoogle> {
+  const conn = preloadedConn !== undefined ? preloadedConn : await db.googleAdsConnection.findUnique({ where: { workspaceId } });
   if (!conn) throw new PermanentJobError("Google Ads is not connected");
   let auth: GoogleAuth;
   if (conn.mode === "oauth") {

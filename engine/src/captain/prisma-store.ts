@@ -3,7 +3,7 @@
 // double-post.
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_TURN_JOB_TYPE, CaptainTurnPayloadSchema } from "../../../src/lib/captain/contracts";
+import { CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_MEMORY_EVENT, CAPTAIN_TURN_JOB_TYPE, CaptainTurnPayloadSchema } from "../../../src/lib/captain/contracts";
 import { GraphClient } from "../../../src/lib/ads/meta/core/graph-publisher";
 import { LEAD_STATUS_EVENT } from "../../../src/lib/ads/running/lead-inbox";
 import { STUDIO_TURN_JOB_TYPE, studioDeliveredTurns } from "../../../src/lib/studio/contracts";
@@ -11,7 +11,7 @@ import type { Db } from "../db";
 import { errMsg } from "../log";
 import { workspaceToken } from "../jobs/publish-meta";
 import { startWeeklyRun } from "../jobs/weekly";
-import { briefIsOwn, ownBusiness, ownRunWhere, siteFacts } from "./own-business";
+import { briefIsOwn, ownBusiness, ownRunWhere, siteFacts, type OwnBusiness } from "./own-business";
 import {
   EDIT_INFLIGHT_WINDOW_MS, EDIT_JOB_PRIORITY, EDIT_JOB_TYPE, EDIT_PASS_DAYS, EDIT_PASS_NOTE, EDIT_RATE, AdEditPatchSchema, EditJobResultSchema, buildEditJobPayload, mapEditJob,
 } from "../../../src/lib/ads/edit-contract";
@@ -77,6 +77,15 @@ async function editPassOf(db: Pick<Prisma.TransactionClient, "creditLedger">, wo
 }
 
 export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): CaptainStore {
+  const ownCache = new Map<string, Promise<OwnBusiness | null>>();
+  const getOwn = (workspaceId: string): Promise<OwnBusiness | null> => {
+    let p = ownCache.get(workspaceId);
+    if (!p) {
+      p = ownBusiness(db, workspaceId).catch((err) => { ownCache.delete(workspaceId); throw err; });
+      ownCache.set(workspaceId, p);
+    }
+    return p;
+  };
   return {
     async session(id) {
       return db.studioSession.findUnique({ where: { id }, select: { id: true, workspaceId: true, userId: true, status: true, archivedAt: true } });
@@ -135,6 +144,7 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
       return db.adsEvent.findUnique({ where: { id }, select: { id: true, name: true, workspaceId: true, userId: true, props: true, createdAt: true } });
     },
     async addEvent(e) {
+      if (e.name === CAPTAIN_MEMORY_EVENT) ownCache.delete(e.workspaceId);
       return (await db.adsEvent.create({ data: { workspaceId: e.workspaceId, userId: e.userId, name: e.name, props: json(e.props) }, select: { id: true } })).id;
     },
 
@@ -184,7 +194,7 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
       return { leads, events, opportunities: opportunities.map((x) => ({ ...x, sourceObjectId: x.sourceObjectId ?? "" })) };
     },
     async brand(workspaceId) {
-      const own = await ownBusiness(db, workspaceId);
+      const own = await getOwn(workspaceId);
       if (!own) return null;
       const b = own.brand;
       return { name: b?.name ?? null, url: b?.landingPage || b?.url || `https://${own.domain}`, mainOffer: b?.mainOffer ?? null, audience: b?.audience ?? null, voice: b?.voice ?? null, domain: own.domain, source: own.source, facts: siteFacts(b?.facts), readAt: b?.updatedAt ?? null };
@@ -193,10 +203,10 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
       const g = await db.growthService.findUnique({ where: { workspaceId }, select: { brief: true, briefConfirmedAt: true, brandProfileId: true } });
       if (!g) return null;
       const b = g.brandProfileId ? await db.brandProfile.findFirst({ where: { id: g.brandProfileId, workspaceId }, select: { domain: true } }) : null;
-      return briefIsOwn(b?.domain ?? null, await ownBusiness(db, workspaceId)) ? { brief: g.brief, confirmed: !!g.briefConfirmedAt } : null;
+      return briefIsOwn(b?.domain ?? null, await getOwn(workspaceId)) ? { brief: g.brief, confirmed: !!g.briefConfirmedAt } : null;
     },
     async creative(workspaceId, q) {
-      const run = q.ownOnly === false ? { kind: { not: "gift" } } : ownRunWhere(await ownBusiness(db, workspaceId));
+      const run = q.ownOnly === false ? { kind: { not: "gift" } } : ownRunWhere(await getOwn(workspaceId));
       const ads = await db.ad.findMany({ where: { workspaceId, createdAt: { gte: q.since }, run: run as Prisma.AdRunWhereInput }, orderBy: [{ createdAt: "desc" }, { index: "asc" }], take: q.take, select: adSelect });
       return ads.map(creativeRow);
     },
@@ -264,7 +274,7 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
       if (!row) return { connected: false, reason: "Google Ads isn't connected yet." };
       if (!row.customerId) return { connected: false, reason: "Pick which Google Ads account to use first." };
       let g: Awaited<ReturnType<typeof workspaceGoogle>>;
-      try { g = await workspaceGoogle(db, workspaceId); } catch { return { connected: false, reason: "The Google sign-in expired. Please connect Google Ads again." }; }
+      try { g = await workspaceGoogle(db, workspaceId, process.env, row); } catch { return { connected: false, reason: "The Google sign-in expired. Please connect Google Ads again." }; }
       const customerId = row.customerId;
       const info = row.currency ? null : await readAccountInfo(g.client, customerId).catch(() => null);
       // Saved only while this is still the connected account; the approve step compares the card with the saved currency.
@@ -289,7 +299,7 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
       });
     },
     async googleHostRun(workspaceId) {
-      const own = ownRunWhere(await ownBusiness(db, workspaceId)) as Prisma.AdRunWhereInput;
+      const own = ownRunWhere(await getOwn(workspaceId)) as Prisma.AdRunWhereInput;
       const run = await db.adRun.findFirst({
         where: { AND: [{ workspaceId, status: { in: ["completed", "partial"] } }, own] }, orderBy: NEWEST,
         select: { id: true, ads: { where: { status: "ready" }, orderBy: { index: "asc" }, select: { id: true, qcReport: true } } },

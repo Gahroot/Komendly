@@ -37,19 +37,42 @@ function defaultSend(): SendMail {
   return smtpConfigured() ? createSmtpSender() : async (m) => log("info", "google policy email (SMTP not configured, logged)", { to: m.to, subject: m.subject });
 }
 
+function dueWhere(now: Date) {
+  const hourAgo = new Date(now.getTime() - HOUR);
+  const dayAgo = new Date(now.getTime() - 24 * HOUR);
+  return {
+    OR: [
+      { metricsAt: null },
+      { metricsAt: { lte: hourAgo }, OR: [{ serving: "enabled" }, { policy: { in: ["under_review", "unknown"] } }] },
+      { metricsAt: { lte: dayAgo } },
+    ],
+  };
+}
+
 export async function handleSyncGoogle(ctx: JobContext, deps: { client?: (workspaceId: string) => Promise<GoogleAdsClient>; send?: SendMail } = {}): Promise<unknown> {
   const { job, db } = ctx;
   const now = ctx.now();
   const ids = parseGoogleSyncPayload(job.payload).publishIds;
+  const unscoped = !job.workspaceId && !ids;
   const where = {
     status: "published", campaignResource: { not: null },
+    ...(unscoped ? { serving: { not: "removed" }, ...dueWhere(now) } : {}),
     ...(ids ? { id: { in: ids } } : {}), ...(job.workspaceId ? { workspaceId: job.workspaceId } : {}), ...(job.runId ? { runId: job.runId } : {}),
   };
-  let rows = await db.googlePublish.findMany({ where, orderBy: { metricsAt: { sort: "asc", nulls: "first" } }, take: 300 });
-  if (!job.workspaceId && !ids) rows = rows.filter((r) => r.serving !== "removed" && isDue(r, now));
+  let rows = await db.googlePublish.findMany({
+    where,
+    orderBy: { metricsAt: { sort: "asc", nulls: "first" } },
+    take: 300,
+    select: { id: true, workspaceId: true, customerId: true, campaignId: true, campaignName: true, campaignResource: true, serving: true, policy: true, policyNotified: true, metricsAt: true, createdAt: true },
+  });
+  if (unscoped) rows = rows.filter((r) => r.serving !== "removed" && isDue(r, now));
   const send = deps.send ?? defaultSend();
   const byWs = new Map<string, typeof rows>();
-  for (const r of rows) byWs.set(r.workspaceId, [...(byWs.get(r.workspaceId) ?? []), r]);
+  for (const r of rows) {
+    let bucket = byWs.get(r.workspaceId);
+    if (!bucket) { bucket = []; byWs.set(r.workspaceId, bucket); }
+    bucket.push(r);
+  }
   let synced = 0;
   let failed = 0;
   for (const [workspaceId, list] of byWs) {
@@ -58,7 +81,20 @@ export async function handleSyncGoogle(ctx: JobContext, deps: { client?: (worksp
       const client = deps.client ? await deps.client(workspaceId) : g!.client;
       const currency = g?.conn.currency || "USD";
       const byCustomer = new Map<string, typeof list>();
-      for (const r of list) byCustomer.set(r.customerId, [...(byCustomer.get(r.customerId) ?? []), r]);
+      for (const r of list) {
+        let bucket = byCustomer.get(r.customerId);
+        if (!bucket) { bucket = []; byCustomer.set(r.customerId, bucket); }
+        bucket.push(r);
+      }
+      let ownerEmailPromise: Promise<string | null> | null = null;
+      const ownerEmail = () => {
+        if (!ownerEmailPromise) {
+          ownerEmailPromise = db.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { ownerId: true } })
+            .then((ws) => (ws ? db.user.findUnique({ where: { id: ws.ownerId }, select: { email: true } }) : null))
+            .then((owner) => owner?.email ?? null);
+        }
+        return ownerEmailPromise;
+      };
       for (const [customerId, rs] of byCustomer) {
         const since = rs.reduce((a, r) => (r.createdAt < a ? r.createdAt : a), rs[0]!.createdAt).toISOString().slice(0, 10);
         const res = await syncCampaigns(client, customerId, rs.map((r) => r.campaignResource!), currency, since, ctx.signal);
@@ -71,9 +107,8 @@ export async function handleSyncGoogle(ctx: JobContext, deps: { client?: (worksp
             // Claim first so two syncs never both email.
             const claim = await db.googlePublish.updateMany({ where: { id: r.id, OR: [{ policyNotified: null }, { policyNotified: { not: s.policy } }] }, data: { policyNotified: s.policy } });
             if (claim.count) {
-              const ws = await db.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { ownerId: true } });
-              const owner = ws ? await db.user.findUnique({ where: { id: ws.ownerId }, select: { email: true } }) : null;
-              if (owner?.email) await send(policyMail({ to: owner.email, policy: s.policy, campaignName: r.campaignName ?? "your campaign", issues: s.policyIssues, url: googleAdsUrl(customerId, r.campaignId) })).catch((e) => log("warn", "google policy email failed", { error: errMsg(e) }));
+              const email = await ownerEmail();
+              if (email) await send(policyMail({ to: email, policy: s.policy, campaignName: r.campaignName ?? "your campaign", issues: s.policyIssues, url: googleAdsUrl(customerId, r.campaignId) })).catch((e) => log("warn", "google policy email failed", { error: errMsg(e) }));
             }
           }
         }
@@ -90,8 +125,11 @@ export async function handleSyncGoogle(ctx: JobContext, deps: { client?: (worksp
 
 /** Runner tick: one unscoped sync job when any published row is due. */
 export async function scheduleGoogleSync(db: Db, now = new Date()): Promise<void> {
-  const rows = await db.googlePublish.findMany({ where: { status: "published", serving: { not: "removed" } }, select: { serving: true, policy: true, metricsAt: true }, orderBy: { metricsAt: { sort: "asc", nulls: "first" } }, take: 50 });
-  if (!rows.some((r) => isDue(r, now))) return;
+  const due = await db.googlePublish.findFirst({
+    where: { status: "published", serving: { not: "removed" }, ...dueWhere(now) },
+    select: { id: true },
+  });
+  if (!due) return;
   const busy = await db.adJob.findFirst({ where: { type: "sync_google", runId: null, workspaceId: null, status: { in: ["queued", "running"] } }, select: { id: true } });
   if (busy) return;
   await enqueue(db, { type: "sync_google", priority: -5, maxAttempts: 1 });

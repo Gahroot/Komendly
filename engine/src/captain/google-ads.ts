@@ -44,11 +44,15 @@ export async function googleStatus(env: ToolEnv): Promise<ToolOutput> {
   }
   const { g } = c;
   const rows = await env.store.googleCampaigns(env.ws.id);
-  const [ready, live] = await Promise.all([g.readiness().catch(() => null), liveOf(g, rows, env.signal)]);
+  const [ready, live, googleChatOn] = await Promise.all([
+    g.readiness().catch(() => null),
+    liveOf(g, rows, env.signal),
+    env.store.flag(CAPTAIN_GOOGLE_FLAG),
+  ]);
   const blocks: CaptainBlock[] = [];
   const lines = [`Google Ads account ${accountName(g)}, billed in ${g.currency ?? "an unknown currency"}. ${ready ? (ready.canPublish ? "Ready for campaigns." : `NOT ready: ${ready.blockers.join(" ")}`) : "Readiness couldn't be checked just now."}`];
   if (ready && !ready.canPublish) blocks.push(setup(env, ready.blockers[0] ?? "Your Google Ads account isn't ready yet."));
-  if ((await env.store.flag(CAPTAIN_GOOGLE_FLAG)) !== true) lines.push("Google campaigns from chat are switched off: only link to the Google page (app_link google_ads).");
+  if (googleChatOn !== true) lines.push("Google campaigns from chat are switched off: only link to the Google page (app_link google_ads).");
   const shown = rows.filter((r) => r.status === "published" && r.campaignResource).slice(0, 20);
   if (!shown.length) lines.push("Komendly has not created a Google campaign for this owner. Campaigns they made themselves in Google Ads are not visible here (unknown, not zero).");
   const cur = g.currency ?? "USD";
@@ -84,9 +88,12 @@ async function base(env: ToolEnv, spends: boolean): Promise<GoogleCtx> {
   if ("problem" in c) throw new ToolRefusal(`${c.problem} Use app_link google_ads so the owner can sort it out.`);
   const { g } = c;
   if (!g.currency) throw new ToolRefusal("Google didn't say which currency this account bills in, so nothing can be budgeted safely. Try again in a minute.");
-  const limits = await loadOwnerLimits(env);
+  const [limits, flagOn] = await Promise.all([
+    loadOwnerLimits(env),
+    spends ? env.store.flag(CAPTAIN_GOOGLE_FLAG) : Promise.resolve(true),
+  ]);
   if (!spends) return { g, currency: g.currency, limits };
-  if ((await env.store.flag(CAPTAIN_GOOGLE_FLAG)) !== true) throw new ToolRefusal("Google campaigns from chat are switched off right now. Use app_link google_ads: the owner can publish a search campaign from any ad pack.");
+  if (flagOn !== true) throw new ToolRefusal("Google campaigns from chat are switched off right now. Use app_link google_ads: the owner can publish a search campaign from any ad pack.");
   if (!canSelfManage(env.ws)) throw new ToolRefusal("Running campaigns with Ozzy needs an active Ozzy Ad Department or Growth Autopilot plan.");
   if (!limits) throw new ToolRefusal("No spending limits are approved yet. Propose limits first (propose_limits).");
   if (limits.currency !== g.currency) throw new ToolRefusal(`The approved limits are in ${limits.currency} but the Google Ads account bills in ${g.currency}, so I can't keep them together safely.`);
@@ -95,12 +102,24 @@ async function base(env: ToolEnv, spends: boolean): Promise<GoogleCtx> {
   return { g, currency: g.currency, limits };
 }
 
-/** The daily maximum has to fit the owner's limits together with everything Ozzy already runs (the web checks again on approve). */
-async function fits(env: ToolEnv, c: GoogleCtx, rows: readonly GoogleCampaignRow[], dailyMaxMinor: number, except?: string): Promise<void> {
-  const [gm, mm, mandate, meta] = await Promise.all([
-    env.store.events(env.ws.id, [CAPTAIN_GOOGLE_MAX_EVENT], { take: 200 }), env.store.events(env.ws.id, [CAPTAIN_DAILY_MAX_EVENT], { take: 200 }),
-    env.store.mandate(env.ws.id), env.store.meta(env.ws.id, env.now),
-  ]);
+type FitsData = {
+  gm: Awaited<ReturnType<ToolEnv["store"]["events"]>>;
+  mm: Awaited<ReturnType<ToolEnv["store"]["events"]>>;
+  mandate: Awaited<ReturnType<ToolEnv["store"]["mandate"]>>;
+  meta: Awaited<ReturnType<ToolEnv["store"]["meta"]>>;
+};
+
+function loadFitsData(env: ToolEnv): Promise<FitsData> {
+  return Promise.all([
+    env.store.events(env.ws.id, [CAPTAIN_GOOGLE_MAX_EVENT], { take: 200 }),
+    env.store.events(env.ws.id, [CAPTAIN_DAILY_MAX_EVENT], { take: 200 }),
+    env.store.mandate(env.ws.id),
+    env.store.meta(env.ws.id, env.now),
+  ]).then(([gm, mm, mandate, meta]) => ({ gm, mm, mandate, meta }));
+}
+
+function checkFits(env: ToolEnv, c: GoogleCtx, rows: readonly GoogleCampaignRow[], dailyMaxMinor: number, data: FitsData, except?: string): void {
+  const { gm, mm, mandate, meta } = data;
   const committed = googleCommitted(gm.map((r) => r.props), rows, c.currency, env.now, except);
   if (committed.mixed) throw new ToolRefusal("Another Google campaign runs in a different currency, so I can't add this up safely.");
   const account = mandate?.adAccountId ?? (meta.connected ? meta.adAccountId : null);
@@ -110,6 +129,11 @@ async function fits(env: ToolEnv, c: GoogleCtx, rows: readonly GoogleCampaignRow
   if (problem) throw new ToolRefusal(`${problem} Suggest a lower daily maximum, or new limits (propose_limits).`);
 }
 
+/** The daily maximum has to fit the owner's limits together with everything Ozzy already runs (the web checks again on approve). */
+async function fits(env: ToolEnv, c: GoogleCtx, rows: readonly GoogleCampaignRow[], dailyMaxMinor: number, except?: string): Promise<void> {
+  checkFits(env, c, rows, dailyMaxMinor, await loadFitsData(env), except);
+}
+
 const COUNTRY: Record<string, string> = { us: "United States", usa: "United States", "u.s.": "United States", america: "United States", uk: "United Kingdom" };
 
 export async function proposeGoogleSearch(env: ToolEnv, args: CaptainToolArgs<"propose_google_search">): Promise<ToolOutput> {
@@ -117,10 +141,10 @@ export async function proposeGoogleSearch(env: ToolEnv, args: CaptainToolArgs<"p
   const { store, ws } = env;
   const plan = googleBudgetPlan(args.dailyMaxMinor, c.currency);
   if (!plan.ok) throw new ToolRefusal(plan.reason!);
-  const [rows, own, memory, brief, said, host] = await Promise.all([
-    store.googleCampaigns(ws.id), store.brand(ws.id), loadMemory(env), store.growthBrief(ws.id), store.recentMessages(env.session.id, new Date(env.now.getTime() + 60_000), 20), store.googleHostRun(ws.id),
+  const [rows, own, memory, brief, said, host, fitsData] = await Promise.all([
+    store.googleCampaigns(ws.id), store.brand(ws.id), loadMemory(env), store.growthBrief(ws.id), store.recentMessages(env.session.id, new Date(env.now.getTime() + 60_000), 20), store.googleHostRun(ws.id), loadFitsData(env),
   ]);
-  await fits(env, c, rows, args.dailyMaxMinor);
+  checkFits(env, c, rows, args.dailyMaxMinor, fitsData);
   if (!own?.domain) throw new ToolRefusal("I don't know the owner's website yet. Ask for it (and save it with remember kind website).");
   if (!host) throw new ToolRefusal(`Make at least one ad pack for ${own.domain} first (make_ads or propose_ads_pack): the Google campaign is kept with it.`);
   const url = args.landingUrl ?? (own.url && siteDomain(own.url) === own.domain ? own.url : `https://${own.domain}`);
@@ -149,10 +173,14 @@ export async function proposeGoogleSearch(env: ToolEnv, args: CaptainToolArgs<"p
   });
   if (!keywords.length) throw new ToolRefusal("Give at least one search phrase people would type into Google.");
 
+  const queries = args.areas.map((area) => COUNTRY[area.trim().toLowerCase()] ?? area);
+  const uniqueQueries = [...new Set(queries)];
+  const geoResults = new Map(await Promise.all(uniqueQueries.map(async (q) => [q, await c.g.geo(q)] as const)));
   const geo: GeoPick[] = [];
-  for (const area of args.areas) {
-    const q = COUNTRY[area.trim().toLowerCase()] ?? area;
-    const best = pickBestGeo(q, await c.g.geo(q));
+  for (let i = 0; i < args.areas.length; i++) {
+    const area = args.areas[i]!;
+    const q = queries[i]!;
+    const best = pickBestGeo(q, geoResults.get(q) ?? []);
     if (!best) throw new ToolRefusal(`Google doesn't know the place "${clip(area, 60)}". Use a city with its state, a county, a state or a country (one per area).`);
     const id = best.pick.kind === "location" ? best.pick.id : "";
     if (!geo.some((x) => x.kind === "location" && x.id === id)) geo.push(best.pick);
