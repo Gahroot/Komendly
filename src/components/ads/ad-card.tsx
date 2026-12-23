@@ -91,10 +91,11 @@ export function AdCard({ ad, ratio, runId, siteUrl, autoOpenEdit = false }: { ad
             e.preventDefault();
             return gate.open();
           }
+          if (e.defaultPrevented) return; // the "open in Safari / Chrome" sheet took it (in-app-save.tsx)
           notifyAdDownloaded(runId);
         }} aria-label={`Download ${ad.headline}`}><Download aria-hidden /> {isMotion ? "Download video" : "Download"}</a>
       </Button>
-      {!ad.locked && <SaveToPhoneButton asset={asset} headline={ad.headline} adNumber={ad.index + 1} runId={runId} />}
+      {!ad.locked && <SaveToPhoneButton asset={asset} adId={ad.id} runId={runId} />}
       <figcaption className="space-y-1 px-1">
         <p className="line-clamp-2 text-sm font-medium leading-snug">{ad.headline}</p>
         {ad.body?.trim() && <Caption body={ad.body.trim()} />}

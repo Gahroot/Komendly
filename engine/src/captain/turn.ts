@@ -9,6 +9,7 @@ import {
 import { MetaApiError } from "../../../src/lib/ads/meta/core/types";
 import { PermanentJobError, type JobContext, type JobHandler } from "../jobs/context";
 import { errMsg, log } from "../log";
+import { startQueuedSafely } from "../studio/queued";
 import { tryParseModelJson } from "../providers/json";
 import { parseLenient } from "../providers/structured";
 import type { AIProvider, UsageMeter } from "../providers/types";
@@ -45,7 +46,14 @@ export interface CaptainTurnDeps {
 }
 
 export function createCaptainTurnHandler(storeFor: (ctx: JobContext) => CaptainStore = (ctx) => prismaCaptainStore(ctx.db)): JobHandler {
-  return (ctx) => runCaptainTurn(ctx.job.payload, { store: storeFor(ctx), provider: ctx.provider, usage: ctx.usage, now: ctx.now, signal: ctx.signal, jobId: ctx.job.id });
+  return async (ctx) => {
+    try {
+      return await runCaptainTurn(ctx.job.payload, { store: storeFor(ctx), provider: ctx.provider, usage: ctx.usage, now: ctx.now, signal: ctx.signal, jobId: ctx.job.id });
+    } finally {
+      // What the owner sent while he was answering is next (a video he just handed over takes it instead: the chat is busy again).
+      await startQueuedSafely(ctx.db, (ctx.job.payload as { sessionId?: unknown } | null)?.sessionId);
+    }
+  };
 }
 
 /** Reply text without the sentences that carry unsupported numbers (empty when nothing is left). */

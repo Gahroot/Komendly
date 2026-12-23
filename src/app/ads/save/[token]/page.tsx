@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Download } from "lucide-react";
+import { Check, Download } from "lucide-react";
+import { RUN_THEM_LINES, RUN_THEM_TITLE } from "@/lib/ads/run-them-copy";
 import { AuthShell } from "@/components/hub/auth-shell";
 import { SavePageInApp } from "@/components/ads/save-page-in-app";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,13 @@ export default async function SaveAdsPage({ params }: { params: Promise<{ token:
             </li>
           ))}
         </ul>
+        {page.offerRunId && (
+          <section aria-labelledby="run-them" className="mt-10 max-w-xl space-y-4 rounded-2xl border border-primary bg-primary/5 p-5 sm:p-6">
+            <h2 id="run-them" className="text-xl font-semibold tracking-tight">{RUN_THEM_TITLE}</h2>
+            <ul className="space-y-2 text-sm">{RUN_THEM_LINES.map((l) => <li key={l} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />{l}</li>)}</ul>
+            <Button asChild size="lg" className="h-12 w-full text-base"><Link href={`/ads/login?next=${encodeURIComponent(`/ads/runs/${page.offerRunId}?offer=run`)}`}>Yes, show me the price</Link></Button>
+          </section>
+        )}
         <div className="mt-10 border-t pt-6"><p className="mb-3 text-muted-foreground">Want to change an ad or make more?</p>{signIn}</div>
       </main>
     </AuthShell>

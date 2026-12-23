@@ -46,6 +46,7 @@ import { STUDIO_INGEST_JOB_TYPE, STUDIO_PROBE_JOB_TYPE, STUDIO_TURN_JOB_TYPE, St
 import { CAPTAIN_TURN_JOB_TYPE } from "../../src/lib/captain/contracts";
 import { createCaptainTurnHandler } from "./captain/turn";
 import { failStudioTurn, sweepStuckStudioTurns } from "./studio/stuck";
+import { sweepQueued } from "./studio/queued";
 import { STUDIO_CAPTURE_JOB_TYPE } from "../../src/lib/studio/contracts";
 import { studioCaptureJob } from "./studio/capture";
 import { createStudioTurnHandler, studioIngestJob, studioProbeJob } from "./studio/index";
@@ -282,7 +283,7 @@ export class Runner {
     every(this.d.config.leaseRenewMs, () => renewLeases(this.d.db, this.d.config.workerId, [...this.active.keys()]), "lease");
     every(60_000, () => recoverStaleJobs(this.d.db, this.d.config.staleLockMs).then((n) => n && log("warn", "recovered stale jobs", { n })), "stale");
     // A Studio chat stuck on "working" (job dead after restarts, or waiting for hours): turn it into a clear failed state so the composer unlocks.
-    every(60_000, () => sweepStuckStudioTurns(this.d.db).then((n) => n && log("warn", "unlocked stuck studio chats", { n })), "studio-sweep");
+    every(60_000, () => sweepStuckStudioTurns(this.d.db).then((n) => n && log("warn", "unlocked stuck studio chats", { n })).then(() => sweepQueued(this.d.db, new Date())), "studio-sweep");
     every(60_000, () => sweepDeadTestimonials(this.d.db).then((n) => n && log("warn", "released minutes of dead testimonial jobs", { n })), "testimonial-sweep");
     every(2_000, () => sweepConfirmations(this.d.db).then((r) => (r.confirmed || r.planned) && log("info", "confirm sweep", r)), "sweeper");
     if (!this.d.scopeRunId) every(this.d.config.cleanupEveryMs, () => this.scheduleCleanup(), "cleanup");

@@ -54,7 +54,9 @@ async function videoPost(store: CaptainStore, f: CaptainFollowup): Promise<Post 
   if (!r || r.sessionId !== f.sessionId) return null;
   const work = (status: "ready" | "failed"): CaptainBlock => ({ kind: "work", id: "f1", target: "video", label: "Your new video", status, ref: f.sessionId, href: `/studio/${f.sessionId}` });
   if (r.status === "done") return { content: "Your video is done: it's just above. Want changes, or shall I find it a place in your ads?", blocks: [work("ready")] };
-  if (r.status === "error" || r.status === "cancelled") return { content: "The video didn't finish this time. Credits are only taken for a finished video. Ask me and I'll hand it to the studio again.", blocks: [work("failed")] };
+  // Stopped by the owner, or tried again since: that attempt is not news. (23 Dec: "didn't finish" was posted right under the finished video.)
+  if (r.status === "cancelled" || r.newerReply) return null;
+  if (r.status === "error") return { content: "The video didn't finish this time. Credits are only taken for a finished video. Ask me and I'll hand it to the studio again.", blocks: [work("failed")] };
   return null;
 }
 

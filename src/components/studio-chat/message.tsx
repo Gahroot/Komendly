@@ -44,6 +44,7 @@ export const UserMessage = memo(function UserMessage({ m, uploads, canEdit, onEd
       <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl rounded-br-lg bg-[oklch(0.3_0.1_295/0.92)] px-4 py-2.5 text-[15px] leading-7 text-[oklch(0.97_0.03_80)] shadow-[inset_0_1px_0_#ffffff14]">
         {m.content}
       </div>
+      {(m.status === "queued" || m.steerFor) && <p className="flex items-center gap-1.5 text-xs text-[oklch(0.8_0.03_290)]" role="status">{m.steerFor ? <><Check className="size-3.5 text-[var(--studio-gold)]" aria-hidden />Ozzy has this</> : "Ozzy will read this next"}</p>}
       {canEdit && (
         <button type="button" onClick={() => onEdit(m.content)} className="studio-icon-btn opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100" aria-label="Edit and resend">
           <Pencil className="size-3.5" />
@@ -132,6 +133,8 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
   const live = m.status === "queued" || m.status === "streaming";
   const text = useSmoothText(m.content, live);
   const [copied, setCopied] = useState(false);
+  // A video made in this very chat shows its progress right below: a "Open the video chat" card would only reload this page.
+  const blocks = (m.captain?.blocks ?? []).filter((b) => !(b.kind === "work" && b.target === "video" && b.href === `/studio/${sessionId}`));
   const mine = renders.filter((r) => m.renderIds.includes(r.id) || r.messageId === m.id);
   return (
     <div className="flex flex-col gap-3" aria-busy={live}>
@@ -144,7 +147,8 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
         </div>
       )}
       {live && m.progress && <RenderProgress pct={m.progress.pct} label={m.progress.label} etaSec={m.progress.etaSec} />}
-      {m.previews.length > 0 && (
+      {/* Stills are for the wait only: once the turn is over the video speaks for itself (old chats have stray pictures in here). */}
+      {live && m.previews.length > 0 && (
         <div className="flex gap-2 overflow-x-auto pb-1">
           {m.previews.map((p) => (
             <figure key={p.key} className="w-40 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/30">
@@ -160,7 +164,7 @@ export const AssistantMessage = memo(function AssistantMessage({ m, sessionId, r
         <p className="studio-shimmer text-sm font-medium" data-testid="pending-line">Ozzy is thinking…</p>
       )}
       {m.status !== "error" && text && <Markdown text={text} caret={live} />}
-      {m.captain && m.captain.blocks.length > 0 && <CaptainBlocks blocks={m.captain.blocks} />}
+      {blocks.length > 0 && <CaptainBlocks blocks={blocks} />}
       {(m.questions?.length || m.question) && (
         <QuestionCard questions={m.questions?.length ? m.questions : [m.question!]} disabled={!isLast || busy} onSend={onSend} onPrefill={onPrefill} />
       )}

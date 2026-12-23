@@ -7,7 +7,7 @@ import { getLaunchOfferState, type LaunchOfferState } from "@/lib/ads/launch-off
 import { arbitrateStudioOffer } from "./bridge";
 import { canBuyUnlimitedWeek, isUnlimitedPlan, unlimitedPassActive } from "@/lib/ads/billing-config";
 import type { MessageStatus, RenderView, StudioAccountView, ThreadEvent, ThreadMessage, UploadView } from "./thread";
-import { renderAttachments } from "./contracts";
+import { renderAttachments, steerForOf } from "./contracts";
 import { captainFromAttachments } from "./captain-thread";
 
 export interface StudioAccess {
@@ -105,6 +105,8 @@ export function messageView(m: StudioMessage): ThreadMessage {
     error: m.error,
     final: final && m.role === "assistant",
     ...(captain ? { captain } : {}),
+    ...(m.role === "user" && attachmentIds(m.attachments, "captainBriefFor").length ? { handoff: true } : {}),
+    ...(m.role === "user" && steerForOf(m.attachments) ? { steerFor: steerForOf(m.attachments)! } : {}),
   };
 }
 

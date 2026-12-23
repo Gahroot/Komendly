@@ -4,10 +4,13 @@
 // --session resumes a prior Motion session file (must live under $HOME/.ezcoder/motion-sessions).
 // Auth: the openai (or xiaomi) entry of $HOME/.ezcoder/auth.json (the engine writes a per-run HOME).
 // stdout: one JSON line per event: text_delta | tool | tool_end | question | session | usage | done (last).
+// stdin: {"type":"steer","id","text"} lines, any time: what the user says while the agent works. It reaches the agent at once (a running
+// tool is cut short, like a message typed in EZ Coder) and is confirmed with {"type":"steered","id"}; unconfirmed ones were not read.
 // ask_user: the question is printed, the tool tells the agent the user's next message is the answer,
 // and the run stops at the next step boundary (after the tool result is persisted) so the turn ends cleanly.
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { createInterface } from "node:readline";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -18,8 +21,8 @@ const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 if (!projectDir || !promptFile) { out({ type: "done", ok: false, error: "usage: run-studio-agent.mjs <projectDir> <promptFile>" }); process.exit(2); }
 
 const require = createRequire(import.meta.url);
-let cliDist;
-try { cliDist = dirname(require.resolve("@prestyj/cli")); } catch { cliDist = process.env.EZMOTION_CLI_DIST; }
+let cliDist = process.env.STUDIO_AGENT_CLI_DIST; // tests only
+if (!cliDist) try { cliDist = dirname(require.resolve("@prestyj/cli")); } catch { cliDist = process.env.EZMOTION_CLI_DIST; }
 if (!cliDist) { out({ type: "done", ok: false, error: "@prestyj/cli not installed" }); process.exit(3); }
 const load = (p) => import(pathToFileURL(join(cliDist, p)).href);
 const { createMotionAgentSession } = await load("motion-agent/motion-agent.js");
@@ -55,6 +58,18 @@ const askUserTool = createAskUserTool(async (request) => {
 });
 
 let session;
+// The user's messages mid-run. Held until the session exists; refused (never confirmed) once the run is wrapping up.
+let accepting = true;
+const early = [];
+const steer = (m) => { session.queueMessage(m.text); out({ type: "steered", id: m.id }); };
+const input = createInterface({ input: process.stdin });
+input.on("line", (raw) => {
+  let m;
+  try { m = JSON.parse(raw); } catch { return; }
+  if (m?.type !== "steer" || typeof m.id !== "string" || typeof m.text !== "string" || !accepting || asked || ac.signal.aborted) return;
+  if (session) steer(m);
+  else early.push(m);
+});
 let usage = { inputTokens: 0, outputTokens: 0, cacheRead: 0 };
 try {
   session = await createMotionAgentSession({
@@ -69,6 +84,7 @@ try {
     backgroundMcpConnect: true,
     additionalTools: [askUserTool],
   });
+  for (const m of early.splice(0)) steer(m);
   const names = new Map();
   session.eventBus.on("text_delta", ({ text }) => { if (!stoppedForQuestion) out({ type: "text_delta", text }); });
   session.eventBus.on("tool_call_start", ({ toolCallId, name, args: a }) => {
@@ -119,7 +135,15 @@ try {
         await session.prompt(qaFixPrompt({ blank, sparse, empty, layout, music, missing, prices, unreadable, pixel, advice: px?.advice ?? [], again: round > 0 }));
       }
     }
+    // Said while the checks ran (no model step was left to read it): one more round. Nothing is accepted after the last look.
+    while (!asked && !ac.signal.aborted) {
+      const late = session.drainQueue();
+      if (!late) break;
+      await session.prompt(late);
+    }
+    accepting = false;
   } finally {
+    accepting = false;
     clearInterval(keepAlive);
   }
   const st = session.getState?.();
@@ -133,5 +157,7 @@ try {
   else out({ type: "done", ok: false, error: e instanceof Error ? e.message.slice(0, 600) : String(e) });
   process.exitCode = stoppedForQuestion ? 0 : 1;
 } finally {
+  input.close();
+  process.stdin.destroy();
   await session?.dispose?.().catch?.(() => undefined);
 }

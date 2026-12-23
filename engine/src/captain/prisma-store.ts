@@ -370,7 +370,10 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
       return r ? { status: r.status, workspaceId: r.workspaceId, ads: r.ads.map(creativeRow) } : null;
     },
     async replyStatus(messageId) {
-      return db.studioMessage.findUnique({ where: { id: messageId }, select: { status: true, sessionId: true } });
+      const m = await db.studioMessage.findUnique({ where: { id: messageId }, select: { status: true, sessionId: true, createdAt: true } });
+      if (!m) return null;
+      const newer = await db.studioMessage.findFirst({ where: { sessionId: m.sessionId, role: "assistant", createdAt: { gt: m.createdAt } }, select: { id: true } });
+      return { status: m.status, sessionId: m.sessionId, newerReply: Boolean(newer) };
     },
     async postFollowup({ followupId, workspaceId, sessionId, content, attachments, marker }) {
       return db.$transaction(async (tx) => {

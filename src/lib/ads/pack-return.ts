@@ -21,6 +21,9 @@ export function parsePackReturn(search: string): PackReturn | null {
   return null;
 }
 
+/** What the "Set them up with Ozzy" button says to Ozzy for the owner. */
+export const RUN_MY_PACK_PROMPT = "I just joined. Help me run the ads from my free pack on Facebook and Instagram. What do we need to set up first?";
+
 export interface PackReturnBanner {
   headline: string;
   detail?: string;
@@ -31,5 +34,6 @@ export interface PackReturnBanner {
 export function packReturnBanner(r: Extract<PackReturn, { type: "paid" }>, state: CheckoutReturnState = "paid"): PackReturnBanner {
   if (state !== "paid") return { headline: checkoutReturnMessage(state, false, r.bought) };
   if (r.bought === EDITOR_PASS.key) return { headline: "Payment received", detail: `You can edit your ads for the next ${EDIT_PASS_DAYS} days. Tap Edit under any ad.` };
+  if (r.bought === "ad_department") return { headline: "You're in. Let's get these ads running.", detail: "Next, Ozzy helps you connect your Facebook ad account and sets these ads up in it. They stay paused until you turn them on.", action: { label: "Set them up with Ozzy", href: `/studio?prompt=${encodeURIComponent(RUN_MY_PACK_PROMPT)}` } };
   return { headline: "Payment received", detail: "Thank you. It's on your account now.", action: { label: "Make more ads", href: "/ads/app" } };
 }

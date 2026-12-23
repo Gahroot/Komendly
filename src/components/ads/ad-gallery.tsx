@@ -27,6 +27,7 @@ import { AdFailedCard } from "./ad-failed-card";
 import { openLaunchGuide } from "./launch-guide-card";
 import { packPath, type PackArm } from "@/lib/ads/pack-path";
 import { PostNextCard } from "./post-next-card";
+import { openSavePack, SavePackDialog } from "./save-pack-dialog";
 import { AwarenessGroupHeader } from "./awareness-group-header";
 import { AdSkeletonCard } from "./ad-skeleton-card";
 import { MetaPublishDialog } from "./meta-publish-dialog";
@@ -59,6 +60,8 @@ export function DownloadAllLink({ runId, ready, className, placement }: { runId:
           e.preventDefault();
           return gate.open();
         }
+        if (e.defaultPrevented) return; // in-app-save.tsx took it
+        if (openSavePack({ runId })) return e.preventDefault(); // phones: pictures straight to the camera roll, not a ZIP
         track("ad_downloaded", { run_id: runId, scope: "all", ready, ...(placement ? { placement } : {}) });
         notifyAdDownloaded(runId);
       }}>
@@ -200,6 +203,7 @@ export function AdGallery({ run, packArm = null, offerOpen = false, remainingMs 
           </Button>
         )}
       </div>
+      <SavePackDialog runId={run.id} hasVideo={run.ads.some((a) => a.kind === "motion" && a.status === "ready" && !a.locked)} />
       {!expired && <PostNextCard key={run.id} runId={run.id} path={packPath(packArm, run.isTrial && offerReady && unlockAvailable && done, run.ads)} />}
       {expired && <ExpiredPack unlock={offerReady && unlockAvailable} />}
       {restoring > 0 && (

@@ -15,6 +15,7 @@ import { currentProgressStep } from "@/lib/ads/run-progress-copy";
 import { parsePackReturn, RETURN_PARAMS } from "@/lib/ads/pack-return";
 import { checkoutReturnMessage, type CheckoutReturnState } from "@/lib/ads/plan-checkout";
 import { CheckoutPendingRefresh } from "./checkout-pending-refresh";
+import { RunThemCard, RunThemDialog } from "./run-them-offer";
 import { PackReturnBanner } from "./pack-return-banner";
 import { RunRetryForm } from "./run-retry-form";
 import { FixBrandLink } from "./fix-brand-link";
@@ -134,10 +135,12 @@ export function RunScreen({ initial, packArm = null, unlockCredit = false, retur
   const offerOpen = stage === "launch_quarter";
   // ONE ask at a time on a finished free pack. While the $9 unlock is on sale it is that ask: it sits next to the locked ads
   // (LockedPackSection / BonusSection), and plans shrink to one small link. After buying it, only the thank-you shows.
-  // No sales modal on a download and no fixed buy bar: in 30 days 46 post-download modals led to 2 clicks and the bar to 0.
+  // No fixed buy bar (0 clicks in 30 days). After the download ONE pop-up asks if Ozzy should run the ads (run-them-offer.tsx,
+  // founder 23 Dec: people take the free ads and never see what the plan does); the old "fresh ads" pop-up got 2 clicks in 46.
   const oneOffer = singleOfferMode({ trialUnpaid, done, unlockNow, justUnlocked });
   // Wait for the server's offer state before any offer UI renders or logs "shown" (else it reads closed on first paint).
   const offerReady = freshUnpaid ? offer.settled : offerStateSettled({ isTrial: run.isTrial, workspaceLoaded: ws !== undefined, isPaid: Boolean(ws?.isPaid), offerSettled: offer.settled });
+  const runThem = offerReady && done && trialUnpaid && !shopifyBilled && !justUnlocked && !run.expired && readyMain > 0;
   // Ozzy Studio bridge: only once the ads are ready, rendered below the gallery and the upsell (flag studio_bridge).
   // Anchor above the offer: what their ready (viewable) ads would cost from a freelancer.
   const viewable = run.ads.filter((a) => a.status === "ready" && !a.locked);
@@ -210,6 +213,8 @@ export function RunScreen({ initial, packArm = null, unlockCredit = false, retur
         {offerReady && stage === "autopilot" && <AutopilotOfferCard runId={run.id} spotsLeft={offer.spotsLeft} launch={Boolean(offer.autopilotLaunch)} onDecline={declineAutopilot} />}
         {showEarlyOffer && <OfferNudge runId={run.id} ready={readyMain} bonus={run.bonus ?? null} remainingMs={offer.remainingMs} onDismiss={dismissNudge} valueLine={valueLine} />}
         {offerReady && done && trialUnpaid && unlockConfirmed && <UnlockPackNext couponReady={unlockCredit} adsLink={false} runId={run.id} />}
+        {oneOffer && runThem && <RunThemCard runId={run.id} offerOpen={offer.open} remainingMs={offer.remainingMs} />}
+        {runThem && <RunThemDialog runId={run.id} ads={run.ads} offerOpen={offer.open} remainingMs={offer.remainingMs} openNow={qs.get("offer") === "run"} />}
         {offerReady && oneOffer && <PlansLink runId={run.id} />}
         {!offer.open && apLaunchCard}
         {plansOn && shopifyBilled && <ShopifyPlansCard />}

@@ -21,7 +21,7 @@ const TOOL_HELP: Record<CaptainToolName, string> = {
   set_objective: "save the owner's goal",
   make_ads: "start this week's plan-included ad pack (free), steered by a brief; if it's used or not included, call propose_ads_pack",
   propose_ads_pack: "a credit-paid ad pack card (owner approves; shows exact credits; 0 on unlimited plans). For 'more ads', 'ads like my winner', 'use my credits'",
-  make_video: "hand a video brief to the video studio (credit-gated)",
+  make_video: "hand a video brief to the video studio (credit-gated). The brief is about the advertised business only: never name another business or website in it (not Komendly, not the owner's other brands), and no notes about accounts, approvals or launching",
   propose_launch: "propose a new campaign (owner approves): goal leads = lead campaign (needs ZIP codes); goal purchases = sales campaign for an online store, only when the account status says sales launches are on (needs the owner's Komendly ads from one pack and a Meta pixel on the ad account)",
   propose_change: "propose setting a handed-over campaign's daily maximum, or pausing it (owner approves)",
   propose_pause: "pause any campaigns / ad sets / ads in the connected account (owner approves; no hand-over needed)",

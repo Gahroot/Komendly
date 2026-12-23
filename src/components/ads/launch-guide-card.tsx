@@ -1,5 +1,6 @@
 "use client";
 
+import { openSavePack } from "./save-pack-dialog";
 import { withKomendlyTags } from "@/lib/ads/attribution";
 import { useEffect, useRef } from "react";
 import Image from "next/image";
@@ -102,6 +103,8 @@ export function LaunchGuideCard({ runId, ready = 0, defaultOpen = true, goal, re
                   e.preventDefault();
                   return gate.open();
                 }
+                if (e.defaultPrevented) return; // in-app-save.tsx took it
+                if (openSavePack({ runId })) return e.preventDefault();
                 track("ad_downloaded", { run_id: runId, scope: "all", ready, placement: "launch_guide" });
               }}>
                 <Download className="size-4" /> Download all + ad text

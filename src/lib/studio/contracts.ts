@@ -182,12 +182,40 @@ export const STUDIO_EVENT_TYPES = [
   "error", // { message, code? }
   "done", // { messageId } — the turn finished (assistant message content is final)
   "captain_step", // CaptainStep (src/lib/captain/contracts.ts) — one line of Captain Ozzy's live progress, upserted by id
+  "steer", // { userMessageId } — a message sent while Ozzy works reached the working agent: it is part of this reply now
   "captain_blocks", // { blocks: CaptainBlock[] } — structured cards for the reply in progress
 ] as const;
 export type StudioEventType = (typeof STUDIO_EVENT_TYPES)[number];
 
 export const STUDIO_PHASES = ["thinking", "looking", "building", "rendering", "reviewing", "done", "error"] as const;
 export type StudioPhase = (typeof STUDIO_PHASES)[number];
+
+// ---- Messages sent while Ozzy is working (StudioMessage role "user", status "queued") ----
+/** Most messages one running turn may have waiting. */
+export const STUDIO_QUEUE_MAX = 10;
+/** Who answers a waiting message if the running turn ends without reading it. */
+export interface QueuedRoute { route: "studio" | "captain"; userId: string }
+
+const attachmentList = (a: unknown): Array<Record<string, unknown>> => (Array.isArray(a) ? a.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : []);
+
+export function queuedAttachments(uploadIds: readonly string[], route: QueuedRoute): object[] {
+  return [...uploadIds.map((uploadId) => ({ uploadId })), { queued: { ...route } }];
+}
+export function queuedRouteOf(attachments: unknown): QueuedRoute | null {
+  for (const a of attachmentList(attachments)) {
+    const q = a.queued as Partial<QueuedRoute> | undefined;
+    if (q && typeof q === "object" && (q.route === "studio" || q.route === "captain") && typeof q.userId === "string") return { route: q.route, userId: q.userId };
+  }
+  return null;
+}
+/** The message was read: its files stay, the waiting mark goes, and `steerFor` names the reply it became part of (null = it gets its own reply). */
+export function steeredAttachments(attachments: unknown, assistantMessageId: string | null): object[] {
+  return [...attachmentList(attachments).filter((a) => !("queued" in a) && !("steerFor" in a)), ...(assistantMessageId ? [{ steerFor: assistantMessageId }] : [])];
+}
+export function steerForOf(attachments: unknown): string | null {
+  for (const a of attachmentList(attachments)) if (typeof a.steerFor === "string") return a.steerFor;
+  return null;
+}
 
 /** Uploads: what the browser may PUT (presigned, <= 10 min). */
 export const STUDIO_UPLOAD_LIMITS = {

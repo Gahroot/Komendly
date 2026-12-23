@@ -153,7 +153,8 @@ export interface CaptainStore {
   /** CAPTAIN_FOLLOWUP_EVENT rows of every workspace since a time, newest first. */
   followups(since: Date): Promise<AdsEventRow[]>;
   run(runId: string): Promise<{ status: string; workspaceId: string; ads: CreativeRow[] } | null>;
-  replyStatus(messageId: string): Promise<{ status: string; sessionId: string } | null>;
+  /** newerReply: the chat has a later reply from Ozzy (the video was tried again, or they moved on). */
+  replyStatus(messageId: string): Promise<{ status: string; sessionId: string; newerReply: boolean } | null>;
   /**
    * Post one assistant message for a follow-up, once: locked per follow-up, skipped when its marker exists or the session
    * is busy/archived. Writes the message and the posted marker (a CAPTAIN_FOLLOWUP_EVENT with postedMessageId) together.

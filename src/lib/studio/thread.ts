@@ -63,6 +63,10 @@ export interface ThreadMessage {
   final: boolean;
   /** Captain Ozzy's live steps, cards and suggestions (absent on video turns). */
   captain?: ThreadCaptain | null;
+  /** Ozzy's own note to the video studio (engine makeVideo in this same chat), not something the owner typed: never shown. */
+  handoff?: boolean;
+  /** A message sent while Ozzy worked, read by the turn that wrote this reply: shown above that reply. status "queued" = not read yet. */
+  steerFor?: string;
   /** Client only: the optimistic id this row was first shown under, kept as its React key once the server id lands (no remount). */
   clientKey?: string;
 }
@@ -120,12 +124,30 @@ function targetIndex(messages: readonly ThreadMessage[], e: ThreadEvent): number
   return -1;
 }
 
+/**
+ * Pure: the order the chat shows. A message he read mid-work sits right above the reply it changed (his progress and answer stay
+ * last); messages he hasn't read yet are returned apart and shown under everything.
+ */
+export function threadOrder(messages: readonly ThreadMessage[]): { thread: ThreadMessage[]; waiting: ThreadMessage[] } {
+  const waiting = messages.filter((m) => m.role === "user" && m.status === "queued");
+  const ids = new Set(messages.map((m) => m.id));
+  const steered = messages.filter((m) => m.role === "user" && m.status !== "queued" && m.steerFor && ids.has(m.steerFor));
+  if (!waiting.length && !steered.length) return { thread: messages as ThreadMessage[], waiting };
+  const moved = new Set([...waiting, ...steered]);
+  return { thread: messages.filter((m) => !moved.has(m)).flatMap((m) => [...steered.filter((s) => s.steerFor === m.id), m]), waiting };
+}
+
 /** Pure: apply one stream event. Returns the same array when nothing changed. */
 export function applyEvent(messages: readonly ThreadMessage[], e: ThreadEvent): ThreadMessage[] {
+  const d = e.data;
+  if (e.type === "steer") {
+    const id = str(d.userMessageId);
+    if (!id || !e.messageId || !messages.some((x) => x.id === id && x.status === "queued")) return messages as ThreadMessage[];
+    return messages.map((x) => (x.id === id ? { ...x, status: "done", steerFor: e.messageId! } : x));
+  }
   const i = targetIndex(messages, e);
   const m = messages[i];
   if (!m) return messages as ThreadMessage[];
-  const d = e.data;
   let next: ThreadMessage = m;
   const live: MessageStatus = m.status === "queued" ? "streaming" : m.status;
   switch (e.type) {

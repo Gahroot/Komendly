@@ -45,7 +45,7 @@ export function alertMessage(f: AlertFacts): { subject: string; text: string } {
     f.event === "purchased" ? [String(p.key ?? p.kind ?? ""), money(p.amountCents)].filter(Boolean).join(" ")
     : f.event === "checkout_started" ? [String(p.key ?? ""), p.interval === "year" ? "(yearly)" : "", p.placement ? `from ${String(p.placement)}` : ""].filter(Boolean).join(" ")
     : f.event === "trial_blocked" ? `reason: ${String(p.reason ?? "?")}${p.domain ? ` (${String(p.domain)})` : ""}`
-    : f.event === "export_downloaded" ? (p.kind === "zip" ? "the whole pack (zip)" : "an ad")
+    : f.event === "export_downloaded" ? (p.kind === "zip" ? "the whole pack (zip)" : p.kind === "phone" ? "pictures saved to their phone" : "an ad")
     : "";
   const who = f.website ? `${f.email} (${f.website.replace(/^https?:\/\//, "").replace(/\/$/, "")})` : f.email;
   const subject = `[Komendly] ${LABEL[f.event]}: ${who}`.slice(0, 120);

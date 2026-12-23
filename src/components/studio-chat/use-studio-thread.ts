@@ -212,6 +212,16 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     const t = setInterval(() => setClock(Date.now()), 60_000);
     return () => clearInterval(t);
   }, [active]);
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+  // Sent while he worked but not read before he finished: the server starts it by itself within seconds. Watch for it.
+  const unread = messages.some((m) => m.role === "user" && m.status === "queued");
+  useEffect(() => {
+    if (active || !unread || sending > 0) return;
+    const t = setInterval(() => void refresh(), 2_000);
+    return () => clearInterval(t);
+  }, [active, unread, sending, refresh]);
   const stalled = active && clock - lastProgressAt > STUDIO_STALL_MS;
 
   // Tail while a turn is in flight (also after a reload mid-turn), once our own send has landed.
@@ -237,6 +247,7 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     };
   }, [refresh]);
 
+  const activeRef = useRef(false);
   /** Start/finish a send: the tail waits for it, refetches are deferred, and a refetch that was skipped runs after. */
   const beginSend = useCallback(() => {
     sendingRef.current++;
@@ -259,6 +270,27 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
       // A second Enter/tap while the first send is in flight: already on its way, nothing to do.
       if (sendingRef.current > 0) return { ok: false, error: "", duplicate: true };
       const tmpUser = tmpId("u");
+      // Ozzy is busy: it goes to him as he works, no need to stop him first.
+      if (activeRef.current) {
+        beginSend();
+        setMessages((prev) => [...prev, { ...blankMessage(tmpUser, "user", text, uploadIds), status: "queued" }]);
+        const q = await api<{ userMessage: ThreadMessage; assistantMessage?: ThreadMessage; session: SessionSummary }>(`/api/studio/sessions/${sessionId}/messages`, { body: { content: text, uploadIds, whileBusy: true } });
+        localGen.current++;
+        if (!q.ok) {
+          setMessages((prev) => prev.filter((m) => m.id !== tmpUser));
+          endSend();
+          if (q.status === 402) setPaywall({ code: q.code, neededCredits: typeof q.body.neededCredits === "number" ? q.body.neededCredits : 5 });
+          return { ok: false, error: q.error, ...(q.status === 402 ? { paywall: true } : {}) };
+        }
+        const { userMessage, assistantMessage, session: s } = q.data;
+        setMessages((prev) => [
+          ...prev.filter((m) => m.id !== userMessage.id).map((m) => (m.id === tmpUser ? { ...userMessage, clientKey: tmpUser } : m)),
+          ...(assistantMessage && !prev.some((m) => m.id === assistantMessage.id) ? [{ ...assistantMessage, phase: "thinking" as const }] : []),
+        ]);
+        setSession(s);
+        endSend();
+        return { ok: true };
+      }
       const tmpAsst = tmpId("a");
       beginSend();
       setPaywall(null);
@@ -297,14 +329,15 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     setMessages((prev) => prev.map((m) => (m.role === "assistant" && isActiveStatus(m.status) ? { ...m, status: "cancelled", phase: null } : m)));
     onLine.current?.("No worries, stopped.");
     ozzy.emit({ type: "review:confirmed" });
-    await api(`/api/studio/sessions/${sessionId}/cancel`, { body: {} });
+    const r = await api<{ unread?: string[] }>(`/api/studio/sessions/${sessionId}/cancel`, { body: {} });
     close();
     await refresh();
+    return r.ok ? (r.data.unread ?? []) : [];
   }, [sessionId, close, refresh]);
 
   const lastUser = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i]?.role === "user") return messages[i];
+      if (messages[i]?.role === "user" && !messages[i]?.handoff) return messages[i]; // the owner's words, never Ozzy's own note
     }
     return undefined;
   }, [messages]);

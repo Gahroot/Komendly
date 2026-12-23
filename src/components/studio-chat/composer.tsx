@@ -10,6 +10,8 @@ interface Props {
   onSubmit: () => void;
   onStop?: () => void;
   streaming: boolean;
+  /** A message may be sent while Ozzy works (it reaches him as he goes). */
+  whileBusy?: boolean;
   disabled?: boolean;
   chips: Chip[];
   onFiles: (files: File[]) => void;
@@ -35,7 +37,7 @@ export function Composer(p: Props) {
   const { textareaRef, value } = p;
   useEffect(() => autosize(textareaRef.current), [value, textareaRef]);
 
-  const canSend = !p.streaming && !p.disabled && !p.uploading && value.trim().length > 0;
+  const canSend = (!p.streaming || !!p.whileBusy) && !p.disabled && !p.uploading && value.trim().length > 0;
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
@@ -143,11 +145,12 @@ export function Composer(p: Props) {
           className={`max-h-[220px] min-h-10 flex-1 resize-none bg-transparent py-2.5 text-[15px] leading-6 text-[oklch(0.96_0.03_75)] outline-none placeholder:text-[oklch(0.75_0.04_290)] ${p.hero ? "sm:text-base" : ""}`}
           enterKeyHint="send"
         />
-        {p.streaming ? (
+        {p.streaming && (
           <button type="button" onClick={p.onStop} className="mb-0.5 grid size-10 shrink-0 place-items-center rounded-full bg-[oklch(0.96_0.03_75)] text-[#1a0f2e] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--studio-gold)]" aria-label="Stop Ozzy">
             <Square className="size-3.5 fill-current" />
           </button>
-        ) : (
+        )}
+        {(!p.streaming || (p.whileBusy && value.trim().length > 0)) && (
           <button type="submit" disabled={!canSend} className="spellbar__cta mb-0.5 grid size-10 shrink-0 place-items-center rounded-full disabled:pointer-events-none disabled:opacity-40" aria-label={p.uploading ? "Waiting for uploads" : "Send message"}>
             {p.uploading ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-5" strokeWidth={2.5} />}
           </button>

@@ -12,7 +12,7 @@ import { StudioShell } from "./shell";
 import { studioDeliveredTurns, studioNextPrice, studioPriceLine, studioRetryLabel, studioWaitLine } from "@/lib/studio/contracts";
 import { pendingKey } from "./studio-home";
 import type { SessionSummary, ThreadData } from "./types";
-import { messageKey } from "@/lib/studio/thread";
+import { messageKey, threadOrder } from "@/lib/studio/thread";
 import { useStickToBottom } from "./use-stick-to-bottom";
 import { useStudioThread } from "./use-studio-thread";
 import { useUploads } from "./use-uploads";
@@ -102,6 +102,11 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
     if (await submit(text, ids)) setReferenceDraft((current) => current === citations ? null : current);
     else setValue(text);
   };
+  // Stopped before he read them: the words go back in the box.
+  const stop = async () => {
+    const unread = await t.stop();
+    if (unread.length) setValue((v) => [...unread, v].filter((x) => x.trim()).join("\n\n"));
+  };
   const prefill = (text: string) => {
     setReferenceDraft(null);
     setValue(text);
@@ -130,16 +135,17 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
     return () => cancelAnimationFrame(raf);
   }, [t.messages, t.renders, t.paywall, sync]);
 
-  const lastIdx = t.messages.length - 1;
+  const { thread, waiting } = useMemo(() => threadOrder(t.messages), [t.messages]);
+  const lastIdx = thread.length - 1;
   let lastUserIdx = -1;
-  for (let i = t.messages.length - 1; i >= 0; i--) {
-    if (t.messages[i]?.role === "user") {
+  for (let i = thread.length - 1; i >= 0; i--) {
+    if (thread[i]?.role === "user" && !thread[i]?.handoff) {
       lastUserIdx = i;
       break;
     }
   }
   const price = studioNextPrice({ priorRenders: studioDeliveredTurns(t.renders), freeVideosLeft: t.account.freeVideosLeft, isPaidWorkspace: t.account.paid, unlimited: t.account.unlimited, autopilot: t.session.autopilot });
-  const lastReply = t.messages[lastIdx];
+  const lastReply = thread[lastIdx];
   const failedLast = lastReply?.role === "assistant" && lastReply.status === "error";
   const regenLabel = `Make another version${price.free ? "" : ` (${price.credits} credit${price.credits === 1 ? "" : "s"})`}`;
   const watermarkedDelivered = t.renders.some((r) => r.free || r.watermarked);
@@ -162,7 +168,7 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
                 ))}
               </nav>
             )}
-            {t.messages.length === 0 && (captainOn ? (
+            {thread.length === 0 && (captainOn ? (
               <div className="space-y-5 pt-12 text-center" data-testid="captain-empty">
                 <p className="font-display text-2xl text-[oklch(0.9_0.03_80)]">Ask Ozzy about your ads, or tell him what to make.</p>
                 <p className="mx-auto max-w-md text-[15px] leading-6 text-[oklch(0.84_0.03_80)]">He reads your real results, makes new ads and videos, and plans your next month. Anything that spends money waits for your OK.</p>
@@ -171,13 +177,18 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
             ) : (
               <p className="pt-16 text-center font-display text-2xl text-[oklch(0.9_0.03_80)]">Tell Ozzy what to make.</p>
             ))}
-            {t.messages.map((m, i) => (
+            {thread.map((m, i) => m.handoff ? null : (
               <div key={messageKey(m)} className="studio-msg-in" data-msg-role={m.role}>
                 {m.role === "user" ? (
                   <UserMessage m={m} uploads={t.uploads} canEdit={i === lastUserIdx && !t.active} onEdit={rowActions.onEdit} />
                 ) : (
                   <AssistantMessage m={m} sessionId={t.session.id} renders={t.renders} isLast={i === lastIdx} busy={t.active} onSend={rowActions.onSend} onPrefill={rowActions.onPrefill} onRegenerate={rowActions.onRegenerate} retryLabel={failedLast ? studioRetryLabel(price) : undefined} onRetry={rowActions.onRetry} regenLabel={regenLabel} waitLine={studioWaitLine(t.renders.length === 0 && ["building", "rendering", "reviewing"].includes(m.phase ?? ""))} stalled={t.stalled} onStartOver={rowActions.onStartOver} />
                 )}
+              </div>
+            ))}
+            {waiting.map((m) => (
+              <div key={messageKey(m)} className="studio-msg-in" data-msg-role="user" data-waiting>
+                <UserMessage m={m} uploads={t.uploads} canEdit={false} onEdit={rowActions.onEdit} />
               </div>
             ))}
             {watermarkedDelivered && !t.active && !t.paywall && <LaunchOfferCard account={t.account} placement="studio_chat" studioId={t.session.id} />}
@@ -202,17 +213,19 @@ export function StudioChat({ initial, sessions, captain }: { initial: ThreadData
             value={value}
             onChange={setValue}
             onSubmit={() => void send()}
-            onStop={() => void t.stop()}
+            onStop={() => void stop()}
             streaming={t.active || t.sending}
+            whileBusy
+            disabled={t.sending}
             chips={uploads.chips}
             onFiles={uploads.add}
             onRemoveChip={uploads.remove}
             uploading={uploads.busy}
             textareaRef={textareaRef}
-            placeholder={captainComposer ? "Ask Ozzy about your ads, or for a new ad or video…" : t.messages.length ? "Ask for changes, or a new version…" : undefined}
+            placeholder={t.active ? "Add something while Ozzy works…" : captainComposer ? "Ask Ozzy about your ads, or for a new ad or video…" : t.messages.length ? "Ask for changes, or a new version…" : undefined}
           />
           <p className="mt-1.5 text-center text-[11px] text-[oklch(0.7_0.03_290)]">
-            {t.connection === "reconnecting" ? "Reconnecting to Ozzy…" : captainComposer && !uploads.chips.length ? "Questions, plans and approvals are free. A video uses credits only when Ozzy makes one. Ad spend is separate." : studioPriceLine(price)}
+            {t.connection === "reconnecting" ? "Reconnecting to Ozzy…" : t.active ? "Send a message any time. Ozzy works it in as he goes, no need to stop him." : captainComposer && !uploads.chips.length ? "Questions, plans and approvals are free. A video uses credits only when Ozzy makes one. Ad spend is separate." : studioPriceLine(price)}
           </p>
         </div>
       </div>

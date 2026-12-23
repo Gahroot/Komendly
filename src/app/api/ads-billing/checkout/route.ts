@@ -156,6 +156,9 @@ export async function POST(request: NextRequest) {
       ? (parsed.data.returnRunId ? (await prisma.adRun.findFirst({ where: { id: parsed.data.returnRunId, workspaceId: ws.id }, select: { id: true } }))?.id : undefined) ??
         (await prisma.adRun.findFirst({ where: { workspaceId: ws.id, isTrial: true }, orderBy: { createdAt: "desc" }, select: { id: true } }))?.id ?? null
       : null;
+    const packReturn = kind !== "topup" && placement === "post_download" && parsed.data.returnRunId
+      ? (await prisma.adRun.findFirst({ where: { id: parsed.data.returnRunId, workspace: { OR: [{ id: ws.id }, { parentWorkspaceId: ws.id }] } }, select: { id: true } }))?.id ?? null
+      : null;
     const session = await stripe.checkout.sessions.create({
       mode: recurring ? "subscription" : "payment",
       customer: customerId,
@@ -170,7 +173,7 @@ export async function POST(request: NextRequest) {
       ...savedCardOptions(),
       ...(launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : unlockCredit && couponId ? { discounts: [{ coupon: couponId }] } : {}),
       ...(freeMonth ? { payment_method_collection: freeMonthCheckoutParams().payment_method_collection } : {}),
-      ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn, studioReturn }),
+      ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn, studioReturn, packReturn }),
     });
     const trade = await workspaceTrade(ws.id);
     await trackAdsEvent("checkout_started", { workspaceId: ws.id, userId: user.id, props: { kind, key, sessionId: session.id, ...(trade ? { trade } : {}), ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key, app: "studio", amountCents: item.priceCents, currency: "USD" } : {}), ...(annual ? { interval: "year" } : {}), ...(bfcm ? { promo: BFCM_PROMO } : {}), ...(placement ? { placement } : {}), ...(unlockCredit ? { coupon: "unlock_pack_credit" } : {}) } });

@@ -7,6 +7,7 @@ import { signEmailToken, verifyEmailToken } from "./lifecycle/tokens";
 import { exportableAssets } from "./bonus-access";
 import { isBonusUnlocked, trialLockedIdsForRun } from "./bonus-unlock";
 import { trackAdsEvent } from "./events";
+import { isPaidWorkspace } from "./billing-gates";
 import { domainOf } from "./run";
 import { presignGet } from "./storage";
 import { AdsHttpError } from "./workspace";
@@ -45,10 +46,10 @@ export async function saveLinkAccess(token: string, assetId?: string): Promise<D
 export interface SaveAd { id: string; assetId: string; headline: string; video: boolean; width: number; height: number; src: string }
 
 /** What the save page shows: the pack's ads this person may download (one file each; every size is in the ZIP). Null = bad or expired link. */
-export async function loadSavePage(token: string): Promise<{ ads: SaveAd[]; domain: string } | null> {
+export async function loadSavePage(token: string): Promise<{ ads: SaveAd[]; domain: string; offerRunId: string | null } | null> {
   const access = await saveLinkAccess(token).catch((e) => { if (e instanceof AdsHttpError) return null; throw e; });
   if (!access) return null;
-  const run = await prisma.adRun.findUniqueOrThrow({ where: { id: access.runId }, select: { url: true, ads: { where: { status: "ready" }, orderBy: { index: "asc" }, include: { assets: true } } } });
+  const run = await prisma.adRun.findUniqueOrThrow({ where: { id: access.runId }, select: { url: true, isTrial: true, ads: { where: { status: "ready" }, orderBy: { index: "asc" }, include: { assets: true } } } });
   const unlocked = await isBonusUnlocked(access.workspace);
   const locked = await trialLockedIdsForRun(access.runId, unlocked);
   const picks = run.ads.filter((a) => !locked.has(a.id)).flatMap((ad) => {
@@ -58,5 +59,6 @@ export async function loadSavePage(token: string): Promise<{ ads: SaveAd[]; doma
   });
   const ads = await Promise.all(picks.map(async ({ ad, file }) => ({ id: ad.id, assetId: file.id, headline: ad.headline, video: file.mime.startsWith("video/"), width: file.width, height: file.height, src: await presignGet(file.storageKey, { seconds: 3600 }) })));
   await trackAdsEvent("save_page_opened", { workspaceId: access.workspace.id, userId: access.user.id, runId: access.runId, props: { ads: ads.length } });
-  return { ads, domain: domainOf(run.url) };
+  // A free pack: the page may ask if Ozzy should run these ads (the price is on the pack page).
+  return { ads, domain: domainOf(run.url), offerRunId: run.isTrial && !isPaidWorkspace(access.workspace) ? access.runId : null };
 }

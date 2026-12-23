@@ -122,6 +122,24 @@ describe("Captain follow-up loop", () => {
     expect(f.state.posted[0]!.content).toMatch(/new ads are ready/);
   });
 
+  it("says a video failed only when it did: not after a Stop, nor once it was tried again", async () => {
+    const at = (min: number) => new Date(NOW.getTime() + min * 60_000);
+    const go = async (status: string, later: boolean) => {
+      const f = fakeStore({ flags: new Map([[CAPTAIN_FLAG, true]]) });
+      f.state.sessions.get("sess1")!.status = "idle";
+      f.state.messages.set("v1", { id: "v1", sessionId: "sess1", role: "assistant", content: "", status, createdAt: at(1) });
+      if (later) f.state.messages.set("v2", { id: "v2", sessionId: "sess1", role: "assistant", content: "Here it is.", status: "done", createdAt: at(2) });
+      await f.store.addEvent({ workspaceId: "ws1", userId: "owner1", name: CAPTAIN_FOLLOWUP_EVENT, props: { kind: "video_ready", sessionId: "sess1", ref: "v1", postedMessageId: null, at: NOW.toISOString() } });
+      await captainFollowupTick(f.store, NOW);
+      return f.state.posted.map((p) => p.content).join();
+    };
+    expect(await go("cancelled", false)).toBe("");
+    expect(await go("cancelled", true)).toBe("");
+    expect(await go("error", true)).toBe("");
+    expect(await go("error", false)).toMatch(/didn't finish/);
+    expect(await go("done", false)).toMatch(/video is done/);
+  });
+
   it("does nothing while the Captain flag is off", async () => {
     const f = fakeStore();
     await f.store.addEvent({ workspaceId: "ws1", userId: "owner1", name: CAPTAIN_FOLLOWUP_EVENT, props: { kind: "video_ready", sessionId: "sess1", ref: "a1", postedMessageId: null, at: NOW.toISOString() } });

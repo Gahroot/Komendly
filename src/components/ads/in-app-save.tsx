@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { browserName, downloadTarget, inAppBrowser, openOutsideHref, type InAppOs } from "@/lib/ads/in-app-browser";
 import { track } from "@/lib/analytics/track";
+import { notifyAdDownloaded } from "@/lib/ads/offer-session";
 
 type Target = { assetId: string } | "pack";
 const EVENT = "komendly:in-app-save";
@@ -27,6 +28,13 @@ export function InAppSave({ runId }: { runId: string }) {
   const [os, setOs] = useState<InAppOs | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
+  const used = useRef(false);
+  // Back from saving: the pack page may ask its one next question (run-them-offer.tsx). Closed without doing anything: it stays quiet.
+  const close = () => {
+    setTarget(null);
+    if (used.current) notifyAdDownloaded(runId);
+    used.current = false;
+  };
 
   useEffect(() => {
     const found = inAppBrowser(navigator.userAgent);
@@ -69,11 +77,11 @@ export function InAppSave({ runId }: { runId: string }) {
 
   if (!link || !os) return null;
   return (
-    <Dialog open={target !== null} onOpenChange={(o) => { if (!o) setTarget(null); }}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-3xl sm:max-w-md" data-testid="in-app-save">
+    <Dialog open={target !== null} onOpenChange={(o) => { if (!o) close(); }}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-3xl bg-background! sm:max-w-md" data-testid="in-app-save">
         <DialogTitle className="pr-6 text-xl leading-snug">Save your ads in {browserName(os)}</DialogTitle>
         <DialogDescription className="text-base">You&apos;re inside another app, and it often blocks downloads. Open your ads in {browserName(os)} and save them there. No sign-in needed.</DialogDescription>
-        <SaveActions link={link} os={os} runId={runId} />
+        <SaveActions link={link} os={os} runId={runId} onUsed={() => { used.current = true; }} />
         {target && target !== "pack" && (
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">Or press and hold this ad, then tap Save.</p>
@@ -87,9 +95,10 @@ export function InAppSave({ runId }: { runId: string }) {
 }
 
 /** "Open in Chrome / Safari" + "Copy the link". Shared by the sheet and the save page itself (when it is still inside the app). */
-export function SaveActions({ link, os, runId }: { link: string; os: InAppOs; runId?: string }) {
+export function SaveActions({ link, os, runId, onUsed }: { link: string; os: InAppOs; runId?: string; onUsed?: () => void }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
+    onUsed?.();
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
@@ -101,7 +110,7 @@ export function SaveActions({ link, os, runId }: { link: string; os: InAppOs; ru
   return (
     <div className="space-y-2">
       <Button asChild size="lg" className="h-12 w-full text-base">
-        <a href={openOutsideHref(link, os)} onClick={() => track("in_app_save_opened", { run_id: runId ?? "", os })}><ExternalLink aria-hidden /> Open in {browserName(os)}</a>
+        <a href={openOutsideHref(link, os)} onClick={() => { onUsed?.(); track("in_app_save_opened", { run_id: runId ?? "", os }); }}><ExternalLink aria-hidden /> Open in {browserName(os)}</a>
       </Button>
       <Button type="button" variant="outline" size="lg" className="h-12 w-full text-base" onClick={() => void copy()}>
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />} {copied ? "Copied" : "Copy the link"}

@@ -173,7 +173,7 @@ export function fakeStore(over: Partial<FakeState> = {}) {
     },
     async followups(since) { return s.adsEvents.filter((e) => e.name === "captain_followup" && e.createdAt >= since).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()); },
     async run(runId) { return s.runs.get(runId) ?? null; },
-    async replyStatus(mid) { const m = s.messages.get(mid); return m ? { status: m.status, sessionId: m.sessionId } : null; },
+    async replyStatus(mid) { const m = s.messages.get(mid); if (!m) return null; const ids = [...s.messages.values()].filter((x) => x.sessionId === m.sessionId && x.role === "assistant"); return { status: m.status, sessionId: m.sessionId, newerReply: ids.indexOf(m) < ids.length - 1 }; },
     async postFollowup(o) {
       if (s.adsEvents.some((e) => e.name === "captain_followup" && (e.props as { followupId?: string }).followupId === o.followupId)) return null;
       const sess = s.sessions.get(o.sessionId);

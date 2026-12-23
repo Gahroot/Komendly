@@ -16,6 +16,8 @@ export type AdsEventName =
   | "export_downloaded"
   // Someone opened a signed save link (left Facebook's in-app browser); saves from it are export_downloaded with props.via "save_link".
   | "save_page_opened"
+  // Phone "Save your ads" screen opened (normal phone browser; props.canShare); saving writes export_downloaded kind "phone" + method.
+  | "save_screen_opened"
   | "checkout_started"
   | "paid_converted"
   | "churned"

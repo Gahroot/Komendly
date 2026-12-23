@@ -5,7 +5,7 @@ import { rateLimit } from "@/lib/ads/abuse";
 import { getBalance } from "@/lib/ads/credits";
 import { PRIORITY } from "@/lib/ads/run";
 import { AdsHttpError, adsErrorResponse, isPaidWorkspace } from "@/lib/ads/workspace";
-import { canRetryStudioTurn, canStartStudioTurn, studioDeliveredTurns, STUDIO_TURN_JOB_TYPE, STUDIO_UPLOAD_LIMITS, StudioTurnPayloadSchema, type StudioTurnPayload } from "@/lib/studio/contracts";
+import { canRetryStudioTurn, canStartStudioTurn, queuedAttachments, STUDIO_QUEUE_MAX, studioDeliveredTurns, STUDIO_TURN_JOB_TYPE, STUDIO_UPLOAD_LIMITS, StudioTurnPayloadSchema, type StudioTurnPayload } from "@/lib/studio/contracts";
 import { freshAutopilotMessage } from "@/lib/studio/retry-server";
 import { messageView, requireStudioSession, sessionSummary } from "@/lib/studio/server";
 import { trackAdsEvent } from "@/lib/ads/events";
@@ -22,6 +22,8 @@ const Body = z
     uploadIds: z.array(z.string().min(1).max(64)).max(STUDIO_UPLOAD_LIMITS.maxFilesPerMessage).default([]),
     /** "Make it again": redo the original request after a failed or stopped attempt (no second copy of the user's message). */
     retry: z.boolean().optional(),
+    /** The chat page: when Ozzy is busy, keep the message for him instead of a 409 (the CLI and MCP keep the 409 they know). */
+    whileBusy: z.boolean().optional(),
   })
   .refine((b) => b.retry === true || Boolean(b.content), { message: "content required" });
 
@@ -40,8 +42,33 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     const uploadIds = retry ? [] : [...new Set(parsed.data.uploadIds)];
     // Ozzy's own weekly video is included in the plan: it never needs credits, so a failed one can always be made again.
     const autopilot = session.autopilotWeek !== null;
-    if (session.status === "queued" || session.status === "working") throw new AdsHttpError(409, "busy", "Ozzy is still working on the last message.");
+    const busy = session.status === "queued" || session.status === "working";
+    const mayQueue = busy && parsed.data.whileBusy === true && !retry && Boolean(content);
+    if (busy && !mayQueue) throw new AdsHttpError(409, "busy", "Ozzy is still working on the last message.");
     if (!(await rateLimit(`studio-turns:${user.id}`, TURNS_PER_HOUR, 3600))) throw new AdsHttpError(429, "rate_limited", "That's a lot of messages this hour. Give Ozzy a breather and try again soon.");
+
+    // Sent while Ozzy works: a running video turn reads it within a second or two (engine/src/studio/queued.ts); otherwise it is next.
+    if (mayQueue) {
+      if (uploadIds.length > 0) {
+        const ok = await prisma.studioUpload.count({ where: { id: { in: uploadIds }, workspaceId: workspace.id, status: { in: ["uploaded", "ready"] } } });
+        if (ok !== uploadIds.length) throw new AdsHttpError(400, "upload_not_ready", "One of your files hasn't finished uploading yet.");
+      }
+      const captain = await routesToCaptain({ user, workspace, hasText: true, uploads: uploadIds.length, retry: false, authorization: request.headers.get("authorization"), sessionId: session.id });
+      const queued = await prisma.$transaction(async (tx) => {
+        // Holds the chat's row while the message is written: the turn can't end in between and leave it unread.
+        const held = await tx.studioSession.updateMany({ where: { id: session.id, status: { in: ["queued", "working"] } }, data: { lastActivityAt: new Date() } });
+        if (held.count !== 1) return null;
+        if ((await tx.studioMessage.count({ where: { sessionId: session.id, role: "user", status: "queued" } })) >= STUDIO_QUEUE_MAX) throw new AdsHttpError(409, "busy", "That's a lot at once. Give Ozzy a moment to read what you sent.");
+        const row = await tx.studioMessage.create({ data: { sessionId: session.id, role: "user", content, status: "queued", attachments: queuedAttachments(uploadIds, { route: captain ? "captain" : "studio", userId: user.id }) } });
+        if (uploadIds.length > 0) await tx.studioUpload.updateMany({ where: { id: { in: uploadIds }, sessionId: null }, data: { sessionId: session.id } });
+        return { row, session: await tx.studioSession.findUniqueOrThrow({ where: { id: session.id } }) };
+      });
+      if (queued) {
+        await trackAdsEvent("studio_message_sent", { workspaceId: workspace.id, userId: user.id, props: { sessionId: session.id, uploads: uploadIds.length, whileBusy: true } });
+        return NextResponse.json({ userMessage: messageView(queued.row), session: sessionSummary(queued.session) }, { status: 201 });
+      }
+      // He finished in that moment: it goes the normal way below.
+    }
 
     // Captain Ozzy (flag on, owner signed in by cookie, plain text): one Captain turn answers. It reads and talks for free;
     // video work it hands to the Studio turn goes through the credit gate in the engine.
@@ -89,7 +116,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     let source: { userId: string; content: string; lastJobId: string | null } | null = null;
     if (retry) {
       const [lastUser, lastReply] = await Promise.all([
-        prisma.studioMessage.findFirst({ where: { sessionId: session.id, role: "user" }, orderBy: { createdAt: "desc" } }),
+        prisma.studioMessage.findFirst({ where: { sessionId: session.id, role: "user", status: { not: "queued" } }, orderBy: { createdAt: "desc" } }),
         prisma.studioMessage.findFirst({ where: { sessionId: session.id, role: "assistant" }, orderBy: { createdAt: "desc" } }),
       ]);
       if (!lastUser || !lastReply || !canRetryStudioTurn({ replyStatus: lastReply.status, autopilot, renders: priorRenders })) throw new AdsHttpError(409, "nothing_to_retry", "There's nothing to make again right now.");

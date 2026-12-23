@@ -185,7 +185,7 @@ describe("back from checkout on the pack page", () => {
     expect(src("run-screen.tsx")).toMatch(/openEditAdId = qs\.get\("bought"\) === "editor_pass"/);
   });
   it("any other purchase kind: one 'Payment received' banner with one next step", () => {
-    for (const kind of ["starter", "credits_50", "ad_department"]) {
+    for (const kind of ["starter", "credits_50"]) {
       const html = banner(`?checkout=success&bought=${kind}`);
       expect(html).toContain("Payment received");
       expect(html).toContain('href="/ads/app"');
