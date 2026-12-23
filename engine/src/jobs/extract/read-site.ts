@@ -207,7 +207,7 @@ export async function assembleExtraction(
   // Unclassified photos are assumed to contain faces (never altered).
   const assets: Extraction["assets"] = crawl.images.map((im, i) => {
     const cls = classByIndex.get(String(i));
-    return { key: up.imageKeys[i] ?? "", sourceUrl: im.sourceUrl, kind: cls?.kind ?? "other", width: im.width, height: im.height, hasFace: cls?.hasFace ?? true };
+    return { key: up.imageKeys[i] ?? "", sourceUrl: im.sourceUrl, kind: cls?.kind ?? "other", width: im.width, height: im.height, hasFace: cls?.hasFace ?? true, ...(cls?.shows?.trim() ? { shows: cls.shows.trim().replace(/\s+/g, " ").slice(0, 120) } : {}) };
   });
 
   let logoAccent: string | null = null;

@@ -31,7 +31,7 @@ COPY
 - claims: every product statement (numbers, results, prices, guarantees, features) copied from a FACT with its sourceUrl. No fact, no claim.
 
 VISUAL
-- concept: one clear idea. assetKeys: pick the asset that most plainly shows the actual service/product/setting a buyer gets (the dish, the treatment room, the finished job); skip decorative, ambiguous or off-topic photos, logos-only images and stock-looking people.
+- concept: one clear idea. assetKeys: pick the asset that most plainly shows the actual service/product/setting a buyer gets (the dish, the treatment room, the finished job); skip decorative, ambiguous or off-topic photos, logos-only images and stock-looking people. When assets have shows="...", that is what the picture really contains: an ad that names or implies one specific product must use an asset that shows that product. If no asset shows it, write the ad about a product that IS pictured, or about the shop as a whole. Spread the ads over the different products pictured instead of repeating one.
 - concept: layout: one id below. assetKeys: only provided keys; never edit assets with hasFace=true. generateImagery only when no real asset fits (no identifiable faces), with imageryPrompt.
 
 ${TEMPLATE_GUIDE}`;

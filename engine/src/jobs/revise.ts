@@ -1,5 +1,6 @@
 // Fix an ad between QC attempts: rewrite copy for copy failures, swap the image for
 // image-related failures. Keeps the same angle, awareness and grounded claims.
+import { adText, photoMatch } from "./photo-match";
 import { z } from "zod";
 import { AdSpecSchema, type AdSpec } from "../../../src/lib/ads/contracts";
 import { PLAN_SYSTEM } from "../prompts/plan";
@@ -58,9 +59,12 @@ claims: ${JSON.stringify(spec.claims)}`,
 }
 
 /** Swap to a different usable real image, or drop images (text layout) if none is left. */
-export function swapImage(spec: AdSpec, assets: Array<{ key: string; hasFace: boolean; kind: string; width: number; height: number }>, tried: string[]): AdSpec {
+export function swapImage(spec: AdSpec, assets: Array<{ key: string; hasFace: boolean; kind: string; width: number; height: number; shows?: string }>, tried: string[]): AdSpec {
   const pool = assets.filter((a) => a.kind !== "icon" && a.width >= 300 && !tried.includes(a.key) && !spec.visual.assetKeys.includes(a.key));
-  const pick = pool.find((a) => !a.hasFace) ?? pool[0];
+  const text = adText(spec);
+  // The photo that best matches the copy first (stable: equal matches keep the old order).
+  const ranked = [...pool].sort((a, b) => Number(a.hasFace) - Number(b.hasFace) || photoMatch(b.shows, text) - photoMatch(a.shows, text));
+  const pick = ranked[0];
   if (pick) return { ...spec, visual: { ...spec.visual, assetKeys: [pick.key] } };
   return { ...spec, visual: { ...spec.visual, assetKeys: [], layout: "quote_thought" } };
 }

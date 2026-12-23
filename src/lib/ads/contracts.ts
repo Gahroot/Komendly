@@ -68,6 +68,8 @@ export const ExtractionSchema = z.object({
       width: z.number(),
       height: z.number(),
       hasFace: z.boolean(),
+      /** What the photo shows, in a few plain words (absent on profiles read before 23 Dec 2026). */
+      shows: z.string().optional(),
     }),
   ),
 });

@@ -1,6 +1,7 @@
 // Deterministic post-LLM layout/asset assignment: template variety, real assets, limited imagery.
 import type { AdSpec, Extraction } from "../../../src/lib/ads/contracts";
 import { isCompleteSentence, jaccard, numbersIn } from "./grounding";
+import { adText, photoMatch } from "./photo-match";
 import { FAKE_UI_LAYOUTS } from "./trial-fill";
 
 export const TEMPLATES = [
@@ -210,8 +211,8 @@ export function assignLayouts(specs: AdSpec[], ctx: LayoutContext): AdSpec[] {
 
   // Assets: spread different real images across image-led ads.
   const used = new Map<string, number>();
-  const pickAsset = (pool: Asset[], n: number): string[] => {
-    const sorted = [...pool].sort((a, b) => (used.get(a.key) ?? 0) - (used.get(b.key) ?? 0) || b.width * b.height - a.width * a.height || a.key.localeCompare(b.key));
+  const pickAsset = (pool: Asset[], n: number, text: string): string[] => {
+    const sorted = [...pool].sort((a, b) => (used.get(a.key) ?? 0) - (used.get(b.key) ?? 0) || photoMatch(b.shows, text) - photoMatch(a.shows, text) || b.width * b.height - a.width * a.height || a.key.localeCompare(b.key));
     const keys = sorted.slice(0, n).map((a) => a.key);
     for (const k of keys) used.set(k, (used.get(k) ?? 0) + 1);
     return keys;
@@ -226,14 +227,19 @@ export function assignLayouts(specs: AdSpec[], ctx: LayoutContext): AdSpec[] {
       const fit = keys.filter((k) => pool.some((a) => a.key === k));
       const fresh = fit.filter((k) => !used.has(k));
       const spare = pool.some((a) => !used.has(a.key));
-      if (fresh.length || (fit.length && !spare)) {
+      // Except when no unused photo shows what this ad is about: a repeated right photo beats a wrong one.
+      const text = adText(s);
+      const best = (list: Asset[]) => Math.max(0, ...list.map((a) => photoMatch(a.shows, text)));
+      const fitScore = best(pool.filter((a) => fit.includes(a.key)));
+      const spareScore = best(pool.filter((a) => !used.has(a.key)));
+      if (fresh.length || (fit.length && (!spare || spareScore < fitScore * 0.75))) {
         keys = fresh.length ? fresh : fit;
         for (const k of keys) used.set(k, (used.get(k) ?? 0) + 1);
-      } else keys = pickAsset(pool, t === "photo_collage" ? 3 : 1);
+      } else keys = pickAsset(pool, t === "photo_collage" ? 3 : 1, text);
     } else if (s.kind === "static" && !imageSet.has(t) && t !== "before_after") {
       keys = [];
     }
-    if (s.kind === "motion" && keys.length === 0 && assets.length) keys = pickAsset(noFace.length ? noFace : assets, 3);
+    if (s.kind === "motion" && keys.length === 0 && assets.length) keys = pickAsset(noFace.length ? noFace : assets, 3, adText(s));
     const imagery = t === "problem_scene";
     // Testimonial renders claims[0] as the quote: make it the complete verbatim sentence.
     const quote = t === "testimonial" ? testimonialFor(s, ctx.proof) : null;

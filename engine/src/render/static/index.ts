@@ -121,6 +121,9 @@ function statFrom(spec: AdSpec): TemplateCtx["stat"] {
 
 const TEXT_ALTS: TemplateId[] = ["minimal_type", "quote_thought", "offer_card", "pain_list", "ui_card", "hero_product", "stat_card"];
 
+/** Layouts whose headline carries the ad; a photo is optional decoration. */
+const TEXT_LED: ReadonlySet<string> = new Set(["minimal_type", "quote_thought", "founder_note", "offer_card", "pain_list"]);
+
 /** Field families already used 3 times in the set. */
 function fullFields(used: string[]): string[] {
   return [...new Set(used)].filter((f) => used.filter((u) => u === f).length >= 3).sort();
@@ -141,16 +144,18 @@ async function pickVisuals(spec: AdSpec, brand: BrandKit, load: (a: BrandKit["as
   const wanted = spec.visual.assetKeys
     .map((k) => brand.assets.find((a) => a.key === k))
     .filter((a): a is BrandKit["assets"][number] => a !== undefined && !isForeignSample(a));
-  // No (resolvable) keys: use the brand's own crisp screenshots/products, faces excluded.
+  // No (resolvable) keys: use the brand's own crisp screenshots/products, faces excluded. A text-led layout planned without
+  // a photo never gets a product picture: it was a random product in a cropped band ("photo shows a TV, not the hoodie").
+  const textLed = TEXT_LED.has(requestedTemplate(spec));
   if (!wanted.length) {
-    const fallback = brand.assets.filter((a) => !a.hasFace && (a.kind === "screenshot" || a.kind === "product") && a.width >= 600)
+    const fallback = brand.assets.filter((a) => !a.hasFace && (a.kind === "screenshot" || (a.kind === "product" && !textLed)) && a.width >= 600)
       .sort((a, b) => b.width * b.height - a.width * a.height);
     const pick = fallback[Math.abs(spec.index) % Math.max(1, fallback.length)];
     if (pick) wanted.push(pick);
   }
   // Faces can only be shown uncropped (small), so prefer a face-free screenshot/product for the hero slot.
   const faceFree = (a: BrandKit["assets"][number]) => !a.hasFace && (a.kind === "screenshot" || a.kind === "product") && a.width >= 600;
-  const first = wanted.find((a) => !a.hasFace) ?? brand.assets.filter(faceFree).sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? wanted[0];
+  const first = wanted.find((a) => !a.hasFace) ?? brand.assets.filter((a) => faceFree(a) && !(textLed && a.kind === "product")).sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? wanted[0];
   // Full-bleed scenes only from photos/illustrations without faces (screenshots would be cropped).
   const sceneAsset = wanted.find((a) => !a.hasFace && (a.kind === "photo" || a.kind === "illustration"));
   // Strips/device frames are wide (~1.6:1): tall screenshots get a clean region crop.
@@ -284,7 +289,8 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
   const visual = template === "problem_scene" || template === "notification" ? sceneVisual : anyVisual;
   const logoUri = logoInfo?.uri ?? (brand.logoPath ? await dataUri(brand.logoPath) : null);
   const computedFullFields = fullFields(input.usedFields ?? []);
-  const avoid = new Set(input.usedAssets ?? []);
+  // A described photo the plan deliberately repeats (the only one showing this ad's product) is not swapped for another.
+  const avoid = new Set((input.usedAssets ?? []).filter((k) => !(spec.visual.assetKeys.includes(k) && brand.assets.some((a) => a.key === k && a.shows))));
   const overrideFlags = ctxFlags(input.overrides);
   const usableAssets = isImageTemplateId(template) ? await usableImageAssets(brand.assets, loadMeta) : null;
 

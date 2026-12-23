@@ -25,6 +25,7 @@ export const LlmExtractionSchema = z.object({
       id: z.string(),
       kind: z.enum(["product", "screenshot", "photo", "illustration", "icon", "other"]),
       hasFace: z.boolean(),
+      shows: z.string().optional(),
     }),
   ),
 });
@@ -68,7 +69,8 @@ Only what the site says. ${QUOTE_RULE}`;
 /** Exported so the one-off backfill (scripts/reclassify-faces.ts) asks the model the SAME question as a new extraction. */
 export const IMAGES_SYSTEM = `Classify each image by id.
 kind: product = the thing the business sells, shown whole (product photo, packaging, a book or album cover, a device); screenshot = a capture of a screen or app; photo = a real photograph (people, places, work, food, rooms); illustration = drawn or rendered art that is not the product itself (characters, mascots, scenes, patterns); icon = a small logo or symbol; other = anything else.
-hasFace: true ONLY when a real human face is visible in a photograph (even partial or small), or a photorealistic rendering of a person. Cartoon, mascot, drawn or stylised characters, animals, statues, and book or album covers made of artwork are hasFace=false.`;
+hasFace: true ONLY when a real human face is visible in a photograph (even partial or small), or a photorealistic rendering of a person. Cartoon, mascot, drawn or stylised characters, animals, statues, and book or album covers made of artwork are hasFace=false.
+shows: what is in the picture in 3-12 plain words, naming the exact product and its colour or design (e.g. "black tote bag with a white cat print"). Only what you can see; use the alt text only when it agrees with the picture.`;
 
 function pagesList(crawl: CrawlResult): string[] {
   const trimmed = trimPages(crawl.pages.map((p) => ({ url: p.url, text: p.text })));
@@ -127,7 +129,7 @@ ${pages}`;
           ImagesSchema,
           {
             system: IMAGES_SYSTEM,
-            prompt: `Images attached in order:\n${imgList}\nReturn {"images": [{id, kind, hasFace}]} for every id.`,
+            prompt: `Images attached in order:\n${imgList}\nReturn {"images": [{id, kind, hasFace, shows}]} for every id.`,
             images: vision.map((im) => ({ mediaType: "image/jpeg", base64: im.thumb.toString("base64") })),
             reasoning: "low",
             signal: opts.signal,
