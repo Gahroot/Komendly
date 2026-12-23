@@ -1,3 +1,5 @@
+import { FilmShowcase } from "@/components/ozzy-films/film-showcase";
+import { films } from "@/lib/ozzy-films";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
@@ -58,6 +60,10 @@ export default async function HomePage() {
           <GiveawayBanner className="pt-6" />
           <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 sm:pt-12" aria-label="A customer on video"><ProofCard who="max" placement="home_under_hero" /></section>
           {isBfcmActive() && <div className="px-4 pt-6"><BfcmBanner endsAt={BFCM_ENDS_AT.toISOString()} serverNow={new Date().toISOString()} href="/black-friday" cta="Get my free ads" text={`Cyber Week: ${PUBLIC_OFFER.freeAds} free ads from your website. Then get the rest of your pack for $${UNLOCK_PACK.priceCents / 100} with ${UNLOCK_PACK.credits + BFCM_UNLOCK_BONUS_CREDITS} credits for new ads (normally ${UNLOCK_PACK.credits}).`} /></div>}
+          <section className="mx-auto max-w-5xl px-4 pt-14 text-center sm:px-6 sm:pt-20" aria-labelledby="film-title">
+            <h2 id="film-title" className="font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl">See how Ozzy runs a store&apos;s ads</h2>
+            <FilmShowcase className="mt-6" films={films("ozzy-runs-your-ads", "ozzy-approve-changes", "ozzy-ask-your-ads", "ozzy-google-ads")} placement="home" />
+          </section>
           <StudioJourney />
           <section id="plans" className="mx-auto max-w-4xl scroll-mt-20 px-4 sm:px-6" aria-labelledby="plans-title">
             <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-gold)]">Plans</p>

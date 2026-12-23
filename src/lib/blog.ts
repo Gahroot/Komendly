@@ -44,6 +44,8 @@ export interface BlogPostMeta {
   author: string
   authorSlug: string
   image?: PostImage
+  /** Product film shown at the top instead of the hero image (frontmatter `video`, an id from ozzy-films.ts). */
+  video?: string
   tags: string[]
   published: boolean
   readingTime: string
@@ -184,6 +186,7 @@ export function parsePost(slug: string, data: Record<string, unknown>, content: 
     author: author.name,
     authorSlug: author.slug,
     image: parseImage(data.image, title),
+    video: typeof data.video === 'string' && data.video ? data.video : undefined,
     tags: strList(data.tags),
     published: data.published !== false,
     readingTime: readingTime(content).text,

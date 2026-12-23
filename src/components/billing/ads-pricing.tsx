@@ -4,6 +4,8 @@
 // compact secondary list (Starter, Agency, one-time packs, monthly/yearly toggle) and ONE FAQ with cancel/refund first.
 // The $97 first month is shown only when THIS viewer can really buy it (FirstMonthView, from firstMonthForViewer);
 // otherwise just the real $197/month price. No server-only imports: /pricing renders it inside a client component.
+import { FilmShowcase } from "@/components/ozzy-films/film-showcase";
+import { films } from "@/lib/ozzy-films";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { ADS_GUARANTEE, ADS_GUARANTEE_WHY, ADS_TOPUPS, ANNUAL_MONTHS, ANNUAL_MONTHS_PAID, annualPriceCents, getPlan, PLAN_PRICE_LOCK, type AdsPlanKey } from "@/lib/ads/billing-config";
@@ -102,6 +104,11 @@ export function AdsPricing({ yearly, basePath, planHref, freeHref, firstMonth, o
           {DEPT_GETS.map((g) => <li key={g} className="flex gap-2"><Check aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-gold)]" />{g}</li>)}
         </ul>
       </section>
+
+      <section className="mt-14 text-center" aria-labelledby="film-h">
+            <h2 id="film-h" className="font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl">See Ozzy at work</h2>
+            <FilmShowcase className="mt-6" films={films("ozzy-runs-your-ads", "ozzy-approve-changes", "ozzy-google-ads", "ozzy-check-ins")} placement="pricing" />
+          </section>
 
       <section id="all-plans" aria-labelledby="all-plans-h" className="mt-14">
         <div className="flex flex-wrap items-center justify-between gap-3">

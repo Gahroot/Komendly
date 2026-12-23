@@ -22,6 +22,7 @@ secondary_keywords: ["adcreative.ai review", "adcreative.ai pricing"]
 answer: "40-70 word direct answer to the title question. Rendered as a 'Quick answer' box at the top; used by AI answer engines."
 key_takeaways: ["optional bullet", "optional bullet"]
 competitors: ["AdCreative.ai"]             # comparison/alternatives only
+video: ozzy-google-ads                     # optional: id from src/lib/ozzy-films.ts; plays at the top instead of the hero image, adds VideoObject data
 cta: ads                                   # ads (10 free ads from your website, no card) | motion (lead with the animated video ad)
 faq:
   - q: "Question people ask?"

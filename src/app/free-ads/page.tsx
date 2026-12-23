@@ -1,3 +1,5 @@
+import { FilmShowcase } from "@/components/ozzy-films/film-showcase";
+import { films } from "@/lib/ozzy-films";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -170,6 +172,11 @@ export default function FreeAdsPage() {
             ))}
           </ol>
         </section>
+
+        <section className="mx-auto max-w-4xl px-4 pb-16 text-center sm:px-6" aria-labelledby="film-title">
+            <h2 id="film-title" className="font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl">After your free ads, Ozzy can keep going</h2>
+            <FilmShowcase className="mt-6" films={films("ozzy-edit-ads", "ozzy-google-ads", "ozzy-ask-your-ads")} placement="free_ads" />
+          </section>
 
         <section className="mx-auto max-w-3xl px-4 pb-16 sm:px-6" aria-labelledby="faq-title">
           <h2 id="faq-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Questions</h2>

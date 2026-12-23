@@ -6,7 +6,9 @@ import { MIN_INDEXABLE_TAG_POSTS, categoryForType, getBlogPost, getBlogPosts, ge
 import { extractToc, insertAfterSecondSection, stripFootnotes, transformFootnotes } from '@/lib/blog-content'
 import { getAuthorBySlug, resolveAuthor } from '@/lib/authors'
 import { renderMDX } from '@/lib/mdx'
-import { blogPostingJsonLd, breadcrumbJsonLd, faqJsonLd, graph } from '@/lib/seo/jsonld'
+import { FilmShowcase } from '@/components/ozzy-films/film-showcase'
+import { filmById } from '@/lib/ozzy-films'
+import { blogPostingJsonLd, breadcrumbJsonLd, faqJsonLd, graph, videoObjectJsonLd } from '@/lib/seo/jsonld'
 import { absoluteUrl } from '@/lib/site'
 import { BlogPostCard } from '@/components/blog-post-card'
 import { JsonLd } from '@/components/json-ld'
@@ -89,12 +91,14 @@ export default async function BlogPostPage({ params }: PageProps) {
   ]
   const url = absoluteUrl(`/blog/${post.slug}`)
   const social = postSocialImage(post)
+  const film = post.video ? filmById(post.video) : undefined
 
   return (
     <main className="relative z-10 px-4 pb-12 pt-10 sm:px-6 sm:pt-16">
       <JsonLd
         data={graph(
           blogPostingJsonLd({ ...post, answer: post.answer && stripFootnotes(post.answer) }, author, { ...social, caption: social.alt }),
+          ...(film ? [videoObjectJsonLd(film, url)] : []),
           faqJsonLd(post.faq, url),
           breadcrumbJsonLd(crumbs),
         )}
@@ -126,7 +130,8 @@ export default async function BlogPostPage({ params }: PageProps) {
           <Byline author={author} date={post.date} updated={post.updated} readingTime={post.readingTime} />
         </header>
 
-        {post.image && (
+        {film ? <FilmShowcase className="mb-10" films={[film]} placement={`blog:${post.slug}`} eager /> : null}
+        {post.image && !film && (
           <figure className="studio-frame mb-10 rounded-2xl p-3 hover:transform-none">
             <Image
               src={post.image.src}

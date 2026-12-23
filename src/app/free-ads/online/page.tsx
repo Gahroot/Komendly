@@ -1,3 +1,5 @@
+import { FilmShowcase } from "@/components/ozzy-films/film-showcase";
+import { films } from "@/lib/ozzy-films";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Check, ShieldCheck } from "lucide-react";
@@ -117,6 +119,11 @@ export default function FreeAdsOnlinePage() {
           </ol>
           <p className="mt-4 text-base text-foreground/90">{OZZY_SPEND_LINE} {OZZY_OK_LINE}</p>
         </section>
+
+        <section className="mx-auto max-w-4xl px-4 pb-14 text-center sm:px-6" aria-labelledby="film-title">
+            <h2 id="film-title" className="font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl">Watch Ozzy run a store&apos;s ads</h2>
+            <FilmShowcase className="mt-6" films={films("ozzy-runs-your-ads", "ozzy-approve-changes", "ozzy-ask-your-ads")} placement="free_ads_online" />
+          </section>
 
         <section className="mx-auto max-w-4xl px-4 pb-14 sm:px-6" aria-labelledby="plans-title">
           <h2 id="plans-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">After your free ads</h2>

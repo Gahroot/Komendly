@@ -48,7 +48,7 @@ export const AUDIENCES: Audience[] = [
     intro: "Komendly reads a client's website and writes and designs a pack of Meta ads from it. Use it to cut the first-draft time on creative, not to replace your strategy.",
     angle: "multi-brand",
     uses: [
-      { title: "One workspace, many brands", line: `${agencyPlan}` },
+      { title: "A workspace for every client", line: `Each client gets their own chats, ads, limits, and Meta and Google accounts, and you switch in one menu. ${agencyPlan}` },
       { title: "A pack per client", line: "Paste each client's site and get ads in their colours, with headlines drawn from their own copy and reviews." },
       { title: "Pitch with a real sample", line: "Make a pack from a prospect's website before the call and show them their own ads." },
     ],

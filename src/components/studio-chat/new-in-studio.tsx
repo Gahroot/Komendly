@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useState } from "react";
 import { FilmVideo } from "@/components/ozzy-films/film-video";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { filmPoster, OZZY_FILMS, OZZY_FILMS_COOKIE, OZZY_FILMS_NOTE, OZZY_NEW_FILMS, OZZY_TOUR_TALL, type OzzyFilm } from "@/lib/ozzy-films";
+import { filmPoster, OZZY_FILMS, OZZY_FILMS_COOKIE, OZZY_FILMS_NOTE, OZZY_NEW_FILMS, tallOf, type OzzyFilm } from "@/lib/ozzy-films";
 
 const TOUR = OZZY_FILMS[0];
 const LEAD = OZZY_NEW_FILMS[0];
@@ -16,7 +16,7 @@ export function NewInStudio({ onTry }: { onTry: () => void }) {
   const [film, setFilm] = useState<OzzyFilm | null>(null);
   if (closed) return null;
 
-  const pick = (f: OzzyFilm) => setFilm(f.id === TOUR.id && media("(max-width: 639px)") ? OZZY_TOUR_TALL : f);
+  const pick = (f: OzzyFilm) => setFilm(media("(max-width: 639px)") ? tallOf(f) : f);
   const dismiss = () => {
     document.cookie = `${OZZY_FILMS_COOKIE}=1; path=/studio; max-age=31536000; samesite=lax`;
     setClosed(true);
@@ -52,7 +52,7 @@ export function NewInStudio({ onTry }: { onTry: () => void }) {
               <FilmVideo key={film.id} film={film} autoPlay={!media("(prefers-reduced-motion: reduce)")} className={film.tall ? "mx-auto max-h-[52dvh] w-auto rounded-xl" : "rounded-xl"} />
               <ul className="flex flex-wrap gap-2" aria-label="More short films">
                 {[...OZZY_NEW_FILMS, ...OZZY_FILMS].map((f) => {
-                  const on = f.id === film.id || (f.id === TOUR.id && !!film.tall);
+                  const on = f.id === film.id || tallOf(f).id === film.id;
                   return (
                     <li key={f.id}>
                       <button type="button" aria-pressed={on} onClick={() => pick(f)} className={`studio-chip pointer-coarse:!min-h-11 ${on ? "!border-[var(--studio-gold)]" : ""}`}>{f.id === TOUR.id ? "Full tour" : f.title}</button>

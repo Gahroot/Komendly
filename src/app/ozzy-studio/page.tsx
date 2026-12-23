@@ -1,3 +1,5 @@
+import { FilmShowcase } from "@/components/ozzy-films/film-showcase";
+import { films } from "@/lib/ozzy-films";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Clapperboard, Film, MessageSquareQuote, Rocket, Sparkles, Zap } from "lucide-react";
@@ -101,6 +103,11 @@ export default function OzzyStudioPage() {
               <p className="text-xs text-muted-foreground">Example chat, replayed for illustration.</p>
             </div>
             <ChatDemo />
+          </section>
+
+          <section className="mx-auto max-w-5xl px-4 py-16 text-center sm:px-6" aria-labelledby="film-title">
+            <h2 id="film-title" className="font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl">He runs ads too, in the same chat</h2>
+            <FilmShowcase className="mt-6" films={films("ozzy-in-studio-16x9", "ozzy-google-ads", "ozzy-edit-ads", "ozzy-clients", "ozzy-remembers")} placement="ozzy_studio" />
           </section>
 
           <section id="examples" className="mx-auto max-w-6xl px-4 py-16 sm:px-6" aria-labelledby="examples-title">

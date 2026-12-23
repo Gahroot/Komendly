@@ -1,3 +1,4 @@
+import { filmPoster, filmSrc, OZZY_FILMS_DATE, type OzzyFilm } from '@/lib/ozzy-films'
 import { ADS_GUARANTEE, PLANS_FOR_SALE, planUsageLine, type AdsPlanTier } from '@/lib/ads/billing-config'
 import { DIY_INCLUDES, DIY_PLAN, FOUNDING_SPOTS_LINE, HERO_INCLUDES, HERO_OUTCOME, HERO_PLAN, PUBLIC_OFFER, UNLOCK_LINE } from '@/lib/ads/public-offer'
 import { DIY_OUTCOME } from '@/lib/ads/dream-copy'
@@ -200,6 +201,22 @@ export function blogPostingJsonLd(post: BlogPostMeta, author: Author, image: Jso
     ...(post.tags.length ? { keywords: post.tags.join(', ') } : {}),
     ...(post.answer ? { abstract: stripFootnotes(post.answer) } : {}),
     ...(isComparison && things.length ? { about: things, mentions: [{ '@type': 'SoftwareApplication', '@id': `${SITE_URL}/#website2ads`, name: 'Komendly Website2ads' }, ...things] } : {}),
+  }
+}
+
+/** A product film that is the main media of a page. */
+export function videoObjectJsonLd(film: OzzyFilm, pageUrl: string): JsonLd {
+  return {
+    '@type': 'VideoObject',
+    '@id': `${pageUrl}#video`,
+    name: film.title,
+    description: film.about,
+    thumbnailUrl: [absoluteUrl(filmPoster(film))],
+    uploadDate: `${film.date ?? OZZY_FILMS_DATE}T12:00:00Z`,
+    duration: `PT${film.seconds}S`,
+    contentUrl: absoluteUrl(filmSrc(film)),
+    publisher: { '@id': ORG_ID },
+    inLanguage: 'en',
   }
 }
 
