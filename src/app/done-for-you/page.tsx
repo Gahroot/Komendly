@@ -8,12 +8,15 @@ import { StudioFooter } from "@/components/studio/studio-footer";
 import { StudioNav } from "@/components/studio/studio-nav";
 import { StudioRoot } from "@/components/studio/studio-spell";
 import "@/components/studio/studio.css";
-import { MANAGED_COMMIT_MONTHS, MANAGED_MIN_SPEND_USD, MANAGED_MONTHLY_USD, MANAGED_SETUP_USD, usd } from "@/lib/managed/offer";
+import { MANAGED_COMMIT_MONTHS, MANAGED_MIN_SPEND_USD, MANAGED_MONTHLY_USD, MANAGED_RECOMMENDED_SPEND_USD, MANAGED_SETUP_USD, NEW_YEAR_SPOTS, newYearOpen, usd } from "@/lib/managed/offer";
 import { RequestForm } from "./_components/request-form";
 
 const TITLE = "I'll make and run your ads for you";
 const DESCRIPTION = "Nolan, founder of Komendly, writes, edits, makes and runs your ads. For businesses that want it done for them.";
 export const metadata: Metadata = { title: TITLE, description: DESCRIPTION, alternates: { canonical: "/done-for-you" }, robots: { index: false, follow: false }, openGraph: { title: TITLE, description: DESCRIPTION, url: "/done-for-you" } };
+
+/** Hourly, so the New Year's offer leaves the page on time. */
+export const revalidate = 3600;
 
 const WORK = [
   { t: "Plan", d: "We pick what to sell, who to show it to and what the ads should say." },
@@ -26,6 +29,7 @@ const WORK = [
 const h2 = "font-display text-balance text-3xl font-medium tracking-[-0.02em] sm:text-4xl";
 
 export default function DoneForYouPage() {
+  const newYear = newYearOpen(new Date());
   return (
     <StudioRoot className={`${fraunces.variable} min-h-screen`}>
       <TrackOnMount event="landing_view" params={{ page: "done-for-you" }} />
@@ -53,13 +57,25 @@ export default function DoneForYouPage() {
           <h2 id="price-title" className={h2}>What it costs</h2>
           <p className="mt-5"><span className="font-display text-5xl font-medium tracking-[-0.02em] sm:text-6xl">{usd(MANAGED_MONTHLY_USD)}</span> <span className="text-xl">a month</span></p>
           <ul className="mt-5 list-disc space-y-3 pl-5 text-lg text-foreground/90">
-            <li><strong>Ad spend is separate.</strong> You pay Facebook and the other platforms directly, from {usd(MANAGED_MIN_SPEND_USD)} a month. You set the limit.</li>
+            <li><strong>Ad spend is separate.</strong> You pay Facebook and the other platforms directly, from {usd(MANAGED_MIN_SPEND_USD)} a month. I recommend {usd(MANAGED_RECOMMENDED_SPEND_USD)}. You set the limit.</li>
             <li><strong>Start with {MANAGED_COMMIT_MONTHS} months and there&apos;s no setup fee.</strong> It only comes due if you stop before then.</li>
             <li><strong>Want to go month to month?</strong> There&apos;s a one-time {usd(MANAGED_SETUP_USD)} setup fee.</li>
             <li><strong>You keep it all.</strong> The ad accounts and the finished ads are yours.</li>
           </ul>
           <p className="mt-6 text-lg text-foreground/90">No honest person can promise you sales from ads, so I don&apos;t. If I don&apos;t think ads fit your business yet, I&apos;ll tell you on the call.</p>
         </section>
+
+        {newYear && (
+          <section className="pb-14" aria-labelledby="ny-title">
+            <h2 id="ny-title" className={h2}>Start by January 15</h2>
+            <p className="mt-4 text-lg text-foreground/90">I&apos;m taking {NEW_YEAR_SPOTS === 1 ? "one new client" : `${NEW_YEAR_SPOTS} new clients`} for the New Year. Start with {MANAGED_COMMIT_MONTHS} months and you also get:</p>
+            <ul className="mt-5 list-disc space-y-3 pl-5 text-lg text-foreground/90">
+              <li><strong>A landing page, made for you.</strong> I build or fix the page your ads send people to.</li>
+              <li><strong>A free way out.</strong> In your first 30 days I launch your ads, add new ones every week and send you a weekly report. If I don&apos;t, you can leave and pay no setup fee.</li>
+            </ul>
+            <p className="mt-5 text-base text-foreground/80">The 30 days start once I have your account access, your footage or photos, and a payment method for your ads. You&apos;ll need to approve ads within 2 business days.</p>
+          </section>
+        )}
 
         <section id="call" className="scroll-mt-24 pb-14" aria-labelledby="call-title">
           <h2 id="call-title" className={h2}>Tell me about your business</h2>

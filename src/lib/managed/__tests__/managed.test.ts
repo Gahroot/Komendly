@@ -8,7 +8,7 @@ vi.mock("@/lib/bot-check/server", () => ({ botDetected: h.bot, BOT_BLOCKED_MESSA
 vi.mock("@/components/studio/fonts", () => ({ fraunces: { variable: "" } }));
 import { POST } from "@/app/api/done-for-you/route";
 import { metadata } from "@/app/done-for-you/page";
-import { isManagedStripeObject } from "../offer";
+import { isManagedStripeObject, newYearOpen } from "../offer";
 
 const good = { name: "Jo <b>Lee</b>", email: "jo@shop.com", phone: "5551234567", website: "shop.com", budget: "3-5k", goal: "More weekend bookings" };
 const post = (body: unknown) => POST(new Request("https://x.co/api/done-for-you", { method: "POST", body: JSON.stringify(body) }) as never);
@@ -33,6 +33,10 @@ describe("done for you", () => {
   it("tells the person when it could not be saved", async () => {
     h.create.mockRejectedValue(new Error("db"));
     expect((await post(good)).status).toBe(500);
+  });
+  it("the New Year offer closes at the end of 15 January, Eastern", () => {
+    expect(newYearOpen(new Date("2027-01-16T04:59:00Z"))).toBe(true);
+    expect(newYearOpen(new Date("2027-01-16T05:00:00Z"))).toBe(false);
   });
   it("stays out of search and out of the product webhooks", () => {
     expect(metadata.robots).toEqual({ index: false, follow: false });
