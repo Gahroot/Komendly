@@ -10,7 +10,16 @@ export async function pingIndexNow(urls, { env = process.env, fetchImpl = global
     method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' },
     body: JSON.stringify({ host, key, keyLocation: `${site}/${key}.txt`, urlList: urls }), signal: AbortSignal.timeout(30_000)
   });
-  if (db) for (const u of urls) await db.query('INSERT INTO indexnow_pings (url, status) VALUES ($1,$2)', [u, res.status]);
+  void res?.body?.cancel?.().catch(() => {});
+  if (db && urls.length) {
+    const params = [];
+    const tuples = urls.map((u) => {
+      const o = params.length;
+      params.push(u, res.status);
+      return `($${o + 1},$${o + 2})`;
+    });
+    await db.query(`INSERT INTO indexnow_pings (url, status) VALUES ${tuples.join(',')}`, params);
+  }
   return { status: res.status, ok: res.status >= 200 && res.status < 300 };
 }
 
@@ -18,7 +27,11 @@ export async function pingIndexNow(urls, { env = process.env, fetchImpl = global
 export async function waitLive(url, { fetchImpl = globalThis.fetch, timeoutMs = 10 * 60_000, everyMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() } = {}) {
   const start = now();
   for (;;) {
-    try { const r = await fetchImpl(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(20_000) }); if (r.status === 200) return true; } catch {}
+    try {
+      const r = await fetchImpl(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(20_000) });
+      void r?.body?.cancel?.().catch(() => {});
+      if (r.status === 200) return true;
+    } catch {}
     if (now() - start >= timeoutMs) return false;
     await sleep(everyMs);
   }

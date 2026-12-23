@@ -210,3 +210,56 @@ test('listMainPostNames uses one API call and listMainPosts fetches in parallel 
   assert.ok(fetchCalls <= 4);
 });
 
+test('indexnow cancels response bodies and batches inserts; monitor batches upserts and isolates inspect failures', async () => {
+  const { pingIndexNow, waitLive } = await import('../src/indexnow.js');
+  const { run: runMonitor } = await import('../src/jobs/monitor.js');
+  let cancelled = 0;
+  const queries = [];
+  const fakeDb = {
+    query: async (sql, params = []) => {
+      queries.push({ sql, params });
+      if (sql.includes("FROM posts WHERE status = 'published'")) return { rows: [{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }] };
+      return { rows: [] };
+    },
+  };
+  const fakeFetch = async () => ({ status: 200, ok: true, body: { cancel: async () => { cancelled++; } }, text: async () => '<loc>https://komendly.com/blog/a</loc>' });
+  assert.equal(await waitLive('https://komendly.com/blog/a', { fetchImpl: fakeFetch }), true);
+  await pingIndexNow(['https://komendly.com/blog/a', 'https://komendly.com/blog/b'], { env: { SITE_URL: 'https://komendly.com' }, fetchImpl: fakeFetch, db: fakeDb });
+  assert.equal(cancelled, 2);
+  assert.equal(queries.filter((q) => q.sql.includes('INSERT INTO indexnow_pings')).length, 1);
+  assert.equal(queries[0].params.length, 4);
+
+  queries.length = 0;
+  let inspectInFlight = 0;
+  let maxInspect = 0;
+  const res = await runMonitor({
+    db: fakeDb,
+    env: { GSC_SERVICE_ACCOUNT_JSON: '{"client_email":"x","private_key":"y"}', BING_API_KEY: 'k', SITE_URL: 'https://komendly.com' },
+    log: { error: () => {} },
+    fetchImpl: async () => ({ status: 500, ok: false, body: { cancel: async () => { cancelled++; } } }),
+    deps: {
+      searchAnalytics: async () => [
+        { keys: ['2026-12-20', '/blog/a', 'q1'], clicks: 1, impressions: 10, ctr: 0.1, position: 3 },
+        { keys: ['2026-12-20', '/blog/a', 'q1'], clicks: 2, impressions: 20, ctr: 0.1, position: 2 },
+      ],
+      bingQueryStats: async () => [{ day: '2026-12-20', query: 'q1', clicks: 1, impressions: 5, position: 4 }],
+      inspectUrl: async (u) => {
+        inspectInFlight++;
+        maxInspect = Math.max(maxInspect, inspectInFlight);
+        await new Promise((r) => setTimeout(r, 10));
+        inspectInFlight--;
+        if (u.endsWith('/b')) throw new Error('inspect fail');
+        return 'Submitted and indexed';
+      },
+      signups: async () => null,
+    },
+  });
+  assert.equal(maxInspect, 3);
+  assert.equal(cancelled, 3);
+  assert.equal(res.inspected, 3);
+  const gscInsert = queries.filter((q) => q.sql.includes("'gsc'"));
+  assert.equal(gscInsert.length, 1);
+  assert.equal(gscInsert[0].params[3], 2); // last duplicate wins
+  assert.equal(queries.filter((q) => q.sql.includes('UPDATE posts SET index_status')).length, 2);
+});
+
