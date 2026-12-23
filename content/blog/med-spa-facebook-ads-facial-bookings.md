@@ -15,8 +15,9 @@ image:
   alt: "Illustration of facial treatment Facebook ads linking a spa room, staff portrait and appointment card to an open spa door."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facial treatment facebook ads"
 secondary_keywords:
   - "med spa facial advertising"
