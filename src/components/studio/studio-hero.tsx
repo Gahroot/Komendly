@@ -5,7 +5,7 @@ import { StudioParallax } from "./studio-parallax";
 import { StudioSky } from "./studio-sky";
 import { StudioUrlForm } from "./studio-url-form";
 
-// "Ozzy runs your business's ads" (founder decision 23 Dec 2026: every business, Facebook, Instagram and Google), with a switch
+// "Ozzy makes and runs your business's ads" (founder decision 23 Dec 2026: every business, Facebook, Instagram and Google), with a switch
 // for stores and service businesses. Copy and the code it is checked against: OZZY_COPY in src/lib/ads/ozzy-offer.ts.
 
 /** First screen: sky, headline, spell bar. Everything needed to convert is above the fold. */
@@ -32,7 +32,7 @@ export function StudioHero({ signedIn }: { signedIn: boolean }) {
             <li key={i} className="inline-flex items-center gap-1.5"><Check className="size-3.5 text-[var(--studio-gold)]" />{t}</li>
           ))}
         </ul>
-        <p className="mt-4 text-sm text-muted-foreground"><a href="#plans" className="text-[var(--studio-gold)] underline underline-offset-4">See how Ozzy runs your ads and what it costs</a></p>
+        <p className="mt-4 text-sm text-muted-foreground"><a href="#plans" className="text-[var(--studio-gold)] underline underline-offset-4">See what Ozzy costs</a></p>
       </div>
     </section>
   );

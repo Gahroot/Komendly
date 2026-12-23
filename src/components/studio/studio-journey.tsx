@@ -42,7 +42,7 @@ export function StudioJourney() {
     <section ref={ref} className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24" aria-labelledby="journey-title" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
       <div className="max-w-2xl space-y-3">
         <p className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--studio-gold)]">How it works</p>
-        <h2 id="journey-title" className="font-display text-4xl font-medium tracking-[-0.02em] sm:text-6xl">How Ozzy runs your ads, in three steps</h2>
+        <h2 id="journey-title" className="font-display text-4xl font-medium tracking-[-0.02em] sm:text-6xl">One ad department. Three jobs.</h2>
       </div>
 
       <div className="relative mt-14 md:mt-20">
@@ -71,7 +71,7 @@ export function StudioJourney() {
                   <span className={cn("flex size-11 shrink-0 items-center justify-center font-mono text-sm font-semibold pixel-frame transition-colors", i === active ? "bg-[var(--studio-gold)] text-[#2a0f10]" : "bg-[#1a0f30] text-[var(--studio-gold)]")}>{s.n}</span>
                   <h3 className="font-display text-2xl font-medium tracking-[-0.01em] sm:text-[1.7rem]">{s.title}</h3>
                 </div>
-                <p className={cn("mt-3 rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em]", s.tag === "Free" ? "text-[var(--studio-gold)]" : "text-muted-foreground")}>{s.tag}</p>
+                <p className={cn("mt-3 rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em]", s.tag.startsWith("Free") ? "text-[var(--studio-gold)]" : "text-muted-foreground")}>{s.tag}</p>
                 <p className="mt-3 text-base leading-relaxed text-muted-foreground sm:text-[17px]">{s.text}</p>
               </button>
             </li>

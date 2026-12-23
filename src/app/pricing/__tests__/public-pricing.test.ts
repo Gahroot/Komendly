@@ -51,9 +51,9 @@ describe("public /pricing: signed-out visitor (what the cached page renders)", (
     expect(t).toContain("No watermark on your ads");
   });
   it("Ozzy runs your ads: the headline, the three steps, the ad-spend line, and every launch waits for the owner's OK", () => {
-    expect(t).toContain("Ozzy runs your business's ads");
-    for (const s of ["Get 10 free ads", "Chat with Ozzy", "Say OK and Ozzy sets them up"]) expect(t).toContain(s);
-    expect(t.indexOf("Get 10 free ads")).toBeLessThan(t.indexOf("Chat with Ozzy"));
+    expect(t).toContain("Ozzy makes and runs your business's ads");
+    for (const s of ["He makes your ads", "He runs them", "He manages them"]) expect(t).toContain(s);
+    expect(t.indexOf("He makes your ads")).toBeLessThan(t.indexOf("He runs them"));
     expect(t).toContain("You pay Facebook and Google directly for your ad spend. You set the limit.");
     expect(t).toContain("Nothing goes live or changes until you say OK.");
   });
@@ -115,7 +115,7 @@ describe("public /pricing: page and SEO source", () => {
   const src = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
   it("the title never gets the ' | Komendly' suffix (absolute), the page does not read the session on the server", () => {
     expect(src("src/app/pricing/layout.tsx")).toMatch(/title: \{ absolute: TITLE \}/);
-    expect(src("src/app/pricing/layout.tsx")).toContain("Pricing: Ozzy runs your business's ads");
+    expect(src("src/app/pricing/layout.tsx")).toContain("Pricing: Ozzy makes and runs your business's ads");
     expect(src("src/app/pricing/page.tsx")).not.toMatch(/getCurrentUser|cookies\(|headers\(\)/);
     expect(src("src/app/pricing/page.tsx")).toContain("pricingViewer(null)");
   });

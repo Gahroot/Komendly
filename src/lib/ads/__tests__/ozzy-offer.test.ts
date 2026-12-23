@@ -26,21 +26,23 @@ const PUBLIC_FILES = [
 
 describe("Ozzy offer copy", () => {
   it("headline and the three steps, in order, free pack first", () => {
-    expect(OZZY_HEADLINE).toBe("Ozzy runs your business's ads");
-    expect(OZZY_STEPS.map((s) => s.title)).toEqual([`Get ${FREE_TRIAL_ADS} free ads`, "Chat with Ozzy", "Say OK and Ozzy sets them up"]);
-    expect(OZZY_STEPS[0]!.tag).toBe("Free");
+    expect(OZZY_HEADLINE).toBe("Ozzy makes and runs your business's ads");
+    expect(OZZY_STEPS.map((s) => s.title)).toEqual(["He makes your ads", "He runs them", "He manages them"]);
+    expect(OZZY_STEPS[0]!.tag).toBe("Free to start");
+    expect(OZZY_STEPS[0]!.text).toContain(`${FREE_TRIAL_ADS} free ads`);
     expect(OZZY_STEPS[0]!.text).toContain("No card");
-    expect(OZZY_STEPS[2]!.text).toContain("nothing runs until you turn it on");
+    expect(OZZY_STEPS[2]!.text).toContain("You approve it first");
+    expect(OZZY_STEPS[1]!.text).toContain("nothing runs until you turn it on");
     expect(OZZY_SPEND_LINE).toBe("You pay Facebook and Google directly for your ad spend. You set the limit.");
   });
   it("three versions of the page: any business, online store, service business; all name Google and keep the free pack first", () => {
-    expect(BIZ_KINDS.map((k) => OZZY_COPY[k].headline)).toEqual(["Ozzy runs your business's ads", "Ozzy runs your store's ads", "Ozzy runs your service business's ads"]);
+    expect(BIZ_KINDS.map((k) => OZZY_COPY[k].headline)).toEqual(["Ozzy makes and runs your business's ads", "Ozzy makes and runs your store's ads", "Ozzy makes and runs your service business's ads"]);
     for (const k of BIZ_KINDS) {
       const c = OZZY_COPY[k];
       const all = [c.headline, c.sub, c.madeFrom, ...c.steps.flatMap((s) => [s.title, s.text])].join(" ");
       expect(c.headline).toContain(c.em);
       expect(c.sub).toContain("Facebook, Instagram and Google");
-      expect(c.steps[2]!.text).toContain("Google Search ads");
+      expect(c.steps[1]!.text).toContain("Google Search ads");
       if (k !== "store") expect(all).not.toMatch(/\bstore\b/i);
       for (const re of BANNED) expect(all).not.toMatch(re);
     }

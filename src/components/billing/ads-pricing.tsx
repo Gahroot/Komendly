@@ -1,4 +1,4 @@
-// /ads/pricing and /pricing: "Ozzy runs your business's ads" (founder decision 23 Dec 2026). A short
+// /ads/pricing and /pricing: "Ozzy makes and runs your business's ads" (founder decision 23 Dec 2026). A short
 // heading, Max's video, the three steps, then the plans: Growth Autopilot first as the anchor (while on sale), Ozzy Ad
 // Department as the recommended pick with the ONE gold button (OzzyOffer). Then a plain "What you get", "All plans" as a
 // compact secondary list (Starter, Agency, one-time packs, monthly/yearly toggle) and ONE FAQ with cancel/refund first.

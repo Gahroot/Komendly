@@ -24,8 +24,8 @@ import { DIY_PLAN, HERO_PLAN, PUBLIC_OFFER } from "@/lib/ads/public-offer";
 // campaign from Dec 2026 points here. Same free pack, form and no-card terms as /free-ads; only the words change.
 // Static on purpose (publicly cacheable); first touch is stored by the middleware. Phone first, one field, plain words.
 // 21 Dec 2026: the page tells the one main offer, "Ozzy runs your ads" (copy: src/lib/ads/ozzy-offer.ts); the free pack is step 1.
-const TITLE = "Ozzy Runs Your Store's Facebook and Instagram Ads";
-const DESCRIPTION = `Paste your store link for ${FREE_TRIAL_ADS} free ads made from your store. No card. Then Ozzy makes new ones every week and sets them up in your own Facebook ad account when you say OK.`;
+const TITLE = "Ozzy Makes and Runs Your Store's Ads";
+const DESCRIPTION = `Paste your store link for ${FREE_TRIAL_ADS} free ads made from your store. No card. Then Ozzy makes new ones every week and sets them up in your own Facebook or Google ad account when you say OK.`;
 const signup = (path: string) => `/ads/signup?next=${encodeURIComponent(path)}`;
 
 export const metadata: Metadata = {
@@ -104,7 +104,7 @@ export default function FreeAdsOnlinePage() {
         </section>
 
         <section className="mx-auto max-w-5xl px-4 pb-14 sm:px-6" aria-labelledby="how-title">
-          <h2 id="how-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">How Ozzy runs your ads</h2>
+          <h2 id="how-title" className="font-display text-3xl font-medium tracking-[-0.02em] sm:text-4xl">One ad department. Three jobs.</h2>
           <ol className="mt-6 grid gap-4 md:grid-cols-3">
             {OZZY_COPY.store.steps.map((s) => (
               <li key={s.n} className="rounded-xl border border-border p-5">

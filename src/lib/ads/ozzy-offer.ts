@@ -37,24 +37,27 @@ export interface OzzyCopy {
   steps: readonly OzzyStep[];
 }
 
-function ozzyCopy(k: { headline: string; em: string; link: string; from: string; made: string; push: string }): OzzyCopy {
+// Packaging (founder, 23 Dec 2026: "Ozzy makes, runs, manages"): one ad department, three jobs. Hormozi, Offers book, naming: call out the
+// avatar (the switch) and end on a container word (Ad Department). "Manages" is backed by the chat: results in plain words
+// (meta_performance), and pause / daily maximum cards the owner approves (engine/src/captain tools propose_pause, propose_change).
+function ozzyCopy(k: { whose: string; link: string; from: string; made: string; push: string }): OzzyCopy {
   return {
-    headline: k.headline,
-    em: k.em,
-    sub: `On Facebook, Instagram and Google. Paste your ${k.link} and get ${FREE_TRIAL_ADS} free ads, no card. Then Ozzy makes fresh ads every week and sets them up in your own ad accounts when you say OK.`,
+    headline: `Ozzy makes and runs ${k.whose} ads`,
+    em: "makes and runs",
+    sub: `Your whole ad department for Facebook, Instagram and Google. Ozzy makes the ads, sets them up and tells you what's working. You just say OK. Start with ${FREE_TRIAL_ADS} free ads from your ${k.link}, no card.`,
     madeFrom: `Made from your own ${k.from}`,
     steps: [
-      { n: "1", title: `Get ${FREE_TRIAL_ADS} free ads`, text: `Paste your ${k.link}. Ozzy makes ads with your logo, colors and ${k.made}. No card needed.`, tag: "Free" },
-      { n: "2", title: "Chat with Ozzy", text: `${k.push} Every Monday he makes fresh ads from your ${k.from}, and in chat he makes video ads from your words.`, tag: "Paid plan" },
-      { n: "3", title: "Say OK and Ozzy sets them up", text: "He puts the ads you pick in your own Facebook ad account, and writes Google Search ads for your own Google Ads account. They start paused, so nothing runs until you turn it on. Ask him how they're doing and he tells you in plain words which ads to keep and which to stop.", tag: "Paid plan" },
+      { n: "1", title: "He makes your ads", text: `Paste your ${k.link} and get ${FREE_TRIAL_ADS} free ads with your logo, colors and ${k.made}. No card needed. On the paid plan, ${k.push} and he makes fresh ones every Monday.`, tag: "Free to start" },
+      { n: "2", title: "He runs them", text: "Say OK and he sets your ads up in your own Facebook ad account, and writes Google Search ads for your own Google Ads account. They start paused, so nothing runs until you turn it on.", tag: "Paid plan" },
+      { n: "3", title: "He manages them", text: "Ask how your ads are doing and he answers in plain words. He tells you what to keep and what to stop, and gets the change ready. You approve it first.", tag: "Paid plan" },
     ],
   };
 }
 
 export const OZZY_COPY: Record<BizKind, OzzyCopy> = {
-  business: ozzyCopy({ headline: "Ozzy runs your business's ads", em: "your business's ads", link: "website", from: "website", made: "photos", push: "Tell him what to push." }),
-  store: ozzyCopy({ headline: "Ozzy runs your store's ads", em: "your store's ads", link: "store link", from: "store", made: "products", push: "Tell him which product to push." }),
-  service: ozzyCopy({ headline: "Ozzy runs your service business's ads", em: "your service business's ads", link: "website", from: "website", made: "services", push: "Tell him which service to push." }),
+  business: ozzyCopy({ whose: "your business's", link: "website", from: "website", made: "photos", push: "tell him what to push" }),
+  store: ozzyCopy({ whose: "your store's", link: "store link", from: "store", made: "products", push: "tell him which product to push" }),
+  service: ozzyCopy({ whose: "your service business's", link: "website", from: "website", made: "services", push: "tell him which service to push" }),
 };
 
 export const OZZY_HEADLINE = OZZY_COPY.business.headline;
@@ -71,6 +74,6 @@ export const OZZY_OK_LINE = "Nothing goes live or changes until you say OK.";
 export const OZZY_LAUNCH_LINE = "Say OK and Ozzy sets your ads up in your own Facebook or Google ad account, paused until you turn them on";
 
 /** Ozzy Ad Department, the recommended plan, in one line. */
-export const OZZY_DEPT_ONE_LINE = "Ozzy makes fresh ads every week, sets them up in your own Facebook or Google ad account when you say OK, and tells you which ones to keep.";
+export const OZZY_DEPT_ONE_LINE = "Your whole ad department. Ozzy makes fresh ads every week, sets them up in your own Facebook or Google ad account when you say OK, and tells you which ones to keep.";
 /** The price line for Ozzy Ad Department: first-month price, its window, then the monthly price (all from PUBLIC_OFFER). */
 export const OZZY_DEPT_PRICE_LINE = `${PUBLIC_OFFER.diyFirstMonth} the first month if you start within ${PUBLIC_OFFER.launchWindowHours} hours of your free ads, then ${PUBLIC_OFFER.diyPrice}/month`;

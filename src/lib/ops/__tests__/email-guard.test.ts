@@ -35,6 +35,8 @@ const CLASSIFIED: Record<string, { kind: Kind; why: string }> = {
   "src/app/api/cron/ops-watchdog/route.ts": { kind: "internal", why: "owner incident alert" },
   "src/app/api/cron/revenue-digest/route.ts": { kind: "internal", why: "owner digest" },
   "src/app/api/cron/scoreboard-digest/route.ts": { kind: "internal", why: "owner digest" },
+  "src/app/api/done-for-you/route.ts": { kind: "internal", why: "done-for-you request to the owner" },
+  "src/app/api/lp/[slug]/route.ts": { kind: "internal", why: "a client page's new lead, to that client's own lead inbox and the owner; nothing goes to the visitor" },
   "src/lib/ads/founder-alert.ts": { kind: "internal", why: "alerts to the owner" },
   "src/lib/ads/payment-alert.ts": { kind: "internal", why: "payment alert to the owner" },
   "src/lib/notifications.ts": { kind: "transactional", why: "testimonial video-ready notices to the account holder" },

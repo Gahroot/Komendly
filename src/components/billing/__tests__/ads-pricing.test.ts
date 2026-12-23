@@ -93,9 +93,9 @@ describe("AdsPricing: one decision, price first", () => {
     expect(h.slice(h.indexOf('data-plan-role="recommended"'))).toContain("spellbar__cta");
   });
   it("tells the one offer in three steps, with the ad-spend line and the owner's OK, without promising results", () => {
-    expect(t.indexOf("Ozzy runs your business's ads")).toBeGreaterThan(-1);
-    for (const s of ["Get 10 free ads", "Chat with Ozzy", "Say OK and Ozzy sets them up"]) expect(t).toContain(s);
-    expect(t.indexOf("Chat with Ozzy")).toBeLessThan(t.indexOf("Plans"));
+    expect(t.indexOf("Ozzy makes and runs your business's ads")).toBeGreaterThan(-1);
+    for (const s of ["He makes your ads", "He runs them", "He manages them"]) expect(t).toContain(s);
+    expect(t.indexOf("He runs them")).toBeLessThan(t.indexOf("Plans"));
     expect(t).toContain("You pay Facebook and Google directly for your ad spend. You set the limit.");
     expect(t).toContain("Nothing goes live or changes until you say OK.");
     expect(t).not.toMatch(/one[- ]click|unlimited|Captain/i);
