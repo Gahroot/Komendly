@@ -14,6 +14,8 @@ export type AdsEventName =
   | "first_ad_ready"
   | "run_completed"
   | "export_downloaded"
+  // Someone opened a signed save link (left Facebook's in-app browser); saves from it are export_downloaded with props.via "save_link".
+  | "save_page_opened"
   | "checkout_started"
   | "paid_converted"
   | "churned"

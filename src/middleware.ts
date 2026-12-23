@@ -72,6 +72,8 @@ const publicPrefixes = [
   "/api/ads/proof-submit", // Cookie from that tap: the "tell me more" form
   "/api/ads/proof-decide", // Signed founder approve / don't-publish link from Monday's email
   "/api/ads/proof-video", // Live customer videos (redirect to short-lived storage links; only approved ones answer)
+  "/ads/save/",            // One pack's downloads by signed link: people leaving Facebook's in-app browser aren't signed in
+  "/api/ads/save/",
   "/ads/share", // The "tell me more" page (cookie from the check-in tap, no login)
   "/api/ads/email-click/", // Signed click-tracking redirect in lifecycle emails (app-relative paths only)
   "/api/inbound/",         // Resend inbound email webhook (Svix-signed)

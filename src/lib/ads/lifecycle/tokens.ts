@@ -21,7 +21,7 @@ export function newVerificationSecrets(): { token: string; code: string } {
 }
 
 /** click: tracked link (user, email kind, app-relative path: never an absolute URL, so no open redirect). */
-export type EmailTokenPayload = { p: "unsub"; u: string } | { p: "reason"; u: string } | { p: "proof"; u: string } | { p: "proofok"; s: string } | { p: "img"; a: string; e: number } | { p: "click"; u: string; k: string; l: string };
+export type EmailTokenPayload = { p: "unsub"; u: string } | { p: "reason"; u: string } | { p: "proof"; u: string } | { p: "proofok"; s: string } | { p: "img"; a: string; e: number } | { p: "click"; u: string; k: string; l: string } | { p: "save"; r: string; e: number };
 
 /** App-relative path safe to redirect to ("/x", not "//host" or "/\\host"). */
 export function isSafeAppPath(l: string): boolean {
@@ -51,6 +51,10 @@ export function verifyEmailToken(token: string, secret: string, now: Date = new 
     if (p.p === "proof" && typeof p.u === "string") return { p: "proof", u: p.u };
     if (p.p === "proofok" && typeof p.s === "string") return { p: "proofok", s: p.s };
     if (p.p === "click" && typeof p.u === "string" && typeof p.k === "string" && typeof p.l === "string" && isSafeAppPath(p.l)) return { p: "click", u: p.u, k: p.k, l: p.l };
+    // save: open ONE pack's free/unlocked downloads without signing in (Facebook's in-app browser -> the phone's own browser).
+    if (p.p === "save" && typeof p.r === "string" && typeof p.e === "number") {
+      return p.e * 1000 > now.getTime() ? { p: "save", r: p.r, e: p.e } : null;
+    }
     if (p.p === "img" && typeof p.a === "string" && typeof p.e === "number") {
       return p.e * 1000 > now.getTime() ? { p: "img", a: p.a, e: p.e } : null;
     }

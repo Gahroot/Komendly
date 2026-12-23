@@ -19,6 +19,8 @@ export type FunnelEvent =
   | "run_completed"
   | "run_failed"
   | "ad_downloaded"
+  | "in_app_save_shown"
+  | "in_app_save_opened"
   | "launch_guide_opened"
   | "upsell_view"
   | "trial_domain_blocked"

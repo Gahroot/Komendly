@@ -7,6 +7,7 @@ import { saveFileName } from "@/lib/ads/export-names";
 import { notifyAdDownloaded } from "@/lib/ads/offer-session";
 import type { AdAssetView } from "@/lib/ads/run-types";
 import { useDownloadGate } from "./download-gate";
+import { openInAppSave } from "./in-app-save";
 
 const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "video/mp4": "mp4" };
 
@@ -30,6 +31,7 @@ export async function saveToPhone(asset: Pick<AdAssetView, "downloadUrl" | "mime
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") return "cancelled";
   }
+  if (openInAppSave(asset.downloadUrl)) return "cancelled";
   window.location.assign(asset.downloadUrl);
   return "downloaded";
 }

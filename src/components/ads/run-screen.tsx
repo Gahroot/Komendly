@@ -38,6 +38,7 @@ import { ShopifyPlansCard } from "@/components/shopify/plans-card";
 import { dismissedInSession, dismissInSession, noopSubscribe } from "@/lib/ads/offer-session";
 import { freelancerValueLine, offerStateSettled, singleOfferMode, trialOfferStage } from "@/lib/ads/offer-value";
 import { DownloadGateProvider } from "./download-gate";
+import { InAppSave } from "./in-app-save";
 import { GiftPackCard } from "@/components/growth/gift-pack-card";
 import { bridgeVisible, pickBridgeAd } from "@/lib/studio/bridge";
 import { StudioBridgeCard, StudioBridgeProvider } from "./studio-bridge";
@@ -185,6 +186,7 @@ export function RunScreen({ initial, packArm = null, unlockCredit = false, retur
     <TooltipProvider>
       <StudioBridgeProvider enabled={bridgeOn}>
       <DownloadGateProvider isTrial={run.isTrial} isPaid={ws?.isPaid} emailVerified={ws?.emailVerified} recheck={recheckWs}>
+      <InAppSave runId={run.id} />
       <div className="space-y-8">
         <div className="flex flex-col gap-3 border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0 space-y-1">
