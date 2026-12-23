@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdsStripe } from "@/lib/ads/billing-stripe";
-import { adsErrorResponse, getOrCreateWorkspace, requireUser } from "@/lib/ads/workspace";
+import { adsErrorResponse, getHomeWorkspace, requireUser } from "@/lib/ads/workspace";
 
 const SESSION_ID = /^cs_(test|live)_\w+$/;
 const INVOICE_ID = /^in_\w+$/;
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     const user = await requireUser();
     const stripe = getAdsStripe();
     if (!stripe) return NextResponse.json({ error: "Billing is not configured yet.", code: "billing_not_configured" }, { status: 503 });
-    const ws = await getOrCreateWorkspace(user);
+    const ws = await getHomeWorkspace(user);
     const sessionId = request.nextUrl.searchParams.get("session") ?? "";
     const invoiceId = request.nextUrl.searchParams.get("invoice") ?? "";
     let url: string | null | undefined;

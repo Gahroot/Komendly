@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { withHome } from "@/lib/ads/client-workspaces";
 import { assertSafeTargetUrl, rateLimit } from "@/lib/ads/abuse";
 import { getBalance } from "@/lib/ads/credits";
 import { trackAdsEvent } from "@/lib/ads/events";
@@ -73,7 +74,7 @@ export async function POST(request: NextRequest) {
       await revokeStudioFreeVideos(workspace.id);
       await trackAdsEvent("studio_free_blocked", { workspaceId: workspace.id, userId: user.id, props: { reason: guard.reason } });
     }
-    const fresh = await prisma.adsWorkspace.findUniqueOrThrow({ where: { id: workspace.id } });
+    const fresh = await withHome(prisma, await prisma.adsWorkspace.findUniqueOrThrow({ where: { id: workspace.id } }));
     const unlimited = isUnlimitedPlan(fresh);
     if (unlimited && (await prisma.studioSession.count({ where: { workspaceId: fresh.id, status: { in: ["queued", "working"] } } })) >= concurrentLimit(fresh, user)) throw new AdsHttpError(409, "busy", UNLIMITED_BUSY_MESSAGE);
     const gate = canStartStudioTurn({ priorRenders: 0, sessionFree: freeVideo, freeVideosLeft: fresh.studioFreeVideos, balance: await getBalance(fresh.id), isPaidWorkspace: paid, unlimited });

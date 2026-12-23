@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseAutopilotPatch } from "@/lib/ads/autopilot";
 import { loadAutopilot, saveAutopilot } from "@/lib/ads/autopilot-server";
-import { AdsHttpError, adsErrorResponse, getOrCreateWorkspace, requireUser } from "@/lib/ads/workspace";
+import { AdsHttpError, adsErrorResponse, getHomeWorkspace, requireUser } from "@/lib/ads/workspace";
 
 /** Ozzy Autopilot settings + latest drop for the signed-in user's workspace. */
 export async function GET() {
   try {
     const user = await requireUser();
-    const ws = await getOrCreateWorkspace(user);
+    const ws = await getHomeWorkspace(user);
     return NextResponse.json(await loadAutopilot(ws), { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return adsErrorResponse(error);
@@ -18,7 +18,7 @@ export async function GET() {
 export async function PATCH(request: NextRequest) {
   try {
     const user = await requireUser();
-    const ws = await getOrCreateWorkspace(user);
+    const ws = await getHomeWorkspace(user);
     const parsed = parseAutopilotPatch(await request.json().catch(() => null));
     if (!parsed.ok) throw new AdsHttpError(400, "invalid_input", parsed.error);
     const r = await saveAutopilot(ws, parsed.patch, user.id);

@@ -4,6 +4,7 @@
 // src/lib/ads/team/contracts.ts. Every Meta write is recorded as a MarketingAction (dedupeKey makes retried ticks quiet).
 // Only objects in the mandate's ad account that Komendly created (mandate ids / MetaPublish rows) are ever touched.
 // The monthly limit is read-only here: nothing in this file writes monthlyLimitMinor.
+import { withHomes } from "../../../src/lib/ads/client-workspaces";
 import { delegatedStopKey } from "../../../src/lib/ads/team/delegation";
 import { accountReadiness } from "../../../src/lib/ads/meta/readiness";
 import {
@@ -868,16 +869,17 @@ const isQcPass = (r: unknown) => !!r && typeof r === "object" && (r as { pass?: 
 const PUBLISHABLE = new Set(["4:5", "1:1", "9:16"]);
 
 export function prismaTeamStore(db: Db, storage: Storage): TeamStore {
-  const mandateSelect = { workspace: { select: { ownerId: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true } } } as const;
+  const mandateSelect = { workspace: { select: { ownerId: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true, parentWorkspaceId: true } } } as const;
   return {
     async killSwitch() {
       return Boolean((await db.adsFeatureFlag.findUnique({ where: { key: TEAM_KILL_FLAG } }))?.enabled);
     },
     async mandates() {
-      return db.marketingMandate.findMany({ include: mandateSelect, orderBy: { lastCheckedAt: { sort: "asc", nulls: "first" } }, take: 200 });
+      return withHomes(db, await db.marketingMandate.findMany({ include: mandateSelect, orderBy: { lastCheckedAt: { sort: "asc", nulls: "first" } }, take: 200 }));
     },
     async mandate(workspaceId) {
-      return db.marketingMandate.findUnique({ where: { workspaceId }, include: mandateSelect });
+      const m = await db.marketingMandate.findUnique({ where: { workspaceId }, include: mandateSelect });
+      return m ? (await withHomes(db, [m]))[0]! : null;
     },
     async stopRequested(del) {
       return !!(await db.marketingAction.findFirst({ where: { workspaceId: del.workspaceId, metaObjectId: del.metaCampaignId, kind: "delegation_pause_requested", dedupeKey: delegatedStopKey(del) }, select: { id: true } }));

@@ -64,7 +64,10 @@ export async function publisherForWorkspace(workspaceId: string): Promise<MetaPu
  */
 export async function disconnectMeta(workspaceId: string, opts: { revoke?: boolean } = {}): Promise<void> {
   const conn = await prisma.metaConnection.findUnique({ where: { workspaceId } });
-  if (conn && !conn.viaPartner && opts.revoke !== false) {
+  // Revoking ends every token of that Facebook login, so a person's other client workspaces would lose Meta too: only the last one revokes.
+  const ws = conn ? await prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { ownerId: true } }) : null;
+  const shared = ws ? await prisma.metaConnection.findFirst({ where: { workspaceId: { not: workspaceId }, workspace: { ownerId: ws.ownerId } }, select: { id: true } }) : null;
+  if (conn && !conn.viaPartner && !shared && opts.revoke !== false) {
     try {
       const token = JSON.parse(decryptToken(conn.encryptedToken, metaTokenKey())) as StoredMetaToken;
       if (token.mode === "graph") await revokeGraphToken(token.accessToken, graphVersion());

@@ -3,6 +3,7 @@
 // (src/lib/ads/leads/backfill.ts). Old leads are stored silently; only leads from the last 2 hours can still email the owner,
 // and only while sys_lead_alerts is on. Single replica (the engine ticks never overlap); the unique leadgenId + notifiedAt
 // claim keep a webhook that races with this job from double-sending.
+import { withHomes } from "../../../src/lib/ads/client-workspaces";
 import { Prisma } from "@prisma/client";
 import { fetchLead, leadActionKey, LEAD_ALERTED_EVENT, pageAccessToken, type FetchLike, type LeadAlertDeps, type LeadOwner } from "../../../src/lib/ads/leads/alert";
 import { backfillLeads, emptyBackfill, type BackfillResult } from "../../../src/lib/ads/leads/backfill";
@@ -108,11 +109,11 @@ export async function reconcileLeads(src: BackfillSource, deps: LeadAlertDeps, o
 export function prismaBackfillSource(db: Db, now: Date): BackfillSource {
   return {
     async targets() {
-      const mandates = await db.marketingMandate.findMany({
+      const mandates = await withHomes(db, await db.marketingMandate.findMany({
         where: { leadFormId: { not: null }, launchedAt: { not: null } },
-        include: { workspace: { select: { ownerId: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true } } },
+        include: { workspace: { select: { ownerId: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true, parentWorkspaceId: true } } },
         orderBy: { updatedAt: "desc" }, take: 200,
-      });
+      }));
       return mandates
         .filter((m) => !m.workspace.suspendedAt && hasTeam({ adsPlan: m.workspace.adsPlan, subscriptionStatus: m.workspace.subscriptionStatus, suspendedAt: null }))
         .map((m) => async (): Promise<BackfillTarget | null> => {

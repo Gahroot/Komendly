@@ -10,7 +10,7 @@ import { sendVerificationEmail } from "@/lib/ads/verify";
 import { FIRST_TOUCH_COOKIE, LAST_TOUCH_COOKIE, parseFirstTouch, withLastTouchUtm } from "@/lib/analytics/first-touch";
 import { trackAdsEvent } from "@/lib/ads/events";
 import { GIFT_COOKIE, REFERRAL_COOKIE, recordReferralAtSignup } from "@/lib/ads/referrals";
-import { adsErrorResponse, AdsHttpError, getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { adsErrorResponse, AdsHttpError, getHomeWorkspace } from "@/lib/ads/workspace";
 import { STUDIO_INVITE_COOKIE } from "@/lib/studio/invite";
 import { claimStudioInviteAtSignup } from "@/lib/studio/invite-server";
 import { KLY_COOKIE, sameInbox } from "@/lib/kly/claim";
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
     if (await botDetected(request, "signup")) throw new AdsHttpError(403, "bot_check", BOT_BLOCKED_MESSAGE);
     if (await getUserByEmail(parsed.data.email)) throw new AdsHttpError(409, "email_taken", "An account with this email already exists. Sign in instead.");
     const user = await createUser({ name: parsed.data.name, email: parsed.data.email, password: parsed.data.password });
-    const workspace = await getOrCreateWorkspace(user);
+    const workspace = await getHomeWorkspace(user);
     // Attribution: which blog post / campaign first brought this user (set by middleware from UTM params).
     // lastTouch (kmd_lt) is the latest attributed visit, e.g. a blog CTA click after an organic first visit; its UTM fills
     // a first touch that has none, so the CTA campaign survives (readers and purchases only look at firstTouch).

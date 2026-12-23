@@ -1,6 +1,7 @@
 // Ozzy Studio charging: the contract's studioCharge applied in one transaction with the StudioRender row.
 import { studioCharge, studioDeliveredTurns, type StudioCharge } from "../../../src/lib/studio/contracts";
 import { hasAdDepartment, isUnlimitedPlan } from "../../../src/lib/ads/billing-config";
+import { billTo } from "../../../src/lib/ads/client-workspaces";
 import type { Db } from "../db";
 
 const PAID_STATUSES = new Set(["active", "trialing", "past_due"]);
@@ -103,8 +104,9 @@ export type ChargeTxResult =
  */
 export async function chargeAndRecord(db: Db, r: DeliveredRender, watermarked: boolean, now: Date): Promise<ChargeTxResult> {
   return db.$transaction(async (tx) => {
+    const payer = await billTo(tx, r.workspaceId); // a client workspace spends its home's credits
     const rows = await tx.$queryRaw<ChargeWorkspace[]>`
-      SELECT "adsPlan", "subscriptionStatus", "suspendedAt", "creditBalance", "studioFreeVideos", "unlimitedUntil" FROM "AdsWorkspace" WHERE id = ${r.workspaceId} FOR UPDATE`;
+      SELECT "adsPlan", "subscriptionStatus", "suspendedAt", "creditBalance", "studioFreeVideos", "unlimitedUntil" FROM "AdsWorkspace" WHERE id = ${payer} FOR UPDATE`;
     const ws = rows[0];
     if (!ws) throw new Error("workspace not found");
     const session = await tx.studioSession.findUniqueOrThrow({ where: { id: r.sessionId }, select: { freeVideo: true, autopilotWeek: true } });
@@ -127,7 +129,7 @@ export async function chargeAndRecord(db: Db, r: DeliveredRender, watermarked: b
     if (decision.deducted > 0) {
       balanceAfter = ws.creditBalance - decision.deducted;
       await tx.creditLedger.create({
-        data: { workspaceId: r.workspaceId, delta: -decision.deducted, balanceAfter, reason: "studio_charge", stripeRef: `studio:${render.id}`, note: `studio ${decision.kind} v${version} session ${r.sessionId}` },
+        data: { workspaceId: payer, delta: -decision.deducted, balanceAfter, reason: "studio_charge", stripeRef: `studio:${render.id}`, note: `studio ${decision.kind} v${version} session ${r.sessionId}` },
       });
     }
     let freeVideosLeft = ws.studioFreeVideos;
@@ -137,9 +139,9 @@ export async function chargeAndRecord(db: Db, r: DeliveredRender, watermarked: b
       freeVideosLeft = Math.max(0, ws.studioFreeVideos - 1);
       wsData.studioFreeVideos = freeVideosLeft;
       await tx.studioSession.update({ where: { id: r.sessionId }, data: { freeVideo: true } });
-      await tx.adsWorkspace.updateMany({ where: { id: r.workspaceId, studioOfferReadyAt: null }, data: { studioOfferReadyAt: now } });
+      await tx.adsWorkspace.updateMany({ where: { id: payer, studioOfferReadyAt: null }, data: { studioOfferReadyAt: now } });
     }
-    if (Object.keys(wsData).length) await tx.adsWorkspace.update({ where: { id: r.workspaceId }, data: wsData });
+    if (Object.keys(wsData).length) await tx.adsWorkspace.update({ where: { id: payer }, data: wsData });
     return { ok: true as const, renderId: render.id, version, decision, balanceAfter, freeVideosLeft };
   });
 }

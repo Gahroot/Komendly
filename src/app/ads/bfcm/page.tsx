@@ -5,7 +5,7 @@ import { BfcmOffer } from "@/components/ads/bfcm-offer";
 import { getCurrentUser } from "@/lib/auth";
 import { BFCM_ENDED_LINE } from "@/lib/ads/bfcm";
 import { getBfcmState } from "@/lib/ads/bfcm-server";
-import { getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { getHomeWorkspace } from "@/lib/ads/workspace";
 import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 
 export const metadata = { title: { absolute: "Cyber Week offer" }, robots: { index: false, follow: false } };
@@ -15,7 +15,7 @@ export default async function AdsBfcmPage() {
   const user = await getCurrentUser();
   if (!user) redirect(`/ads/signup?next=${encodeURIComponent("/ads/bfcm")}`);
   if (await shopifyBillingFor({ userId: user.id })) redirect("/ads/billing");
-  const ws = await getOrCreateWorkspace(user);
+  const ws = await getHomeWorkspace(user);
   const state = await getBfcmState(ws);
   return (
     <div className="min-h-screen bg-background text-foreground">

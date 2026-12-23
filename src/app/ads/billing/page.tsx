@@ -18,7 +18,7 @@ import Link from "next/link";
 import { formatCents, formatDate } from "@/lib/ads/billing-format";
 import { isPaidWorkspace } from "@/lib/ads/billing-gates";
 import { isBillingConfigured } from "@/lib/ads/billing-stripe";
-import { getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { getHomeWorkspace } from "@/lib/ads/workspace";
 import { prisma } from "@/lib/prisma";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { checkoutTerms, NO_GUARANTEE_LINE } from "@/lib/ads/public-offer";
@@ -77,12 +77,12 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const yearly = billing === "year";
   // An installed Shopify store is billed by Shopify only: no Stripe plans, top-ups or portal here (App Store rule 1.2.1).
   const shopify = await shopifyBillingFor({ userId: user.id });
-  if (shopify) return <ShopifyBillingPage ws={await getOrCreateWorkspace(user)} adminUrl={shopify.adminUrl} />;
-  let ws = await getOrCreateWorkspace(user);
+  if (shopify) return <ShopifyBillingPage ws={await getHomeWorkspace(user)} adminUrl={shopify.adminUrl} />;
+  let ws = await getHomeWorkspace(user);
   // Fulfil the session here too (idempotent with the webhook): credits and plan show on first paint even if Stripe is late.
   // "Payment received" only when the sync really saw a paid session; else a plain pending/failed line.
   const sync = checkout === "success" ? await syncAdsCheckout(session_id, ws.id) : null;
-  if (sync === "fulfilled") ws = await getOrCreateWorkspace(user);
+  if (sync === "fulfilled") ws = await getHomeWorkspace(user);
   const returnState = sync ? checkoutReturnState(sync) : null;
   // Credit history: money rows (packs, plans, refunds, bonuses) are read apart from the per-ad rows, so a busy month of ads can't push a purchase off the list.
   const perAd: ("reserve" | "release")[] = ["reserve", "release"];

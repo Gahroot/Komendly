@@ -36,7 +36,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   const { checkout, session_id } = await searchParams;
   let access = await requireTeamAccess();
   // Fulfil the session here too (idempotent with the webhook) so the hire shows without waiting for Stripe.
-  if (checkout === "success" && (await syncAdsCheckout(session_id, access.workspace.id)) === "fulfilled") access = await requireTeamAccess();
+  if (checkout === "success" && (await syncAdsCheckout(session_id, access.workspace.parentWorkspaceId ?? access.workspace.id)) === "fulfilled") access = await requireTeamAccess();
   const ws = access.workspace;
   const status = await loadTeamStatus(access);
   // Growth Autopilot paused for new buyers (AUTOPILOT_ON_SALE false): nothing to sell here before a hire. Customers with

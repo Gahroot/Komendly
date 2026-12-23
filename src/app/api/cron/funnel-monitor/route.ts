@@ -67,7 +67,7 @@ async function dbFacts(now: Date): Promise<DbFacts> {
     prisma.creditLedger.findMany({ where: { reason: "topup", delta: { gt: 0 }, note: "unlock_pack", createdAt: { gte: ago(24 * 7) } }, select: { workspaceId: true }, distinct: ["workspaceId"], take: 50 }),
     prisma.adJob.count({ where: { status: "running", lockedAt: { lt: ago(0.5) } } }),
     prisma.adJob.count({ where: { status: "queued", runAt: { lt: ago(0.5) } } }),
-    prisma.adsWorkspace.findMany({ where: { createdAt: { gte: ago(26), lte: ago(2) } }, select: { ownerId: true, runs: { select: { id: true }, take: 1 } }, take: 500 }),
+    prisma.adsWorkspace.findMany({ where: { parentWorkspaceId: null, createdAt: { gte: ago(26), lte: ago(2) } }, select: { ownerId: true, runs: { select: { id: true }, take: 1 } }, take: 500 }),
   ]);
   let paidUnlocksStillLocked = 0;
   for (const u of unlocks) if (!(await isBonusUnlockedById(u.workspaceId))) paidUnlocksStillLocked++;

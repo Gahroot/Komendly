@@ -83,7 +83,10 @@ export function forgetReadiness(workspaceId: string): void {
 /** Removes the connection; revokes the customer's own Google grant (oauth). Campaigns stay in their Google Ads. */
 export async function disconnectGoogle(workspaceId: string): Promise<void> {
   const conn = await loadGoogleConnection(workspaceId);
-  if (conn?.mode === "oauth" && conn.encryptedToken) {
+  // Google ends the whole sign-in on revoke, so a person's other client workspaces would lose it too: only the last one revokes.
+  const ws = conn ? await prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { ownerId: true } }) : null;
+  const shared = ws ? await prisma.googleAdsConnection.findFirst({ where: { mode: "oauth", workspaceId: { not: workspaceId }, workspace: { ownerId: ws.ownerId } }, select: { id: true } }) : null;
+  if (conn?.mode === "oauth" && conn.encryptedToken && !shared) {
     try {
       const t = JSON.parse(decryptToken(conn.encryptedToken, googleTokenKey())) as StoredGoogleToken;
       await revokeGoogleToken(t.refreshToken);

@@ -23,7 +23,7 @@ const s = (v: unknown): string => (typeof v === "string" ? v : "");
 export async function proofPerson(userId: string): Promise<{ userId: string; workspaceId: string; firstName: string; brand: string; runId: string | null } | null> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true } });
   if (!user) return null;
-  const ws = await prisma.adsWorkspace.findFirst({ where: { ownerId: userId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } });
+  const ws = await prisma.adsWorkspace.findFirst({ where: { ownerId: userId, parentWorkspaceId: null }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } });
   if (!ws) return null;
   const brand = await prisma.brandProfile.findFirst({ where: { workspaceId: ws.id }, orderBy: { createdAt: "asc" }, select: { name: true } }).catch(() => null);
   return { userId, workspaceId: ws.id, firstName: (user.name ?? "").trim().split(/\s+/)[0] ?? "", brand: (brand?.name ?? ws.name ?? "").trim(), runId: await newestFinishedRunId(ws.id) };
@@ -31,7 +31,7 @@ export async function proofPerson(userId: string): Promise<{ userId: string; wor
 
 /** One tap on the four answers. The latest one is what counts; the first one stops the reminder. */
 export async function recordProofAnswer(userId: string, answer: ProofAnswer): Promise<void> {
-  const ws = await prisma.adsWorkspace.findFirst({ where: { ownerId: userId }, select: { id: true } });
+  const ws = await prisma.adsWorkspace.findFirst({ where: { ownerId: userId, parentWorkspaceId: null }, select: { id: true } });
   await prisma.adsEvent.create({ data: { name: ANSWER, userId, workspaceId: ws?.id ?? null, props: { answer, via: "email" } } });
 }
 

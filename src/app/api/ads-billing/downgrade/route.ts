@@ -11,7 +11,7 @@ import { CANCEL_SAVE_EVENT, CANCEL_SAVE_TARGET, cancelSaveOffer } from "@/lib/ad
 import { getCookieUser } from "@/lib/auth";
 import { currentAgent } from "@/lib/agent-keys/context";
 import { prisma } from "@/lib/prisma";
-import { adsErrorResponse, getOrCreateWorkspace, requireUser } from "@/lib/ads/workspace";
+import { adsErrorResponse, getHomeWorkspace, requireUser } from "@/lib/ads/workspace";
 import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 
 export async function POST() {
@@ -23,7 +23,7 @@ export async function POST() {
     if (shopifyBilled) return shopifyBilled;
     const stripe = getAdsStripe();
     if (!stripe) return NextResponse.json({ error: "Billing is not configured yet.", code: "billing_not_configured" }, { status: 503 });
-    const ws = await getOrCreateWorkspace(user);
+    const ws = await getHomeWorkspace(user);
     const current = getPlan(ws.adsPlan);
     const target = getPlan(CANCEL_SAVE_TARGET);
     const targetPrice = target ? priceIdFor(target) : null;

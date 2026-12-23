@@ -16,7 +16,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/ads/billing-stripe", () => ({ getAdsStripe: () => stripe, appUrl: () => "https://www.komendly.com" }));
 vi.mock("@/lib/ads/workspace", () => ({
   requireUser: async () => ({ id: "u1", email: "a@b.co" }),
-  getOrCreateWorkspace: async () => ({ id: "w1", name: "W", stripeCustomerId: "cus_1", stripeSubscriptionId: null, subscriptionStatus: "none", suspendedAt: null }),
+  getHomeWorkspace: async () => ({ id: "w1", name: "W", stripeCustomerId: "cus_1", stripeSubscriptionId: null, subscriptionStatus: "none", suspendedAt: null }),
   adsErrorResponse: (e: unknown) => new Response(String((e as Error)?.stack), { status: 500 }),
 }));
 vi.mock("@/lib/ads/events", () => ({ trackAdsEvent: vi.fn() }));

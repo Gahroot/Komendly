@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ApprovePanel } from "@/components/hubs/approve-panel";
 import { HubShell } from "@/components/hubs/hub-shell";
 import { prisma } from "@/lib/prisma";
+import { withHome } from "@/lib/ads/client-workspaces";
 import { approvePack, hubsEnabled } from "@/lib/growth/creative-hubs-server";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
   // A link that lapsed (60 days) or a switched-off feature: one plain card, never a bare 404 for someone who was sent this.
   if (!pack) return <HubShell title="This link has ended" lead="Ask the sender for a new one." />;
   // White-label: an Agency plan owner's clients see no Komendly promo on their approval page.
-  const whiteLabel = (await prisma.adRun.findUnique({ where: { id: pack.runId }, select: { workspace: { select: { adsPlan: true } } } }).catch(() => null))?.workspace.adsPlan === "agency";
+  const whiteLabel = (await prisma.adRun.findUnique({ where: { id: pack.runId }, select: { workspace: { select: { adsPlan: true, parentWorkspaceId: true } } } }).then((r) => (r ? withHome(prisma, r.workspace) : null)).catch(() => null))?.adsPlan === "agency";
   return (
     <HubShell wide title={`Ads for ${pack.brand}`} lead="No login needed. Approve them or ask for changes and the owner is notified by email.">
       {pack.last && <p className="mb-4 text-sm text-muted-foreground">Latest response: {pack.last.action === "approve" ? "approved" : "changes requested"} on {pack.last.at.toISOString().slice(0, 10)}.</p>}

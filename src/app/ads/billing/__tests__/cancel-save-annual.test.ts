@@ -29,7 +29,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/lib/ads/workspace", () => ({
   requireUser: async () => ({ id: "u1", email: "owner@acme.com", name: "Owner" }),
-  getOrCreateWorkspace: async () => state.ws,
+  getHomeWorkspace: async () => state.ws,
   isPaidWorkspace: (w: { adsPlan: string; subscriptionStatus: string }) => w.adsPlan !== "trial" && w.subscriptionStatus === "active",
 }));
 vi.mock("@/lib/ads/billing-stripe", () => ({

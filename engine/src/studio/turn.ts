@@ -1,3 +1,4 @@
+import { withHome } from "../../../src/lib/ads/client-workspaces";
 import { homedir } from "node:os";
 // studio_turn job: one conversational turn of Ozzy Studio.
 // Restore the session (project tar + agent session file from S3) -> run the EZ Motion agent for ONE turn in a
@@ -271,7 +272,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     const fresh = await freshAutopilotMessage(db, session.workspaceId, ctx.now()).catch((e: unknown) => { log("warn", "autopilot prompt not refreshed", { sessionId, error: errMsg(e) }); return null; });
     if (fresh && fresh.content !== firstUserMsg.content) userMsg = await db.studioMessage.update({ where: { id: userMessageId }, data: { content: fresh.content, attachments: fresh.uploads } });
   }
-  const ws = await db.adsWorkspace.findUniqueOrThrow({ where: { id: session.workspaceId } });
+  const ws = await withHome(db, await db.adsWorkspace.findUniqueOrThrow({ where: { id: session.workspaceId } }));
   const started = Date.now();
   const tm = turnTimer(Date.now);
   tm.phase("setup");
@@ -1168,7 +1169,7 @@ async function deliver(ctx: JobContext, o: { sessionId: string; assistantMessage
   o.tm?.phase("finalize");
   const ratio = ratioOf(info.width, info.height);
   if (o.declaredRatio && o.declaredRatio !== ratio) log("warn", "studio deliverable ratio differs from its declaration", { sessionId: o.sessionId, label: o.label, declared: o.declaredRatio, rendered: ratio });
-  const ws = await db.adsWorkspace.findUniqueOrThrow({ where: { id: o.workspaceId } });
+  const ws = await withHome(db, await db.adsWorkspace.findUniqueOrThrow({ where: { id: o.workspaceId } }));
   const session = await db.studioSession.findUniqueOrThrow({ where: { id: o.sessionId }, select: { freeVideo: true, autopilotWeek: true } });
   const prior = await db.studioRender.findMany({ where: { sessionId: o.sessionId }, orderBy: { version: "asc" }, select: { messageId: true, watermarked: true, free: true, kind: true } });
   const priorRenders = prior.length;

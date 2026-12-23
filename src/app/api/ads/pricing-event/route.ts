@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
     const user = await getCurrentUser();
     if (!user && !anonId) return ok;
     if (!(await rateLimit(`pricing_event:${user?.id ?? anonId}`, 120, 3600))) return ok;
-    const ws = user ? await prisma.adsWorkspace.findFirst({ where: { ownerId: user.id }, orderBy: { createdAt: "asc" }, select: { id: true, adsPlan: true, subscriptionStatus: true, trialUsedAt: true } }) : null;
+    const ws = user ? await prisma.adsWorkspace.findFirst({ where: { ownerId: user.id, parentWorkspaceId: null }, orderBy: { createdAt: "asc" }, select: { id: true, adsPlan: true, subscriptionStatus: true, trialUsedAt: true } }) : null;
     const common = {
       page,
       signedIn: Boolean(user),

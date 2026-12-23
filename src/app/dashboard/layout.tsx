@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { WorkspaceProvider } from "@/components/workspaces/workspace-context";
+import { workspaceView } from "@/lib/ads/client-workspaces-server";
 import { getCurrentUser } from "@/lib/auth";
 import { hasTeam } from "@/lib/ads/billing-config";
 import { getOrCreateWorkspace, isPaidWorkspace } from "@/lib/ads/workspace";
@@ -31,7 +33,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <StudioRoot className={`${fraunces.variable} studio-app relative isolate min-h-screen`}>
       <StudioBackdrop />
-      <ShopifyBillingScope><HubShell wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} runningAds={runningAds} runningBadge={counts ? counts.approvals + counts.newLeads : 0} teamAds={teamAds} homeHref={adsOnly ? ADS_HOME : "/dashboard"}>{children}</HubShell></ShopifyBillingScope>
+      <ShopifyBillingScope><WorkspaceProvider view={await workspaceView(user)}><HubShell wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} runningAds={runningAds} runningBadge={counts ? counts.approvals + counts.newLeads : 0} teamAds={teamAds} homeHref={adsOnly ? ADS_HOME : "/dashboard"}>{children}</HubShell></WorkspaceProvider></ShopifyBillingScope>
     </StudioRoot>
   );
 }

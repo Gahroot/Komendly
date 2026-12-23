@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Sidebar, type SidebarWallet } from "@/components/sidebar";
 import { BrandMark } from "@/components/brand-mark";
+import { activeName, useWorkspaces } from "@/components/workspaces/workspace-context";
 import { InShellContext } from "./shell-context";
 
 interface ShellProps {
@@ -33,6 +34,7 @@ interface ShellProps {
 export function HubShell({ wallet, billingHref, adsOnly, runningAds, runningBadge, teamAds, homeHref = "/dashboard", scroll = "panel", children }: ShellProps) {
   const [open, setOpen] = useState(false);
   const page = scroll === "page";
+  const client = activeName(useWorkspaces());
   const sidebar = (onNavigate?: () => void) => <Sidebar wallet={wallet} billingHref={billingHref} adsOnly={adsOnly} runningAds={runningAds} runningBadge={runningBadge} teamAds={teamAds} homeHref={homeHref} onNavigate={onNavigate} />;
   return (
     <InShellContext.Provider value>
@@ -46,6 +48,7 @@ export function HubShell({ wallet, billingHref, adsOnly, runningAds, runningBadg
               <BrandMark className="size-7" />
               Komendly
             </Link>
+            {client ? <span className="ml-auto mr-1 max-w-36 truncate text-sm text-muted-foreground">{client}</span> : null}
             <Sheet open={open} onOpenChange={setOpen}>
               <SheetTrigger asChild>
                 <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-foreground">

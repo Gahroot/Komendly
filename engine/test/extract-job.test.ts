@@ -250,7 +250,7 @@ describe("extract job: blocked marketplace sites", async () => {
         aggregate: async () => ({ _sum: { delta: ledger.reduce((n, l) => n + (l.delta as number), 0) } }),
         create: async ({ data }: { data: Row }) => void ledger.push(data),
       },
-      adsWorkspace: { update: async ({ data }: { data: { creditBalance: number } }) => void (ws.creditBalance = data.creditBalance) },
+      adsWorkspace: { findUnique: async () => ({ parentWorkspaceId: null }), update: async ({ data }: { data: { creditBalance: number } }) => void (ws.creditBalance = data.creditBalance) },
     };
     const db = { ...tx, $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) };
     await failRun(db as never, "run1", `extract: ${(err as Error).message}`);

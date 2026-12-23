@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { getHomeWorkspace } from "@/lib/ads/workspace";
 import { isLegacyTestimonialPlan, isPaidOzzyPlan } from "@/lib/hub/summary";
 import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 
@@ -15,7 +15,7 @@ export default async function TestimonialBillingLayout({ children }: { children:
   // A store billed by Shopify never sees this Stripe page.
   if (user && (await shopifyBillingFor({ userId: user.id }))) redirect("/ads/billing");
   if (user) {
-    const ws = await getOrCreateWorkspace(user);
+    const ws = await getHomeWorkspace(user);
     const boughtTestimonials = isLegacyTestimonialPlan(user) || user.bonusMinutes > 0;
     if (isPaidOzzyPlan(ws) && !boughtTestimonials) redirect("/ads/billing");
   }

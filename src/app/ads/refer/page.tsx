@@ -5,7 +5,7 @@ import { ReferView } from "@/components/growth/refer-view";
 import { getCurrentUser } from "@/lib/auth";
 import { getPlan } from "@/lib/ads/billing-config";
 import { referralSummary } from "@/lib/ads/referrals";
-import { getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { getHomeWorkspace } from "@/lib/ads/workspace";
 
 export const metadata: Metadata = { title: { absolute: "Give 10, get 10" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function ReferPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/ads/login?next=/ads/refer");
-  const ws = await getOrCreateWorkspace(user);
+  const ws = await getHomeWorkspace(user);
   const s = await referralSummary(user, ws);
   const starter = getPlan("starter");
   return (

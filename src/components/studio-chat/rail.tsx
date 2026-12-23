@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { WorkspaceSwitcher } from "@/components/workspaces/workspace-switcher";
 import { api } from "./api";
 import type { SessionSummary } from "./types";
 
@@ -79,6 +80,7 @@ export function SessionRail({ sessions, activeId, active, onInvite }: { sessions
     <nav aria-label="Studio chats" className="flex h-full flex-col gap-3 p-3">
       <Link href="/dashboard" className="px-2 text-xs text-[oklch(0.8_0.03_80)] hover:text-[var(--studio-gold)]">← Home</Link>
       <Link href="/dashboard" className="px-2 pt-1 font-display text-lg text-[oklch(0.97_0.03_80)]">Ozzy <span className="italic text-[var(--studio-gold)]">Studio</span></Link>
+      <WorkspaceSwitcher />
       <Link href="/studio" className="studio-chip justify-center"><MessageSquarePlus className="size-4" aria-hidden />New video</Link>
       <p className="px-2 pt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[oklch(0.72_0.04_290)]">Your chats</p>
       <ul className="studio-scroll -mx-1 flex-1 space-y-0.5 overflow-y-auto px-1">

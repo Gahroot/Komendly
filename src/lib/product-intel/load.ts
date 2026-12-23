@@ -14,7 +14,7 @@ export interface CustomerOutcome { workspaceId: string; workspaceName: string; e
 /** Evaluate every non-test workspace with a pack in the last `days` days. Facts only; see outcomes.ts. */
 export async function loadOutcomes(db: AnyDb, now: Date, days = 60, limit = 400): Promise<CustomerOutcome[]> {
   const since = new Date(now.getTime() - days * DAY);
-  const wss: any[] = await db.adsWorkspace.findMany({ where: { createdAt: { gte: new Date(now.getTime() - 120 * DAY) } }, orderBy: { createdAt: "desc" }, take: 1500, select: { id: true, name: true, ownerId: true, adsPlan: true, createdAt: true, suspendedAt: true } });
+  const wss: any[] = await db.adsWorkspace.findMany({ where: { parentWorkspaceId: null, createdAt: { gte: new Date(now.getTime() - 120 * DAY) } }, orderBy: { createdAt: "desc" }, take: 1500, select: { id: true, name: true, ownerId: true, adsPlan: true, createdAt: true, suspendedAt: true } });
   if (!wss.length) return [];
   const wids = wss.map((w) => w.id);
   type A = any[];

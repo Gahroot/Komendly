@@ -6,7 +6,7 @@ import { AgencyHeader, AgencyLocked, agencyFaq } from "@/components/ads/agency/a
 import { PageFaq } from "@/components/ads/page-faq";
 import { Card, CardContent } from "@/components/ui/card";
 import { getCurrentUser } from "@/lib/auth";
-import { getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { getHomeWorkspace } from "@/lib/ads/workspace";
 import { agencyEnabled, isAgencyWorkspace, loadAgencyView } from "@/lib/customer-intel/agency-server";
 
 export const metadata: Metadata = { title: { absolute: "Your clients" }, robots: { index: false, follow: false } };
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function AgencyPage() {
   const user = await getCurrentUser();
   if (!user) redirect(`/ads/login?next=${encodeURIComponent("/ads/agency")}`);
-  const ws = await getOrCreateWorkspace(user);
+  const ws = await getHomeWorkspace(user);
   // The client board is a switched feature (sys_agency_ops): off for everyone = no such page. On: Agency customers get the
   // board; everyone else gets one plain page that says what it is and where the plan is (not a 404).
   if (!(await agencyEnabled())) notFound();

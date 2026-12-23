@@ -9,12 +9,13 @@ const db = vi.hoisted(() => ({
   adRun: { findMany: vi.fn(async (): Promise<unknown[]> => []), findFirst: vi.fn(async (): Promise<unknown> => null) },
   adsEvent: { findFirst: vi.fn(async () => null), findMany: vi.fn(async (): Promise<unknown[]> => []) },
   ad: { findFirst: vi.fn(async () => null) },
+  adsWorkspace: { findUnique: vi.fn(async () => ({ parentWorkspaceId: null })) },
 }));
 const state = vi.hoisted(() => ({ ws: {} as Record<string, unknown>, sync: "skipped" as string, stripe: null as unknown, spots: 0 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => ({ id: "u1", email: "a@b.co" }) }));
-vi.mock("@/lib/ads/workspace", () => ({ getOrCreateWorkspace: async () => state.ws }));
+vi.mock("@/lib/ads/workspace", () => ({ getHomeWorkspace: async () => state.ws }));
 vi.mock("@/lib/ads/billing-sync", () => ({ syncAdsCheckout: async () => state.sync }));
 vi.mock("@/lib/ads/referrals", () => ({ expiringCredits: async () => [], ensureReferralCode: async () => "REF1" }));
 vi.mock("@/lib/ads/subsuccess/boost-server", () => ({ activeBoosts: async () => [] }));

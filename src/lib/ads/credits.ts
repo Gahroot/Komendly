@@ -15,7 +15,10 @@
 //   expiring is min(balance, lastGrant + usageSinceGrant) (see computeExpiringIncluded).
 import { Prisma, type CreditReason } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { billTo } from "./client-workspaces";
 import { TRIAL_GRANT } from "./contracts";
+
+// Client workspaces have no wallet: every read and write below lands on the home workspace (billTo).
 
 export class InsufficientCreditsError extends Error {
   constructor(public needed: number, public available: number) {
@@ -71,7 +74,8 @@ interface MutationInput {
 }
 
 /** Core: lock, check idempotency key, apply. */
-export async function applyCreditMutation(input: MutationInput): Promise<MutationResult> {
+export async function applyCreditMutation(raw: MutationInput): Promise<MutationResult> {
+  const input = { ...raw, workspaceId: await billTo(prisma, raw.workspaceId) };
   try {
     return await prisma.$transaction(async (tx) => {
       const balance = await lockBalance(tx, input.workspaceId);
@@ -115,6 +119,7 @@ export async function reserveCredits(workspaceId: string, runId: string, amount:
 /** Release unused reserved credits (failed/QC-rejected ads). Idempotent per (runId, adId|key). */
 export async function releaseCredits(workspaceId: string, runId: string, amount: number, key: string): Promise<void> {
   if (amount <= 0) return;
+  workspaceId = await billTo(prisma, workspaceId);
   const note = releaseKey(runId, key);
   await prisma.$transaction(async (tx) => {
     const balance = await lockBalance(tx, workspaceId);
@@ -135,12 +140,13 @@ export async function releaseCredits(workspaceId: string, runId: string, amount:
 }
 
 export async function getBalance(workspaceId: string): Promise<number> {
-  const ws = await prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { creditBalance: true } });
+  const ws = await prisma.adsWorkspace.findUnique({ where: { id: await billTo(prisma, workspaceId) }, select: { creditBalance: true } });
   return ws?.creditBalance ?? 0;
 }
 
 /** Mark the free trial as used (idempotent). Audit row has delta 0: trial is not spendable credit. */
 export async function markTrialUsed(workspaceId: string, runId?: string): Promise<boolean> {
+  workspaceId = await billTo(prisma, workspaceId);
   const res = await applyCreditMutation({
     workspaceId,
     reason: "trial_grant",

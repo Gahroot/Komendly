@@ -11,13 +11,13 @@ import { AUTOPILOT_PLAN_KEY, autopilotForSale, usesAutopilotOffer } from "@/lib/
 import { workspaceTrade } from "@/lib/ads/trade-server";
 import { foundingSpotsLeft } from "@/lib/ads/founding-spots";
 import { prisma } from "@/lib/prisma";
-import { adsErrorResponse, getOrCreateWorkspace, isPaidWorkspace, requireUser } from "@/lib/ads/workspace";
+import { adsErrorResponse, getHomeWorkspace, isPaidWorkspace, requireUser } from "@/lib/ads/workspace";
 import { shopifyBillingFor } from "@/lib/shopify/billing-mode";
 
 export async function GET() {
   try {
     const user = await requireUser();
-    const ws = await getOrCreateWorkspace(user);
+    const ws = await getHomeWorkspace(user);
     // A Shopify-billed store is sold nothing here: every offer is closed (its plans live in the Shopify admin).
     if (await shopifyBillingFor({ userId: user.id, workspaceId: ws.id })) {
       return NextResponse.json({ open: false, expiresAt: null, serverNow: new Date().toISOString(), unlockPack: false, trade: null, autopilot: false, spotsLeft: null, autopilotLaunch: false, autopilotLaunchExpiresAt: null, autopilotLaunchSpotsLeft: null, bfcm: null }, { headers: { "Cache-Control": "no-store" } });
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
     const user = await requireUser();
     const parsed = Body.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "Invalid request", code: "invalid" }, { status: 400 });
-    const ws = await getOrCreateWorkspace(user);
+    const ws = await getHomeWorkspace(user);
     if (parsed.data.name === "pack_guide_seen") {
       const id=parsed.data.props?.runId;
       if (typeof id === "string" && ws.ownerId===user.id) await recordPackView(prisma,ws.id,user.id,id);

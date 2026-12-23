@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { WorkspaceProvider } from "@/components/workspaces/workspace-context";
+import { workspaceView } from "@/lib/ads/client-workspaces-server";
 import { getCurrentUser } from "@/lib/auth";
 import { hasTeam } from "@/lib/ads/billing-config";
 import { getOrCreateWorkspace, isPaidWorkspace } from "@/lib/ads/workspace";
@@ -17,18 +19,18 @@ export async function SignedInShell({ children }: { children: ReactNode }) {
   const user = await getCurrentUser().catch(() => null);
   if (!user) return <>{children}</>;
   const shell = await (async () => {
-    const ws = await getOrCreateWorkspace(user);
+    const [ws, workspaces] = await Promise.all([getOrCreateWorkspace(user), workspaceView(user)]);
     const adsOnly = isAdsOnly(await getCustomerKind(user, ws));
     const billingHref = billingHomeHref({ paidOzzyPlan: isPaidOzzyPlan(ws), legacyTestimonialPlan: isLegacyTestimonialPlan(user), testimonialMinutes: user.bonusMinutes });
     const runningAds = isPaidWorkspace(ws);
     const teamAds = hasTeam(ws);
     const counts = runningAds ? await loadShellCounts(ws.id) : null;
-    return { wallet: walletView(user, ws), billingHref, adsOnly, runningAds, teamAds, runningBadge: counts ? counts.approvals + counts.newLeads : 0 };
+    return { workspaces, wallet: walletView(user, ws), billingHref, adsOnly, runningAds, teamAds, runningBadge: counts ? counts.approvals + counts.newLeads : 0 };
   })().catch(() => null);
   if (!shell) return <>{children}</>;
   return (
-    <HubShell scroll="page" wallet={shell.wallet} billingHref={shell.billingHref} adsOnly={shell.adsOnly} runningAds={shell.runningAds} runningBadge={shell.runningBadge} teamAds={shell.teamAds} homeHref={shell.adsOnly ? ADS_HOME : "/dashboard"}>
+    <WorkspaceProvider view={shell.workspaces}><HubShell scroll="page" wallet={shell.wallet} billingHref={shell.billingHref} adsOnly={shell.adsOnly} runningAds={shell.runningAds} runningBadge={shell.runningBadge} teamAds={shell.teamAds} homeHref={shell.adsOnly ? ADS_HOME : "/dashboard"}>
       {children}
-    </HubShell>
+    </HubShell></WorkspaceProvider>
   );
 }

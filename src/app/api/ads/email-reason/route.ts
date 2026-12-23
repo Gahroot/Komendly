@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null);
   const reason = winbackReason(form?.get("reason"));
   if (!reason) return page("Pick one", "<h1>Pick one of the answers</h1><p>Go back and tap the closest one.</p>", 400);
-  const ws = await prisma.adsWorkspace.findFirst({ where: { ownerId: userId }, select: { id: true } });
+  const ws = await prisma.adsWorkspace.findFirst({ where: { ownerId: userId, parentWorkspaceId: null }, select: { id: true } });
   await prisma.adsEvent.create({ data: { name: "winback_reason", userId, workspaceId: ws?.id ?? null, props: { reason, via: "email", kind: "fresh_m1" } } });
   return page("Thanks", "<h1>Thank you</h1><p>That helps. If you want to add more, just reply to my email.</p>");
 }

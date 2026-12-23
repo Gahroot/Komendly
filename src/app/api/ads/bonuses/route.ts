@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { fingerprintFrom } from "@/lib/ads/run";
 import { rerunCheckup, startHookRun } from "@/lib/ads/bonuses/server";
-import { adsErrorResponse, AdsHttpError, getOrCreateWorkspace, requireUser } from "@/lib/ads/workspace";
+import { adsErrorResponse, AdsHttpError, getHomeWorkspace, requireUser } from "@/lib/ads/workspace";
 
 const BodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rerun_checkup") }),
@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     const user = await requireUser();
     const parsed = BodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new AdsHttpError(400, "invalid_input", "Something went wrong. Refresh the page and try again.");
-    const workspace = await getOrCreateWorkspace(user);
+    const workspace = await getHomeWorkspace(user);
     if (parsed.data.action === "rerun_checkup") return NextResponse.json(await rerunCheckup(workspace));
     return NextResponse.json(await startHookRun(parsed.data.hook, { user, workspace, fp: fingerprintFrom(request) }), { status: 201 });
   } catch (error) {

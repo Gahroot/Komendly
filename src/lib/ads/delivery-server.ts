@@ -3,6 +3,7 @@
 // visible in admin instead of swallowed. Written directly (not trackAdsEvent): these are ops signals, never Meta CAPI.
 import { prisma } from "@/lib/prisma";
 import { adsNeedingRestore, RESTORE_PRIORITY, RESTORE_REASON, restoreAllowed, type RestoreCandidate } from "./delivery";
+import { billTo, withHome } from "./client-workspaces";
 import { EDIT_PASS_NOTE } from "./edit-contract";
 
 export type DeliveryIssue =
@@ -30,9 +31,10 @@ export async function recordDeliveryIssue(name: DeliveryIssue, data: { workspace
  * too, or a pass buyer's ads would be kept by the engine but never restored by the web.
  */
 export async function workspaceEverPaid(workspaceId: string, runId?: string): Promise<boolean> {
+  const payer = await billTo(prisma, workspaceId);
   const [row, workspace, run] = await Promise.all([
-    prisma.creditLedger.findFirst({ where: { workspaceId, reason: { in: ["topup", "subscription_grant"] }, OR: [{ delta: { gt: 0 } }, { note: EDIT_PASS_NOTE }] }, select: { id: true } }),
-    prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true, unlimitedUntil: true } }),
+    prisma.creditLedger.findFirst({ where: { workspaceId: payer, reason: { in: ["topup", "subscription_grant"] }, OR: [{ delta: { gt: 0 } }, { note: EDIT_PASS_NOTE }] }, select: { id: true } }),
+    prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true, unlimitedUntil: true, parentWorkspaceId: true } }).then((w) => (w ? withHome(prisma, w) : null)),
     runId ? prisma.adRun.findUnique({ where: { id: runId }, select: { kind: true } }) : Promise.resolve(null),
   ]);
   return restoreAllowed({ ledgerPaid: Boolean(row), workspace, runKind: run?.kind ?? null, now: new Date() });

@@ -10,15 +10,17 @@ type Db = {
 
 const taken = () => new AdsHttpError(409, "account_taken", "This Google Ads account is already linked to Komendly. To show it's yours, sign in with Google instead, or write to nolan@komendly.com.");
 
-/** Another workspace already uses (or is waiting on) this account through Komendly's manager. Check before sending an invite. */
-export async function refuseOtherWorkspaceAccount(db: Db, workspaceId: string, customerId: string): Promise<void> {
-  const other = await db.googleAdsConnection.findFirst({ where: { customerId, mode: "manager", workspaceId: { not: workspaceId } }, select: { id: true } });
+/** Another person's workspace already uses (or is waiting on) this account through Komendly's manager. Check before sending an invite. */
+export async function refuseOtherWorkspaceAccount(db: Db, me: { id: string; ownerId: string }, customerId: string): Promise<void> {
+  const other = await db.googleAdsConnection.findFirst({ where: { customerId, mode: "manager", workspaceId: { not: me.id }, workspace: { ownerId: { not: me.ownerId } } }, select: { id: true } });
   if (other) throw taken();
 }
 
-/** The link is already active: only a workspace that asked for it, or has made campaigns in it, may pick it up by number. */
-export async function refuseUnprovenActiveLink(db: Db, workspaceId: string, customerId: string, existing: { mode: string; customerId: string | null } | null): Promise<void> {
+/** The link is already active: only a workspace that asked for it, or an owner who already uses it in another client or has made campaigns in it, may pick it up by number. */
+export async function refuseUnprovenActiveLink(db: Db, me: { id: string; ownerId: string }, customerId: string, existing: { mode: string; customerId: string | null } | null): Promise<void> {
   if (existing?.mode === "manager" && existing.customerId === customerId) return;
-  const used = await db.googlePublish.findFirst({ where: { workspaceId, customerId, status: "published" }, select: { id: true } });
+  const mine = { customerId, workspace: { ownerId: me.ownerId } };
+  if (await db.googleAdsConnection.findFirst({ where: { ...mine, mode: "manager", managerLinkStatus: "active" }, select: { id: true } })) return;
+  const used = await db.googlePublish.findFirst({ where: { ...mine, status: "published" }, select: { id: true } });
   if (!used) throw taken();
 }

@@ -15,7 +15,7 @@ export async function findCustomer(db: Db, q: { email?: string | null; userId?: 
     if (ws) user = await db.user.findUnique({ where: { id: ws.ownerId }, select: { id: true, email: true, name: true } });
   }
   if (!user) return null;
-  if (!wsId) wsId = (await db.adsWorkspace.findFirst({ where: { ownerId: user.id }, orderBy: { updatedAt: "desc" }, select: { id: true } }))?.id ?? null;
+  if (!wsId) wsId = (await db.adsWorkspace.findFirst({ where: { ownerId: user.id, parentWorkspaceId: null }, orderBy: { updatedAt: "desc" }, select: { id: true } }))?.id ?? null;
   return { userId: user.id, email: user.email, name: user.name ?? null, workspaceId: wsId };
 }
 

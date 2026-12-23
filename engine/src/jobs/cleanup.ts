@@ -1,5 +1,6 @@
 // cleanup job: reap orphaned jobs/stuck runs, then delete expired run objects
 // (AdAsset.expiresAt < now). Never brand keys.
+import { withClients } from "../../../src/lib/ads/client-workspaces";
 import { isBrandKey } from "../storage/keys";
 import { reapOrphans, reaperOptionsFromEnv } from "../queue/reaper";
 import type { JobContext } from "./context";
@@ -16,7 +17,8 @@ export async function cleanupJob(ctx: JobContext): Promise<unknown> {
   // (a 28 Nov $9 buyer unlocked a 13-day-old pack whose files this job had already deleted).
   // Workspaces on a live plan count too, however the plan was granted (internal accounts have only admin_adjust rows):
   // their packs, weekly drops and Studio ads are never swept (their free gift/nurture runs keep the TTL).
-  const [ledgerPaid, planPaid] = await Promise.all([ledgerPaidWorkspaceIds(db), planWorkspaceIds(db, ctx.now())]);
+  // A client workspace has no ledger or plan of its own: its home's payment keeps its files.
+  const [ledgerPaid, planPaid] = await Promise.all([ledgerPaidWorkspaceIds(db).then((ids) => withClients(db, ids)), planWorkspaceIds(db, ctx.now()).then((ids) => withClients(db, ids))]);
   const kept = keptAdWhere(ledgerPaid, planPaid);
   const paid = [...new Set([...ledgerPaid, ...planPaid])];
   if (kept) await db.adAsset.updateMany({ where: { expiresAt: { not: null }, ad: kept }, data: { expiresAt: null } });

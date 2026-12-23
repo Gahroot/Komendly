@@ -58,7 +58,7 @@ export async function loadWorkspaceView(a: TeamAccess, origin: string, o: { link
   const [team, growth, autopilot, authRequests] = await Promise.all([
     loadTeamStatus(a),
     loadGrowthView(a, origin, now.getTime()).catch((e) => ownerGrowthUnavailable(e)),
-    loadAutopilot(a.workspace, now).catch(() => null),
+    a.workspace.parentWorkspaceId ? null : loadAutopilot(a.workspace, now).catch(() => null), // one weekly drop per plan: the home's
     pendingAuthRequests(a.workspace.id, now),
   ]);
   // A standing reply policy answers any "send_policy" request (the owner set it on the web).

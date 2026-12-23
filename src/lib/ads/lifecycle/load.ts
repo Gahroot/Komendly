@@ -56,7 +56,7 @@ export async function loadLifecycleCandidates(db: RawQueryDb, now: Date, userIds
       `SELECT DISTINCT ON (u.id) u.id, u.email, u.name, u."createdAt", u."emailVerifiedAt",
               w.id AS "workspaceId", w."adsPlan", w."subscriptionStatus", w."suspendedAt", w."trialUsedAt",
               EXISTS (SELECT 1 FROM "ShopifyShop" s WHERE s."workspaceId" = w.id AND s."uninstalledAt" IS NULL) AS "shopifyBilled"
-         FROM "User" u JOIN "AdsWorkspace" w ON w."ownerId" = u.id
+         FROM "User" u JOIN "AdsWorkspace" w ON w."ownerId" = u.id AND w."parentWorkspaceId" IS NULL
         WHERE ($2::text[] IS NOT NULL AND u.id = ANY($2::text[]))
            OR ($2::text[] IS NULL AND (u."createdAt" >= $1
                OR COALESCE(u."createdAt" < $3, false)

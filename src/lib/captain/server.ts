@@ -1101,7 +1101,7 @@ export async function decideProposal(a: TeamAccess, id: string, input: unknown, 
   let final: { status: "executed" | "failed"; note: string; receipts: Record<string, unknown> };
   try {
     // Pausing only lowers spend and an ad pack is paid in credits (startRun checks the plan): neither needs the self-manage plan.
-    if (p.action !== "pause" && p.action !== "google_pause" && p.action !== "ads_pack" && !canSelfManage(a.workspace)) throw new Refuse("Managing campaigns with Ozzy needs an active Ozzy Ad Department or Growth Autopilot plan. Nothing changed.");
+    if (p.action !== "pause" && p.action !== "google_pause" && p.action !== "ads_pack" && !canSelfManage(a.workspace)) throw new Refuse("Managing campaigns with Ozzy needs an active Ozzy Ad Department, Agency or Growth Autopilot plan. Nothing changed.");
     const run = { limits: executeLimits, delegate: executeDelegate, change: executeChange, launch: executeLaunch, ads_pack: executeAdsPack, pause: executePause, turn_on: executeTurnOn, google_create: executeGoogleCreate, google_start: executeGoogleStart, google_pause: executeGooglePause }[p.action];
     const out = await run(deps, a, id, p);
     final = { status: "executed", ...out };

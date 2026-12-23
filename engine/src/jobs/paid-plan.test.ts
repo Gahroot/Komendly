@@ -6,9 +6,13 @@ describe("paid workspaces include live plans granted by hand", () => {
   it("unions ledger-paid and live-plan workspaces", async () => {
     const db = {
       creditLedger: { findMany: async () => [{ workspaceId: "ledger" }, { workspaceId: "both" }] },
-      adsWorkspace: { findMany: async (args: { where: unknown }) => { expect(args.where).toEqual(livePlanWhere(new Date(0))); return [{ id: "plan" }, { id: "both" }]; } },
+      adsWorkspace: { findMany: async (args: { where: { parentWorkspaceId?: { in: string[] } } }) => {
+        if (args.where.parentWorkspaceId) return args.where.parentWorkspaceId.in.includes("plan") ? [{ id: "client-of-plan" }] : [];
+        expect(args.where).toEqual(livePlanWhere(new Date(0)));
+        return [{ id: "plan" }, { id: "both" }];
+      } },
     };
-    expect((await paidOrPlanWorkspaceIds(db as never, new Date(0))).sort()).toEqual(["both", "ledger", "plan"]);
+    expect((await paidOrPlanWorkspaceIds(db as never, new Date(0))).sort()).toEqual(["both", "client-of-plan", "ledger", "plan"]);
   });
   it("paidWorkspaceIds (ops agent) keeps the ledger rule", async () => {
     const db = { creditLedger: { findMany: async () => [{ workspaceId: "ledger" }] } };

@@ -1,6 +1,7 @@
 // Paid work: the single "paying customer" rule for the ad pipeline (bigger retry budgets, safe-template QC fallback,
 // top claim tier). A workspace is paid once its CreditLedger has a top-up (e.g. the $9 unlock) or a plan grant
 // (PAID_LEDGER_REASONS, shared with the claim order in queue/queue.ts). cleanup.ts paidWorkspaceIds is the same rule.
+import { withClients } from "../../../src/lib/ads/client-workspaces";
 import type { Db } from "../db";
 import { PAID_LEDGER_REASONS } from "../queue/fairness";
 import { GIFT_KIND, isFreeRun, NURTURE_KIND } from "./gift-policy";
@@ -45,7 +46,7 @@ export async function paidWorkspaceIds(db: Pick<Db, "creditLedger">): Promise<st
  */
 export async function paidOrPlanWorkspaceIds(db: Pick<Db, "creditLedger" | "adsWorkspace">, now: Date = new Date()): Promise<string[]> {
   const [ledger, plan] = await Promise.all([ledgerPaidWorkspaceIds(db), planWorkspaceIds(db, now)]);
-  return [...new Set([...ledger, ...plan])];
+  return withClients(db, [...new Set([...ledger, ...plan])]);
 }
 
 /**

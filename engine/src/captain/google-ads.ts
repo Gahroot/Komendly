@@ -23,7 +23,7 @@ const POLICY: Record<string, string> = { approved: "approved", under_review: "in
 /** Why Google isn't usable right now, or the connection. */
 async function google(env: ToolEnv): Promise<{ g: GoogleConnected } | { problem: string }> {
   const { store, ws } = env;
-  const flags = await Promise.all([store.flag("google_publish"), store.flag(`google_publish:${ws.id}`)]);
+  const flags = await Promise.all([store.flag("google_publish"), store.flag(`google_publish:${ws.id}`), ws.parentWorkspaceId ? store.flag(`google_publish:${ws.parentWorkspaceId}`) : null]);
   if (!flags.includes(true)) return { problem: "Google Ads isn't switched on in Komendly yet." };
   if (!isPaidWorkspace(ws)) return { problem: "Running ads on Google is part of the paid plans." };
   const g = await store.google(ws.id);
@@ -94,7 +94,7 @@ async function base(env: ToolEnv, spends: boolean): Promise<GoogleCtx> {
   ]);
   if (!spends) return { g, currency: g.currency, limits };
   if (flagOn !== true) throw new ToolRefusal("Google campaigns from chat are switched off right now. Use app_link google_ads: the owner can publish a search campaign from any ad pack.");
-  if (!canSelfManage(env.ws)) throw new ToolRefusal("Running campaigns with Ozzy needs an active Ozzy Ad Department or Growth Autopilot plan.");
+  if (!canSelfManage(env.ws)) throw new ToolRefusal("Running campaigns with Ozzy needs an active Ozzy Ad Department, Agency or Growth Autopilot plan.");
   if (!limits) throw new ToolRefusal("No spending limits are approved yet. Propose limits first (propose_limits).");
   if (limits.currency !== g.currency) throw new ToolRefusal(`The approved limits are in ${limits.currency} but the Google Ads account bills in ${g.currency}, so I can't keep them together safely.`);
   const ready = await g.readiness();

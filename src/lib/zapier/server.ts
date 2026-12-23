@@ -2,7 +2,7 @@
 // gated exactly like the MCP server (verified-email gate, locked trial/bonus ads get no link).
 import type { AdsWorkspace, User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { AdsHttpError, getOrCreateWorkspace, isPaidWorkspace, requireUser, requireWorkspaceMember } from "@/lib/ads/workspace";
+import { AdsHttpError, getHomeWorkspace, isPaidWorkspace, requireUser, requireWorkspaceMember } from "@/lib/ads/workspace";
 import { loadRunView } from "@/lib/ads/run-view";
 import { presignShareable } from "@/lib/ads/storage";
 import { canServeAsset } from "@/lib/ads/bonus-access";
@@ -45,7 +45,7 @@ export async function zapierRunFor(runId: string, origin: string): Promise<Zapie
 /** Newest ready ads of the caller's workspace (with links), newest first; `runId` narrows to one pack. */
 export async function zapierReadyAds(origin: string, opts: { limit: number; runId?: string }): Promise<ZapierAd[]> {
   const user = await requireUser();
-  const workspace = await getOrCreateWorkspace(user);
+  const workspace = await getHomeWorkspace(user);
   const recent = await prisma.ad.findMany({
     where: { workspaceId: workspace.id, status: "ready", run: { kind: { notIn: HIDDEN_KINDS } }, ...(opts.runId ? { runId: opts.runId } : {}) },
     orderBy: { updatedAt: "desc" },

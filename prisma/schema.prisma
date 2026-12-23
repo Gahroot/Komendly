@@ -470,6 +470,9 @@ model AdsWorkspace {
   currentPeriodEnd     DateTime?
   canceledAt           DateTime?
   suspendedAt          DateTime? // abuse suspension
+  /// Client workspace (Agency): the id of the owner's home workspace, whose plan and credits it uses. Null = a normal workspace.
+  /// This row's own plan/credit fields stay at their defaults; read them through src/lib/ads/client-workspaces.ts.
+  parentWorkspaceId    String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
@@ -507,6 +510,7 @@ model AdsWorkspace {
 
   @@index([ownerId])
   @@index([adsPlan])
+  @@index([parentWorkspaceId])
 }
 
 /// Ozzy Autopilot settings (one row per workspace; missing row = defaults: on, Monday 9am, with video).

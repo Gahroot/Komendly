@@ -556,7 +556,7 @@ interface ProposalCtx { adAccountId: string; account: ReportAccount; currency: s
 
 async function proposalBase(env: ToolEnv, needLimits: boolean): Promise<ProposalCtx> {
   await requireActions(env);
-  if (!canSelfManage(env.ws)) throw new ToolRefusal("Managing campaigns with Ozzy needs an active Ozzy Ad Department or Growth Autopilot plan, so I can't prepare this.");
+  if (!canSelfManage(env.ws)) throw new ToolRefusal("Managing campaigns with Ozzy needs an active Ozzy Ad Department, Agency or Growth Autopilot plan, so I can't prepare this.");
   const { adAccountId, account } = await connectedAccount(env);
   const limits = await loadOwnerLimits(env);
   if (needLimits) {

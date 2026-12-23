@@ -1,6 +1,7 @@
 // The real CaptainStore over the engine's Prisma client. Read-only towards Meta (GET through GraphClient); every write is a
 // Komendly row. finishTurn and postFollowup are compare-and-set so a retried job, a second replica or a loop tick can't
 // double-post.
+import { billTo, withHome } from "../../../src/lib/ads/client-workspaces";
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { CAPTAIN_FOLLOWUP_EVENT, CAPTAIN_MEMORY_EVENT, CAPTAIN_TURN_JOB_TYPE, CaptainTurnPayloadSchema } from "../../../src/lib/captain/contracts";
@@ -68,9 +69,9 @@ async function inFlight(tx: JobTx, adId: string, type: string, windowMs: number,
 const editing = (tx: JobTx, adId: string) => inFlight(tx, adId, EDIT_JOB_TYPE, EDIT_INFLIGHT_WINDOW_MS, (r) => EditJobResultSchema.safeParse(r).success);
 const converting = (tx: JobTx, adId: string) => inFlight(tx, adId, CONVERT_JOB_TYPE, CONVERT_INFLIGHT_WINDOW_MS, (r) => ConvertJobResultSchema.safeParse(r).success);
 
-async function editPassOf(db: Pick<Prisma.TransactionClient, "creditLedger">, workspaceId: string, now: Date) {
+async function editPassOf(db: Pick<Prisma.TransactionClient, "creditLedger" | "adsWorkspace">, workspaceId: string, now: Date) {
   const rows = await db.creditLedger.findMany({
-    where: { workspaceId, note: { in: [EDIT_PASS_NOTE, EDITOR_PASS_REFUNDED_NOTE] }, createdAt: { gte: new Date(now.getTime() - EDIT_PASS_DAYS * DAY) } },
+    where: { workspaceId: await billTo(db, workspaceId), note: { in: [EDIT_PASS_NOTE, EDITOR_PASS_REFUNDED_NOTE] }, createdAt: { gte: new Date(now.getTime() - EDIT_PASS_DAYS * DAY) } },
     orderBy: { createdAt: "desc" }, select: { note: true, createdAt: true },
   });
   return { boughtAt: rows.find((r) => r.note === EDIT_PASS_NOTE)?.createdAt ?? null, refundedAt: rows.find((r) => r.note === EDITOR_PASS_REFUNDED_NOTE)?.createdAt ?? null };
@@ -126,10 +127,11 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
     },
 
     async workspace(workspaceId) {
-      return db.adsWorkspace.findUnique({
+      const ws = await db.adsWorkspace.findUnique({
         where: { id: workspaceId },
-        select: { id: true, name: true, ownerId: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true, unlimitedUntil: true, creditBalance: true, studioFreeVideos: true, currentPeriodEnd: true },
+        select: { parentWorkspaceId: true, id: true, name: true, ownerId: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true, unlimitedUntil: true, creditBalance: true, studioFreeVideos: true, currentPeriodEnd: true },
       });
+      return ws ? withHome(db, ws) : null;
     },
     async flag(key) {
       return (await db.adsFeatureFlag.findUnique({ where: { key }, select: { enabled: true } }))?.enabled ?? null;
@@ -253,7 +255,7 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
         if ((await converting(tx, e.adId)) || (await editing(tx, e.adId))) return { ok: false as const, busy: true, reason: CONVERT_ERROR_TEXT.busy };
         const since = (ms: number) => tx.adJob.count({ where: { type: CONVERT_JOB_TYPE, workspaceId, createdAt: { gte: new Date(Date.now() - ms) } } });
         if ((await since(DAY)) >= CONVERT_DAILY_LIMIT_PER_WORKSPACE) return { ok: false as const, busy: false, reason: CONVERT_ERROR_TEXT.daily_limit };
-        const [ws, pass] = await Promise.all([tx.adsWorkspace.findUniqueOrThrow({ where: { id: workspaceId } }), editPassOf(tx, workspaceId, new Date())]);
+        const [ws, pass] = await Promise.all([tx.adsWorkspace.findUniqueOrThrow({ where: { id: workspaceId } }).then((w) => withHome(tx, w)), editPassOf(tx, workspaceId, new Date())]);
         const access = decideEditAccess({ workspace: ws, passBoughtAt: pass.boughtAt, passRefundedAt: pass.refundedAt });
         if (access.reason === "pass" && (await since(CONVERT_PASS_PERIOD_DAYS * DAY)) >= CONVERT_PASS_LIMIT) return { ok: false as const, busy: false, reason: CONVERT_ERROR_TEXT.pass_limit };
         await tx.adJob.create({ data: { type: CONVERT_JOB_TYPE, runId: e.runId, adId: e.adId, workspaceId, payload: json(payload), priority: CONVERT_JOB_PRIORITY, maxAttempts: 2 } });
@@ -389,9 +391,9 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
       // Live subscriptions only (the check-in loop re-checks the plan); a Captain chat = an assistant message with a captain attachment.
       return db.$queryRaw<CaptainHomeRow[]>`
         SELECT DISTINCT ON (s."workspaceId") s.id AS "sessionId", s."workspaceId" AS "workspaceId", s.status AS status, s."lastActivityAt" AS "lastActivityAt"
-        FROM "StudioSession" s JOIN "AdsWorkspace" w ON w.id = s."workspaceId"
-        WHERE s."archivedAt" IS NULL AND s."userId" = w."ownerId" AND w."suspendedAt" IS NULL
-          AND w."subscriptionStatus" IN ('active', 'trialing', 'past_due')
+        FROM "StudioSession" s JOIN "AdsWorkspace" w ON w.id = s."workspaceId" JOIN "AdsWorkspace" h ON h.id = COALESCE(w."parentWorkspaceId", w.id)
+        WHERE s."archivedAt" IS NULL AND s."userId" = w."ownerId" AND w."suspendedAt" IS NULL AND h."suspendedAt" IS NULL
+          AND h."subscriptionStatus" IN ('active', 'trialing', 'past_due')
           AND EXISTS (SELECT 1 FROM "StudioMessage" m WHERE m."sessionId" = s.id AND m.role = 'assistant'
             AND jsonb_typeof(m.attachments) = 'array' AND m.attachments @> '[{"captain":{}}]'::jsonb)
         ORDER BY s."workspaceId", s."lastActivityAt" DESC, s.id DESC`;

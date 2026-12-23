@@ -28,7 +28,7 @@ vi.mock("@/lib/ads/workspace", async (importOriginal) => {
   return {
     ...real,
     requireUser,
-    getOrCreateWorkspace: async () => ({ id: "w1" }),
+    getHomeWorkspace: async () => ({ id: "w1" }),
     isPaidWorkspace: () => state.paid,
     requireWorkspaceMember: async ({ runId }: { runId: string }) => {
       const user = await requireUser();

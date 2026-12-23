@@ -1,5 +1,6 @@
 import type { Ad, AdAsset, AdRun } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { withHome } from "./client-workspaces";
 import { CorrectionsSchema, MAX_EXTRACT_RETRIES, type Ratio } from "./contracts";
 import { trackAdsEvent } from "./events";
 import { extractRetriesUsed, parseExtraction } from "./run-confirm";
@@ -101,7 +102,7 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
   const corrections = CorrectionsSchema.safeParse(run.corrections ?? {});
   const firstAdAt = await backfillFirstAd(run, ads);
   const logoKey = effectiveLogoKey(run.brandProfile?.logoKey, extraction?.logoKey);
-  const [bridge, studioWs] = await Promise.all([studioBridgeEnabled(), prisma.adsWorkspace.findUnique({ where: { id: run.workspaceId }, select: { studioFreeVideos: true } })]);
+  const [bridge, studioWs] = await Promise.all([studioBridgeEnabled(), prisma.adsWorkspace.findUnique({ where: { id: run.workspaceId }, select: { studioFreeVideos: true, parentWorkspaceId: true } }).then((w) => (w ? withHome(prisma, w) : null))]);
   return {
     id: run.id,
     url: run.url,

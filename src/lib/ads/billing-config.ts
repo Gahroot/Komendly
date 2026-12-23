@@ -296,11 +296,11 @@ export function hasTeam(ws: PlanCheckWorkspace): boolean {
 
 /**
  * Plans whose OWNER may manage Meta campaigns themselves through Captain Ozzy (owner decision 2026-12-17): Ozzy Ad Department
- * includes self-service campaign management, where every spending change needs the owner's explicit click on exact consent
+ * includes self-service campaign management (Agency too since 2026-12-23, per client workspace), where every spending change needs the owner's explicit click on exact consent
  * text, inside the owner's approved limits and a hard daily maximum (src/lib/captain/). Growth Autopilot (hasTeam) keeps
  * everything it had.
  */
-export const SELF_MANAGE_PLAN_KEYS: readonly AdsPlanKey[] = ["ad_department", ...TEAM_PLAN_KEYS];
+export const SELF_MANAGE_PLAN_KEYS: readonly AdsPlanKey[] = ["ad_department", "agency", ...TEAM_PLAN_KEYS];
 
 /** Workspace may manage campaigns with Captain Ozzy (owner approval + limits): Ad Department or the team plan, live subscription, not suspended. */
 export function canSelfManage(ws: PlanCheckWorkspace): boolean {

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { AdsNav } from "@/components/ads/ads-nav";
 import { RunScreen } from "@/components/ads/run-screen";
 import { loadRunView } from "@/lib/ads/run-view";
+import { openFirstPath } from "@/lib/ads/client-workspaces-server";
 import { AdsHttpError, requireWorkspaceMember } from "@/lib/ads/workspace";
 import { RunShareCard } from "@/components/hubs/run-share-card";
 import { SwitchAccountCard } from "@/components/ads/switch-account-card";
@@ -42,9 +43,11 @@ export default async function AdRunPage({ params, searchParams }: { params: Prom
       </div>
     );
   }
+  const first = await openFirstPath(member.user, member.workspace, withQuery(`/ads/runs/${id}`, sp));
+  if (first) redirect(first);
   // The $9 unlock returns here: fulfil the session now (idempotent with the webhook) so the pack opens on first paint
   // even when the webhook is late. loadRunView then sees the payment and re-creates any files that had expired.
-  const sync = checkout === "success" ? await syncAdsCheckout(session_id, member.workspace.id) : null;
+  const sync = checkout === "success" ? await syncAdsCheckout(session_id, member.workspace.parentWorkspaceId ?? member.workspace.id) : null;
   const run = await loadRunView(id);
   if (!run) notFound();
   // Outcome verification reads `pack_opened` ("Opened" tier). Nothing wrote it before. One row per run, finished packs only,
@@ -60,7 +63,7 @@ export default async function AdRunPage({ params, searchParams }: { params: Prom
       ? activePackArm(prisma, member.workspace.id).catch(() => null)
       : Promise.resolve(null),
     nextStepFor(member.workspace), // null unless sys_simplicity is on
-    checkout === "success" ? loadCheckoutPixel(session_id, member.workspace.id) : Promise.resolve(null),
+    checkout === "success" ? loadCheckoutPixel(session_id, member.workspace.parentWorkspaceId ?? member.workspace.id) : Promise.resolve(null),
   ]);
   return (
     <div className="min-h-screen bg-background text-foreground">

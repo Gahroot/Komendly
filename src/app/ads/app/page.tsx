@@ -81,7 +81,8 @@ export default async function AdsAppPage({ searchParams }: { searchParams: Promi
           switch (id) {
             case "latest": return <AdsRecentRuns key={id} expected={Math.min(runCount, HOME_PACKS_FIRST)} />;
             case "credits": return <AdsAccountCard key={id} />;
-            case "weekly": return <WeeklyDropCard key={id} workspace={ws} />;
+            // The weekly drop is one per plan and runs for the home workspace, so a client's page doesn't show its switch.
+            case "weekly": return ws.parentWorkspaceId ? null : <WeeklyDropCard key={id} workspace={ws} />;
             case "department": return <div key={id} id="your-ad-department" className="scroll-mt-20"><AdDepartmentSection view={department} /></div>;
             case "bridge": return bridge ? <StudioBridgeCard key={id} placement="app_home" data={bridge} /> : null;
             case "more": return <HomeMoreTools key={id} adWatch={adWatchOn ? { email: user.email } : undefined} />;

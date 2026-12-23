@@ -9,7 +9,7 @@ import type { CaptainAdEdit } from "../../../src/lib/captain/contracts";
 export interface CaptainSessionRow { id: string; workspaceId: string; userId: string; status: string; archivedAt: Date | null }
 export interface CaptainMessageRow { id: string; sessionId: string; role: string; content: string; status: string; createdAt: Date }
 export interface CaptainWorkspaceRow {
-  id: string; name: string; ownerId: string; adsPlan: string; subscriptionStatus: string; suspendedAt: Date | null; unlimitedUntil: Date | null;
+  id: string; name: string; ownerId: string; parentWorkspaceId?: string | null; adsPlan: string; subscriptionStatus: string; suspendedAt: Date | null; unlimitedUntil: Date | null;
   creditBalance: number; studioFreeVideos: number;
   /** Stripe billing period end (check-ins: the renewal report). */
   currentPeriodEnd?: Date | null;

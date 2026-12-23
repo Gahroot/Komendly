@@ -8,6 +8,7 @@ import { createHmac } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { prisma } from "@/lib/prisma";
+import { withHome } from "./client-workspaces";
 import { claimTrial } from "./trial-confirm";
 
 export type TrialEligibility =
@@ -266,7 +267,7 @@ async function flag(kind: string, severity: "low" | "medium" | "high", details: 
 export async function checkTrialEligibility(userId: string, workspaceId: string, url: string, fp: RequestFingerprint): Promise<TrialEligibility> {
   const [user, ws] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } }),
-    prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { suspendedAt: true, trialUsedAt: true } }),
+    prisma.adsWorkspace.findUnique({ where: { id: workspaceId }, select: { suspendedAt: true, trialUsedAt: true, parentWorkspaceId: true } }).then((w) => (w ? withHome(prisma, w) : null)),
   ]);
   if (!user || !ws || ws.suspendedAt) return { ok: false, reason: "suspended" };
   // No email check here: the trial starts right after signup; a verified email is required to download (download-gate.ts).

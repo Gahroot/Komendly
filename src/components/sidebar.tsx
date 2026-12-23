@@ -6,6 +6,7 @@ import { Activity, Home, Sparkles, Megaphone, Video, Library, Gift, CreditCard, 
 import { cn } from "@/lib/utils";
 import { useUser } from "@/hooks/useUser";
 import { BrandMark } from "@/components/brand-mark";
+import { WorkspaceSwitcher } from "@/components/workspaces/workspace-switcher";
 
 export interface SidebarWallet {
   credits: number;
@@ -113,6 +114,7 @@ export function Sidebar({ wallet, billingHref = "/ads/billing", adsOnly = false,
         </Link>
       </div>
 
+      <WorkspaceSwitcher className="mx-3 mb-1 w-auto" />
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-3" aria-label="Apps">
         <div className="space-y-1">
           {appsFor(adsOnly, runningAds, runningBadge, teamAds).map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}

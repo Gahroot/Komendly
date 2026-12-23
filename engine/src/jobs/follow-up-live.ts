@@ -6,6 +6,7 @@
 //  - follow_up_action: dispatchFollowUp (src/lib/follow-up/dispatch.ts) with a fresh provider check right before send,
 //    a durable attempt row before any I/O (a crash mid-send goes to review, never resend), single sending path.
 // Kill switch: AdsFeatureFlag sys_follow_up (EMERGENCY_FLAGS). Test mode: recipients must be allowlisted.
+import { withHome } from "../../../src/lib/ads/client-workspaces";
 import nodemailer from "nodemailer";
 import type { Prisma } from "@prisma/client";
 import { dispatchFollowUp, type DispatchResult } from "../../../src/lib/follow-up/dispatch";
@@ -185,7 +186,7 @@ export async function runFollowUpAction(db: Db, job: Pick<ClaimedJob, "id" | "wo
       async finish() { /* recorded below from the returned result */ },
     },
     async getFreshState() {
-      const [state, wsRow, opt, on] = await Promise.all([loadState(db, ws), db.adsWorkspace.findUnique({ where: { id: ws }, select: { subscriptionStatus: true, suspendedAt: true } }),
+      const [state, wsRow, opt, on] = await Promise.all([loadState(db, ws), db.adsWorkspace.findUnique({ where: { id: ws }, select: { subscriptionStatus: true, suspendedAt: true, parentWorkspaceId: true } }).then((w) => (w ? withHome(db, w) : null)),
         db.adsEvent.findUnique({ where: { id: optOutId(ws, ref) }, select: { id: true } }), flagOn(db)]);
       let connected: boolean | null = null;
       if (state && state.status === "active" && on) {

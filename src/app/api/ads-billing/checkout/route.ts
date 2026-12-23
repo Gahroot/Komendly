@@ -8,7 +8,7 @@ import { appUrl, getAdsStripe } from "@/lib/ads/billing-stripe";
 import { trackAdsEvent } from "@/lib/ads/events";
 import { recordOfferConversions, VISITOR_COOKIE } from "@/lib/offer-intel/server";
 import { prisma } from "@/lib/prisma";
-import { adsErrorResponse, getOrCreateWorkspace, requireUser } from "@/lib/ads/workspace";
+import { adsErrorResponse, getHomeWorkspace, requireUser } from "@/lib/ads/workspace";
 import { FREE_MONTH_KIND, freeMonthCheckoutParams } from "@/lib/ads/referral-billing";
 import { referralSummary } from "@/lib/ads/referrals";
 import { isStudioLaunchOfferOpen, STUDIO_LAUNCH_OFFER } from "@/lib/hub/money-model";
@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
     const priceId = bfcmAnnual ? process.env[bfcmAnnual.priceEnv] || null : annual ? (plan ? annualPriceIdFor(plan) : null) : item ? priceIdFor(item) : null;
     if (!item || !priceId) return NextResponse.json({ error: "That option isn't available.", code: "unknown_price" }, { status: 400 });
 
-    const ws = await getOrCreateWorkspace(user);
+    const ws = await getHomeWorkspace(user);
     if (ws.suspendedAt) return NextResponse.json({ error: "This workspace is suspended.", code: "suspended" }, { status: 403 });
     // Unlimited week: an add-on for active paid plans only (and only while it is for sale).
     if (kind === "topup" && key === UNLIMITED_WEEK.key && !canBuyUnlimitedWeek(ws)) {

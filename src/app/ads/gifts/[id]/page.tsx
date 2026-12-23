@@ -4,7 +4,7 @@ import { AdsNav } from "@/components/ads/ads-nav";
 import { GiftProgress } from "@/components/growth/gift-progress";
 import { getCurrentUser } from "@/lib/auth";
 import { giftView } from "@/lib/ads/gifts";
-import { getOrCreateWorkspace } from "@/lib/ads/workspace";
+import { getHomeWorkspace } from "@/lib/ads/workspace";
 import { prisma } from "@/lib/prisma";
 
 export const metadata: Metadata = { title: { absolute: "Your gift" }, robots: { index: false, follow: false } };
@@ -13,7 +13,7 @@ export default async function GiftProgressPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user) redirect(`/ads/login?next=${encodeURIComponent(`/ads/gifts/${id}`)}`);
-  const ws = await getOrCreateWorkspace(user);
+  const ws = await getHomeWorkspace(user);
   const gift = await prisma.adsGift.findFirst({ where: { id, senderWorkspaceId: ws.id } });
   if (!gift) notFound();
   return (

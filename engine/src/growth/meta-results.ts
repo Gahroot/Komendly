@@ -7,6 +7,7 @@
 // Team workspaces (a MarketingMandate exists, prd.md R4): the weekly Ozzy report (src/lib/ads/team/report.ts) from stored
 // data only (AdPerformanceDay, MetaLead, MarketingAction; no Meta calls). Deterministic text; optional wording polish on the
 // Codex provider only (never OpenAI/MiMo), accepted only with identical numbers and a passed review gate, else the fixed text.
+import { withHomes } from "../../../src/lib/ads/client-workspaces";
 import { z } from "zod";
 import { decryptToken, tokenKey } from "../../../src/lib/ads/meta/core/crypto";
 import type { StoredMetaToken } from "../../../src/lib/ads/meta/core/types";
@@ -173,9 +174,9 @@ export async function metaResultsTick(d: MetaResultsDeps): Promise<MetaResultsTi
   const teamWs = new Set<string>();
   try {
     // Team workspaces first: the weekly Ozzy report from stored data.
-    const mandates = await d.db.marketingMandate.findMany({
-      select: { workspaceId: true, state: true, stateReason: true, monthlyLimitMinor: true, currency: true, launchedAt: true, workspace: { select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true } } },
-    });
+    const mandates = await withHomes(d.db, await d.db.marketingMandate.findMany({
+      select: { workspaceId: true, state: true, stateReason: true, monthlyLimitMinor: true, currency: true, launchedAt: true, workspace: { select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true, parentWorkspaceId: true } } },
+    }));
     const codex = codexOnly(d.provider);
     for (const m of mandates) {
       teamWs.add(m.workspaceId); // never also gets the old Meta-API report
@@ -200,9 +201,9 @@ export async function metaResultsTick(d: MetaResultsDeps): Promise<MetaResultsTi
         errors.push(`${m.workspaceId}: ${errMsg(e)}`.slice(0, 200));
       }
     }
-    const conns = await d.db.metaConnection.findMany({
-      select: { workspaceId: true, adAccountId: true, encryptedToken: true, workspace: { select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true } } },
-    });
+    const conns = await withHomes(d.db, await d.db.metaConnection.findMany({
+      select: { workspaceId: true, adAccountId: true, encryptedToken: true, workspace: { select: { adsPlan: true, subscriptionStatus: true, suspendedAt: true, parentWorkspaceId: true } } },
+    }));
     for (const c of conns) {
       if (done >= MAX_PER_TICK) break;
       if (teamWs.has(c.workspaceId) || !isAdDepartment(c.workspace)) continue;

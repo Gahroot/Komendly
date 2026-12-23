@@ -69,7 +69,7 @@ export async function claimJobs(
           THEN ${FIRST_AD_BOOST} ELSE 0 END
         + LEAST(${AGE_CAP}, GREATEST(0, EXTRACT(EPOCH FROM (now() - c."runAt")) / ${AGE_STEP_SEC}))
         -- Priority generation (Scale, Agency): their jobs go ahead of other paid work (= 1 minute of aging).
-        + CASE WHEN c."workspaceId" IS NOT NULL AND EXISTS (SELECT 1 FROM "AdsWorkspace" w WHERE w.id = c."workspaceId" AND w."adsPlan" IN ('scale', 'agency') AND w."subscriptionStatus" IN ('active', 'trialing', 'past_due')) THEN ${PRIORITY_PLAN_BOOST} ELSE 0 END
+        + CASE WHEN c."workspaceId" IS NOT NULL AND EXISTS (SELECT 1 FROM "AdsWorkspace" w WHERE w.id = (SELECT COALESCE(k."parentWorkspaceId", k.id) FROM "AdsWorkspace" k WHERE k.id = c."workspaceId") AND w."adsPlan" IN ('scale', 'agency') AND w."subscriptionStatus" IN ('active', 'trialing', 'past_due')) THEN ${PRIORITY_PLAN_BOOST} ELSE 0 END
       ) DESC, c."runAt" ASC, c.id ASC
       LIMIT ${limit}
       FOR UPDATE OF c SKIP LOCKED

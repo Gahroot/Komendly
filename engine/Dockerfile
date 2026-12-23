@@ -152,6 +152,7 @@ COPY src/lib/growth/organic/customer-publish-core.ts src/lib/growth/organic/cust
 COPY src/lib/growth/adlib-scan.ts src/lib/growth/adlib-scan.ts
 COPY src/lib/growth/adlib-report.ts src/lib/growth/adlib-report.ts
 COPY src/lib/ads/billing-gates.ts src/lib/ads/billing-gates.ts
+COPY src/lib/ads/client-workspaces.ts src/lib/ads/client-workspaces.ts
 COPY src/lib/ads/results/insights.ts src/lib/ads/results/insights.ts
 # Ozzy's AI marketing team (prd.md): shared rules, report wording, lead forms/alerts/retention.
 COPY src/lib/ads/team/ src/lib/ads/team/

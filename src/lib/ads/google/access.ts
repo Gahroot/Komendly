@@ -17,7 +17,7 @@ export function googlePublishFlagKeys(workspaceId: string): string[] {
 }
 
 export async function googleAccess(ws: AdsWorkspace): Promise<GoogleAccess> {
-  const n = await prisma.adsFeatureFlag.count({ where: { key: { in: googlePublishFlagKeys(ws.id) }, enabled: true } });
+  const n = await prisma.adsFeatureFlag.count({ where: { key: { in: [ws.id, ws.parentWorkspaceId].flatMap((id) => (id ? googlePublishFlagKeys(id) : [])) }, enabled: true } });
   return googleAccessFor(ws, n > 0);
 }
 

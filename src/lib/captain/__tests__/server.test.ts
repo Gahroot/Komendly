@@ -197,7 +197,7 @@ describe("decideProposal: approval re-validates everything", () => {
   it("plan: a lapsed or non-self-managing plan fails", async () => {
     await setLimits();
     expect(await failed(await propose("delegate", DELEGATE), access({ subscriptionStatus: "canceled" }))).toMatch(/plan/);
-    expect(await failed(await propose("delegate", DELEGATE), access({ adsPlan: "agency" }))).toMatch(/plan/);
+    expect(await failed(await propose("delegate", DELEGATE), access({ adsPlan: "starter" }))).toMatch(/plan/);
   });
   it("connection, account and currency", async () => {
     await setLimits();

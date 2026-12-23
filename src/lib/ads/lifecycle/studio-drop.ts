@@ -415,7 +415,7 @@ export async function loadStudioDropCandidates(db: RawQueryDb, now: Date, userId
               w.id AS "workspaceId", w."adsPlan", w."subscriptionStatus" AS "wsStatus", w."suspendedAt", w."studioFreeVideos", w."studioOfferReadyAt",
               EXISTS (SELECT 1 FROM "AdsEvent" r WHERE r.name = 'email_replied' AND r."userId" = u.id) AS replied
          FROM "User" u
-         LEFT JOIN LATERAL (SELECT * FROM "AdsWorkspace" x WHERE x."ownerId" = u.id ORDER BY x."createdAt" ASC LIMIT 1) w ON true
+         LEFT JOIN LATERAL (SELECT * FROM "AdsWorkspace" x WHERE x."ownerId" = u.id AND x."parentWorkspaceId" IS NULL ORDER BY x."createdAt" ASC LIMIT 1) w ON true
         WHERE ($1::text[] IS NULL OR u.id = ANY($1::text[]))
           AND NOT EXISTS (SELECT 1 FROM "AdsEvent" e WHERE e.name = 'email_unsubscribed' AND e."userId" = u.id)`,
       userIds ?? null,

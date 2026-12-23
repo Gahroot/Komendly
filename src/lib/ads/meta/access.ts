@@ -19,7 +19,7 @@ export function metaPublishFlagKeys(workspaceId: string): string[] {
 
 export async function metaAccess(ws: AdsWorkspace): Promise<MetaAccess> {
   if (isMetaLeadReviewWorkspace(ws.id)) return "disabled";
-  const flags = await prisma.adsFeatureFlag.findMany({ where: { key: { in: metaPublishFlagKeys(ws.id) }, enabled: true } });
+  const flags = await prisma.adsFeatureFlag.findMany({ where: { key: { in: [ws.id, ws.parentWorkspaceId].flatMap((id) => (id ? metaPublishFlagKeys(id) : [])) }, enabled: true } });
   return metaAccessFor(ws, flags.length > 0);
 }
 

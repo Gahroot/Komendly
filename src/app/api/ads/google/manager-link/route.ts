@@ -20,11 +20,11 @@ export async function POST(request: Request) {
     const cid = parsed.success ? normalizeCustomerId(parsed.data.customerId) : null;
     if (!cid) throw new AdsHttpError(400, "invalid_customer_id", "That account number should be 10 numbers, like 123-456-7890.");
     if (!(await rateLimit(`google_link:${workspace.id}`, 10, 3600))) throw new AdsHttpError(429, "rate_limited", "Too many requests. Please wait a while and try again.");
-    await refuseOtherWorkspaceAccount(prisma, workspace.id, cid);
+    await refuseOtherWorkspaceAccount(prisma, workspace, cid);
     let r;
     try { r = await sendManagerInvite(cid); } catch (e) { throw googleHttpError(e, "We couldn't send the access request. Check the account number and try again."); }
     const existing = await loadGoogleConnection(workspace.id);
-    if (r.status === "active") await refuseUnprovenActiveLink(prisma, workspace.id, cid, existing);
+    if (r.status === "active") await refuseUnprovenActiveLink(prisma, workspace, cid, existing);
     if (existing?.mode === "oauth") await disconnectGoogle(workspace.id); // switching ways: revoke the old sign-in
     const data = { mode: "manager", encryptedToken: null, customerId: cid, loginCustomerId: null, managerLinkResource: r.linkResource, managerLinkStatus: r.status,
       ...(existing?.customerId === cid ? {} : { accountName: null, currency: null, timeZone: null, email: null }) };

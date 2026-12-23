@@ -27,7 +27,7 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object"
 
 export async function loadPeople(db: Db, now: Date, days = 120): Promise<Person[]> {
   const since = new Date(now.getTime() - days * DAY);
-  const wss = await db.adsWorkspace.findMany({ where: { OR: [{ createdAt: { gte: since } }, { canceledAt: { gte: since } }] }, orderBy: { createdAt: "desc" }, take: 2000, select: { id: true, name: true, ownerId: true, adsPlan: true, subscriptionStatus: true, canceledAt: true, suspendedAt: true, createdAt: true } });
+  const wss = await db.adsWorkspace.findMany({ where: { parentWorkspaceId: null, OR: [{ createdAt: { gte: since } }, { canceledAt: { gte: since } }] }, orderBy: { createdAt: "desc" }, take: 2000, select: { id: true, name: true, ownerId: true, adsPlan: true, subscriptionStatus: true, canceledAt: true, suspendedAt: true, createdAt: true } });
   if (!wss.length) return [];
   const wids = wss.map((w) => w.id);
   const uids = wss.map((w) => w.ownerId);

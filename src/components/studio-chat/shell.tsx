@@ -2,6 +2,7 @@
 import { Coins, Menu, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { activeName, useWorkspaces } from "@/components/workspaces/workspace-context";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import type { StudioAccountView } from "@/lib/studio/thread";
 import { usageMeter } from "@/lib/ads/billing-config";
@@ -31,6 +32,7 @@ export function Counters({ account }: { account: StudioAccountView }) {
 export function StudioShell({ sessions, activeId, activeSession, title, account, children }: { sessions: SessionSummary[]; activeId?: string; activeSession?: SessionSummary; title: ReactNode; account: StudioAccountView; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [invite, setInvite] = useState(false);
+  const client = activeName(useWorkspaces());
   const rail = <SessionRail sessions={sessions} activeId={activeId} active={activeSession} onInvite={() => { setOpen(false); setInvite(true); }} />;
   return (
     <div className="flex h-dvh">
@@ -44,7 +46,10 @@ export function StudioShell({ sessions, activeId, activeSession, title, account,
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/8 px-3 sm:px-4">
           <button type="button" className="studio-icon-btn md:hidden" aria-label="Open chats" onClick={() => setOpen(true)}><Menu className="size-5" /></button>
-          <h1 className="min-w-0 flex-1 truncate text-sm font-medium text-[oklch(0.95_0.03_80)]">{title}</h1>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-sm font-medium text-[oklch(0.95_0.03_80)]">{title}</h1>
+            {client ? <p className="truncate text-xs text-muted-foreground md:hidden">{client}</p> : null}
+          </div>
           <Counters account={account} />
         </header>
         {children}
