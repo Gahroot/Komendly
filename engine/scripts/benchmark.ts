@@ -81,17 +81,15 @@ const deadline = Date.now() + timeoutMs;
 let timedOut = false;
 for (;;) {
   let rows = await db.adRun.findMany({ where: { id: { in: runs.map((r) => r.id) } }, select: { id: true, status: true, confirmDeadline: true } });
+  let startedAny = false;
   while (pending.length && rows.filter((r) => !TERMINAL.includes(r.status)).length + (runs.length - rows.length) < batch) {
     const next = pending.shift();
-    if (next) await startRun(next);
-    rows = await db.adRun.findMany({ where: { id: { in: runs.map((r) => r.id) } }, select: { id: true, status: true, confirmDeadline: true } });
+    if (next) { await startRun(next); startedAny = true; }
   }
+  if (startedAny) rows = await db.adRun.findMany({ where: { id: { in: runs.map((r) => r.id) } }, select: { id: true, status: true, confirmDeadline: true } });
   // Auto-confirm right away (sweeper picks it up within ~2s).
-  for (const r of rows) {
-    if (r.status === "awaiting_confirm" && r.confirmDeadline && r.confirmDeadline.getTime() > Date.now()) {
-      await db.adRun.update({ where: { id: r.id }, data: { confirmDeadline: new Date(Date.now() - 1) } });
-    }
-  }
+  const toConfirm = rows.filter((r) => r.status === "awaiting_confirm" && r.confirmDeadline && r.confirmDeadline.getTime() > Date.now()).map((r) => r.id);
+  if (toConfirm.length) await db.adRun.updateMany({ where: { id: { in: toConfirm } }, data: { confirmDeadline: new Date(Date.now() - 1) } });
   const done = rows.filter((r) => TERMINAL.includes(r.status)).length;
   process.stdout.write(`\r${done}/${runs.length} done ${rows.map((r) => r.status).join(",")}   `);
   if (done === runs.length && pending.length === 0) break;
@@ -111,8 +109,11 @@ await runner.stop(timedOut ? drainMs : 5_000);
 
 const sec = (ms: number | null | undefined) => (ms == null ? null : Math.round(ms / 100) / 10);
 const results = [];
+const allRuns = await db.adRun.findMany({ where: { id: { in: runs.map((r) => r.id) } }, include: { ads: true, jobs: true } });
+const runsById = new Map(allRuns.map((x) => [x.id, x]));
 for (const r of runs) {
-  const run = await db.adRun.findUniqueOrThrow({ where: { id: r.id }, include: { ads: { include: { assets: true } }, jobs: true } });
+  const run = runsById.get(r.id);
+  if (!run) throw new Error(`benchmark run ${r.id} missing`);
   const stage = (type: string) => {
     const js = run.jobs.filter((j) => j.type === type && j.status === "succeeded");
     const d = js.map((j) => j.durationMs ?? 0);
@@ -183,10 +184,10 @@ await writeFile(
 const md = [
   `# Website2ads engine benchmark ${new Date().toISOString()}`,
   "",
-  `Provider: ${config.aiProvider}; concurrency ${config.concurrency}; sites run in parallel; auto-confirm immediately; trial (10 static 1:1 + 1 motion).`,
+  `Provider: ${config.aiProvider}; concurrency ${config.concurrency}; sites run in parallel; auto-confirm immediately; trial (10 static 4:5 + 1 motion).`,
   "",
   "| site | status | static ready | motion ready | replaced | ready/ads | QC pass (1st try) | templates | asset ads | extract s | plan s | render avg s | qc avg s | first ad from confirm s | from submit s | total s | cost/run $ | cost/ready ad $ |",
-  "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+  "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
   ...results.map(
     (r) =>
       `| ${r.site} (${r.kind}) | ${r.status} | ${r.readyStatic}/10 | ${r.readyMotion}/1 | ${r.replaced} | ${r.ready}/${r.ads} | ${r.qcPassRate} (${r.qcFirstPassRate}) | ${r.templates} | ${r.adsWithAssets} | ${r.stages.extract.avgSec} | ${r.stages.plan.avgSec} | ${r.stages.render_static.avgSec} | ${r.stages.qc.avgSec} | ${r.timeToFirstAdFromConfirmSec} | ${r.timeToFirstAdFromSubmitSec} | ${r.totalSec} | ${r.jobsCostMicros / 1e6} | ${r.costPerReadyAdUsd} |`,
@@ -287,7 +288,7 @@ async function codexUsage(): Promise<unknown> {
       headers: { authorization: `Bearer ${accessToken}`, ...(accountId ? { "chatgpt-account-id": accountId } : {}), "user-agent": "codex_cli_rs" },
       signal: AbortSignal.timeout(15_000),
     });
-    const body = res.ok ? ((await res.json()) as Record<string, unknown>) : { status: res.status };
+    const body = res.ok ? ((await res.json()) as Record<string, unknown>) : (void res.body?.cancel(), { status: res.status });
     for (const k of ["email", "user_id", "account_id"]) delete body[k];
     return { at: new Date().toISOString(), jwtPlan: claims["https://api.openai.com/auth"]?.chatgpt_plan_type ?? null, body };
   } catch (e) {

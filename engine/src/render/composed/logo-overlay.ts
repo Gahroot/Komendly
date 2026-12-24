@@ -88,13 +88,38 @@ export function shadeFade(logo: Region, band: { left: boolean; top: number; bott
   return stop(pct(end), false) + stop(pct(Math.max(logo.left, end + feather / 2)), true);
 }
 
+function rawRegionStats(grey: Buffer, width: number, height: number, r: Region): { std: number; lum: number } {
+  const x0 = Math.max(0, Math.min(width, Math.round(r.left)));
+  const y0 = Math.max(0, Math.min(height, Math.round(r.top)));
+  const x1 = Math.max(x0, Math.min(width, Math.round(r.left + r.width)));
+  const y1 = Math.max(y0, Math.min(height, Math.round(r.top + r.height)));
+  let n = 0;
+  let sum = 0;
+  let sumSq = 0;
+  for (let y = y0; y < y1; y++) {
+    const row = y * width;
+    for (let x = x0; x < x1; x++) {
+      const v = grey[row + x] ?? 0;
+      sum += v;
+      sumSq += v * v;
+      n++;
+    }
+  }
+  if (!n) return { std: 99, lum: 128 };
+  const mean = sum / n;
+  const variance = Math.max(0, sumSq / n - mean * mean);
+  return { std: Math.sqrt(variance), lum: mean };
+}
+
 export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { topLeftEmpty?: boolean; brandHexes?: string[]; textBoxes?: Box[]; brandName?: string; headingFont?: string; domain?: string } = {}): Promise<{ png: Buffer; corner: Corner | null; chip: boolean; box: Box | null; kind: "file" | "wordmark" | null }> {
   const real = await crispLogo(logoPath);
   if (!real && !opts.brandName) return { png: ad, corner: null, chip: false, box: null, kind: null };
-  const meta = await sharp(ad).metadata();
-  const W = meta.width ?? 1024, H = meta.height ?? 1024;
+  const adDecoded = await sharp(ad).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const W = adDecoded.info.width || 1024;
+  const H = adDecoded.info.height || 1024;
+  const adGrey = adDecoded.data;
   const pad = Math.round(W * 0.045);
-  const sample = await regionStats(ad, { left: 0, top: 0, width: W, height: H });
+  const sample = rawRegionStats(adGrey, W, H, { left: 0, top: 0, width: W, height: H });
   // Wordmark colour contrasts with the ad overall; replaced only if a corner chip is needed.
   const trimmed = real?.png ?? (await wordmark(shortBrandName(opts.brandName ?? "", opts.domain), opts.headingFont, Math.round(W * 0.22), sample.lum > 128 ? "#111111" : "#ffffff"));
   const tm = await sharp(trimmed).metadata();
@@ -111,7 +136,7 @@ export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { t
     const lh = logoInfo.height || Math.round(lw / aspect);
     const cp = Math.round(W * 0.018);
     const box = (c: Corner): Region => ({ left: c[1] === "l" ? pad : W - pad - lw - 2 * cp, top: c[0] === "t" ? pad : H - pad - lh - 2 * cp, width: lw + 2 * cp, height: lh + 2 * cp });
-    const stats = await Promise.all(corners.map(async (c) => ({ c, free: !hitsText(box(c), W, H, boxes), ...(await regionStats(ad, box(c))) })));
+    const stats = corners.map((c) => { const r = box(c); return { c, free: !hitsText(r, W, H, boxes), ...rawRegionStats(adGrey, W, H, r) }; });
     const free = stats.filter((s) => s.free && !(s.c === "tl" && opts.topLeftEmpty === false));
     const last = scale === 0.65;
     // Same corner across a set: top-left unless it is busy (std >= BUSY_STD) or holds text.
@@ -136,8 +161,9 @@ export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { t
         layers.push({ input: Buffer.from(`<svg width="${W}" height="${gh}" xmlns="http://www.w3.org/2000/svg"><defs>${gl}${fade ? `<linearGradient id="h" x1="0" y1="0" x2="1" y2="0">${fade}</linearGradient><mask id="m"><rect width="${W}" height="${gh}" fill="url(#h)"/></mask>` : ""}</defs><rect width="${W}" height="${gh}" fill="url(#g)"${fade ? ' mask="url(#m)"' : ""}/></svg>`), left: 0, top: top ? 0 : H - gh });
         // A soft shadow of the mark's own silhouette in the same tone.
         const pad2 = 20;
+        const extRaw = await sharp(logo).extend({ top: pad2, bottom: pad2, left: pad2, right: pad2, background: { r: 0, g: 0, b: 0, alpha: 0 } }).raw().toBuffer({ resolveWithObject: true });
         const sil = await sharp({ create: { width: logoInfo.width + pad2 * 2, height: logoInfo.height + pad2 * 2, channels: 4, background: dark ? "#0a0b0e" : "#ffffff" } })
-          .composite([{ input: await sharp(logo).extend({ top: pad2, bottom: pad2, left: pad2, right: pad2, background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer(), blend: "dest-in" }])
+          .composite([{ input: extRaw.data, raw: extRaw.info, blend: "dest-in" }])
           .blur(7).png().toBuffer();
         if (r.left + cp - pad2 >= 0 && r.top + cp - pad2 >= 0 && r.left + cp + logoInfo.width + pad2 <= W && r.top + cp + logoInfo.height + pad2 <= H) layers.push({ input: sil, left: r.left + cp - pad2, top: r.top + cp - pad2 });
         mark = logo;

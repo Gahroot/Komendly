@@ -1,6 +1,5 @@
 // cleanup job: reap orphaned jobs/stuck runs, then delete expired run objects
 // (AdAsset.expiresAt < now). Never brand keys.
-import { withClients } from "../../../src/lib/ads/client-workspaces";
 import { isBrandKey } from "../storage/keys";
 import { reapOrphans, reaperOptionsFromEnv } from "../queue/reaper";
 import type { JobContext } from "./context";
@@ -18,7 +17,25 @@ export async function cleanupJob(ctx: JobContext): Promise<unknown> {
   // Workspaces on a live plan count too, however the plan was granted (internal accounts have only admin_adjust rows):
   // their packs, weekly drops and Studio ads are never swept (their free gift/nurture runs keep the TTL).
   // A client workspace has no ledger or plan of its own: its home's payment keeps its files.
-  const [ledgerPaid, planPaid] = await Promise.all([ledgerPaidWorkspaceIds(db).then((ids) => withClients(db, ids)), planWorkspaceIds(db, ctx.now()).then((ids) => withClients(db, ids))]);
+  const [ledgerRoots, planRoots] = await Promise.all([ledgerPaidWorkspaceIds(db), planWorkspaceIds(db, ctx.now())]);
+  const roots = [...new Set([...ledgerRoots, ...planRoots])];
+  const children = roots.length
+    ? await db.adsWorkspace.findMany({ where: { parentWorkspaceId: { in: roots } }, select: { id: true, parentWorkspaceId: true } })
+    : [];
+  const childrenOf = new Map<string, string[]>();
+  for (const c of children) {
+    if (!c.parentWorkspaceId) continue;
+    const list = childrenOf.get(c.parentWorkspaceId);
+    if (list) list.push(c.id);
+    else childrenOf.set(c.parentWorkspaceId, [c.id]);
+  }
+  const expand = (ids: string[]) => {
+    const out = new Set(ids);
+    for (const id of ids) for (const cid of childrenOf.get(id) ?? []) out.add(cid);
+    return [...out];
+  };
+  const ledgerPaid = expand(ledgerRoots);
+  const planPaid = expand(planRoots);
   const kept = keptAdWhere(ledgerPaid, planPaid);
   const paid = [...new Set([...ledgerPaid, ...planPaid])];
   if (kept) await db.adAsset.updateMany({ where: { expiresAt: { not: null }, ad: kept }, data: { expiresAt: null } });

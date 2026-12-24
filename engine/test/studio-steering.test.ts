@@ -68,22 +68,25 @@ describe("waiting messages", () => {
   });
 
   type Row = Record<string, unknown> & { id: string; status: string; attachments: unknown; createdAt: Date };
-  const fakeDb = (o: { session?: string; route: "studio" | "captain"; balance?: number; n?: number }) => {
+  const fakeDb = (o: { session?: string; route: "studio" | "captain"; balance?: number; n?: number; suspendedAt?: Date | null; plan?: string | null; subStatus?: string | null; unlimitedUntil?: Date | null; autopilotWeek?: string | null; activeSessions?: number; lastAssistantAt?: Date | null; isAdmin?: boolean }) => {
     const msgs: Row[] = Array.from({ length: o.n ?? 2 }, (_, i) => ({ id: `q${i}`, role: "user", content: `c${i}`, status: "queued", attachments: queuedAttachments([], { route: o.route, userId: "owner" }), createdAt: T(i) }));
     const jobs: Array<Record<string, unknown>> = [];
-    const session = { id: "s", workspaceId: "w", archivedAt: null, autopilotWeek: null, freeVideo: false, status: o.session ?? "idle" };
+    const session = { id: "s", workspaceId: "w", archivedAt: null, autopilotWeek: o.autopilotWeek ?? null, freeVideo: false, status: o.session ?? "idle" };
     const db = {
       studioMessage: {
         findMany: async () => msgs.filter((m) => m.role === "user" && m.status === "queued"),
+        findFirst: async () => (o.lastAssistantAt ? { createdAt: o.lastAssistantAt } : null),
         updateMany: async ({ where, data }: { where: { id: string; status: string }; data: object }) => { const m = msgs.find((x) => x.id === where.id && x.status === where.status); if (m) Object.assign(m, data); return { count: m ? 1 : 0 }; },
         create: async ({ data }: { data: object }) => { const m = { id: `r${msgs.length}`, ...data } as Row; msgs.push(m); return m; },
         update: async ({ where, data }: { where: { id: string }; data: object }) => Object.assign(msgs.find((x) => x.id === where.id)!, data),
       },
       studioSession: {
         findUnique: async () => session,
+        count: async () => o.activeSessions ?? 0,
         updateMany: async ({ data }: { data: { status: string } }) => { if (["queued", "working"].includes(session.status)) return { count: 0 }; session.status = data.status; return { count: 1 }; },
       },
-      adsWorkspace: { findUniqueOrThrow: async () => ({ id: "w", ownerId: "owner", parentWorkspaceId: null, creditBalance: o.balance ?? 100, studioFreeVideos: 0, adsPlan: null, subscriptionStatus: null }) },
+      adsWorkspace: { findUniqueOrThrow: async () => ({ id: "w", ownerId: "owner", parentWorkspaceId: null, creditBalance: o.balance ?? 100, studioFreeVideos: 0, adsPlan: o.plan ?? null, subscriptionStatus: o.subStatus ?? null, unlimitedUntil: o.unlimitedUntil ?? null, suspendedAt: o.suspendedAt ?? null }) },
+      user: { findUnique: async () => ({ isAdmin: Boolean(o.isAdmin) }) },
       studioRender: { findMany: async () => [] },
       studioEvent: { create: async () => ({}) },
       adJob: { create: async ({ data }: { data: Record<string, unknown> }) => { jobs.push(data); return { id: `j${jobs.length}` }; } },
@@ -110,6 +113,19 @@ describe("waiting messages", () => {
     expect(await startQueued(f.db, "s")).toBeNull();
     expect(f.jobs).toHaveLength(0);
     expect(await startQueued(fakeDb({ route: "studio", n: 0 }).db, "s")).toBeNull();
+  });
+  it("blocks suspended workspaces, honors unlimited concurrency, flags autopilot, and prevents clock-skew ordering", async () => {
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    expect(await startQueued(fakeDb({ route: "studio", suspendedAt: T(0) }).db, "s")).toBeNull();
+    expect(await startQueued(fakeDb({ route: "studio", unlimitedUntil: tomorrow, activeSessions: 1 }).db, "s")).toBeNull();
+    expect(await startQueued(fakeDb({ route: "studio", unlimitedUntil: tomorrow, activeSessions: 1, isAdmin: true }).db, "s")).toEqual({ started: "studio" });
+    const auto = fakeDb({ route: "studio", autopilotWeek: "2026-W52" });
+    expect(await startQueued(auto.db, "s")).toEqual({ started: "studio" });
+    expect(auto.jobs[0]).toMatchObject({ payload: { autopilot: true } });
+    const future = new Date(Date.now() + 60_000);
+    const skewed = fakeDb({ route: "studio", lastAssistantAt: future, n: 1 });
+    await startQueued(skewed.db, "s");
+    expect(skewed.msgs[0]!.createdAt.getTime()).toBeGreaterThan(future.getTime());
   });
   it("no credits: says so, starts and charges nothing", async () => {
     const f = fakeDb({ route: "studio", balance: 0 });

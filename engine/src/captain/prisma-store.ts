@@ -255,7 +255,8 @@ export function prismaCaptainStore(db: Db, o: { graphVersion?: string } = {}): C
         if ((await converting(tx, e.adId)) || (await editing(tx, e.adId))) return { ok: false as const, busy: true, reason: CONVERT_ERROR_TEXT.busy };
         const since = (ms: number) => tx.adJob.count({ where: { type: CONVERT_JOB_TYPE, workspaceId, createdAt: { gte: new Date(Date.now() - ms) } } });
         if ((await since(DAY)) >= CONVERT_DAILY_LIMIT_PER_WORKSPACE) return { ok: false as const, busy: false, reason: CONVERT_ERROR_TEXT.daily_limit };
-        const [ws, pass] = await Promise.all([tx.adsWorkspace.findUniqueOrThrow({ where: { id: workspaceId } }).then((w) => withHome(tx, w)), editPassOf(tx, workspaceId, new Date())]);
+        const ws = await withHome(tx, await tx.adsWorkspace.findUniqueOrThrow({ where: { id: workspaceId } }));
+        const pass = await editPassOf(tx, ws.parentWorkspaceId ?? ws.id, new Date());
         const access = decideEditAccess({ workspace: ws, passBoughtAt: pass.boughtAt, passRefundedAt: pass.refundedAt });
         if (access.reason === "pass" && (await since(CONVERT_PASS_PERIOD_DAYS * DAY)) >= CONVERT_PASS_LIMIT) return { ok: false as const, busy: false, reason: CONVERT_ERROR_TEXT.pass_limit };
         await tx.adJob.create({ data: { type: CONVERT_JOB_TYPE, runId: e.runId, adId: e.adId, workspaceId, payload: json(payload), priority: CONVERT_JOB_PRIORITY, maxAttempts: 2 } });

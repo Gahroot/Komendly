@@ -1,7 +1,7 @@
 // Paid work: the single "paying customer" rule for the ad pipeline (bigger retry budgets, safe-template QC fallback,
 // top claim tier). A workspace is paid once its CreditLedger has a top-up (e.g. the $9 unlock) or a plan grant
 // (PAID_LEDGER_REASONS, shared with the claim order in queue/queue.ts). cleanup.ts paidWorkspaceIds is the same rule.
-import { withClients } from "../../../src/lib/ads/client-workspaces";
+import { billTo, withClients } from "../../../src/lib/ads/client-workspaces";
 import type { Db } from "../db";
 import { PAID_LEDGER_REASONS } from "../queue/fairness";
 import { GIFT_KIND, isFreeRun, NURTURE_KIND } from "./gift-policy";
@@ -60,9 +60,10 @@ export function keptAdWhere(ledgerPaid: string[], planPaid: string[]) {
   return or.length ? { OR: or } : null;
 }
 
-/** Workspace has a top-up or plan grant in its ledger. */
-export async function workspaceHasPaid(db: Pick<Db, "creditLedger">, workspaceId: string): Promise<boolean> {
-  const row = await db.creditLedger.findFirst({ where: { workspaceId, ...PAID_LEDGER_WHERE }, select: { id: true } });
+/** Workspace has a top-up or plan grant in its ledger (resolves client workspaces to their home). */
+export async function workspaceHasPaid(db: Pick<Db, "creditLedger"> & Partial<Pick<Db, "adsWorkspace">>, workspaceId: string): Promise<boolean> {
+  const payer = db.adsWorkspace ? await billTo(db as Pick<Db, "adsWorkspace">, workspaceId) : workspaceId;
+  const row = await db.creditLedger.findFirst({ where: { workspaceId: payer, ...PAID_LEDGER_WHERE }, select: { id: true } });
   return row !== null;
 }
 
@@ -72,7 +73,7 @@ export function isPaidRunSync(run: { isTrial: boolean; kind?: string | null }, w
   return !run.isTrial || workspacePaid;
 }
 
-export async function isPaidRun(db: Pick<Db, "creditLedger">, run: { isTrial: boolean; kind?: string | null; workspaceId: string }): Promise<boolean> {
+export async function isPaidRun(db: Pick<Db, "creditLedger"> & Partial<Pick<Db, "adsWorkspace">>, run: { isTrial: boolean; kind?: string | null; workspaceId: string }): Promise<boolean> {
   if (isFreeRun(run)) return false;
   if (!run.isTrial) return true;
   return workspaceHasPaid(db, run.workspaceId);

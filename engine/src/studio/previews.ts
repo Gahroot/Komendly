@@ -19,7 +19,7 @@ export async function showsSomething(picture: Buffer): Promise<boolean> {
     const img = sharp(picture);
     const { width = 0, height = 0 } = await img.metadata();
     if (Math.min(width, height) < 320) return false;
-    const { channels } = await img.clone().resize(64, 64, { fit: "fill" }).removeAlpha().stats();
+    const { channels } = await img.resize(64, 64, { fit: "fill" }).removeAlpha().stats();
     return Math.max(...channels.map((c) => c.stdev)) >= 9;
   } catch {
     return false;

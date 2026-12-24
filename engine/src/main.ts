@@ -161,6 +161,11 @@ async function main(): Promise<void> {
     if (shutting) return;
     shutting = true;
     log("info", "signal", { sig });
+    const forceExit = setTimeout(() => {
+      log("error", "shutdown timed out: forcing exit", { sig });
+      process.exit(1);
+    }, 50_000);
+    forceExit.unref();
     void (async () => {
       server.close();
       stopLifecycle();
@@ -205,6 +210,7 @@ async function main(): Promise<void> {
       stopLeadBackfill();
       await runner.stop();
       await db.$disconnect();
+      clearTimeout(forceExit);
       process.exit(0);
     })();
   };

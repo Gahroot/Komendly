@@ -431,7 +431,7 @@ export function decodeEntities(s: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Number(n)));
+    .replace(/&#(\d+);/g, (m, n: string) => { const cp = Number(n); return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m; });
 }
 
 export function htmlToPage(html: string, url: string): { page: CrawledPage; links: Array<{ href: string; text: string }>; icons: string[] } {
