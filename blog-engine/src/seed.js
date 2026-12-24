@@ -16,12 +16,27 @@ const TYPES = new Set(['guide', 'comparison', 'alternatives', 'question', 'listi
 
 /** Inserts seed topics not yet in the backlog (idempotent; never overwrites a drafted topic). */
 export async function seedTopics(db, topics) {
-  let added = 0;
+  const candidates = [];
+  const seen = new Set();
   for (const t of topics) {
     if (!t || !t.primary_keyword) continue;
     const slug = slugify(t.slug || t.title || t.primary_keyword);
-    if (!slug) continue;
-    if ((await db.query('SELECT 1 FROM topics WHERE slug = $1', [slug])).rows.length) continue;
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    candidates.push({ t, slug });
+  }
+  if (!candidates.length) return 0;
+  // Batched IN (...) keeps pg-mem happy (it ignores ANY($1) array params and still returns rows from ON CONFLICT DO NOTHING RETURNING).
+  const existing = new Set();
+  for (let i = 0; i < candidates.length; i += 500) {
+    const chunk = candidates.slice(i, i + 500).map((c) => c.slug);
+    const placeholders = chunk.map((_, idx) => `$${idx + 1}`).join(',');
+    const { rows } = await db.query(`SELECT slug FROM topics WHERE slug IN (${placeholders})`, chunk);
+    for (const r of rows) existing.add(r.slug);
+  }
+  let added = 0;
+  for (const { t, slug } of candidates) {
+    if (existing.has(slug)) continue;
     const r = await db.query(
       `INSERT INTO topics (slug, title, type, primary_keyword, secondary_keywords, intent, funnel, priority, cta, competitors, angle, questions, source)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'seed') ON CONFLICT (slug) DO NOTHING RETURNING id`,

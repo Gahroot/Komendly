@@ -9,19 +9,36 @@ import { cleanEnv, run, runAs, scrub, tail } from './exec.js';
 
 const CLEAN_KEEP = ['node_modules', '.prisma-schema'];
 
-export function authArgs(token) {
-  if (!token) return [];
-  return ['-c', `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`];
+export function authArgs(_token) {
+  return [];
+}
+
+export function authEnv(token) {
+  if (!token) return {};
+  return {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
+  };
+}
+
+async function usesPrisma(base) {
+  try {
+    const pkg = JSON.parse(await readFile(path.join(base, 'package.json'), 'utf8'));
+    return Boolean(pkg?.dependencies?.['@prisma/client'] || pkg?.devDependencies?.prisma || pkg?.dependencies?.prisma);
+  } catch {
+    return false;
+  }
 }
 
 export function createRepo({ cfg, env = process.env, runner = run }) {
   const dir = path.join(cfg.dataDir, 'repo');
   const owner = runAs(cfg);
   const token = env.GITHUB_TOKEN;
-  const gitEnv = () => cleanEnv({ GIT_TERMINAL_PROMPT: '0' });
+  const gitEnv = (auth = false) => cleanEnv({ GIT_TERMINAL_PROMPT: '0', ...(auth ? authEnv(token) : {}) });
 
   async function git(args, { auth = false, cwd = dir, allowFail = false, timeoutMs = 10 * 60_000 } = {}) {
-    const r = await runner('git', [...(auth ? authArgs(token) : []), ...args], { cwd, env: gitEnv(), timeoutMs, ...owner });
+    const r = await runner('git', args, { cwd, env: gitEnv(auth), timeoutMs, ...owner });
     if (r.code !== 0 && !allowFail) throw new Error(`git ${args[0]} failed: ${scrub(tail(r.stderr || r.stdout, 600))}`);
     return { ...r, out: r.stdout.trim() };
   }
@@ -50,7 +67,9 @@ export function createRepo({ cfg, env = process.env, runner = run }) {
         const base = path.join(dir, d);
         if (!existsSync(path.join(base, 'package-lock.json'))) continue;
         const h = createHash('sha256').update(await readFile(path.join(base, 'package-lock.json')));
-        if (existsSync(path.join(dir, 'prisma/schema.prisma'))) h.update(await readFile(path.join(dir, 'prisma/schema.prisma')));
+        if ((d === '' || await usesPrisma(base)) && existsSync(path.join(dir, 'prisma/schema.prisma'))) {
+          h.update(await readFile(path.join(dir, 'prisma/schema.prisma')));
+        }
         const hash = h.digest('hex');
         const marker = path.join(base, 'node_modules', '.ops-coder-installed');
         let have = '';

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { cleanEnv, run, runAs, scrub, tail } from './exec.js';
 import { isTestPath } from './guard.js';
 
-export const SERVICE_DIRS = ['engine', 'kly', 'blog-engine'];
+export const SERVICE_DIRS = ['engine', 'kly', 'blog-engine', 'packages/komendly-cli'];
 
 /** COPY'd shared paths from a service Dockerfile ("COPY src/lib/x.ts src/lib/x.ts" / "COPY src/lib/dir/ ..."). */
 export function sharedPaths(dockerfile) {
@@ -20,10 +20,10 @@ export function areasFor(paths, taskArea, shared = {}) {
   const a = new Set();
   if (SERVICE_DIRS.includes(taskArea) || taskArea === 'web') a.add(taskArea);
   for (const p of paths) {
-    const top = p.split('/')[0];
-    if (SERVICE_DIRS.includes(top)) a.add(top);
+    const svc = SERVICE_DIRS.find((d) => p === d || p.startsWith(`${d}/`));
+    if (svc) a.add(svc);
     else a.add('web');
-    for (const [svc, list] of Object.entries(shared)) if (list.some((x) => (x.endsWith('/') ? p.startsWith(x) : p === x))) a.add(svc);
+    for (const [name, list] of Object.entries(shared)) if (list.some((x) => (x.endsWith('/') ? p.startsWith(x) : p === x))) a.add(name);
   }
   if (!a.size) a.add('web');
   return [...a];

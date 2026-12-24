@@ -5,26 +5,45 @@ export const gscSite = (env = process.env) => env.GSC_SITE_URL || 'sc-domain:kom
 export const gscConfigured = (env = process.env) => Boolean(env.GSC_SERVICE_ACCOUNT_JSON);
 
 let cached = null;
+let inFlightToken = null;
+const FETCH_TIMEOUT_MS = 30_000;
+
 export async function googleToken(env = process.env) {
   if (cached && cached.exp > Date.now() + 60_000) return cached.token;
-  const sa = JSON.parse(env.GSC_SERVICE_ACCOUNT_JSON);
-  const now = Math.floor(Date.now() / 1000);
-  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/webmasters.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
-  const sig = crypto.createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url');
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${sig}` })
-  });
-  if (!res.ok) throw new Error(`google token ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const j = await res.json();
-  cached = { token: j.access_token, exp: Date.now() + j.expires_in * 1000 };
-  return cached.token;
+  if (inFlightToken) return inFlightToken;
+  inFlightToken = (async () => {
+    const sa = JSON.parse(env.GSC_SERVICE_ACCOUNT_JSON);
+    const now = Math.floor(Date.now() / 1000);
+    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/webmasters.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
+    const sig = crypto.createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url');
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${sig}` }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    });
+    if (!res.ok) throw new Error(`google token ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const j = await res.json();
+    cached = { token: j.access_token, exp: Date.now() + j.expires_in * 1000 };
+    return cached.token;
+  })().finally(() => { inFlightToken = null; });
+  return inFlightToken;
+}
+
+/** @internal Clear token cache (for tests). */
+export function _resetGoogleTokenCache() {
+  cached = null;
+  inFlightToken = null;
 }
 
 async function gpost(url, body, env) {
-  const res = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${await googleToken(env)}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${await googleToken(env)}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+  });
   if (!res.ok) throw new Error(`GSC ${res.status}: ${(await res.text()).slice(0, 300)}`);
   return res.json();
 }
@@ -43,7 +62,9 @@ export async function inspectUrl(inspectionUrl, env = process.env) {
 
 export async function bingQueryStats(env = process.env) {
   const site = env.SITE_URL || 'https://komendly.com';
-  const res = await fetch(`https://ssl.bing.com/webmaster/api.svc/json/GetQueryStats?siteUrl=${encodeURIComponent(site)}&apikey=${encodeURIComponent(env.BING_API_KEY)}`);
+  const res = await fetch(`https://ssl.bing.com/webmaster/api.svc/json/GetQueryStats?siteUrl=${encodeURIComponent(site)}&apikey=${encodeURIComponent(env.BING_API_KEY)}`, {
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+  });
   if (!res.ok) {
     const body = (await res.text().catch(() => '')).slice(0, 200);
     const hint = /NotAuthorized/.test(body) ? ' (site not verified in Bing Webmaster Tools?)' : '';

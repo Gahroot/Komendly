@@ -27,14 +27,31 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const env = process.env;
   const pool = createPool(env.DATABASE_URL);
   const worker = createWorker({ pool, env });
-  createServer({ pool, worker, env }).listen(Number(env.PORT) || 8080, () => console.log(`[ops-coder] listening on ${env.PORT || 8080}, dry=${loadConfig(env).dry}`));
+  const server = createServer({ pool, worker, env }).listen(Number(env.PORT) || 8080, () => console.log(`[ops-coder] listening on ${env.PORT || 8080}, dry=${loadConfig(env).dry}`));
+  let bootTimer = null;
+  let pollTimer = null;
   if (String(env.SCHEDULER || '').toLowerCase() !== 'off') {
     const every = loadConfig(env).pollMs;
     const loop = () => worker.tick().catch((e) => console.error('[ops-coder] tick', e.message));
-    setTimeout(loop, 5_000);
-    setInterval(loop, every);
+    bootTimer = setTimeout(loop, 5_000);
+    pollTimer = setInterval(loop, every);
   }
-  const stop = () => { console.log('[ops-coder] stopping'); process.exit(0); };
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    console.log('[ops-coder] stopping');
+    if (bootTimer) clearTimeout(bootTimer);
+    if (pollTimer) clearInterval(pollTimer);
+    const force = setTimeout(() => process.exit(1), 10_000);
+    force.unref();
+    server.close(() => {
+      Promise.resolve(pool.end()).catch(() => {}).finally(() => {
+        clearTimeout(force);
+        process.exit(0);
+      });
+    });
+  };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }
