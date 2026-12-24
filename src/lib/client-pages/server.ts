@@ -23,21 +23,40 @@ export async function savePage(page: ClientPage, status: PageStatus): Promise<vo
 }
 
 export async function freeSlug(base: string): Promise<string> {
-  for (let i = 1; i < 50; i++) { const s = i === 1 ? base : `${base}-${i}`; if (!(await latest(s))) return s; }
+  const candidates = Array.from({ length: 49 }, (_, i) => (i === 0 ? base : `${base}-${i + 1}`));
+  const rows = await prisma.$queryRaw<{ slug: string }[]>`
+    SELECT DISTINCT props->>'slug' AS slug
+    FROM "AdsEvent"
+    WHERE name = ${PAGE_EVENT} AND props->>'slug' = ANY(${candidates})`;
+  const taken = new Set(rows.map((r) => r.slug));
+  const free = candidates.find((c) => !taken.has(c));
+  if (free) return free;
   throw new Error("No free page address left for this name.");
 }
 
 export async function listPages(): Promise<(SavedPage & { live: boolean; leads: number })[]> {
-  const rows = await prisma.adsEvent.findMany({ where: { name: PAGE_EVENT }, orderBy: { createdAt: "desc" }, take: 500, select: { props: true, createdAt: true } });
-  const out = new Map<string, SavedPage & { live: boolean; leads: number }>();
-  const decided = new Set<string>();
-  for (const row of rows) {
-    const s = read(row);
-    if (!s) continue;
-    const cur = out.get(s.page.slug) ?? { ...s, live: false, leads: 0 };
-    if (s.status !== "draft" && !decided.has(s.page.slug)) { decided.add(s.page.slug); cur.live = s.status === "live"; }
-    out.set(s.page.slug, cur);
-  }
-  for (const p of out.values()) p.leads = await prisma.adsEvent.count({ where: { name: LEAD_EVENT, props: { path: ["slug"], equals: p.page.slug } } });
-  return [...out.values()];
+  const [newest, decided, leadRows] = await Promise.all([
+    prisma.$queryRaw<{ props: unknown; createdAt: Date }[]>`
+      SELECT DISTINCT ON (props->>'slug') props, "createdAt"
+      FROM "AdsEvent"
+      WHERE name = ${PAGE_EVENT} AND props->>'slug' IS NOT NULL
+      ORDER BY props->>'slug', "createdAt" DESC`,
+    prisma.$queryRaw<{ slug: string; status: string | null }[]>`
+      SELECT DISTINCT ON (props->>'slug') props->>'slug' AS slug, props->>'status' AS status
+      FROM "AdsEvent"
+      WHERE name = ${PAGE_EVENT} AND props->>'slug' IS NOT NULL AND COALESCE(props->>'status', 'draft') <> 'draft'
+      ORDER BY props->>'slug', "createdAt" DESC`,
+    prisma.$queryRaw<{ slug: string; leads: number }[]>`
+      SELECT props->>'slug' AS slug, COUNT(*)::int AS leads
+      FROM "AdsEvent"
+      WHERE name = ${LEAD_EVENT} AND props->>'slug' IS NOT NULL
+      GROUP BY 1`,
+  ]);
+  const liveBySlug = new Map(decided.map((r) => [r.slug, r.status === "live"]));
+  const leadsBySlug = new Map(leadRows.map((r) => [r.slug, r.leads]));
+  return newest
+    .map((row) => read(row))
+    .filter((s): s is SavedPage => s !== null)
+    .sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime())
+    .map((s) => ({ ...s, live: liveBySlug.get(s.page.slug) ?? false, leads: leadsBySlug.get(s.page.slug) ?? 0 }));
 }

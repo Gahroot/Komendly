@@ -36,16 +36,30 @@ export async function billTo(db: Db, workspaceId: string): Promise<string> {
   return ws?.parentWorkspaceId ?? workspaceId;
 }
 
+const HOME_SELECT = {
+  id: true,
+  suspendedAt: true,
+  adsPlan: true,
+  subscriptionStatus: true,
+  currentPeriodEnd: true,
+  canceledAt: true,
+  unlimitedUntil: true,
+  creditBalance: true,
+  studioFreeVideos: true,
+  trialUsedAt: true,
+  studioOfferReadyAt: true,
+} as const;
+
 export async function withHome<T extends Row>(db: Db, ws: T): Promise<T> {
   if (!ws.parentWorkspaceId) return ws;
-  return overlayHome(ws, await db.adsWorkspace.findUnique({ where: { id: ws.parentWorkspaceId } }));
+  return overlayHome(ws, await db.adsWorkspace.findUnique({ where: { id: ws.parentWorkspaceId }, select: HOME_SELECT }));
 }
 
 /** withHome for rows that carry `workspace` (mandates, connections...), with one query for all homes. */
 export async function withHomes<R extends { workspace: Row }>(db: Db, rows: R[]): Promise<R[]> {
   const ids = [...new Set(rows.map((r) => r.workspace.parentWorkspaceId).filter((x): x is string => !!x))];
   if (!ids.length) return rows;
-  const homes = new Map(((await db.adsWorkspace.findMany!({ where: { id: { in: ids } } })) as { id: string }[]).map((h) => [h.id, h]));
+  const homes = new Map(((await db.adsWorkspace.findMany!({ where: { id: { in: ids } }, select: HOME_SELECT })) as { id: string }[]).map((h) => [h.id, h]));
   return rows.map((r) => (r.workspace.parentWorkspaceId ? { ...r, workspace: overlayHome(r.workspace, homes.get(r.workspace.parentWorkspaceId)) } : r));
 }
 

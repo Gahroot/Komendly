@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     const parsed = Body.safeParse(await request.json().catch(() => null));
     const cid = parsed.success ? normalizeCustomerId(parsed.data.customerId) : null;
     if (!cid) throw new AdsHttpError(400, "invalid_customer_id", "That account number should be 10 numbers, like 123-456-7890.");
-    if (!(await rateLimit(`google_link:${workspace.id}`, 10, 3600))) throw new AdsHttpError(429, "rate_limited", "Too many requests. Please wait a while and try again.");
+    if (!(await rateLimit(`google_link:${workspace.ownerId}`, 10, 3600))) throw new AdsHttpError(429, "rate_limited", "Too many requests. Please wait a while and try again.");
     await refuseOtherWorkspaceAccount(prisma, workspace, cid);
     let r;
     try { r = await sendManagerInvite(cid); } catch (e) { throw googleHttpError(e, "We couldn't send the access request. Check the account number and try again."); }

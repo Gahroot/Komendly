@@ -49,7 +49,13 @@ export function useGoogleStatus(runId: string) {
   const s = store(runId);
   const subscribe = useCallback((f: () => void) => {
     s.subs.add(f);
-    return () => { s.subs.delete(f); };
+    return () => {
+      s.subs.delete(f);
+      if (s.subs.size === 0 && s.timer) {
+        clearTimeout(s.timer);
+        s.timer = null;
+      }
+    };
   }, [s]);
   const snap = useSyncExternalStore(subscribe, () => s.snap, () => EMPTY);
   useEffect(() => {

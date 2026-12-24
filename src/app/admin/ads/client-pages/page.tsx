@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getAdminUser } from "@/lib/ads/billing-auth";
-import { listPages, newestPage } from "@/lib/client-pages/server";
+import { listPages, livePage, newestPage } from "@/lib/client-pages/server";
 import { AdminEmpty } from "../../_components/admin-empty";
 import { AdminAdsShell } from "../_components/admin-ads-shell";
 import { CreatePage, EditPage } from "./_components/page-forms";
@@ -12,12 +12,13 @@ export const dynamic = "force-dynamic";
 export default async function ClientPagesPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
   if (!(await getAdminUser())) return null;
   const { edit } = await searchParams;
-  const pages = await listPages();
-  const current = edit ? await newestPage(edit) : null;
+  const [current, isLive, pages] = edit
+    ? [...(await Promise.all([newestPage(edit), livePage(edit)])), []] as const
+    : [null, null, await listPages()] as const;
   return (
     <AdminAdsShell title="Client pages" description="Landing pages for your done-for-you clients, in their brand.">
       {current ? (
-        <EditPage key={`${current.page.slug}-${current.savedAt.getTime()}`} initial={current.page} live={pages.some((p) => p.page.slug === current.page.slug && p.live)} />
+        <EditPage key={`${current.page.slug}-${current.savedAt.getTime()}`} initial={current.page} live={Boolean(isLive)} />
       ) : (
         <>
           <Card><CardHeader><CardTitle>Make a page</CardTitle></CardHeader><CardContent><CreatePage /></CardContent></Card>

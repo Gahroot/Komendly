@@ -146,16 +146,16 @@ export async function getBalance(workspaceId: string): Promise<number> {
 
 /** Mark the free trial as used (idempotent). Audit row has delta 0: trial is not spendable credit. */
 export async function markTrialUsed(workspaceId: string, runId?: string): Promise<boolean> {
-  workspaceId = await billTo(prisma, workspaceId);
+  const homeId = await billTo(prisma, workspaceId);
   const res = await applyCreditMutation({
-    workspaceId,
+    workspaceId: homeId,
     reason: "trial_grant",
     delta: 0,
     runId,
-    stripeRef: `trial:${workspaceId}`,
+    stripeRef: `trial:${homeId}`,
     note: `trial ${TRIAL_GRANT.static} static + ${TRIAL_GRANT.motion} motion (tracked via trialUsedAt)`,
   });
-  if (res.applied) await prisma.adsWorkspace.update({ where: { id: workspaceId }, data: { trialUsedAt: new Date() } });
+  if (res.applied) await prisma.adsWorkspace.update({ where: { id: homeId }, data: { trialUsedAt: new Date() } });
   return res.applied;
 }
 
@@ -164,25 +164,27 @@ export async function markTrialUsed(workspaceId: string, runId?: string): Promis
  * grant, then grant this period's included credits. Idempotent per invoice id.
  */
 export async function grantSubscriptionCredits(workspaceId: string, invoiceId: string, credits: number): Promise<MutationResult> {
-  await expireIncludedCredits(workspaceId, invoiceId);
-  return applyCreditMutation({ workspaceId, reason: "subscription_grant", delta: credits, stripeRef: invoiceId, note: `plan credits (${credits})` });
+  const homeId = await billTo(prisma, workspaceId);
+  await expireIncludedCredits(homeId, invoiceId);
+  return applyCreditMutation({ workspaceId: homeId, reason: "subscription_grant", delta: credits, stripeRef: invoiceId, note: `plan credits (${credits})` });
 }
 
 /** Expire unused included credits from the latest subscription grant. Idempotent per renewal key. */
 export async function expireIncludedCredits(workspaceId: string, renewalKey: string): Promise<MutationResult> {
+  const homeId = await billTo(prisma, workspaceId);
   return applyCreditMutation({
-    workspaceId,
+    workspaceId: homeId,
     reason: "expire",
     stripeRef: `expire:${renewalKey}`,
     note: "unused included credits expired at renewal",
     delta: async (balance, tx) => {
       const grant = await tx.creditLedger.findFirst({
-        where: { workspaceId, reason: "subscription_grant" },
+        where: { workspaceId: homeId, reason: "subscription_grant" },
         orderBy: { createdAt: "desc" },
       });
       if (!grant) return 0;
       const usage = await tx.creditLedger.aggregate({
-        where: { workspaceId, createdAt: { gt: grant.createdAt }, reason: { in: ["reserve", "release"] } },
+        where: { workspaceId: homeId, createdAt: { gt: grant.createdAt }, reason: { in: ["reserve", "release"] } },
         _sum: { delta: true },
       });
       return -computeExpiringIncluded(grant.delta, usage._sum.delta ?? 0, balance);
@@ -224,16 +226,17 @@ export function upgradeTopUpCredits(newPeriodCredits: number, lastGrant: number)
  */
 export async function grantUnlimitedWeek(workspaceId: string, stripeRef: string, now: Date = new Date()): Promise<Date | null> {
   const { extendUnlimitedUntil, UNLIMITED_WEEK_DAYS, UNLIMITED_WEEK_NOTE } = await import("./billing-config");
+  const homeId = await billTo(prisma, workspaceId);
   try {
     return await prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ creditBalance: number; unlimitedUntil: Date | null }[]>`
-        SELECT "creditBalance", "unlimitedUntil" FROM "AdsWorkspace" WHERE id = ${workspaceId} FOR UPDATE`;
+        SELECT "creditBalance", "unlimitedUntil" FROM "AdsWorkspace" WHERE id = ${homeId} FOR UPDATE`;
       const row = rows[0];
-      if (!row) throw new Error(`AdsWorkspace ${workspaceId} not found`);
+      if (!row) throw new Error(`AdsWorkspace ${homeId} not found`);
       if (await tx.creditLedger.findUnique({ where: { stripeRef } })) return null;
       const until = extendUnlimitedUntil(row.unlimitedUntil, now, UNLIMITED_WEEK_DAYS);
-      await tx.creditLedger.create({ data: { workspaceId, delta: 0, balanceAfter: row.creditBalance, reason: "topup", stripeRef, note: `${UNLIMITED_WEEK_NOTE} until ${until.toISOString()}` } });
-      await tx.adsWorkspace.update({ where: { id: workspaceId }, data: { unlimitedUntil: until } });
+      await tx.creditLedger.create({ data: { workspaceId: homeId, delta: 0, balanceAfter: row.creditBalance, reason: "topup", stripeRef, note: `${UNLIMITED_WEEK_NOTE} until ${until.toISOString()}` } });
+      await tx.adsWorkspace.update({ where: { id: homeId }, data: { unlimitedUntil: until } });
       return until;
     });
   } catch (err) {
@@ -245,14 +248,15 @@ export async function grantUnlimitedWeek(workspaceId: string, stripeRef: string,
 /** Refunded pass: unlimited ends now (idempotent per refund key; audit row with 0 credits). */
 export async function endUnlimitedWeek(workspaceId: string, refundKey: string, now: Date = new Date()): Promise<void> {
   const stripeRef = `refund:${refundKey}`;
+  const homeId = await billTo(prisma, workspaceId);
   try {
     await prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ creditBalance: number; unlimitedUntil: Date | null }[]>`
-        SELECT "creditBalance", "unlimitedUntil" FROM "AdsWorkspace" WHERE id = ${workspaceId} FOR UPDATE`;
+        SELECT "creditBalance", "unlimitedUntil" FROM "AdsWorkspace" WHERE id = ${homeId} FOR UPDATE`;
       const row = rows[0];
       if (!row || (await tx.creditLedger.findUnique({ where: { stripeRef } }))) return;
-      await tx.creditLedger.create({ data: { workspaceId, delta: 0, balanceAfter: row.creditBalance, reason: "refund", stripeRef, note: "unlimited week refunded: ended" } });
-      if (row.unlimitedUntil && row.unlimitedUntil > now) await tx.adsWorkspace.update({ where: { id: workspaceId }, data: { unlimitedUntil: now } });
+      await tx.creditLedger.create({ data: { workspaceId: homeId, delta: 0, balanceAfter: row.creditBalance, reason: "refund", stripeRef, note: "unlimited week refunded: ended" } });
+      if (row.unlimitedUntil && row.unlimitedUntil > now) await tx.adsWorkspace.update({ where: { id: homeId }, data: { unlimitedUntil: now } });
     });
   } catch (err) {
     if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
@@ -277,11 +281,12 @@ export async function grantEditorPass(workspaceId: string, stripeRef: string): P
  */
 export async function voidEditorPass(workspaceId: string, refundKey: string, chargeCreatedAt?: Date): Promise<MutationResult> {
   const [{ EDITOR_PASS_REFUNDED_NOTE }, { EDIT_PASS_DAYS, EDIT_PASS_NOTE }] = await Promise.all([import("./billing-config"), import("./edit-contract")]);
+  const homeId = await billTo(prisma, workspaceId);
   if (chargeCreatedAt) {
-    const newest = await prisma.creditLedger.findFirst({ where: { workspaceId, note: EDIT_PASS_NOTE }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
-    if (newest && newest.createdAt.getTime() - chargeCreatedAt.getTime() >= EDIT_PASS_DAYS * 86_400_000) return { applied: false, delta: 0, balance: await getBalance(workspaceId) };
+    const newest = await prisma.creditLedger.findFirst({ where: { workspaceId: homeId, note: EDIT_PASS_NOTE }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    if (newest && newest.createdAt.getTime() - chargeCreatedAt.getTime() >= EDIT_PASS_DAYS * 86_400_000) return { applied: false, delta: 0, balance: await getBalance(homeId) };
   }
-  return applyCreditMutation({ workspaceId, reason: "refund", delta: 0, stripeRef: `refund:editor_pass:${refundKey}`, note: EDITOR_PASS_REFUNDED_NOTE });
+  return applyCreditMutation({ workspaceId: homeId, reason: "refund", delta: 0, stripeRef: `refund:editor_pass:${refundKey}`, note: EDITOR_PASS_REFUNDED_NOTE });
 }
 
 /**

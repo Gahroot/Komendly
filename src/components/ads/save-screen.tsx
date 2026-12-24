@@ -44,6 +44,7 @@ export function SaveScreen({ items, runId, adId, startRatio, onSaved }: { items:
   const [failed, setFailed] = useState(false);
   const [batch, setBatch] = useState(0);
   const [note, setNote] = useState<string | null>(null);
+  const [retryGen, setRetryGen] = useState(0);
   const opened = useRef(false);
 
   useEffect(() => {
@@ -66,10 +67,10 @@ export function SaveScreen({ items, runId, adId, startRatio, onSaved }: { items:
         if (!stop.signal.aborted) setFiles((f) => ({ ...f, [i.id]: file }));
       }
     };
-    void Promise.all([work(), work(), work()]).catch(() => { if (!stop.signal.aborted) setFailed(true); });
+    void Promise.all([work(), work(), work()]).catch(() => { if (!stop.signal.aborted) { stop.abort(); setFailed(true); } });
     return () => stop.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `files` only skips what is already loaded
-  }, [share, shown]);
+  }, [share, shown, retryGen]);
 
   const ready = shown.filter((i) => files[i.id]).length;
   const groups = Math.max(1, Math.ceil(shown.length / PER_SAVE));
@@ -86,11 +87,11 @@ export function SaveScreen({ items, runId, adId, startRatio, onSaved }: { items:
       setFailed(true);
       return;
     }
-    postSaveNote(runId, { event: "saved", method: "share", files: now.length });
     if (batch + 1 < groups) {
       setBatch(batch + 1);
       return setNote("Saved. Tap again for the next pictures.");
     }
+    postSaveNote(runId, { event: "saved", method: "share", files: shown.length });
     onSaved("share");
   };
   const saidSo = () => {
@@ -118,7 +119,12 @@ export function SaveScreen({ items, runId, adId, startRatio, onSaved }: { items:
           <p className="text-sm text-muted-foreground">Then pick <span className="font-medium text-foreground">{isAndroid(ua) ? "Photos" : one ? "Save Image" : `Save ${now.length} Images`}</span>. They go to your camera roll.</p>
         </div>
       ) : (
-        <p className="text-sm">Press and hold a picture below, then tap <span className="font-medium">{isAndroid(ua) ? "Download image" : "Save to Photos"}</span>.</p>
+        <div className="space-y-2">
+          <p className="text-sm">Press and hold a picture below, then tap <span className="font-medium">{isAndroid(ua) ? "Download image" : "Save to Photos"}</span>.</p>
+          {share && failed && (
+            <Button type="button" variant="outline" size="sm" onClick={() => { setFailed(false); setRetryGen((g) => g + 1); }}>Try saving all at once again</Button>
+          )}
+        </div>
       )}
       {note && <p role="status" className="text-sm font-medium">{note}</p>}
       <ul className={cn("grid gap-3", one ? "grid-cols-1" : "grid-cols-2")} aria-label="Your pictures">

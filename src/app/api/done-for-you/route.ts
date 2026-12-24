@@ -3,19 +3,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/ads/abuse";
 import { sendAdsMail } from "@/lib/ads/mailer";
 import { BOT_BLOCKED_MESSAGE, botDetected } from "@/lib/bot-check/server";
+import { esc } from "@/lib/client-pages/render";
 import { MANAGED_BUDGETS, MANAGED_REQUEST_EVENT } from "@/lib/managed/offer";
 import { ManagedRequest } from "@/lib/managed/request";
 import { prisma } from "@/lib/prisma";
 
 const NOTIFY = "nolan@prestyj.com";
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 export async function POST(request: NextRequest) {
   const parsed = ManagedRequest.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Please check the form." }, { status: 400 });
-  if (await botDetected(request, "done_for_you")) return NextResponse.json({ error: BOT_BLOCKED_MESSAGE }, { status: 403 });
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const ip = request.headers.get("x-real-ip")?.trim() || request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
   if (!(await rateLimit(`${MANAGED_REQUEST_EVENT}:${ip}`, 5, 3600))) return NextResponse.json({ error: "That's a lot of messages. Please try again in an hour." }, { status: 429 });
+  if (await botDetected(request, "done_for_you")) return NextResponse.json({ error: BOT_BLOCKED_MESSAGE }, { status: 403 });
   const d = parsed.data;
   try {
     await prisma.adsEvent.create({ data: { name: MANAGED_REQUEST_EVENT, props: { ...d } } });

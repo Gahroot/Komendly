@@ -62,6 +62,7 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
   const [streamGen, setStreamGen] = useState(0);
   const es = useRef<EventSource | null>(null);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attempts = useRef(0);
   // The reconnect timer calls the latest `connect` through this ref (connect can't reference itself while being declared).
   const connectRef = useRef<() => void>(() => undefined);
@@ -131,6 +132,8 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     es.current = null;
     if (retry.current) clearTimeout(retry.current);
     retry.current = null;
+    if (endTimer.current) clearTimeout(endTimer.current);
+    endTimer.current = null;
     setConnection("idle");
   }, [flush]);
 
@@ -150,8 +153,9 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
         return;
       }
       // An event for a message we don't have (e.g. the chat mounted from a snapshot taken before the handoff send
-      // landed): re-sync from the server, then resume the tail from the snapshot's cursor (no double-applied deltas).
-      if (e.messageId && !knownIds.current.has(e.messageId)) {
+      // landed, or a steer event arrived before the optimistic send returned its real id): re-sync and resume.
+      const unknownSteerUser = e.type === "steer" && typeof e.data.userMessageId === "string" && !knownIds.current.has(e.data.userMessageId);
+      if ((e.messageId && !knownIds.current.has(e.messageId)) || unknownSteerUser) {
         if (!resyncing.current) {
           resyncing.current = true;
           close();
@@ -188,7 +192,10 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     source.addEventListener("end", () => {
       close();
       // The stream can end before our own send lands (session still idle): re-sync, then the tail effect reconnects if needed.
-      void refresh().then(() => setTimeout(() => setStreamGen((g) => g + 1), 400));
+      void refresh().then(() => {
+        if (endTimer.current) clearTimeout(endTimer.current);
+        endTimer.current = setTimeout(() => { endTimer.current = null; setStreamGen((g) => g + 1); }, 400);
+      });
     });
     source.onerror = () => {
       // Browser auto-reconnects (with Last-Event-ID) while CONNECTING; if it gave up, back off and retry ourselves.
