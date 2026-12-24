@@ -9,6 +9,8 @@
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
     "generate:blog-images": "tsx scripts/generate-blog-images.ts"
   },
   "dependencies": {

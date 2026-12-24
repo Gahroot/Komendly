@@ -170,11 +170,29 @@ async function autopilot(ctx: Ctx): Promise<void> {
   );
 }
 
+async function uploadBatch(api: Api, files: string[], opts: { sessionId?: string; log: (line: string) => void }, concurrency = 3): Promise<string[]> {
+  if (!files.length) return [];
+  const ids = new Array<string>(files.length);
+  let next = 0;
+  let failed = false;
+  async function worker(): Promise<void> {
+    while (!failed && next < files.length) {
+      const i = next++;
+      try {
+        ids[i] = (await uploadFile(api, files[i]!, opts)).upload_id;
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, worker));
+  return ids;
+}
+
 async function uploadAll(ctx: Ctx, api: Api, sessionId: string | undefined): Promise<string[]> {
   if (ctx.args.files.length > 6) throw new UsageError("Up to 6 files per message.");
-  const ids: string[] = [];
-  for (const file of ctx.args.files) ids.push((await uploadFile(api, file, { ...(sessionId ? { sessionId } : {}), log: ctx.log })).upload_id);
-  return ids;
+  return uploadBatch(api, ctx.args.files, { ...(sessionId ? { sessionId } : {}), log: ctx.log });
 }
 
 async function studioTurn(ctx: Ctx, api: Api, sessionId: string, message: string): Promise<void> {
@@ -255,8 +273,7 @@ async function launch(ctx: Ctx): Promise<void> {
     if (!rec) throw new ApiError(NO_BROWSER_HINT, 0, "no_browser");
     try {
       if (!rec.files.length) throw new ApiError(`Couldn't record ${url}. Is your app running?`, 0, "record_failed");
-      const uploadIds: string[] = [];
-      for (const file of rec.files) uploadIds.push((await uploadFile(api, file, { log: ctx.log })).upload_id);
+      const uploadIds = await uploadBatch(api, rec.files, { log: ctx.log });
       body = { ...body, uploadIds, footage: rec.footage };
     } finally {
       await rm(rec.dir, { recursive: true, force: true }).catch(() => undefined);

@@ -1,12 +1,22 @@
 // Growth Autopilot paused fallback (simulated via ADS_AUTOPILOT_ON_SALE_TEST=0): the hot follow-up offers the free pack and
 // Ozzy Ad Department (they post the ads themselves), never done for you, and still passes the shared copy guard.
-import { describe, expect, it, vi } from "vitest";
-vi.hoisted(() => { process.env.ADS_AUTOPILOT_ON_SALE_TEST = "0"; });
-import { buildHotFollowup, checkHotFollowup, HOT_FOLLOWUP_TEMPLATE, OFFER_PRICES, type HotCopyContext } from "../src/hot-followup";
-import { AUTOPILOT_SELLING, DIY_PRICE_LINE, PUBLIC_OFFER } from "../../src/lib/ads/public-offer";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import type { HotCopyContext } from "../src/hot-followup";
 import { bodyWordCount, COPY_STYLE_GUIDE } from "../../src/lib/ads/outbound/copy";
 
+const prevEnv = process.env.ADS_AUTOPILOT_ON_SALE_TEST;
+process.env.ADS_AUTOPILOT_ON_SALE_TEST = "0";
+vi.resetModules();
+const { buildHotFollowup, checkHotFollowup, HOT_FOLLOWUP_TEMPLATE, OFFER_PRICES } = await import("../src/hot-followup");
+const { AUTOPILOT_SELLING, DIY_PRICE_LINE, PUBLIC_OFFER } = await import("../../src/lib/ads/public-offer");
+
 const ctx: HotCopyContext = { businessName: "ACME ROOFING LLC", claimUrl: "https://www.komendly.com/g/claimtoken0123456789ab", unsubscribeUrl: "https://www.komendly.com/u/unsubtoken0123456789ab", postalAddress: "1 Test St, Detroit, MI 48000", firstSubject: "made you something", senderName: "Nolan" };
+
+afterAll(() => {
+  if (prevEnv === undefined) delete process.env.ADS_AUTOPILOT_ON_SALE_TEST;
+  else process.env.ADS_AUTOPILOT_ON_SALE_TEST = prevEnv;
+  vi.resetModules();
+});
 
 describe("hot follow-up while Growth Autopilot is paused", () => {
   const mail = buildHotFollowup(ctx);

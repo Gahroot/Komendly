@@ -10,8 +10,8 @@ Komendly contains multiple TypeScript workspaces in one repository. Verify every
 ## Per-Workspace Commands
 
 - **Web / Next.js root** (`src/`):
-  - `npx tsc --noEmit`
-  - `npx vitest run` (DB integration tests auto-skip via `describe.skipIf(!hasDb)` when `DATABASE_URL` is absent)
+  - `npm run typecheck` (or `npx tsc --noEmit`)
+  - `npm test` (or `npx vitest run`; DB integration tests auto-skip via `describe.skipIf(!hasDb)` when `DATABASE_URL` is absent)
   - `npx eslint src/` (or `npm run lint`; `eslint.config.mjs` excludes `engine/**`, `kly/**`, `blog-engine/**`, `ops-coder/**`, `packages/**`, and generated `public/ozzy/sdf-worker.js`)
   - `npx next build`
 - **Engine worker** (`engine/`):
@@ -20,7 +20,13 @@ Komendly contains multiple TypeScript workspaces in one repository. Verify every
 - **Outbound worker** (`kly/`):
   - `npm run typecheck --prefix kly`
   - `npm test --prefix kly` (`kly/Dockerfile` also enforces an explicit copy whitelist via `kly/test/dockerfile-shared.test.ts`)
+- **Blog engine** (`blog-engine/`):
+  - `npm test --prefix blog-engine`
+- **Ops coder** (`ops-coder/`):
+  - `npm test --prefix ops-coder`
 - **CLI package** (`packages/komendly-cli/`):
+  - `npm run typecheck --prefix packages/komendly-cli`
+  - `npm run build --prefix packages/komendly-cli`
   - `npm test --prefix packages/komendly-cli`
 
 ## Codegen & Derived Bundle Invariants
