@@ -15,12 +15,15 @@ export interface WorkspaceView { activeId: string; homeId: string; options: Work
 const SITE_KEY = "owner_website";
 
 async function sites(ids: string[]): Promise<Map<string, string>> {
-  const rows = await prisma.adsEvent.findMany({ where: { workspaceId: { in: ids }, name: CAPTAIN_MEMORY_EVENT, props: { path: ["key"], equals: SITE_KEY } }, orderBy: { createdAt: "desc" }, select: { workspaceId: true, props: true }, take: 200 });
+  if (!ids.length) return new Map();
+  const rows = await prisma.$queryRaw<{ workspaceId: string | null; props: unknown }[]>`
+    SELECT DISTINCT ON ("workspaceId") "workspaceId", props
+    FROM "AdsEvent"
+    WHERE "workspaceId" = ANY(${ids}) AND name = ${CAPTAIN_MEMORY_EVENT} AND props->>'key' = ${SITE_KEY}
+    ORDER BY "workspaceId", "createdAt" DESC`;
   const out = new Map<string, string>();
-  const seen = new Set<string>();
   for (const r of rows) {
-    if (!r.workspaceId || seen.has(r.workspaceId)) continue;
-    seen.add(r.workspaceId);
+    if (!r.workspaceId) continue;
     const f = captainMemoryFactSchema.safeParse(r.props);
     const site = f.success && !f.data.deleted ? siteDomain(f.data.value) : null;
     if (site) out.set(r.workspaceId, site);

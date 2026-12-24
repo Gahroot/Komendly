@@ -4,7 +4,7 @@ import { trackAdsEvent } from "@/lib/ads/events";
 import { domainOf } from "@/lib/ads/run";
 import { adTextFile } from "@/lib/ads/launch-guide";
 import { zipEntryName } from "@/lib/ads/export-names";
-import { exportableAssets } from "@/lib/ads/bonus-access";
+import { exportableAssets, isReplacedAd } from "@/lib/ads/bonus-access";
 import { isBonusUnlocked, trialLockedIdsForRun } from "@/lib/ads/bonus-unlock";
 import { assertCanDownload } from "@/lib/ads/download-gate-server";
 import { extensionForMime, getObjectStreamWithRetry } from "@/lib/ads/storage";
@@ -33,10 +33,11 @@ export async function packDownload(request: Request, id: string, access: () => P
       where: { id, workspaceId: workspace.id },
       include: { ads: { where: { status: "ready" }, orderBy: { index: "asc" }, include: { assets: true } } },
     });
+    assertCanDownload(user, workspace, run);
+    run.ads = run.ads.filter((a) => !isReplacedAd(a.qcReport));
     // Ready ads with no files left (a paying workspace's pack past its TTL): queue the re-render before building the list.
     const queued = new Set(await queueRestore({ workspaceId: workspace.id, runId: run.id, ads: run.ads, source: "zip", userId: user.id }));
     if (queued.size) run.ads = run.ads.filter((a) => !queued.has(a.id));
-    assertCanDownload(user, workspace, run);
     const unlocked = await isBonusUnlocked(workspace);
     // Locked trial bonus ads, ads past the free pack limit and preview posters never leave the server in an export.
     const packLocked = await trialLockedIdsForRun(run.id, unlocked);
@@ -60,10 +61,10 @@ export async function packDownload(request: Request, id: string, access: () => P
     const restoring = (await restoringAdIds(run.id)).size; // includes the ones queued just above
     if (files.length === 0) {
       if (restoring > 0) {
-        if (wantsHtml(request)) return Response.redirect(new URL(`/ads/runs/${id}?restoring=1`, request.url), 303);
+        if (wantsHtml(request) && via !== "save_link") return new Response(null, { status: 303, headers: { Location: `/ads/runs/${id}?restoring=1` } });
         throw new AdsHttpError(409, "restoring", "We're re-creating your ads. They'll appear on your pack page shortly; download again in a few minutes.");
       }
-      if (wantsHtml(request)) return Response.redirect(new URL(`/ads/runs/${id}`, request.url), 303);
+      if (wantsHtml(request) && via !== "save_link") return new Response(null, { status: 303, headers: { Location: `/ads/runs/${id}` } });
       throw new AdsHttpError(404, "no_assets", "No finished ads to download yet.");
     }
     const signal = request.signal;

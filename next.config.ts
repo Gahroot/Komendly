@@ -77,7 +77,7 @@ const nextConfig: NextConfig = {
       },
       {
         // Public marketing pages only: never cache API, account or admin responses
-        source: "/((?!api|ads|admin|dashboard|checkout|oauth|\\.well-known|login|register|ozzy-lab|verify-email|test-video|r/|g/|u/|m/|gift/|ad-check/|free-audit|approve/|api/hub/|partners/apply|studio|s/|lp/|_next).+)",
+        source: "/((?!api|ads|admin|dashboard|checkout|oauth|\\.well-known|login|register|ozzy-lab|verify-email|test-video|r/|g/|u/|m/|gift/|ad-check/|free-audit|approve/|api/hub/|partners/apply|studio|shopify|s/|lp/|_next).+)",
         headers: [
           {
             key: "Cache-Control",
@@ -101,7 +101,12 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "public, max-age=0, s-maxage=60, must-revalidate" }],
       },
       {
-        source: "/:area(api|ads|admin|dashboard|checkout|studio|oauth|.well-known)/:path*",
+        // Done-for-you landing (time-limited New Year's offer): short cache so expired offer text clears promptly.
+        source: "/done-for-you",
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, s-maxage=60, must-revalidate" }],
+      },
+      {
+        source: "/:area(api|ads|admin|dashboard|checkout|studio|oauth|\\.well-known)/:path*",
         headers: [
           {
             key: "Cache-Control",
@@ -159,11 +164,15 @@ const nextConfig: NextConfig = {
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
-        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency|growth)/:path*",
+        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency|growth|save)/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
-        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency|growth)",
+        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency|growth|save)",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/api/ads/save/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
@@ -176,7 +185,8 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/:path*.{js,css,woff2}",
+        // Restrict 1-year immutable caching to hashed Next.js bundles so unhashed public scripts (e.g. komendly-embed.js) can update.
+        source: "/_next/static/:path*.{js,css,woff2}",
         headers: [
           {
             key: "Cache-Control",

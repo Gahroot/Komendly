@@ -4,8 +4,9 @@ import type { AdsWorkspace, User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { withHome } from "./client-workspaces";
 import { signEmailToken, verifyEmailToken } from "./lifecycle/tokens";
-import { exportableAssets } from "./bonus-access";
+import { exportableAssets, isReplacedAd } from "./bonus-access";
 import { isBonusUnlocked, trialLockedIdsForRun } from "./bonus-unlock";
+import { assertCanDownload } from "./download-gate-server";
 import { trackAdsEvent } from "./events";
 import { isPaidWorkspace } from "./billing-gates";
 import { domainOf } from "./run";
@@ -33,14 +34,18 @@ export async function saveLinkAccess(token: string, assetId?: string): Promise<D
   const runId = saveLinkRunId(token);
   const notFound = () => new AdsHttpError(404, "link_expired", "This link has expired. Open your ads in Komendly to get a new one.");
   if (!runId) throw notFound();
-  if (assetId) {
-    const asset = await prisma.adAsset.findUnique({ where: { id: assetId }, select: { ad: { select: { runId: true } } } });
-    if (asset?.ad.runId !== runId) throw notFound();
-  }
-  const run = await prisma.adRun.findUnique({ where: { id: runId }, select: { userId: true, workspace: true } });
-  const user = run ? await prisma.user.findUnique({ where: { id: run.userId } }) : null;
-  if (!run || !user || run.workspace.suspendedAt) throw notFound();
-  return { runId, user, workspace: await withHome(prisma, run.workspace) };
+  const [asset, run] = await Promise.all([
+    assetId ? prisma.adAsset.findUnique({ where: { id: assetId }, select: { ad: { select: { runId: true } } } }) : null,
+    prisma.adRun.findUnique({ where: { id: runId }, select: { userId: true, workspace: true } }),
+  ]);
+  if (assetId && asset?.ad.runId !== runId) throw notFound();
+  if (!run) throw notFound();
+  const [user, workspace] = await Promise.all([
+    prisma.user.findUnique({ where: { id: run.userId } }),
+    withHome(prisma, run.workspace),
+  ]);
+  if (!user || workspace.suspendedAt) throw notFound();
+  return { runId, user, workspace };
 }
 
 export interface SaveAd { id: string; assetId: string; headline: string; video: boolean; width: number; height: number; src: string }
@@ -50,9 +55,10 @@ export async function loadSavePage(token: string): Promise<{ ads: SaveAd[]; doma
   const access = await saveLinkAccess(token).catch((e) => { if (e instanceof AdsHttpError) return null; throw e; });
   if (!access) return null;
   const run = await prisma.adRun.findUniqueOrThrow({ where: { id: access.runId }, select: { url: true, isTrial: true, ads: { where: { status: "ready" }, orderBy: { index: "asc" }, include: { assets: true } } } });
+  assertCanDownload(access.user, access.workspace, run);
   const unlocked = await isBonusUnlocked(access.workspace);
   const locked = await trialLockedIdsForRun(access.runId, unlocked);
-  const picks = run.ads.filter((a) => !locked.has(a.id)).flatMap((ad) => {
+  const picks = run.ads.filter((a) => !isReplacedAd(a.qcReport) && !locked.has(a.id)).flatMap((ad) => {
     const files = exportableAssets(ad, unlocked).filter((f) => f.ratio !== "poster");
     const file = files.find((f) => f.ratio === "4:5") ?? files[0];
     return file ? [{ ad, file }] : [];

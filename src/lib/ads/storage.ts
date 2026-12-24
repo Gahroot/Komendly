@@ -11,13 +11,19 @@ function env(name: string): string {
   return value;
 }
 
+let cachedClient: { key: string; s3: S3Client } | null = null;
+
 function client(): S3Client {
-  return new S3Client({
-    endpoint: env("S3_ENDPOINT"),
-    region: process.env.S3_REGION || "auto",
-    forcePathStyle: process.env.S3_URL_STYLE === "path",
-    credentials: { accessKeyId: env("S3_ACCESS_KEY_ID"), secretAccessKey: env("S3_SECRET_ACCESS_KEY") },
-  });
+  const endpoint = env("S3_ENDPOINT");
+  const region = process.env.S3_REGION || "auto";
+  const forcePathStyle = process.env.S3_URL_STYLE === "path";
+  const accessKeyId = env("S3_ACCESS_KEY_ID");
+  const secretAccessKey = env("S3_SECRET_ACCESS_KEY");
+  const key = `${endpoint}\0${region}\0${forcePathStyle}\0${accessKeyId}\0${secretAccessKey}`;
+  if (cachedClient?.key === key) return cachedClient.s3;
+  const s3 = new S3Client({ endpoint, region, forcePathStyle, credentials: { accessKeyId, secretAccessKey } });
+  cachedClient = { key, s3 };
+  return s3;
 }
 
 function safeFilename(name: string): string {

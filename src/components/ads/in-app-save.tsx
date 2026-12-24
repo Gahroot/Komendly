@@ -54,7 +54,9 @@ export function InAppSave({ runId }: { runId: string }) {
   useEffect(() => {
     if (!link) return;
     const show = (href: string): boolean => {
-      const t = downloadTarget(new URL(href, window.location.href).pathname);
+      let pathname: string;
+      try { pathname = new URL(href, window.location.href).pathname; } catch { return false; }
+      const t = downloadTarget(pathname);
       if (!t) return false;
       setTarget(t);
       track("in_app_save_shown", { run_id: runId, scope: t === "pack" ? "all" : "asset" });
@@ -97,12 +99,15 @@ export function InAppSave({ runId }: { runId: string }) {
 /** "Open in Chrome / Safari" + "Copy the link". Shared by the sheet and the save page itself (when it is still inside the app). */
 export function SaveActions({ link, os, runId, onUsed }: { link: string; os: InAppOs; runId?: string; onUsed?: () => void }) {
   const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
   const copy = async () => {
     onUsed?.();
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 2500);
     } catch {
       window.prompt("Copy this link", link);
     }

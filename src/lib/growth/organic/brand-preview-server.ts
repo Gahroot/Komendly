@@ -31,12 +31,16 @@ async function readCapped(res: Response): Promise<string> {
   if (!reader) return "";
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done || !value) break;
-    chunks.push(value);
-    size += value.byteLength;
-    if (size >= MAX_BYTES) { await reader.cancel().catch(() => undefined); break; }
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      chunks.push(value);
+      size += value.byteLength;
+      if (size >= MAX_BYTES) { await reader.cancel().catch(() => undefined); break; }
+    }
+  } finally {
+    reader.releaseLock();
   }
   return new TextDecoder("utf-8", { fatal: false }).decode(Buffer.concat(chunks));
 }
@@ -52,12 +56,13 @@ export async function fetchSiteHtml(raw: string, timeoutMs = limits().fetchMs): 
       const res = await fetch(url, { redirect: "manual", signal: ctrl.signal, headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml" }, cache: "no-store" });
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get("location");
+        void res.body?.cancel();
         if (!loc) throw new PreviewError("unreadable");
         try { url = await assertSafeRedirect(loc, url); } catch (e) { throw new PreviewError("blocked", e instanceof UnsafeUrlError ? e.message : undefined); }
         continue;
       }
-      if (!res.ok) throw new PreviewError("unreadable");
-      if (!/html|xml/i.test(res.headers.get("content-type") ?? "text/html")) throw new PreviewError("unreadable");
+      if (!res.ok) { void res.body?.cancel(); throw new PreviewError("unreadable"); }
+      if (!/html|xml/i.test(res.headers.get("content-type") ?? "text/html")) { void res.body?.cancel(); throw new PreviewError("unreadable"); }
       const html = await readCapped(res);
       if (html.length < 200) throw new PreviewError("unreadable");
       return { html, url: url.href };

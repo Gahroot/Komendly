@@ -4,7 +4,7 @@
 // Stops with AdsFeatureFlag meta_proposals_kill. Meta unreadable = no asks.
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { withHome } from "@/lib/ads/client-workspaces";
+import { withHomes } from "@/lib/ads/client-workspaces";
 import { proposalsKilled, proposeForWorkspace, workspacesWithPublishedAds } from "@/lib/ads/running/approvals-server";
 
 export const runtime = "nodejs";
@@ -19,9 +19,9 @@ export async function GET(request: Request) {
   const started = Date.now();
   const acted: Array<Record<string, unknown>> = [];
   const ids = await workspacesWithPublishedAds();
-  const workspaces = ids.length ? await prisma.adsWorkspace.findMany({ where: { id: { in: ids }, suspendedAt: null } }) : [];
-  for (const row of workspaces) {
-    const ws = await withHome(prisma, row);
+  const rawWorkspaces = ids.length ? await prisma.adsWorkspace.findMany({ where: { id: { in: ids }, suspendedAt: null } }) : [];
+  const workspaces = await withHomes(prisma, rawWorkspaces.map((workspace) => ({ workspace })));
+  for (const { workspace: ws } of workspaces) {
     if (ws.suspendedAt) continue;
     if (Date.now() - started > 90_000) { acted.push({ workspaceId: ws.id, skipped: "out_of_time" }); continue; } // the next run picks it up
     try {

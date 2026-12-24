@@ -1,24 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { exportableAssets, isReplacedAd } from "@/lib/ads/bonus-access";
+import { isBonusUnlocked, trialLockedIdsForRun } from "@/lib/ads/bonus-unlock";
 import { assertCanDownload } from "@/lib/ads/download-gate-server";
 import { trackAdsEvent } from "@/lib/ads/events";
-import { loadRunView } from "@/lib/ads/run-view";
 import { saveItems } from "@/lib/ads/save-pack";
 import { adsErrorResponse, AdsHttpError, requireWorkspaceMember } from "@/lib/ads/workspace";
 
 export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
 
-/** The pack's pictures for the phone "Save your ads" screen. Same gate as the ZIP. */
+/** The pack's pictures for the phone "Save your ads" screen. Same gate as the ZIP, without loadRunView side effects. */
 export async function GET(_request: Request, { params }: Ctx) {
   try {
     const { id } = await params;
     const { user, workspace } = await requireWorkspaceMember({ runId: id });
-    const run = await loadRunView(id);
+    const run = await prisma.adRun.findFirst({
+      where: { id, workspaceId: workspace.id },
+      select: {
+        id: true,
+        isTrial: true,
+        ads: {
+          where: { status: "ready" },
+          orderBy: { index: "asc" },
+          select: { id: true, index: true, status: true, headline: true, qcReport: true, visualBrief: true, assets: { select: { id: true, ratio: true, mime: true, width: true, height: true } } },
+        },
+      },
+    });
     if (!run) throw new AdsHttpError(404, "not_found", "We couldn't find these ads.");
     assertCanDownload(user, workspace, run);
-    return NextResponse.json({ items: saveItems(run) }, { headers: { "Cache-Control": "no-store" } });
+    const unlocked = await isBonusUnlocked(workspace);
+    const locked = await trialLockedIdsForRun(run.id, unlocked);
+    const ads = run.ads
+      .filter((a) => !isReplacedAd(a.qcReport) && !locked.has(a.id))
+      .map((a) => ({
+        id: a.id,
+        index: a.index,
+        status: a.status,
+        headline: a.headline,
+        locked: false,
+        pick: false,
+        assets: exportableAssets(a, unlocked),
+      }));
+    return NextResponse.json({ items: saveItems({ ads } as Parameters<typeof saveItems>[0]) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return adsErrorResponse(error);
   }

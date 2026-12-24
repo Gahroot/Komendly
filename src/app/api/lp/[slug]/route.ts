@@ -15,10 +15,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const { company, ...lead } = parsed.data;
   if (company) return NextResponse.json({ ok: true }); // a bot filled the hidden box
   const { slug } = await params;
+  const ip = request.headers.get("x-real-ip")?.trim() || request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
+  if (!(await rateLimit(`${LEAD_EVENT}:${slug}:${ip}`, 5, 3600))) return NextResponse.json({ error: "That's a lot of messages. Please try again in an hour." }, { status: 429 });
   const page = await livePage(slug);
   if (!page) return NextResponse.json({ error: "This page is no longer available." }, { status: 404 });
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (!(await rateLimit(`${LEAD_EVENT}:${ip}`, 5, 3600))) return NextResponse.json({ error: "That's a lot of messages. Please try again in an hour." }, { status: 429 });
   try {
     await prisma.adsEvent.create({ data: { name: LEAD_EVENT, props: { slug, ...lead } } });
   } catch (error) {

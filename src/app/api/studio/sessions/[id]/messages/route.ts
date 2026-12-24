@@ -60,7 +60,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         if (held.count !== 1) return null;
         if ((await tx.studioMessage.count({ where: { sessionId: session.id, role: "user", status: "queued" } })) >= STUDIO_QUEUE_MAX) throw new AdsHttpError(409, "busy", "That's a lot at once. Give Ozzy a moment to read what you sent.");
         const row = await tx.studioMessage.create({ data: { sessionId: session.id, role: "user", content, status: "queued", attachments: queuedAttachments(uploadIds, { route: captain ? "captain" : "studio", userId: user.id }) } });
-        if (uploadIds.length > 0) await tx.studioUpload.updateMany({ where: { id: { in: uploadIds }, sessionId: null }, data: { sessionId: session.id } });
+        if (uploadIds.length > 0) await tx.studioUpload.updateMany({ where: { id: { in: uploadIds }, workspaceId: workspace.id, sessionId: null }, data: { sessionId: session.id } });
         return { row, session: await tx.studioSession.findUniqueOrThrow({ where: { id: session.id } }) };
       });
       if (queued) {
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         data: { type: STUDIO_TURN_JOB_TYPE, workspaceId: workspace.id, payload: { ...payload, ...(autopilot ? { autopilot: true } : {}) }, priority: paid ? PRIORITY.paid : PRIORITY.trial, maxAttempts: 2 },
       });
       const assistantWithJob = await tx.studioMessage.update({ where: { id: assistant.id }, data: { jobId: job.id } });
-      if (uploadIds.length > 0) await tx.studioUpload.updateMany({ where: { id: { in: uploadIds }, sessionId: null }, data: { sessionId: session.id } });
+      if (uploadIds.length > 0) await tx.studioUpload.updateMany({ where: { id: { in: uploadIds }, workspaceId: workspace.id, sessionId: null }, data: { sessionId: session.id } });
       const s = await tx.studioSession.findUniqueOrThrow({ where: { id: session.id } });
       return { userMessage, assistant: assistantWithJob, session: s };
     });

@@ -261,6 +261,10 @@ function readPostWithStat(file: string, preSig?: string): { sig: string; post: B
 }
 
 function getIndex(): BlogIndex {
+  const minuteBucket = Math.floor(Date.now() / 60_000)
+  if (process.env.NODE_ENV === 'production' && indexCache && indexCache.minuteBucket === minuteBucket) {
+    return indexCache
+  }
   const files = postFiles()
   const sigParts: string[] = new Array(files.length)
   const fileSigs: string[] = new Array(files.length)
@@ -272,7 +276,6 @@ function getIndex(): BlogIndex {
     sigParts[i] = `${file}=${s}`
   }
   const sig = sigParts.join('|')
-  const minuteBucket = Math.floor(Date.now() / 60_000)
   if (indexCache && indexCache.sig === sig && indexCache.minuteBucket === minuteBucket) {
     return indexCache
   }

@@ -33,7 +33,7 @@ export async function assetDownload(request: Request, id: string, access: () => 
     // A deleted object would hand the buyer an S3 error page: check first (one HEAD, user-initiated), then re-create it.
     if (!(await objectExists(asset.storageKey))) {
       const restoring = await restoreForMissingAsset({ assetId: id, adId: asset.adId, runId: asset.ad.runId, workspaceId: workspace.id, userId: user.id, source: "asset_download" });
-      if ((request.headers.get("accept") ?? "").includes("text/html")) return NextResponse.redirect(new URL(`/ads/runs/${asset.ad.runId}?restoring=1`, request.url), 303);
+      if ((request.headers.get("accept") ?? "").includes("text/html") && via !== "save_link") return new Response(null, { status: 303, headers: { Location: `/ads/runs/${asset.ad.runId}?restoring=1` } });
       throw new AdsHttpError(409, restoring ? "restoring" : "asset_missing", restoring ? "We're re-creating this ad. It will be ready to download in a few minutes." : "This file isn't available right now. Please try again in a few minutes.");
     }
     const url = await presignGet(asset.storageKey, { seconds: 300, downloadName: name });

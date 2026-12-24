@@ -28,19 +28,30 @@ export function SavePackDialog({ runId, hasVideo = false }: { runId: string; has
   const [ask, setAsk] = useState<Ask | null>(null);
   const [pack, setPack] = useState<Pack | "failed" | null>(null);
   useEffect(() => {
+    let ctrl: AbortController | null = null;
+    let cached: Pack | null = null;
     const onOpen = (e: Event) => {
       const detail = (e as CustomEvent<Ask>).detail;
       if (detail.runId !== runId) return;
       e.preventDefault();
       setAsk(detail);
+      if (cached) { setPack(cached); return; }
       setPack(null);
-      void fetch(`/api/ads/runs/${runId}/save-pictures`).then(async (r) => {
+      ctrl?.abort();
+      const current = new AbortController();
+      ctrl = current;
+      void fetch(`/api/ads/runs/${runId}/save-pictures`, { signal: current.signal }).then(async (r) => {
         const d = (await r.json()) as Pack;
-        setPack(r.ok && d.items.length > 0 ? d : "failed");
-      }).catch(() => setPack("failed"));
+        if (current.signal.aborted) return;
+        if (r.ok && d.items.length > 0) { cached = d; setPack(d); }
+        else setPack("failed");
+      }).catch(() => { if (!current.signal.aborted) setPack("failed"); });
     };
     window.addEventListener(OPEN_EVENT, onOpen);
-    return () => window.removeEventListener(OPEN_EVENT, onOpen);
+    return () => {
+      ctrl?.abort();
+      window.removeEventListener(OPEN_EVENT, onOpen);
+    };
   }, [runId]);
   const saved = () => {
     setAsk(null);
