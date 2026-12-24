@@ -15,8 +15,9 @@ image:
   alt: "Illustration of chiropractic new patient ads beside a clinic doorway, with blank cards and separate coin trays."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "chiropractic new patient ads"
 secondary_keywords:
   - "chiropractic facebook ads"
