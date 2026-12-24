@@ -62,13 +62,13 @@ claims:
     source: 3
   - text: "The FTC’s disclosure guidance addresses cost details and warns against placing key cost disclosures behind hyperlinks."
     source: 3
-  - text: "Meta tells advertisers to avoid words that state or hint at a viewer’s personal traits."
+  - text: "In its click-to-message ad guidance, Meta says to avoid words that state or hint at a viewer’s personal traits."
     source: 1
   - text: "The FTC says advertisers need proof before they run a claim."
     source: 2
   - text: "Health claims often need sound scientific evidence."
     source: 2
-  - text: "Meta warns against health ads that try to make viewers feel bad about themselves."
+  - text: "In its click-to-message ad guidance, Meta says to avoid making people feel bad about themselves to sell diet, weight-loss, or other health products."
     source: 1
   - text: "The FTC looks at the whole ad, including words, images, and claims the ad hints at."
     source: 2
@@ -80,7 +80,7 @@ claims:
 
 Chiropractic new patient ads should show who patients meet, what the first visit includes, the fee, and any extra costs. For Facebook and Instagram ads, lead with facts about the visit. Show a clear next step to book. Keep promises about health outcomes out of the pitch.
 
-Start with a small job: explain the first appointment. Save the full list of clinic services for the visit page. Use the [chiropractor ad examples](/ad-examples/chiropractors) for visual ideas. Use this guide to write the offer behind the design.
+Start with a small job: explain the first appointment. Save the full list of clinic services for the visit page. Use this guide to write the offer behind the design.
 
 ## What should a chiropractor's new-patient ad include?
 
@@ -150,7 +150,7 @@ Use this fee check before you write the ad:
 
 List only the items that apply to your clinic. Never add a test or service to make the offer sound full.
 
-The FTC says key disclosures should sit as close as possible to the claim they explain. That includes clear treatment of cost details.[^3] For this draft, put the main exclusions beside the fee.
+The FTC says key disclosures should sit as close as possible to the claim they explain. Its guidance also warns against putting key cost details behind links.[^3] For this draft, put the main exclusions beside the fee.
 
 If the offer is a cash fee, label it as a cash fee. Confirm any insurance terms before you include them. For a free consultation, state what is free and what carries a charge.
 
@@ -158,7 +158,7 @@ If the offer is a cash fee, label it as a cash fee. Confirm any insurance terms 
 
 Show the clinic’s people and process. Describe what the appointment includes. Keep the pitch tied to those facts.
 
-Meta tells advertisers to avoid words that state or hint at a viewer’s personal traits.[^1] For this guide, apply that check to lines that name the reader’s pain or health.
+In its click-to-message ad guidance, Meta says to avoid words that state or hint at a viewer’s personal traits.[^1] My advice for this clinic draft: keep the words about the visit. Leave guesses about the reader’s pain or health out of the pitch.
 
 Here are draft edits I suggest:
 
@@ -173,7 +173,7 @@ These drafts are writing ideas, not pre-approved ads. Use each line only when it
 
 The FTC says advertisers need proof before they run a claim. Health claims often need sound scientific evidence.[^2] Keep this ad focused on facts the clinic can check.
 
-Meta also warns against health ads that try to make viewers feel bad about themselves.[^1] Choose a calm clinic scene. Build the message around the visit.
+In its click-to-message ad guidance, Meta says to avoid making people feel bad about themselves to sell diet, weight-loss, or other health products.[^1] For this clinic draft, I suggest a calm clinic scene. Build the message around the visit.
 
 ## What does a clear first-visit ad look like?
 
