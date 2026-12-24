@@ -120,9 +120,9 @@ export interface Composed {
 }
 
 /** Compose one email: template variant + compliance gate; an invalid variant falls back to the defaults. */
-export async function composeFor(db: Db, _provider: AIProvider | null, cfg: OutboundEnv, lead: LeadRow, step: 1 | 2, senderName: string, arms: { variant: CopyVariant; format?: EmailFormat }): Promise<Composed> {
+export async function composeFor(db: Db, _provider: AIProvider | null, cfg: OutboundEnv, lead: LeadRow, step: 1 | 2, senderName: string, arms: { variant: CopyVariant; format?: EmailFormat }, firstSubject?: string | null): Promise<Composed> {
   const ad = lead.adId ? await db.ad.findUnique({ where: { id: lead.adId }, select: { headline: true } }) : null;
-  const first = step === 2 ? await db.outboundSend.findFirst({ where: { leadId: lead.id, step: 1, kind: "sequence" }, select: { subject: true } }) : null;
+  const first = step === 2 && firstSubject === undefined ? await db.outboundSend.findFirst({ where: { leadId: lead.id, step: 1, kind: "sequence" }, select: { subject: true } }) : null;
   const ctx: OutboundCopyContext = {
     step,
     businessName: lead.businessName,
@@ -134,7 +134,7 @@ export async function composeFor(db: Db, _provider: AIProvider | null, cfg: Outb
     unsubscribeUrl: unsubscribeLink(cfg.base, lead.unsubToken),
     postalAddress: cfg.postalAddress,
     variant: arms.variant,
-    firstSubject: first?.subject ?? null,
+    firstSubject: firstSubject !== undefined ? firstSubject : (first?.subject ?? null),
     ...signalCopy(lead.qualification, new Date()),
   };
   // Growth-system leads (review_gifts, new_business) use their own fixed copy, plain text, no fallback to the classic copy.
@@ -361,7 +361,7 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
   const [sysLeads, activeLeads, classic] = await Promise.all([
     db.outboundLead.findMany({ where: { ...where, system: { not: null } }, orderBy: [{ step: "desc" }, { createdAt: "desc" }], take: 50 }),
     db.outboundLead.findMany({ where: { ...where, niche: { in: active } }, orderBy: [{ step: "desc" }, { createdAt: "asc" }], take }),
-    db.outboundLead.findMany({ where, orderBy: [{ step: "desc" }, { createdAt: "asc" }], take }),
+    db.outboundLead.findMany({ where: { ...where, system: null, niche: { notIn: active } }, orderBy: [{ step: "desc" }, { createdAt: "asc" }], take }),
   ]);
   const seenIds = new Set<string>();
   const candidates = [...(sysLeads ?? []), ...(activeLeads ?? []), ...(classic ?? [])].filter((l) => !seenIds.has(l.id) && Boolean(seenIds.add(l.id)));
@@ -369,16 +369,20 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
   const out = new Map<string, { lead: LeadRow; step: 1 | 2 }>();
   const taken = new Set<string>();
   const ready: Array<{ lead: LeadRow; step: 1 | 2 }> = [];
+  const suppressedIds: string[] = [];
   for (const l of candidates) {
     if (inMonthlyTest(l.systemData)) continue; // one shot, even after an ambiguous SMTP result
     if (!isSendableCheck(l.emailCheck)) continue; // belt and braces on top of the query filter
     const step = nextStep(l, now, followUpDays * 86_400_000);
     if (!step || step > maxSteps || !inBusinessHours(now, l.timezone)) continue;
     if (sup.has(l.email.toLowerCase()) || sup.has(l.domain)) {
-      await db.outboundLead.update({ where: { id: l.id }, data: { status: "unsubscribed" } });
+      suppressedIds.push(l.id);
       continue;
     }
     ready.push({ lead: l, step });
+  }
+  if (suppressedIds.length) {
+    await db.outboundLead.updateMany({ where: { id: { in: suppressedIds } }, data: { status: "unsubscribed" } });
   }
   // Two passes: first growth-system + active-audience (online) leads, then the rest with the mailboxes left over, so
   // every due online lead goes out before an older local/agency one and no mailbox idles while any lead is due.
@@ -415,7 +419,8 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
   // Claim the lead for this mailbox (sticky: the follow-up comes from the same person) and pin its arms.
   const claimed = await db.outboundLead.updateMany({ where: { id: lead.id, step: lead.step, OR: [{ mailboxId: null }, { mailboxId }] }, data: { mailboxId, armIds: lead.system ? lead.armIds : arms.armIds, status: step === 1 ? "queued" : lead.status } });
   if (claimed.count !== 1) return "lead taken";
-  let c = await composeFor(db, deps.provider, cfg, lead, step, m.name, arms);
+  const prev = step === 2 ? await db.outboundSend.findFirst({ where: { leadId: lead.id, step: 1, kind: "sequence" }, select: { subject: true, messageId: true } }) : null;
+  let c = await composeFor(db, deps.provider, cfg, lead, step, m.name, arms, prev?.subject ?? null);
   await addCost(db, lead.id, c.costMicros, now);
   if (c.error) {
     await db.outboundLead.update({ where: { id: lead.id }, data: { error: `copy: ${c.error}` } });
@@ -431,7 +436,6 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
     }
   }
   const messageId = `<${randomUUID()}@${m.address.split("@")[1] ?? "getkomendly.com"}>`;
-  const prev = step === 2 ? await db.outboundSend.findFirst({ where: { leadId: lead.id, step: 1, kind: "sequence" }, select: { messageId: true } }) : null;
   const headers = { ...unsubscribeHeaders(c.ctx.unsubscribeUrl, m.address), ...(prev ? { "In-Reply-To": prev.messageId, References: prev.messageId } : {}) };
   try {
     await (deps.transport ?? smtpTransport)(m)({ from: `"${m.name}" <${m.address}>`, to: lead.email, subject: c.subject, text: c.text, html: c.html, messageId, headers });

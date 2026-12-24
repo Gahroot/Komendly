@@ -2,6 +2,7 @@
 // Overpass), each with a website; then a PUBLIC business email found on that business's OWN site (home page,
 // then up to 3 contact/about pages). Never guesses addresses; skips leads without one.
 import { randomBytes } from "node:crypto";
+import { resolve4, resolveMx } from "node:dns/promises";
 import type { Prisma } from "@prisma/client";
 import { domainOfUrl, isSuppressed, registrableDomain, timezoneFor, WEBMAIL } from "../../src/lib/ads/outbound/policy";
 import type { Db } from "./db";
@@ -238,13 +239,16 @@ export async function findOwnSiteEmail(website: string, fetchPage: PageFetcher =
   let phone = extractSitePhone(home.html);
   const first = extractEmails(home.html, domain)[0];
   if (first) return { email: first, page: home.url, finalUrl: home.url, homeHtml: home.html, phone };
-  for (const link of candidatePages(home.html, home.url, MAX_EXTRA_PAGES)) {
+  const links = candidatePages(home.html, home.url, MAX_EXTRA_PAGES);
+  for (let i = 0; i < links.length; i += 3) {
     if (signal?.aborted) break;
-    const p = await fetchPage(link, signal);
-    if (!p || domainOfUrl(p.url) !== domain) continue;
-    phone ??= extractSitePhone(p.html);
-    const e = extractEmails(p.html, domain)[0];
-    if (e) return { email: e, page: p.url, finalUrl: home.url, homeHtml: home.html, phone };
+    const pages = await Promise.all(links.slice(i, i + 3).map((link) => fetchPage(link, signal)));
+    for (const p of pages) {
+      if (!p || domainOfUrl(p.url) !== domain) continue;
+      phone ??= extractSitePhone(p.html);
+      const e = extractEmails(p.html, domain)[0];
+      if (e) return { email: e, page: p.url, finalUrl: home.url, homeHtml: home.html, phone };
+    }
   }
   // No public email: still the business's own site (phone-only leads are kept when voice calling is on).
   return { email: null, page: "", finalUrl: home.url, homeHtml: home.html, phone };
@@ -523,8 +527,10 @@ export async function findLeads(deps: FinderDeps, req: { runId: string | null; n
   const onBlock = (engine: string, reason: string, until: number) => {
     log("warn", "kly lead source blocked", { engine, reason, until: new Date(until).toISOString() });
     void (async () => {
+      const fresh = await db.klySettings.findUnique({ where: { id: SETTINGS_ID }, select: { sourceStats: true } }).catch(() => null);
+      const base = ((fresh as { sourceStats?: unknown } | null)?.sourceStats ?? stats) as Blocks;
       const blocks = Object.fromEntries([...rt.blocks].filter(([, v]) => v.until > rt.now()));
-      await db.klySettings.update({ where: { id: SETTINGS_ID }, data: { sourceStats: { ...stats, blocks } as Prisma.InputJsonValue } });
+      await db.klySettings.update({ where: { id: SETTINGS_ID }, data: { sourceStats: { ...base, blocks } as Prisma.InputJsonValue } });
       await decide(db, "error", `Lead source ${engine} blocked (${reason}); disabled until ${new Date(until).toISOString()}.`, { engine, reason, until });
     })().catch((e: unknown) => log("warn", "kly block record failed", { error: errMsg(e) }));
   };
@@ -670,22 +676,52 @@ function unusedSeasonal(have: readonly LeadSignal[] | undefined, niche: string):
   return s ? [s] : [];
 }
 
+const MX_CACHE_TTL_MS = 10 * 60_000;
+const MX_CACHE_MAX = 2_000;
+const mxCache = new Map<string, { ok: boolean; expiresAt: number }>();
+
 /** Cheap bounce guard: a domain with no MX (and no A fallback) can't receive the email at all. DNS errors other than
  * "no such record" count as deliverable, so a flaky resolver never drops good leads. */
 export async function defaultHasMx(domain: string): Promise<boolean> {
-  const dns = await import("node:dns/promises");
+  const key = domain.toLowerCase();
+  const now = Date.now();
+  const cached = mxCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.ok;
+  if (cached) mxCache.delete(key);
+
   const missing = (e: unknown) => ["ENOTFOUND", "ENODATA", "ENOTIMP", "ESERVFAIL"].includes((e as { code?: string }).code ?? "") ? false : true;
+  let ok: boolean | null = null;
+  let cacheable = true;
   try {
-    const mx = await dns.resolveMx(domain);
-    if (mx.some((r) => r.exchange && r.exchange !== ".")) return true;
+    const mx = await resolveMx(key);
+    if (mx.some((r) => r.exchange && r.exchange !== ".")) ok = true;
   } catch (e) {
-    if (missing(e)) return true;
+    if (missing(e)) {
+      ok = true;
+      cacheable = false;
+    }
   }
-  try {
-    return (await dns.resolve4(domain)).length > 0;
-  } catch (e) {
-    return missing(e);
+  if (ok === null) {
+    try {
+      ok = (await resolve4(key)).length > 0;
+    } catch (e) {
+      ok = missing(e);
+      if (ok) cacheable = false;
+    }
   }
+  if (cacheable) {
+    if (mxCache.size >= MX_CACHE_MAX) {
+      const oldest = mxCache.keys().next().value;
+      if (oldest !== undefined) mxCache.delete(oldest);
+    }
+    mxCache.set(key, { ok, expiresAt: now + MX_CACHE_TTL_MS });
+  }
+  return ok;
+}
+
+/** @internal Clear cached MX verdicts (for tests). */
+export function _clearMxCache(): void {
+  mxCache.clear();
 }
 
 export interface FinderResult {

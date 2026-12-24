@@ -59,10 +59,11 @@ describe("intentScan", () => {
     const f = fakeDb({ adsEvent: { findMany: () => [] } });
     const r = await intentScan(f.db, intentFetch, now);
     expect(r.added).toBeGreaterThanOrEqual(2);
-    const props = (f.of("adsEvent", "create") as { data: { name: string; props: Record<string, unknown> } }[])[0]!;
-    expect(props.data.name).toBe("intent_opportunity");
-    expect(props.data.props).toMatchObject({ status: "new" });
-    for (const k of ["url", "text", "score", "draft"]) expect(props.data.props[k]).toBeDefined();
+    const batch = (f.of("adsEvent", "createMany") as { data: Array<{ name: string; props: Record<string, unknown> }> }[])[0]!;
+    const props = batch.data[0]!;
+    expect(props.name).toBe("intent_opportunity");
+    expect(props.props).toMatchObject({ status: "new" });
+    for (const k of ["url", "text", "score", "draft"]) expect(props.props[k]).toBeDefined();
     const dup = fakeDb({ adsEvent: { findMany: () => [{ props: { id: "hackernews:https://news.ycombinator.com/item?id=7" } }, { props: { id: "jobs_rss:https://jobs.example/9" } }] } });
     expect((await intentScan(dup.db, intentFetch, now)).added).toBe(0);
   });

@@ -92,6 +92,7 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
   let maxUid = row.imapLastUid;
   let seen = 0;
   let connected = false;
+  const fetched: Array<{ raw: string }> = [];
   try {
     await client.connect();
     connected = true;
@@ -105,12 +106,7 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
           if (msg.uid <= row.imapLastUid) continue;
           maxUid = Math.max(maxUid, msg.uid);
           seen++;
-          const raw = msg.source?.toString("utf8") ?? "";
-          if (isWarmupMessageId(messageIdOf(raw), d.warmupSecret ?? warmupSecretOf())) {
-            actions.push("warmup");
-            continue;
-          }
-          actions.push(await applyInbound(d, m, row.id, classifyInbound(raw.slice(0, 200_000)), messageIdOf(raw)));
+          fetched.push({ raw: msg.source?.toString("utf8") ?? "" });
         }
       }
     } finally {
@@ -119,6 +115,15 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
   } finally {
     if (connected) await client.logout().catch(() => client.close());
     else client.close();
+  }
+  const warmupSecret = d.warmupSecret ?? warmupSecretOf();
+  for (const { raw } of fetched) {
+    const mid = messageIdOf(raw);
+    if (isWarmupMessageId(mid, warmupSecret)) {
+      actions.push("warmup");
+      continue;
+    }
+    actions.push(await applyInbound(d, m, row.id, classifyInbound(raw.slice(0, 200_000)), mid));
   }
   await db.outboundMailbox.update({ where: { id: row.id }, data: { imapLastUid: maxUid, lastPolledAt: new Date() } });
   return { seen, actions };

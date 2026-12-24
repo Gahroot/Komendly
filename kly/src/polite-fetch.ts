@@ -7,14 +7,22 @@ export function politeFetch(o: { gapMs?: number; timeoutMs?: number; fetchImpl?:
   const gap = o.gapMs ?? 1500;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)));
   const robots = new Map<string, string | null>();
-  const get = async (url: string) => {
+  const get = async (url: string, onlyOk = false) => {
     const r = await f(url, { headers: { "user-agent": UA, accept: "application/json, application/rss+xml, text/html, */*" }, signal: AbortSignal.timeout(o.timeoutMs ?? 12_000), redirect: "follow" });
+    if (onlyOk && r.status !== 200) {
+      void r.body?.cancel();
+      return { status: r.status, text: "" };
+    }
     return { status: r.status, text: (await r.text()).slice(0, 2_000_000) };
   };
   return async (url) => {
     const u = new URL(url);
     if (u.pathname !== "/robots.txt" && !robots.has(u.origin)) {
-      const r = await get(`${u.origin}/robots.txt`).catch(() => null);
+      const r = await get(`${u.origin}/robots.txt`, true).catch(() => null);
+      if (robots.size >= 500) {
+        const oldest = robots.keys().next().value;
+        if (oldest !== undefined) robots.delete(oldest);
+      }
       robots.set(u.origin, r && r.status === 200 ? r.text : null);
       await sleep(gap);
     }

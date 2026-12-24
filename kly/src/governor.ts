@@ -95,13 +95,18 @@ async function onlineCopyStats(db: Db, since: Date, sequence: { dryRun: boolean;
   const ids = (arms ?? []).filter((a) => (a.content as { audience?: unknown } | null)?.audience === "online" && typeof a.id === "string").map((a) => a.id);
   if (!ids.length) return {};
   const used = { ...sequence, lead: { armIds: { hasSome: ids } } };
-  const [copySends, positive] = await Promise.all([
+  const [copySends, copyPositive] = await Promise.all([
     db.outboundSend.count({ where: { ...used, sentAt: { gte: since } } }),
-    db.outboundLead.findMany({ where: { replyIntent: { in: POSITIVE_INTENTS }, repliedAt: { gte: since } }, select: { id: true } }),
+    db.outboundLead.count({
+      where: {
+        replyIntent: { in: POSITIVE_INTENTS },
+        repliedAt: { gte: since },
+        armIds: { hasSome: ids },
+        sends: { some: { ...sequence, sentAt: { gte: since } } },
+      },
+    }),
   ]);
-  if (!positive.length) return { copySends, copyPositive: 0 };
-  const hit = await db.outboundSend.findMany({ where: { ...used, sentAt: { gte: since }, leadId: { in: positive.map((l) => l.id) } }, distinct: ["leadId"], select: { leadId: true } });
-  return { copySends, copyPositive: hit.length };
+  return { copySends, copyPositive };
 }
 
 export async function governorStats(db: Db, now: Date, env: NodeJS.ProcessEnv = process.env): Promise<GovernorStats> {
