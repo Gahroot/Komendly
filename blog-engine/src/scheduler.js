@@ -138,7 +138,12 @@ export function createScheduler({ db, jobs, ctx = {}, now = () => new Date(), re
     async start(intervalMs = 60_000) {
       // Runs left 'running' by a crashed/redeployed process are marked abandoned so their slot is retried.
       await db.query("UPDATE job_runs SET status = 'abandoned', finished_at = now() WHERE status = 'running'");
-      const loop = async () => { try { await tick(); } catch (e) { log.error('[scheduler] tick', e.message); } };
+      let inFlight = false;
+      const loop = async () => {
+        if (inFlight) return;
+        inFlight = true;
+        try { await tick(); } catch (e) { log.error('[scheduler] tick', e.message); } finally { inFlight = false; }
+      };
       timer = setInterval(loop, intervalMs);
       loop(); // catch up any missed slot right away
     },

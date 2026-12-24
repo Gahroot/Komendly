@@ -37,9 +37,22 @@ export async function githubStatus(env = process.env, ghImpl = gh) {
 
 const scrub = (s, env) => String(s).split(env.GITHUB_TOKEN || '\u0000').join('***');
 
-export async function git(cwd, args, env = process.env) {
+function gitAuthEnv(env) {
+  if (!env.GITHUB_TOKEN) return {};
+  return {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${env.GITHUB_TOKEN}`).toString('base64')}`
+  };
+}
+
+export async function git(cwd, args, env = process.env, { auth = false } = {}) {
   try {
-    const { stdout } = await run('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, maxBuffer: 20 * 1024 * 1024 });
+    const { stdout } = await run('git', args, {
+      cwd,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(auth ? gitAuthEnv(env) : {}) },
+      maxBuffer: 20 * 1024 * 1024
+    });
     return stdout.trim();
   } catch (e) {
     throw new Error(`git ${args[0]} failed: ${scrub(e.stderr || e.message, env).slice(0, 500)}`);
@@ -50,8 +63,8 @@ export async function git(cwd, args, env = process.env) {
 export async function withCheckout(fn, { branch, env = process.env } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'kblog-'));
   try {
-    const url = `https://x-access-token:${env.GITHUB_TOKEN}@github.com/${repoName(env)}.git`;
-    await git(tmpdir(), ['clone', '--depth', '5', '--filter=blob:none', '--sparse', ...(branch ? ['--branch', branch] : []), url, dir], env);
+    const url = `https://github.com/${repoName(env)}.git`;
+    await git(tmpdir(), ['clone', '--depth', '5', '--filter=blob:none', '--sparse', ...(branch ? ['--branch', branch] : []), url, dir], env, { auth: true });
     await git(dir, ['sparse-checkout', 'set', '--no-cone', `/${CONTENT_DIR}/`, `/${IMAGE_DIR}/`, '/src/lib/ads/billing-config.ts'], env);
     await git(dir, ['config', 'user.name', env.GIT_AUTHOR_NAME || 'Komendly blog engine']);
     await git(dir, ['config', 'user.email', env.GIT_AUTHOR_EMAIL || 'blog-engine@komendly.com']);
@@ -70,7 +83,7 @@ export async function commitAndPush(dir, branch, message, env = process.env) {
   const status = await git(dir, ['status', '--porcelain', ...paths]);
   if (!status) return false;
   await git(dir, ['commit', '-m', message], env);
-  await git(dir, ['push', 'origin', `HEAD:refs/heads/${branch}`], env);
+  await git(dir, ['push', 'origin', `HEAD:refs/heads/${branch}`], env, { auth: true });
   return true;
 }
 
@@ -88,29 +101,50 @@ export async function upsertIssue({ title, body, label, assignees }, env = proce
   return created.html_url;
 }
 
-/** Filenames of all post files on main (single directory listing API call). */
-export async function listMainPostNames(env = process.env, ghImpl = gh) {
+const POST_BLOB_CACHE_MAX = 300;
+const postBlobCache = new Map();
+
+/** Filenames + optional blob SHAs of all post files on main (single directory listing API call). */
+async function listMainPostEntries(env = process.env, ghImpl = gh) {
   const repo = repoName(env);
   const files = await ghImpl('GET', `/repos/${repo}/contents/${CONTENT_DIR}?ref=main`, null, env);
-  return (Array.isArray(files) ? files : []).filter((f) => /\.mdx?$/.test(f.name)).map((f) => f.name);
+  return (Array.isArray(files) ? files : []).filter((f) => /\.mdx?$/.test(f.name)).map((f) => ({ name: f.name, sha: typeof f.sha === 'string' && f.sha ? f.sha : null }));
 }
 
-/** All post files on main: [{ name, path, text }] */
+/** Filenames of all post files on main (single directory listing API call). */
+export async function listMainPostNames(env = process.env, ghImpl = gh) {
+  return (await listMainPostEntries(env, ghImpl)).map((e) => e.name);
+}
+
+/** All post files on main: [{ name, path, text }]. Reuses unchanged file bodies keyed by git blob SHA. */
 export async function listMainPosts(env = process.env, ghImpl = gh, concurrency = 6) {
   const repo = repoName(env);
-  const names = await listMainPostNames(env, ghImpl);
-  if (!names.length) return [];
-  const out = new Array(names.length);
-  const limit = Math.max(1, Math.min(concurrency, names.length));
+  const entries = await listMainPostEntries(env, ghImpl);
+  if (!entries.length) return [];
+  const out = new Array(entries.length);
+  const limit = Math.max(1, Math.min(concurrency, entries.length));
   let next = 0;
   let failed = false;
   async function worker() {
-    while (!failed && next < names.length) {
+    while (!failed && next < entries.length) {
       const i = next++;
-      const name = names[i];
+      const { name, sha } = entries[i];
+      const cacheKey = sha ? `${repo}:${sha}` : null;
+      if (cacheKey && postBlobCache.has(cacheKey)) {
+        out[i] = { name, path: `${CONTENT_DIR}/${name}`, text: postBlobCache.get(cacheKey) };
+        continue;
+      }
       try {
         const file = await ghImpl('GET', `/repos/${repo}/contents/${CONTENT_DIR}/${encodeURIComponent(name)}?ref=main`, null, env);
-        out[i] = { name, path: `${CONTENT_DIR}/${name}`, text: Buffer.from(file.content || '', 'base64').toString('utf8') };
+        const text = Buffer.from(file.content || '', 'base64').toString('utf8');
+        if (cacheKey) {
+          if (postBlobCache.size >= POST_BLOB_CACHE_MAX) {
+            const oldest = postBlobCache.keys().next().value;
+            if (oldest !== undefined) postBlobCache.delete(oldest);
+          }
+          postBlobCache.set(cacheKey, text);
+        }
+        out[i] = { name, path: `${CONTENT_DIR}/${name}`, text };
       } catch (e) {
         failed = true;
         throw e;
@@ -119,4 +153,9 @@ export async function listMainPosts(env = process.env, ghImpl = gh, concurrency 
   }
   await Promise.all(Array.from({ length: limit }, worker));
   return out;
+}
+
+/** @internal Clear cached post blobs (for tests). */
+export function _clearPostBlobCache() {
+  postBlobCache.clear();
 }

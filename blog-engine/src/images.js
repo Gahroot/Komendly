@@ -80,9 +80,14 @@ export function heroBrief(post) {
 }
 
 export async function toHeroJpg(input) {
-  const base = sharp(input).resize(HERO.width, HERO.height, { fit: 'cover', position: 'attention' });
+  const { data, info } = await sharp(input)
+    .resize(HERO.width, HERO.height, { fit: 'cover', position: 'attention' })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
   for (const quality of [82, 74, 66, 58, 50]) {
-    const buf = await base.clone().jpeg({ quality, mozjpeg: true }).toBuffer();
+    const buf = await sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } })
+      .jpeg({ quality, mozjpeg: true })
+      .toBuffer();
     if (buf.length <= HERO.maxBytes) return buf;
   }
   throw new Error('hero image over 200 KB');

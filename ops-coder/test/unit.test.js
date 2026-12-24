@@ -206,3 +206,46 @@ test('probePages probes pages concurrently and cancels unread response bodies', 
   assert.equal(cancelled, 3);
   assert.deepEqual(out, { '/': 200, '/pricing': 200, '/free-ads': 200 });
 });
+
+test('repo auth uses GIT_CONFIG_* env vars and keeps token out of argv; areasFor recognizes komendly-cli', async () => {
+  const { authArgs, authEnv, createRepo } = await import('../src/repo.js');
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+
+  assert.deepEqual(authArgs('secret-token'), []);
+  const env = authEnv('secret-token');
+  assert.equal(env.GIT_CONFIG_COUNT, '1');
+  assert.equal(env.GIT_CONFIG_KEY_0, 'http.https://github.com/.extraheader');
+  assert.ok(env.GIT_CONFIG_VALUE_0.startsWith('AUTHORIZATION: basic '));
+  assert.ok(!env.GIT_CONFIG_VALUE_0.includes('secret-token'));
+
+  assert.deepEqual(areasFor(['packages/komendly-cli/src/files.ts'], 'packages/komendly-cli'), ['packages/komendly-cli']);
+  assert.deepEqual(areasFor(['packages/komendly-cli/src/files.ts'], 'web'), ['web', 'packages/komendly-cli']);
+  assert.deepEqual(planChecks(['packages/komendly-cli/src/files.ts'], ['packages/komendly-cli']).map((s) => [s.cmd, ...s.args, s.cwd]), [['npm', 'test', 'packages/komendly-cli']]);
+
+  // Verify install() hashes prisma/schema.prisma for prisma packages, not blog-engine.
+  const tmp = await mkdtemp(path.join(tmpdir(), 'ops-repo-test-'));
+  try {
+    const repoDir = path.join(tmp, 'repo');
+    await mkdir(path.join(repoDir, 'prisma'), { recursive: true });
+    await mkdir(path.join(repoDir, 'blog-engine', 'node_modules'), { recursive: true });
+    await writeFile(path.join(repoDir, 'blog-engine', 'package.json'), JSON.stringify({ name: 'blog-engine', dependencies: { pg: '^8.0.0' } }));
+    await writeFile(path.join(repoDir, 'blog-engine', 'package-lock.json'), '{"name":"blog-engine"}');
+    await writeFile(path.join(repoDir, 'prisma', 'schema.prisma'), 'model A { id String @id }');
+    let installs = 0;
+    const runner = async (cmd) => {
+      if (cmd === 'npm') installs++;
+      return { code: 0, stdout: '', stderr: '' };
+    };
+    const repo = createRepo({ cfg: cfg({ OPS_CODER_DATA: tmp }), env: { GITHUB_TOKEN: 'tok' }, runner });
+    await repo.install(['blog-engine']);
+    assert.equal(installs, 1);
+    await writeFile(path.join(repoDir, 'prisma', 'schema.prisma'), 'model A { id String @id }\nmodel B { id String @id }');
+    await repo.install(['blog-engine']);
+    assert.equal(installs, 1, 'unrelated schema change should not reinstall blog-engine');
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+

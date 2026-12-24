@@ -60,7 +60,12 @@ export async function cachedSourceText(db, url, fetchImpl = globalThis.fetch) {
   const hit = (await db.query("SELECT text FROM source_cache WHERE url = $1 AND fetched_at > now() - interval '7 days'", [url])).rows[0];
   if (hit) return hit.text;
   const text = await fetchSourceText(url, fetchImpl);
-  if (text) { await db.query('DELETE FROM source_cache WHERE url = $1', [url]); await db.query('INSERT INTO source_cache (url, text) VALUES ($1,$2)', [url, text]); }
+  if (text) {
+    await db.query(
+      'INSERT INTO source_cache (url, text, fetched_at) VALUES ($1, $2, now()) ON CONFLICT (url) DO UPDATE SET text = EXCLUDED.text, fetched_at = now()',
+      [url, text]
+    );
+  }
   return text;
 }
 
@@ -69,8 +74,10 @@ const bodyKey = (post) => createHash('sha256').update(`body\n${post.answer || ''
 const cachedSupported = async (db, key) => Boolean(db) && (await db.query("SELECT 1 FROM claim_checks WHERE key = $1 AND verdict = 'supported' AND checked_at > now() - interval '30 days'", [key])).rows.length > 0;
 async function saveCheck(db, key, verdict, reason) {
   if (!db) return;
-  await db.query('DELETE FROM claim_checks WHERE key = $1', [key]);
-  await db.query('INSERT INTO claim_checks (key, verdict, reason) VALUES ($1,$2,$3)', [key, verdict, String(reason || '').slice(0, 500)]);
+  await db.query(
+    'INSERT INTO claim_checks (key, verdict, reason, checked_at) VALUES ($1, $2, $3, now()) ON CONFLICT (key) DO UPDATE SET verdict = EXCLUDED.verdict, reason = EXCLUDED.reason, checked_at = now()',
+    [key, verdict, String(reason || '').slice(0, 500)]
+  );
 }
 
 /** Independent fact-check: a separate, fresh Codex session (with live web search to open source pages). */
@@ -412,10 +419,17 @@ export async function run({ db, env = process.env, log = console, deps: d = {} }
     }
   }
   const tracked = (await db.query("SELECT slug, pr_number FROM posts WHERE status <> 'published' AND pr_number IS NOT NULL")).rows;
-  for (const t of tracked) {
-    const pr = await deps.gh('GET', `/repos/${repo}/pulls/${t.pr_number}`, null, env);
-    if (pr && pr.merged_at) await db.query("UPDATE posts SET status = 'published', updated_at = now() WHERE slug = $1", [t.slug]);
+  const openPrNumbers = new Set(prs.map((p) => p.number));
+  const toCheck = tracked.filter((t) => !openPrNumbers.has(Number(t.pr_number)));
+  let idx = 0;
+  async function checkTracked() {
+    while (idx < toCheck.length) {
+      const t = toCheck[idx++];
+      const pr = await deps.gh('GET', `/repos/${repo}/pulls/${t.pr_number}`, null, env);
+      if (pr && pr.merged_at) await db.query("UPDATE posts SET status = 'published', updated_at = now() WHERE slug = $1", [t.slug]);
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(5, toCheck.length) }, checkTracked));
   if (errors.length) throw new Error(errors.join(' | '));
   if (deferred && !results.some((r) => r.outcome !== 'deferred')) throw deferred;
   return { checked: prs.length, autoPublish: autoPublish(env), results };
