@@ -129,9 +129,17 @@ describe("the store message is judged on its own (21 Dec 2026)", () => {
           const w = (a as { where: { lead?: { armIds: { hasSome: string[] } }; complained?: boolean; bounced?: boolean } }).where;
           return w.complained || w.bounced ? 0 : w.lead?.armIds.hasSome.join() === "S1" ? 2100 : 2680; // by lead, so follow-ups count
         },
-        findMany: (a) => ((a as { where: { leadId?: { in: string[] } } }).where.leadId?.in.includes("L1") ? [] : [{ leadId: "L1" }]),
       },
-      outboundLead: { count: () => 1, findMany: () => [{ id: "L1" }] },
+      outboundLead: {
+        count: (a) => {
+          const w = (a as { where: { armIds?: { hasSome: string[] }; sends?: { some?: unknown } } }).where;
+          if (w.armIds?.hasSome.join() === "S1") {
+            expect(w.sends?.some).toBeTruthy();
+            return 0; // L1 (the one positive) was not sent store copy
+          }
+          return 1;
+        },
+      },
     });
     const { governorStats } = await import("../src/governor");
     const stats = await governorStats(f.db, now, {});

@@ -325,6 +325,9 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
   const usedThisTick = new Set<string>();
 
   let left = budget;
+  const nowMs = now.getTime();
+  for (const [k, until] of rt.backoff) if (until <= nowMs) rt.backoff.delete(k);
+  const cfgEnv = outboundEnv(d.env);
   for (const { lead, at, first } of ready) {
     if (left <= 0) {
       bump(res.held, "daily/tick cap");
@@ -354,7 +357,6 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
       bump(res.held, "domain daily cap");
       continue;
     }
-    const cfgEnv = outboundEnv(d.env);
     const copy: HotCopyContext = { businessName: lead.businessName, claimUrl: claimLink(cfgEnv.base, lead.claimToken), unsubscribeUrl: unsubscribeLink(cfgEnv.base, lead.unsubToken), postalAddress: cfgEnv.postalAddress, firstSubject: first.subject, senderName: m.name };
     const mail = buildHotFollowup(copy);
     const bad = checkHotFollowup(mail, copy);
@@ -366,6 +368,7 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
     }
     if (cfg.dry) {
       if (!rt.logged.has(lead.id)) {
+        if (rt.logged.size >= 5_000) rt.logged.clear();
         rt.logged.add(lead.id);
         res.would.push({ leadId: lead.id, business: lead.businessName, to: lead.email, mailbox: m.address, viewedAt: at.toISOString() });
         rt.wouldAt = [...(rt.wouldAt ?? []).filter((t) => now.getTime() - t < HOT_WOULD_WINDOW_MS), now.getTime()];

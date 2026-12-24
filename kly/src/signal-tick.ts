@@ -38,8 +38,14 @@ export const placeSourceFor = (kind: LeadSignal["kind"]): string => `signal:${ki
 
 export async function siteSignalScan(db: Db, fetch: SiteFetch, now: Date, limit = SITE_PER_RUN): Promise<{ scanned: number; hits: number }> {
   const since = new Date(now.getTime() - RESCAN_DAYS * 86_400_000);
-  const seen = new Set((await db.adsEvent.findMany({ where: { name: SCAN_EVENT, createdAt: { gte: since } }, select: { props: true }, take: 20_000 })).map((e) => (e.props as { domain?: string } | null)?.domain ?? ""));
   const places = await db.klyPlace.findMany({ where: { source: "overture", usedAt: null }, orderBy: [{ confidence: "desc" }, { id: "asc" }], take: 400 });
+  const domains = [...new Set(places.map((p) => p.domain).filter((d): d is string => Boolean(d)))];
+  if (!domains.length) return { scanned: 0, hits: 0 };
+  const scannedRows = await db.adsEvent.findMany({
+    where: { name: SCAN_EVENT, createdAt: { gte: since }, OR: domains.map((domain) => ({ props: { path: ["domain"], equals: domain } })) },
+    select: { props: true },
+  });
+  const seen = new Set(scannedRows.map((e) => (e.props as { domain?: string } | null)?.domain ?? ""));
   const todo: typeof places = [];
   for (const p of places) {
     if (!p.domain || seen.has(p.domain)) continue;
@@ -71,7 +77,9 @@ export async function intentScan(db: Db, fetch: IntentFetch, now: Date): Promise
   const have = await db.adsEvent.findMany({ where: { name: INTENT_EVENT, OR: ops.map((o) => ({ props: { path: ["id"], equals: o.id } })) }, select: { props: true } });
   const known = new Set(have.map((e) => (e.props as { id?: string } | null)?.id));
   const fresh = ops.filter((o) => !known.has(o.id)).slice(0, 50);
-  for (const o of fresh) await db.adsEvent.create({ data: { name: INTENT_EVENT, props: intentEventProps(o) as Prisma.InputJsonValue } });
+  if (fresh.length) {
+    await db.adsEvent.createMany({ data: fresh.map((o) => ({ name: INTENT_EVENT, props: intentEventProps(o) as Prisma.InputJsonValue })) });
+  }
   return { scanned: posts.length, added: fresh.length, errors: errors.length };
 }
 

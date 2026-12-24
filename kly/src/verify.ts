@@ -167,7 +167,9 @@ export const PROVIDER_SKIP_MS = 6 * 3600_000;
 
 /** Loop step: check up to VERIFY_PER_TICK unchecked (or due-for-retry) leads, next-to-send first. */
 export async function verifyTick(db: Db, rt: VerifyRuntime, now: Date, check: typeof checkEmail = checkEmail): Promise<{ checked: number; invalid: number; counts: Record<string, number> } | null> {
-  if (Date.now() < rt.pausedUntil) return null;
+  const ts = Date.now();
+  if (ts < rt.pausedUntil) return null;
+  for (const [k, until] of rt.skip) if (until <= ts) rt.skip.delete(k);
   const base = { purgedAt: null, email: { not: "" }, step: 0, status: { in: CHECKABLE } };
   const leads = await db.outboundLead.findMany({
     where: { ...base, OR: [{ emailCheck: null }, { emailCheck: "retry", emailCheckedAt: { lt: new Date(now.getTime() - RETRY_AFTER_MS) } }] },
@@ -179,6 +181,8 @@ export async function verifyTick(db: Db, rt: VerifyRuntime, now: Date, check: ty
   const counts: Record<string, number> = {};
   let blocked = 0;
   let invalid = 0;
+  const grouped = new Map<string, string[]>();
+  const invalidUpdates: Array<{ id: string; detail: string }> = [];
   const queue = [...leads];
   const worker = async () => {
     for (let l = queue.shift(); l; l = queue.shift()) {
@@ -192,18 +196,28 @@ export async function verifyTick(db: Db, rt: VerifyRuntime, now: Date, check: ty
         rt.skip.set(r.provider, Date.now() + PROVIDER_SKIP_MS);
         if (r.provider === "google.com") blocked++;
       }
-      // Temporary trouble twice, or the provider refuses our IP -> "unknown": sendable, like a paid verifier's "unknown".
+      // Temporary trouble twice, or the provider refuses our IP -> "unknown" (never mailed: sender.ts requires "valid").
       const final: string = r.result === "blocked" || r.result === "skipped" ? "unknown" : r.result === "retry" ? (l.emailCheck === "retry" ? "unknown" : "retry") : r.result;
       counts[final] = (counts[final] ?? 0) + 1;
       if (final === "invalid") {
         invalid++;
-        await db.outboundLead.update({ where: { id: l.id }, data: { emailCheck: final, emailCheckedAt: now, status: "failed", error: `email check: ${r.detail}`.slice(0, 300) } });
+        invalidUpdates.push({ id: l.id, detail: r.detail });
       } else {
-        await db.outboundLead.update({ where: { id: l.id }, data: { emailCheck: final, emailCheckedAt: now } });
+        const list = grouped.get(final);
+        if (list) list.push(l.id);
+        else grouped.set(final, [l.id]);
       }
     }
   };
   await Promise.all(Array.from({ length: VERIFY_CONCURRENCY }, worker));
+  const writes: Promise<unknown>[] = [];
+  for (const [verdict, ids] of grouped) {
+    writes.push(db.outboundLead.updateMany({ where: { id: { in: ids } }, data: { emailCheck: verdict, emailCheckedAt: now } }));
+  }
+  for (const u of invalidUpdates) {
+    writes.push(db.outboundLead.update({ where: { id: u.id }, data: { emailCheck: "invalid", emailCheckedAt: now, status: "failed", error: `email check: ${u.detail}`.slice(0, 300) } }));
+  }
+  await Promise.all(writes);
   if (blocked >= 2) {
     rt.pausedUntil = Date.now() + BLOCKED_PAUSE_MS;
     log("warn", "kly email check: Google refusing our checks, pausing 1h", { blocked });

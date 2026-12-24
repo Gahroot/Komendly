@@ -28,7 +28,16 @@ describe("own email checker", () => {
   it("fails bad addresses, retries temporary trouble once, pauses when refused", async () => {
     const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
     const leads = [{ id: "a", email: "x@a.com", emailCheck: null }, { id: "b", email: "x@b.com", emailCheck: null }, { id: "c", email: "x@c.com", emailCheck: "retry" }];
-    const db = { outboundLead: { findMany: async () => leads, update: async (a: { where: { id: string }; data: Record<string, unknown> }) => (updates.push({ id: a.where.id, data: a.data }), null) } };
+    const db = {
+      outboundLead: {
+        findMany: async () => leads,
+        update: async (a: { where: { id: string }; data: Record<string, unknown> }) => (updates.push({ id: a.where.id, data: a.data }), null),
+        updateMany: async (a: { where: { id: { in: string[] } }; data: Record<string, unknown> }) => {
+          for (const id of a.where.id.in) updates.push({ id, data: a.data });
+          return { count: a.where.id.in.length };
+        },
+      },
+    };
     const res = { "x@a.com": "invalid", "x@b.com": "retry", "x@c.com": "retry" } as const;
     const rt = { pausedUntil: 0, skip: new Map<string, number>() };
     const r = await verifyTick(db as never, rt, new Date(), async (e) => ({ result: res[e as keyof typeof res], detail: "t" }));

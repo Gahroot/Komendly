@@ -40,7 +40,6 @@ import { createNewBizRuntime, newBusinessCycle, type NewBizRuntime } from "./new
 import { dayStart, decide, getSettings, killSwitchReason, overBudget, upsertDaily, type KlySettingsRow } from "./settings";
 
 export const TICK_MS = 60_000;
-export const IMAP_EVERY_MS = 5 * 60_000;
 export const CODEX_USAGE_EVERY_MS = 15 * 60_000;
 export const BUFFER_DAYS = 2;
 /** Nov 21: 10 -> 25 (verified-only sending needs ~10 stored leads per checker-"valid" address). */
