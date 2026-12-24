@@ -1,4 +1,5 @@
 // Read-only lookups for the ops agent: the customer's DB state (feeds the facts pack), runs, email history.
+import { withHome } from "../../../src/lib/ads/client-workspaces";
 import type { CustomerState } from "../../../src/lib/ops/agent/facts";
 import { adBlocker } from "../../../src/lib/ops/agent/freshness";
 import type { Db } from "../db";
@@ -22,9 +23,11 @@ export async function findCustomer(db: Db, q: { email?: string | null; userId?: 
 export async function customerState(db: Db, q: { email?: string | null; userId?: string | null; workspaceId?: string | null }): Promise<CustomerState | null> {
   const c = await findCustomer(db, q);
   if (!c) return null;
-  const ws = c.workspaceId ? await db.adsWorkspace.findUnique({ where: { id: c.workspaceId }, select: { id: true, name: true, adsPlan: true, subscriptionStatus: true, creditBalance: true } }) : null;
+  const rawWs = c.workspaceId ? await db.adsWorkspace.findUnique({ where: { id: c.workspaceId }, select: { id: true, parentWorkspaceId: true, name: true, adsPlan: true, subscriptionStatus: true, creditBalance: true } }) : null;
+  const ws = rawWs ? await withHome(db, rawWs) : null;
+  const payerId = ws ? (ws.parentWorkspaceId ?? ws.id) : null;
   const [ledger, runs, refunds, meta, mandate, unsub, sent, brand] = await Promise.all([
-    ws ? db.creditLedger.findMany({ where: { workspaceId: ws.id, reason: { in: ["topup", "subscription_grant", "offer_bonus", "admin_adjust", "refund"] } }, orderBy: { createdAt: "desc" }, take: 20, select: { reason: true, delta: true, note: true, stripeRef: true, createdAt: true } }) : [],
+    payerId ? db.creditLedger.findMany({ where: { workspaceId: payerId, reason: { in: ["topup", "subscription_grant", "offer_bonus", "admin_adjust", "refund"] } }, orderBy: { createdAt: "desc" }, take: 20, select: { reason: true, delta: true, note: true, stripeRef: true, createdAt: true } }) : [],
     ws ? db.adRun.findMany({ where: { workspaceId: ws.id }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, status: true, createdAt: true, ads: { select: { status: true } } } }) : [],
     ws ? db.adsRefund.findMany({ where: { workspaceId: ws.id }, select: { amountCents: true, createdAt: true, reason: true } }) : [],
     ws ? db.metaConnection.findUnique({ where: { workspaceId: ws.id }, select: { id: true } }) : null,

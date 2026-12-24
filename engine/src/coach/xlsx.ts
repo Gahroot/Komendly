@@ -43,7 +43,7 @@ function xmlText(s: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+    .replace(/&#(\d+);/g, (m, d: string) => { const cp = Number(d); return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m; })
     .replace(/&amp;/g, "&");
 }
 

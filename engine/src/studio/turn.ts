@@ -363,8 +363,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       await writeFile(resume, buf);
     }
     tm.phase("brief");
-    // 2. Uploads (this message's attachments + every earlier one in the session) and the brand.
-    const msgs = await db.studioMessage.findMany({ where: { sessionId, role: "user", createdAt: { lte: userMsg.createdAt } }, select: { attachments: true } });
+    // 2. Uploads (this message's attachments + every earlier one in the session, plus any steered into an earlier try of this reply) and the brand.
+    const msgs = (await db.studioMessage.findMany({ where: { sessionId, role: "user", status: { not: "queued" } }, select: { attachments: true, createdAt: true } }))
+      .filter((m) => m.createdAt <= userMsg.createdAt || steerForOf(m.attachments) === assistantMessageId);
     const ids = [...new Set(msgs.flatMap((m) => attachmentIds(m.attachments)))];
     const referenceIds = new Set(msgs.flatMap((m) => (Array.isArray(m.attachments) ? m.attachments.flatMap((a: unknown) => (isReferenceAttachment(a) ? [a.uploadId] : [])) : [])));
     const uploads = await db.studioUpload.findMany({
@@ -448,7 +449,6 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     // Real ad images of the other businesses the chat names (a testimonial customer's site with an ad pack here), for scenes
     // that show "the ads he got": installed into ./content/<host>/ and listed in the brief (never fails the turn).
     if (process.env.STUDIO_CONTENT_ADS !== "0") {
-      const profiles = await db.brandProfile.findMany({ where: { workspaceId: session.workspaceId }, select: { id: true, url: true, updatedAt: true, name: true } }).catch(() => []);
       const choice = chooseBrandProfile(convo.join("\n") || userMsg.content, profiles);
       const sites = contentAdSites(choice.content.filter((c) => ownHosts.has(c.host)), bp?.id ?? (choice.kind === "named" ? choice.profileId : null));
       const installed = await Promise.all(sites.map(async (c) => ({ host: c.host, ads: await installContentAds({ db, storage, project, workspaceId: session.workspaceId, profileId: c.profileId, host: c.host, max: 6, log: (m, d) => log("warn", m, { sessionId, ...d }) }) })));
@@ -608,8 +608,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     const rerender = lastReply?.status === "error" && (lastReply.error ?? "").startsWith(RENDER_FAILED);
     let lastTool = { name: "", arg: "" };
     let previews = 0;
-    const previewSeen = new Set<string>();
-    const scanPreviews = async () => {
+    const previewSeen = new Map<string, number>();
+    let previewInFlight = Promise.resolve();
+    const runScanPreviews = async () => {
       if (previews >= 8) return;
       const found: string[] = [];
       const walk = async (d: string, rel: string, depth: number): Promise<void> => {
@@ -621,12 +622,14 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       };
       await walk(project, "", 0);
       for (const rel of found.sort()) {
-        if (previews >= 8 || previewSeen.has(rel)) continue;
+        if (previews >= 8) break;
         const s = await stat(join(project, rel)).catch(() => null);
         if (!s || s.mtimeMs < turnStart || s.size > 6_000_000) continue;
-        previewSeen.add(rel);
+        if (previewSeen.get(rel) === s.mtimeMs) continue;
         const picture = await readFile(join(project, rel)).catch(() => null);
-        if (!picture || !(await showsSomething(picture)) || previews >= 8) continue;
+        if (!picture) continue;
+        previewSeen.set(rel, s.mtimeMs);
+        if (!(await showsSomething(picture)) || previews >= 8) continue;
         previews++;
         const name = `${assistantMessageId}-${previews}${extname(rel).toLowerCase()}`;
         const key = studioKeys.preview(session.workspaceId, sessionId, name);
@@ -634,23 +637,39 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         ev.write([{ type: "preview", data: { key, caption: /contact|sheet/i.test(rel) ? "Checking the frames" : "Work in progress" } }]);
       }
     };
+    const scanPreviews = () => {
+      const next = previewInFlight.then(runScanPreviews, runScanPreviews);
+      previewInFlight = next.catch(() => undefined);
+      return next;
+    };
     // How many user turns came before this one (0 = first message of the session): Ozzy only asks the user in turn 0.
-    const priorUserTurns = Math.max(0, (await db.studioMessage.count({ where: { sessionId, role: "user" } })) - 1);
+    const priorUserTurns = Math.max(0, (await db.studioMessage.count({ where: { sessionId, role: "user", status: { not: "queued" } } })) - 1);
     // Live preview: publish the playable composition as soon as it exists (and again when it changes, throttled).
     let restoredComp: string | null = null;
     const live = livePublisher({ storage, workspaceId: session.workspaceId, sessionId, messageId: assistantMessageId, project, findComposition: async () => restoredComp ?? changedComposition(project, turnStart), emit: (row) => ev.write([row]), now: Date.now });
     liveTimer = setInterval(() => void live.tick(), 3_000);
     /** Files sent along with a mid-run message go into ./uploads under names nothing else uses. */
+    const steerFilesCache = new Map<string, string[]>();
     const addSteerFiles = async (m: QueuedMessage): Promise<string[]> => {
+      const cached = steerFilesCache.get(m.id);
+      if (cached) return cached;
       const ids = attachmentIds(m.attachments);
-      if (!ids.length) return [];
-      const rows = await db.studioUpload.findMany({ where: { id: { in: ids }, workspaceId: session.workspaceId, status: { in: ["uploaded", "ready"] } } });
-      const out: string[] = [];
-      for (const [i, u] of rows.entries()) {
-        const file = `added-${m.id.slice(-5)}-${i + 1}-${cleanUploadNames([u.filename])[0] ?? "file"}`;
-        await writeFile(join(project, "uploads", file), await storage.get(u.key));
-        out.push(file);
-      }
+      if (!ids.length) { steerFilesCache.set(m.id, []); return []; }
+      const rows = await db.studioUpload.findMany({ where: { id: { in: ids }, workspaceId: session.workspaceId, status: { in: ["uploaded", "ready"] } }, orderBy: { id: "asc" } });
+      const out = new Array<string>(rows.length);
+      let nextIdx = 0;
+      const worker = async () => {
+        for (;;) {
+          const i = nextIdx++;
+          const u = rows[i];
+          if (!u) break;
+          const file = `added-${m.id}-${i + 1}-${cleanUploadNames([u.filename])[0] ?? "file"}`;
+          await writeFile(join(project, "uploads", file), await storage.get(u.key));
+          out[i] = file;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, rows.length) }, worker));
+      steerFilesCache.set(m.id, out);
       return out;
     };
     /** The agent has read it: it belongs to this reply, and the later checks judge the video by it too. */
@@ -661,7 +680,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       log("info", "studio message added mid-run", { sessionId, words: m.content.split(/\s+/).length });
       return true;
     };
-    const runAgent = (promptPath: string = promptFile, sessionPath: string | null | undefined = resume, budgetMs?: number) => new Promise<{ ok: boolean; error?: string; asked: boolean; usage?: { inputTokens: number; outputTokens: number; cacheRead: number } }>((resolve) => {
+    const runAgent = (promptPath: string = promptFile, sessionPath: string | null | undefined = resume, budgetMs?: number, skipSteerIds?: ReadonlySet<string>) => new Promise<{ ok: boolean; error?: string; asked: boolean; usage?: { inputTokens: number; outputTokens: number; cacheRead: number } }>((resolve) => {
       const brainArgs = brain === "mimo" ? ["--provider", "xiaomi", "--model", process.env.STUDIO_MIMO_MODEL || MIMO_DEFAULT_MODEL] : ["--model", model];
       const child = spawn(process.execPath, [RUNNER, project, promptPath, ...brainArgs, "--thinking", thinking, "--turn", String(promoStarter || ownConcept ? Math.max(1, priorUserTurns) : priorUserTurns), ...(sessionPath ? ["--session", sessionPath] : [])], { cwd: project, env, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
       // The agent's own preview/snapshot servers and background tasks share its process group: kill the whole group.
@@ -672,22 +691,34 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         } catch { /* already gone */ }
       };
       let done: { ok: boolean; error?: string; asked: boolean; usage?: { inputTokens: number; outputTokens: number; cacheRead: number } } = { ok: false, error: "agent exited without a result", asked: false };
+      let finished = false;
+      const pendingSteers: Promise<unknown>[] = [];
+      let killForce: NodeJS.Timeout | undefined;
+      let closeGrace: NodeJS.Timeout | undefined;
+      let budget: NodeJS.Timeout | null = null;
       // What the owner says while this agent works goes straight in (EZ Coder's own mid-run steering). It counts as read only when
       // the agent confirms it; anything unconfirmed waits for the next round or the next turn.
       child.stdin.on("error", () => undefined);
       const offered = new Map<string, QueuedMessage>();
       let offering = false;
       const offer = async () => {
-        if (offering || done.ok || !child.stdin.writable) return;
+        if (offering || finished || !child.stdin.writable) return;
         offering = true;
         try {
           for (const m of await queuedMessages(db, sessionId)) {
-            if (offered.has(m.id)) continue;
-            offered.set(m.id, m);
-            child.stdin.write(`${JSON.stringify({ type: "steer", id: m.id, text: steerText(m.content, await addSteerFiles(m)) })}\n`);
+            if (finished || !child.stdin.writable) break;
+            if (offered.has(m.id) || skipSteerIds?.has(m.id)) continue;
+            try {
+              const files = await addSteerFiles(m);
+              if (finished || !child.stdin.writable) break;
+              child.stdin.write(`${JSON.stringify({ type: "steer", id: m.id, text: steerText(m.content, files) })}\n`);
+              offered.set(m.id, m);
+            } catch (e) {
+              log("warn", "studio steer failed", { sessionId, messageId: m.id, error: errMsg(e) });
+            }
           }
         } catch (e) {
-          log("warn", "studio steer failed", { sessionId, error: errMsg(e) });
+          log("warn", "studio steer poll failed", { sessionId, error: errMsg(e) });
         } finally {
           offering = false;
         }
@@ -697,31 +728,45 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4_000)));
       // Silence watchdog: a hung command or a stalled model call. Stop the agent; the turn goes on to deliver what is built.
       let lastLineAt = Date.now();
-      let closeGrace: NodeJS.Timeout | undefined;
       const silence = setInterval(() => {
         if (Date.now() - lastLineAt < agentSilenceLimitMs()) return;
         log("warn", "studio agent silent: stopping it", { sessionId, silentMin: Math.round((Date.now() - lastLineAt) / 60_000), lastTool: lastTool.name, lastArg: lastTool.arg.slice(0, 160) });
+        finished = true;
         done = { ...done, ok: false, error: "agent went silent" };
         clearInterval(silence);
+        clearInterval(steerPoll);
         kill();
       }, 30_000);
-      createInterface({ input: child.stdout }).on("line", (raw) => {
+      const stopTimers = () => {
+        if (budget) clearTimeout(budget);
+        clearTimeout(closeGrace);
+        clearTimeout(killForce);
+        clearInterval(silence);
+        clearInterval(steerPoll);
+        turnAbort.signal.removeEventListener("abort", kill);
+      };
+      const rl = createInterface({ input: child.stdout });
+      rl.on("line", (raw) => {
         lastLineAt = Date.now();
         const line = parseChildLine(raw);
         if (!line) return;
         if (line.type === "session") sessionFile = line.path;
         else if (line.type === "steered") {
           const m = offered.get(line.id);
-          if (m) void takeSteer(m).catch((e) => log("warn", "studio steer not saved", { sessionId, error: errMsg(e) }));
+          if (m) {
+            pendingSteers.push(takeSteer(m).catch((e) => log("warn", "studio steer not saved", { sessionId, error: errMsg(e) })));
+          }
         }
         else if (line.type === "usage") done.usage = line;
         else if (line.type === "qa") log("info", "studio qa", { sessionId, ...(line as Record<string, unknown>) });
         else if (line.type === "done") {
           // Final protocol message: session and usage were already emitted. A
           // leftover shell can otherwise keep the pipes open until the deadline.
+          finished = true;
           if (budget) clearTimeout(budget);
           clearInterval(silence);
           clearInterval(steerPoll);
+          child.stdin.end();
           if (done.error !== "round budget used up" && done.error !== "agent went silent") {
             done = { ...done, ok: line.ok, error: line.error, asked: (line as { asked?: boolean }).asked === true };
           }
@@ -735,22 +780,32 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         }
       });
       // A hung command can ignore SIGTERM (12 Dec: a closed Kodiak turn held a Studio slot for an hour): force it 10 s later.
-      const kill = () => { killGroup("SIGTERM"); setTimeout(() => killGroup("SIGKILL"), 10_000).unref(); };
+      const kill = () => {
+        finished = true;
+        clearInterval(steerPoll);
+        killGroup("SIGTERM");
+        killForce ??= setTimeout(() => killGroup("SIGKILL"), 10_000);
+        killForce.unref();
+      };
       // A spawn that fails under load (EAGAIN) fails this turn, not the whole engine.
-      child.on("error", (e) => { clearInterval(steerPoll); done = { ...done, ok: false, error: `spawn failed: ${e.message}` }; resolve(done); });
+      child.on("error", (e) => {
+        finished = true;
+        stopTimers();
+        rl.close();
+        done = { ...done, ok: false, error: `spawn failed: ${e.message}` };
+        void Promise.allSettled(pendingSteers).then(() => resolve(done));
+      });
       turnAbort.signal.addEventListener("abort", kill, { once: true });
       // An optional round (the taste rework) gets its own budget so it can't eat the time the delivery needs.
-      const budget = budgetMs ? setTimeout(() => { done = { ...done, ok: false, error: "round budget used up" }; kill(); }, budgetMs) : null;
+      budget = budgetMs ? setTimeout(() => { finished = true; done = { ...done, ok: false, error: "round budget used up" }; kill(); }, budgetMs) : null;
       child.on("close", (code) => {
-        clearTimeout(closeGrace);
-        if (budget) clearTimeout(budget);
-        clearInterval(silence);
-        clearInterval(steerPoll);
-        turnAbort.signal.removeEventListener("abort", kill);
+        finished = true;
+        stopTimers();
+        rl.close();
         // Leftover preview servers from this turn (so "too many preview sessions" can never build up).
         killGroup("SIGKILL");
         if (!done.ok && code !== 0) log("warn", "studio agent exited", { code, stderr: stderr.slice(-600) });
-        setTimeout(() => resolve(done), 50);
+        void Promise.allSettled(pendingSteers).then(() => setTimeout(() => resolve(done), 50));
       });
     });
     tm.phase("agent");
@@ -982,6 +1037,30 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       // The last rework may have shrunk the list too.
       await guardDeliverables().catch(() => undefined);
     }
+    // Sent while the video was being checked (no agent was running to hear it): one more round before it is rendered and charged.
+    if (!result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile) {
+      const declaredCount = Math.max(1, parseDeliverables(await readFile(join(project, DELIVERABLES_FILE), "utf8").catch(() => "")).length);
+      const left = studioTurnTimeoutMs() - (Date.now() - started) - renderReserveMs(declaredCount);
+      const late = left > 90_000 ? await queuedMessages(db, sessionId).catch(() => []) : [];
+      const prepared: Array<{ m: QueuedMessage; text: string }> = [];
+      for (const m of late) {
+        const files = await addSteerFiles(m).catch((e) => { log("warn", "studio late steer files failed", { sessionId, messageId: m.id, error: errMsg(e) }); return [] as string[]; });
+        prepared.push({ m, text: steerText(m.content, files) });
+      }
+      if (prepared.length) {
+        const file = join(root, "late.txt");
+        await writeFile(file, prepared.map((p) => p.text).join("\n\n"));
+        const again = await runAgent(file, sessionFile, left, new Set(prepared.map((p) => p.m.id)));
+        // Mark read only if the late round succeeded; on failure/shutdown leave them queued so nothing is silently dropped.
+        if (again.ok) {
+          restoredComp = null;
+          for (const p of prepared) await takeSteer(p.m).catch((e) => log("warn", "studio late steer not saved", { sessionId, messageId: p.m.id, error: errMsg(e) }));
+        } else {
+          log("warn", "studio late steer round did not complete", { sessionId, count: prepared.length, error: (again.error ?? "").slice(0, 160) });
+        }
+        if (again.asked) result = again;
+      }
+    }
     tm.phase("agent_after");
     mapper.flush();
     clearInterval(liveTimer);
@@ -997,24 +1076,6 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       await db.studioMessage.update({ where: { id: assistantMessageId }, data: { status: "queued" } });
       await db.studioSession.update({ where: { id: sessionId }, data: { status: "queued" } });
       throw new JobAbortedError("shutdown");
-    }
-    // Sent while the video was being checked (no agent was running to hear it): one more round before it is rendered and charged.
-    if (!result.asked && mapper.questions.length === 0 && !turnAbort.signal.aborted && sessionFile) {
-      const left = studioTurnTimeoutMs() - (Date.now() - started) - renderReserveMs();
-      const late = left > 90_000 ? await queuedMessages(db, sessionId).catch(() => []) : [];
-      const texts: string[] = [];
-      for (const m of late) {
-        const files = await addSteerFiles(m).catch(() => []);
-        if (await takeSteer(m).catch(() => false)) texts.push(steerText(m.content, files));
-      }
-      if (texts.length) {
-        const file = join(root, "late.txt");
-        await writeFile(file, texts.join("\n\n"));
-        const again = await runAgent(file, sessionFile, left);
-        // They changed something: deliver the newest composition, not the one the review put back.
-        if (again.ok) restoredComp = null;
-        if (again.asked) result = again;
-      }
     }
     const asked = result.asked || mapper.questions.length > 0;
     // 5. Delivery (not after a question, a cancel or a timeout).

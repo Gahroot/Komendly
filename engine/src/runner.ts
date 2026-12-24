@@ -261,8 +261,11 @@ export class Runner {
   async start(): Promise<void> {
     await this.heartbeat();
     const every = (ms: number, fn: () => Promise<unknown>, name: string) => {
+      let running = false;
       const t = setInterval(() => {
-        if (!this.stopping) fn().catch((e) => log("warn", `${name} tick failed`, { error: errMsg(e) }));
+        if (this.stopping || running) return;
+        running = true;
+        fn().catch((e) => log("warn", `${name} tick failed`, { error: errMsg(e) })).finally(() => { running = false; });
       }, ms);
       this.timers.push(t);
     };

@@ -106,7 +106,6 @@ COPY src/lib/ads/coach/match.ts src/lib/ads/coach/match.ts
 COPY src/lib/growth/systems.ts src/lib/growth/systems.ts
 COPY src/lib/ai-gateway/core.ts src/lib/ai-gateway/core.ts
 COPY src/lib/exec/ src/lib/exec/
-COPY src/lib/ops/finance/authority.ts src/lib/ops/finance/authority.ts
 COPY src/lib/internal-email.ts src/lib/internal-email.ts
 COPY src/lib/spam-accounts.ts src/lib/spam-accounts.ts
 COPY src/lib/revenue/experiments.ts src/lib/revenue/experiments.ts
@@ -140,8 +139,6 @@ COPY src/lib/ads/outbound/copy.ts src/lib/ads/outbound/copy.ts
 COPY src/lib/growth/review-gate.ts src/lib/growth/review-gate.ts
 COPY src/lib/growth/ecosystem.ts src/lib/growth/ecosystem.ts
 COPY src/lib/optimizer/ src/lib/optimizer/
-COPY src/lib/ops/control/ src/lib/ops/control/
-COPY src/lib/exec/ src/lib/exec/
 COPY src/lib/product-intel/ src/lib/product-intel/
 COPY src/lib/growth/organic/compare.ts src/lib/growth/organic/compare.ts
 # Customer organic publisher (pure planner/guard/contracts; engine/src/growth/customer-organic.ts).
@@ -165,7 +162,6 @@ COPY src/lib/ads/leads/ src/lib/ads/leads/
 COPY src/lib/ops/ src/lib/ops/
 COPY docs/ops/fixed-costs.json docs/ops/obligations.json docs/ops/
 COPY src/lib/ads/meta/readiness.ts src/lib/ads/meta/readiness.ts
-COPY src/lib/ads/leads/retention.ts src/lib/ads/leads/retention.ts
 COPY src/lib/ads/subsuccess/ src/lib/ads/subsuccess/
 # Komendly's own brand art (Ozzy poses + the mark) for Studio videos about Komendly (src/studio/brand-extras.ts).
 COPY public/brand/ public/brand/

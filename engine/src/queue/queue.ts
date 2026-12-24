@@ -54,7 +54,7 @@ export async function claimJobs(
         + CASE WHEN c.priority <= ${BONUS_FLOOR} THEN 0
             WHEN c."runId" IS NULL THEN ${PAID_BOOST}
             WHEN EXISTS (SELECT 1 FROM "AdRun" pr WHERE pr.id = c."runId" AND pr.kind <> ALL(${freeKinds}::text[])
-              AND (pr."isTrial" = false OR EXISTS (SELECT 1 FROM "CreditLedger" l WHERE l."workspaceId" = pr."workspaceId" AND l.reason::text = ANY(${paidReasons}::text[]))))
+              AND (pr."isTrial" = false OR EXISTS (SELECT 1 FROM "CreditLedger" l WHERE l."workspaceId" = (SELECT COALESCE(k."parentWorkspaceId", k.id) FROM "AdsWorkspace" k WHERE k.id = pr."workspaceId") AND l.reason::text = ANY(${paidReasons}::text[]))))
             THEN ${PAID_BOOST} ELSE 0 END
         + CASE WHEN c.type = ANY(${start}::text[]) AND NOT (c.payload ? 'replaceAdId') THEN ${START_BOOST} ELSE 0 END
         -- QC always outranks renders (short, gates readiness); the first ad's QC goes first of all QC.

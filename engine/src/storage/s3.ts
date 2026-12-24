@@ -27,10 +27,10 @@ export function createStorage(env: NodeJS.ProcessEnv = process.env): Storage {
   });
   return {
     async put(key, body, contentType) {
-      await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }));
+      await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }), { abortSignal: AbortSignal.timeout(60_000) });
     },
     async get(key) {
-      const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+      const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: AbortSignal.timeout(60_000) });
       if (!r.Body) throw new Error(`empty object ${key}`);
       return Buffer.from(await r.Body.transformToByteArray());
     },
@@ -42,13 +42,14 @@ export function createStorage(env: NodeJS.ProcessEnv = process.env): Storage {
       let n = 0;
       for (let i = 0; i < safe.length; i += 1000) {
         const chunk = safe.slice(i, i + 1000);
-        await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: chunk.map((Key) => ({ Key })), Quiet: true } }));
-        n += chunk.length;
+        const res = await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: chunk.map((Key) => ({ Key })), Quiet: true } }), { abortSignal: AbortSignal.timeout(30_000) });
+        const failed = res.Errors?.length ?? 0;
+        n += Math.max(0, chunk.length - failed);
       }
       return n;
     },
     async ping() {
-      await s3.send(new HeadBucketCommand({ Bucket: bucket }));
+      await s3.send(new HeadBucketCommand({ Bucket: bucket }), { abortSignal: AbortSignal.timeout(10_000) });
     },
     async exists(key) {
       try {

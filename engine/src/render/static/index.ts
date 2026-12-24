@@ -1,7 +1,8 @@
 // Static ad renderer: HTML/CSS templates -> Playwright Chromium screenshots at exact pixel sizes.
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
+import sharp from "sharp";
 import type { AdSpec, Ratio } from "../../../../src/lib/ads/contracts";
 import { RATIO_PIXELS } from "../../../../src/lib/ads/contracts";
 import type { UsageMeter } from "../../providers/types";
@@ -62,6 +63,8 @@ export function bodyProbe(body: string | null | undefined): string | null {
 export interface DetailedStaticRenderResult extends StaticRenderResult {
   template: TemplateId;
   reports: RatioReport[];
+  /** Effective palette used to render this ad (avoids re-running analyzeLogo in the caller). */
+  palette?: Record<string, unknown>;
   /** Generated imagery failed (provider error/limit/moderation): the ad was rendered without it. */
   imageError?: string;
 }
@@ -160,8 +163,9 @@ async function pickVisuals(spec: AdSpec, brand: BrandKit, load: (a: BrandKit["as
   const sceneAsset = wanted.find((a) => !a.hasFace && (a.kind === "photo" || a.kind === "illustration"));
   // Strips/device frames are wide (~1.6:1): tall screenshots get a clean region crop.
   const bandable = first && !first.hasFace && (first.kind === "screenshot" || first.kind === "product");
-  const bands: Array<{ aspect: number; uri: string }> = [];
-  if (bandable) for (const aspect of [1.4, 2, 2.8]) { const b = await regionDataUri(first.path, aspect); if (b) bands.push(b); }
+  const bands = bandable
+    ? (await Promise.all([1.4, 2, 2.8].map((aspect) => regionDataUri(first.path, aspect)))).filter((b): b is { aspect: number; uri: string } => Boolean(b))
+    : [];
   const trimmed = first && !first.hasFace && (first.kind === "screenshot" || first.kind === "product") ? await trimmedDataUri(first.path) : null;
   return {
     real: first ? { uri: trimmed ?? await dataUri(first.path), hasFace: first.hasFace, generated: false, fit: fitFor(first.kind), aspect: first.width && first.height ? first.width / first.height : undefined, bands: bands.length ? bands : undefined, kind: first.kind, place: await visualHint(first, trimmed !== null, load) } : null,
@@ -171,13 +175,14 @@ async function pickVisuals(spec: AdSpec, brand: BrandKit, load: (a: BrandKit["as
 
 /** Drop flat-colour images and text-heavy photos (banners/og graphics) before choosing; screenshots stay (shown whole in frames). */
 async function usableImageAssets(assets: BrandKit["assets"], load: (a: BrandKit["assets"][number]) => Promise<ImageMeta | null>): Promise<BrandKit["assets"]> {
+  const candidates = assets.filter((a) => !isForeignSample(a) && (a.kind === "screenshot" || (a.kind !== "icon" && a.kind !== "other")));
+  const metas = await Promise.all(candidates.map((a) => (a.kind === "screenshot" ? Promise.resolve(null) : load(a))));
   const out: BrandKit["assets"] = [];
   const texty = new Set<string>();
-  for (const a of assets) {
-    if (isForeignSample(a)) continue;
+  for (let i = 0; i < candidates.length; i++) {
+    const a = candidates[i]!;
     if (a.kind === "screenshot") { out.push(a); continue; }
-    if (a.kind === "icon" || a.kind === "other") continue;
-    const m = await load(a);
+    const m = metas[i];
     if (m?.texty) texty.add(a.key);
     if (!m || (m.flat && !m.alpha) || m.texty) continue;
     out.push(a);
@@ -360,19 +365,19 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
       const base = join(workDir, `ad-${spec.index}-${ratio.replace(":", "x")}`);
       const clip = { x: 0, y: 0, width, height };
       const png = await page.screenshot({ type: "png", clip, animations: "disabled" });
-      const jpg = await page.screenshot({ type: "jpeg", quality: 92, clip, animations: "disabled" });
-      for (const [buf, ext, mime] of [[png, "png", "image/png"], [jpg, "jpg", "image/jpeg"]] as const) {
+      const jpg = await sharp(png).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
+      await Promise.all(([[png, "png", "image/png"], [jpg, "jpg", "image/jpeg"]] as const).map(async ([buf, ext, mime]) => {
         const path = `${base}.${ext}`;
-        await writeFile(path, buf);
-        const bytes = (await stat(path)).size;
+        const bytes = buf.length;
         if (bytes >= MAX_FILE_BYTES) throw new StaticRenderError("file_too_large", `${path} is ${bytes} bytes`, { ratio, template: rid });
+        await writeFile(path, buf);
         files.push({ ratio, path, mime, width, height, bytes });
-      }
+      }));
     }
   } finally {
     await page?.close().catch(() => undefined);
   }
-  return { files, usage, template, reports, ...(imageError ? { imageError } : {}) };
+  return { files, usage, template, reports, palette: { ...palette, logoVivid: logoInfo?.vivid ?? null }, ...(imageError ? { imageError } : {}) };
 }
 
 export async function launchRenderBrowser(): Promise<Browser> {

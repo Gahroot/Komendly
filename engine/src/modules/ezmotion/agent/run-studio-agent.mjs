@@ -84,7 +84,14 @@ try {
     backgroundMcpConnect: true,
     additionalTools: [askUserTool],
   });
-  for (const m of early.splice(0)) steer(m);
+  if (accepting && !asked && !ac.signal.aborted) {
+    for (const m of early.splice(0)) {
+      if (!accepting || asked || ac.signal.aborted) break;
+      steer(m);
+    }
+  } else {
+    early.length = 0;
+  }
   const names = new Map();
   session.eventBus.on("text_delta", ({ text }) => { if (!stoppedForQuestion) out({ type: "text_delta", text }); });
   session.eventBus.on("tool_call_start", ({ toolCallId, name, args: a }) => {

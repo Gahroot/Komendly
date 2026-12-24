@@ -203,6 +203,7 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
     let files!: Array<{ ratio: Ratio; path: string; mime: string; width: number; height: number; bytes: number; durationSec?: number }>;
     let posterPath: string | undefined;
     let renderMeta: Record<string, unknown> | null = null;
+    let staticPalette: Record<string, unknown> | null = null;
     if (ad.kind === "motion") {
       const m = await loadMotionModule();
       if (!m.ok) throw new SnoozeJobError(m.error, MODULE_WAIT);
@@ -285,6 +286,8 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
             : await m.mod.renderStaticAd(input);
           ctx.usage.push(...res.usage);
           files = res.files;
+          const resPalette = (res as { palette?: Record<string, unknown> }).palette;
+          if (resPalette && typeof resPalette === "object") staticPalette = resPalette;
           const tpl = (res as { template?: unknown }).template;
           if (typeof tpl === "string" && renderMeta) renderMeta = { ...renderMeta, template: tpl };
           const imageError = (res as { imageError?: unknown }).imageError;
@@ -317,34 +320,36 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
       }
     }
     if (files.length === 0) throw new Error("renderer returned no files");
-    // Effective palette the static renderer used (same functions it calls), for QC.
-    const palette = await effectivePalette(brand).catch(() => null);
+    // Effective palette the static renderer used (reuse when returned to avoid re-running analyzeLogo).
+    const palette = staticPalette ?? (await effectivePalette(brand).catch(() => null));
     const freshBrief = ((await db.ad.findUnique({ where: { id: ad.id }, select: { visualBrief: true } }))?.visualBrief as Record<string, unknown> | null) ?? {};
 
     const now = ctx.now();
     const expiresAt = new Date(now.getTime() + ctx.config.assetTtlDays * 86_400_000);
     const version = `v${ad.qcAttempts + 1}-${job.attempts}`;
-    const rows: Array<{ adId: string; ratio: string; storageKey: string; mime: string; width: number; height: number; bytes: number; expiresAt: Date }> = [];
     const tUpload = Date.now();
     // viral_branding: decide the "Made with Komendly" mark now, but upload UNMARKED files: the mark is applied only
     // after vision QC passes (qc.ts -> markDeliveredAssets), so QC never sees or judges it. Stories reuse a marked source.
     const brandPlan = ad.kind === "static" && bonusKind !== "story" ? await brandingFor(db, run, now) : { required: false, code: "" };
-    for (const f of files) {
+    const uploadTasks: Array<Promise<{ adId: string; ratio: string; storageKey: string; mime: string; width: number; height: number; bytes: number; expiresAt: Date }>> = files.map(async (f) => {
       const ext = f.mime === "video/mp4" ? "mp4" : f.mime === "image/jpeg" ? "jpg" : "png";
       const key = runKey(run.workspaceId, run.id, "ads", ad.id, `${f.ratio.replace(":", "x")}-${version}.${ext}`);
       const body: Buffer = await readFile(f.path);
       await storage.put(key, body, f.mime);
-      rows.push({ adId: ad.id, ratio: f.ratio, storageKey: key, mime: f.mime, width: f.width, height: f.height, bytes: body.length, expiresAt });
-    }
+      return { adId: ad.id, ratio: f.ratio, storageKey: key, mime: f.mime, width: f.width, height: f.height, bytes: body.length, expiresAt };
+    });
     if (posterPath) {
       // Posters are JPEG frame grabs or PNG agent stills: label them by their bytes (a JPEG sent as image/png makes
       // the vision QC call fail with "Bad Request" every time).
-      const body = await readFile(posterPath);
-      const mime = imageMime(body);
-      const key = runKey(run.workspaceId, run.id, "ads", ad.id, `poster-${version}.${mime === "image/jpeg" ? "jpg" : "png"}`);
-      await storage.put(key, body, mime);
-      rows.push({ adId: ad.id, ratio: "poster", storageKey: key, mime, width: 0, height: 0, bytes: body.length, expiresAt });
+      uploadTasks.push((async () => {
+        const body = await readFile(posterPath);
+        const mime = imageMime(body);
+        const key = runKey(run.workspaceId, run.id, "ads", ad.id, `poster-${version}.${mime === "image/jpeg" ? "jpg" : "png"}`);
+        await storage.put(key, body, mime);
+        return { adId: ad.id, ratio: "poster", storageKey: key, mime, width: 0, height: 0, bytes: body.length, expiresAt };
+      })());
     }
+    const rows = await Promise.all(uploadTasks);
     lap("uploadMs", tUpload);
     phases.totalMs = Date.now() - started;
     if (renderMeta) renderMeta = { ...renderMeta, phases };
