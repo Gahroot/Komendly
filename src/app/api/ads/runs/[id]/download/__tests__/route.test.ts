@@ -80,7 +80,7 @@ describe("GET /api/ads/runs/[id]/download", () => {
     h.restoring = new Set(["a1"]);
     const res = await call("text/html,application/xhtml+xml");
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("https://komendly.com/ads/runs/r1?restoring=1");
+    expect(res.headers.get("location")).toBe("/ads/runs/r1?restoring=1");
   });
 
   it("API clients get 409 restoring instead of no_assets while files are re-created", async () => {
