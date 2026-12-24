@@ -70,7 +70,11 @@ export class Api {
   async raw(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = this.headers((init.headers as Record<string, string> | undefined) ?? {});
     try {
-      return await this.fetch(`${this.baseUrl}${path}`, { ...init, headers });
+      return await this.fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers,
+        signal: init.signal ?? AbortSignal.timeout(30_000),
+      });
     } catch (error) {
       throw new ApiError(`Couldn't reach ${this.baseUrl} (${error instanceof Error ? error.message : "network error"}). Check your connection and try again.`, 0, "network");
     }

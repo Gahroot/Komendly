@@ -1,10 +1,12 @@
-import { createWriteStream } from "node:fs";
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { createWriteStream, openAsBlob } from "node:fs";
+import { mkdir, stat } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { Api, ApiError } from "./client.js";
+
+const TRANSFER_TIMEOUT_MS = 5 * 60_000;
 
 const MIMES: Record<string, string> = {
   ".mp4": "video/mp4",
@@ -58,14 +60,23 @@ export async function uploadFile(api: Api, file: string, opts: { sessionId?: str
     bytes,
     ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
   });
-  const body = await readFile(file);
+  const body = await openAsBlob(file, { type: mime });
   let put: Response;
   try {
-    put = await api.fetch(start.putUrl, { method: "PUT", headers: start.headers ?? { "Content-Type": mime }, body });
+    put = await api.fetch(start.putUrl, {
+      method: "PUT",
+      headers: start.headers ?? { "Content-Type": mime },
+      body,
+      signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS),
+    });
   } catch {
     throw new ApiError("The upload didn't go through. Check your connection and try again.", 0, "network");
   }
-  if (!put.ok) throw new ApiError(`The upload didn't go through (storage returned HTTP ${put.status}). Try again.`, put.status, "upload_failed");
+  if (!put.ok) {
+    void put.body?.cancel().catch(() => undefined);
+    throw new ApiError(`The upload didn't go through (storage returned HTTP ${put.status}). Try again.`, put.status, "upload_failed");
+  }
+  void put.body?.cancel().catch(() => undefined);
   const done = await api.json<{ upload: UploadView }>("POST", `/api/studio/uploads/${encodeURIComponent(start.upload.id)}/complete`);
   return { upload_id: done.upload.id, filename: done.upload.filename, mime: done.upload.mime, bytes: done.upload.bytes, status: done.upload.status };
 }
@@ -74,7 +85,15 @@ export function filenameFromDisposition(header: string | null): string | undefin
   if (!header) return undefined;
   const star = /filename\*=(?:UTF-8'')?([^;]+)/i.exec(header);
   const plain = /filename="?([^";]+)"?/i.exec(header);
-  const raw = star?.[1] ? decodeURIComponent(star[1].replace(/"/g, "")) : plain?.[1];
+  let raw = plain?.[1];
+  if (star?.[1]) {
+    const encoded = star[1].replace(/"/g, "");
+    try {
+      raw = decodeURIComponent(encoded);
+    } catch {
+      raw = encoded;
+    }
+  }
   const name = raw ? basename(raw.trim()) : "";
   return name && name !== "." && name !== ".." ? name : undefined;
 }
@@ -84,16 +103,20 @@ export function filenameFromDisposition(header: string | null): string | undefin
  * manually WITHOUT the bearer key, so the key never leaves for the storage host.
  */
 export async function downloadTo(api: Api, path: string, outDir: string, fallbackName: string): Promise<{ path: string; bytes: number }> {
-  let res = await api.raw(path, { redirect: "manual" });
+  let res = await api.raw(path, { redirect: "manual", signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
   if (res.status >= 300 && res.status < 400) {
     const location = res.headers.get("location");
+    void res.body?.cancel().catch(() => undefined);
     if (!location) throw new ApiError("The download link was missing. Try again.", res.status, "no_location");
     try {
-      res = await api.fetch(new URL(location, api.baseUrl).toString());
+      res = await api.fetch(new URL(location, api.baseUrl).toString(), { signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
     } catch {
       throw new ApiError("The download didn't go through. Check your connection and try again.", 0, "network");
     }
-    if (!res.ok) throw new ApiError(`The download link failed (HTTP ${res.status}). Try again.`, res.status, "download_failed");
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => undefined);
+      throw new ApiError(`The download link failed (HTTP ${res.status}). Try again.`, res.status, "download_failed");
+    }
   } else if (!res.ok) {
     throw await api.errorFrom(res);
   }

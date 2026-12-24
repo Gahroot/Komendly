@@ -53,20 +53,29 @@ export async function readSse(body: ReadableStream<Uint8Array>, onData: (data: s
     if (value.startsWith(" ")) value = value.slice(1);
     if (fieldName === "data") data.push(value);
   };
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buf.search(/\r\n|\n|\r/)) !== -1) {
-      const line = buf.slice(0, nl);
-      buf = buf.slice(buf[nl] === "\r" && buf[nl + 1] === "\n" ? nl + 2 : nl + 1);
-      flushLine(line);
+  let finished = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        finished = true;
+        break;
+      }
+      buf += decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buf.search(/\r\n|\n|\r/)) !== -1) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(buf[nl] === "\r" && buf[nl + 1] === "\n" ? nl + 2 : nl + 1);
+        flushLine(line);
+      }
     }
+    buf += decoder.decode();
+    if (buf) flushLine(buf);
+    flushLine("");
+  } finally {
+    if (!finished) void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
   }
-  buf += decoder.decode();
-  if (buf) flushLine(buf);
-  flushLine("");
 }
 
 /**
@@ -101,7 +110,7 @@ export async function runMcpBridge(opts: BridgeOptions): Promise<void> {
     if (protocolVersion) headers["MCP-Protocol-Version"] = protocolVersion;
     let res: Response;
     try {
-      res = await opts.fetch(endpoint, { method: "POST", headers, body: JSON.stringify(msg) });
+      res = await opts.fetch(endpoint, { method: "POST", headers, body: JSON.stringify(msg), signal: AbortSignal.timeout(120_000) });
     } catch (error) {
       const text = `Couldn't reach Komendly (${error instanceof Error ? error.message : "network error"}).`;
       for (const id of ids) opts.write(errorLine(id, -32000, text));

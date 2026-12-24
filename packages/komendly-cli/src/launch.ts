@@ -194,7 +194,18 @@ export async function recordLocal(o: { url: string; aspect: LaunchAspect; log: (
         if (!r || r.status() >= 400) return null;
         await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => undefined);
         facts = (await page.evaluate(FACTS_JS)) as Facts;
-        await Promise.race([act(page, facts), wait(LAUNCH_LIMITS.maxClipMs)]);
+        let clipTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            act(page, facts),
+            new Promise<void>((resolve) => {
+              clipTimer = setTimeout(resolve, LAUNCH_LIMITS.maxClipMs);
+              clipTimer.unref?.();
+            }),
+          ]);
+        } finally {
+          if (clipTimer) clearTimeout(clipTimer);
+        }
         const shot = join(dir, `page-${name}-${tag}.jpg`);
         await page.evaluate("window.scrollTo(0, 0)");
         if (await page.screenshot({ path: shot, type: "jpeg", quality: 85, fullPage: true, timeout: 30_000 }).then(() => true, () => false)) {
