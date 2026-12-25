@@ -680,9 +680,14 @@ const MX_CACHE_TTL_MS = 10 * 60_000;
 const MX_CACHE_MAX = 2_000;
 const mxCache = new Map<string, { ok: boolean; expiresAt: number }>();
 
+export interface MxResolver {
+  resolveMx: typeof resolveMx;
+  resolve4: typeof resolve4;
+}
+
 /** Cheap bounce guard: a domain with no MX (and no A fallback) can't receive the email at all. DNS errors other than
  * "no such record" count as deliverable, so a flaky resolver never drops good leads. */
-export async function defaultHasMx(domain: string): Promise<boolean> {
+export async function defaultHasMx(domain: string, resolver: MxResolver = { resolveMx, resolve4 }): Promise<boolean> {
   const key = domain.toLowerCase();
   const now = Date.now();
   const cached = mxCache.get(key);
@@ -693,7 +698,7 @@ export async function defaultHasMx(domain: string): Promise<boolean> {
   let ok: boolean | null = null;
   let cacheable = true;
   try {
-    const mx = await resolveMx(key);
+    const mx = await resolver.resolveMx(key);
     if (mx.some((r) => r.exchange && r.exchange !== ".")) ok = true;
   } catch (e) {
     if (missing(e)) {
@@ -703,7 +708,7 @@ export async function defaultHasMx(domain: string): Promise<boolean> {
   }
   if (ok === null) {
     try {
-      ok = (await resolve4(key)).length > 0;
+      ok = (await resolver.resolve4(key)).length > 0;
     } catch (e) {
       ok = missing(e);
       if (ok) cacheable = false;

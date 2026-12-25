@@ -105,6 +105,7 @@ async function scan(d: ReviewDeps, r: ReviewCycle): Promise<void> {
     take: SCAN_PER_CYCLE,
   });
   const fetchPage = d.fetchPage ?? defaultPage;
+  const noReviewIds: string[] = [];
   for (const lead of leads) {
     r.scanned++;
     let pick: ReturnType<typeof pickReview> = null;
@@ -114,8 +115,9 @@ async function scan(d: ReviewDeps, r: ReviewCycle): Promise<void> {
       if (home) {
         brandColor = themeColor(home.html);
         const all = extractReviews(home.html, home.url);
-        for (const p of reviewPages(home.url, home.html)) {
-          const page = await fetchPage(p);
+        const pages = reviewPages(home.url, home.html);
+        const extra = await Promise.all(pages.map((p) => fetchPage(p)));
+        for (const page of extra) {
           if (page && domainOfUrl(page.url) === lead.domain) all.push(...extractReviews(page.html, page.url));
         }
         pick = pickReview(all);
@@ -124,7 +126,7 @@ async function scan(d: ReviewDeps, r: ReviewCycle): Promise<void> {
       log("warn", "kly review scan failed", { leadId: lead.id, error: errMsg(e) });
     }
     if (!pick) {
-      await db.outboundLead.update({ where: { id: lead.id }, data: { systemData: { reviewScan: "none", at: d.now.toISOString() } } });
+      noReviewIds.push(lead.id);
       continue;
     }
     const token = randomBytes(12).toString("base64url");
@@ -138,6 +140,11 @@ async function scan(d: ReviewDeps, r: ReviewCycle): Promise<void> {
       r.found++;
       await systemEvent(db, SYSTEM_EVENTS.lead, REVIEW_SYSTEM, { leadId: lead.id, domain: lead.domain });
     }
+  }
+  if (noReviewIds.length === 1) {
+    await db.outboundLead.update({ where: { id: noReviewIds[0]! }, data: { systemData: { reviewScan: "none", at: d.now.toISOString() } } });
+  } else if (noReviewIds.length > 1) {
+    await db.outboundLead.updateMany({ where: { id: { in: noReviewIds } }, data: { systemData: { reviewScan: "none", at: d.now.toISOString() } } });
   }
 }
 
@@ -237,13 +244,16 @@ async function sync(d: ReviewDeps, r: ReviewCycle): Promise<void> {
   ]);
   const jobById = new Map(jobs.map((j) => [j.id, j]));
   const videoById = new Map(videos.map((v) => [v.id, v]));
+  const readyQuoteGiftIds: string[] = [];
+  const readyQuoteLeadIds: string[] = [];
+  const readyQuoteEvents: Array<{ leadId: string; kind: "quote"; costMicros: number }> = [];
   for (const g of gifts) {
     if (g.kind === "quote") {
       const job = g.jobId ? jobById.get(g.jobId) ?? null : null;
       if (g.videoKey) {
-        await db.klyReviewGift.update({ where: { id: g.id }, data: { status: "ready", readyAt: d.now, costMicros: 0 } });
-        await db.outboundLead.updateMany({ where: { id: g.leadId, status: REVIEW_VIDEO_STATUS }, data: { status: "ad_made", qualityNotes: "review quote video gift", error: null } });
-        await systemEvent(db, SYSTEM_EVENTS.gift, REVIEW_SYSTEM, { leadId: g.leadId, kind: "quote", costMicros: 0 });
+        readyQuoteGiftIds.push(g.id);
+        readyQuoteLeadIds.push(g.leadId);
+        readyQuoteEvents.push({ leadId: g.leadId, kind: "quote", costMicros: 0 });
         r.ready++;
       } else if (!job || job.status === "dead" || job.status === "canceled" || (g.startedAt && d.now.getTime() - g.startedAt.getTime() > REVIEW_STUCK_MS)) {
         await failGift(db, g, job?.lastError ?? (job ? `quote video ${job.status}` : "job missing"));
@@ -263,6 +273,17 @@ async function sync(d: ReviewDeps, r: ReviewCycle): Promise<void> {
       await failGift(db, g, v?.errorMessage ?? (v ? "video stuck" : "video missing"));
       r.failed++;
     }
+  }
+  if (readyQuoteGiftIds.length === 1) {
+    await db.klyReviewGift.update({ where: { id: readyQuoteGiftIds[0]! }, data: { status: "ready", readyAt: d.now, costMicros: 0 } });
+    await db.outboundLead.updateMany({ where: { id: readyQuoteLeadIds[0]!, status: REVIEW_VIDEO_STATUS }, data: { status: "ad_made", qualityNotes: "review quote video gift", error: null } });
+    await systemEvent(db, SYSTEM_EVENTS.gift, REVIEW_SYSTEM, readyQuoteEvents[0]!);
+  } else if (readyQuoteGiftIds.length > 1) {
+    await Promise.all([
+      db.klyReviewGift.updateMany({ where: { id: { in: readyQuoteGiftIds } }, data: { status: "ready", readyAt: d.now, costMicros: 0 } }),
+      db.outboundLead.updateMany({ where: { id: { in: readyQuoteLeadIds }, status: REVIEW_VIDEO_STATUS }, data: { status: "ad_made", qualityNotes: "review quote video gift", error: null } }),
+      ...readyQuoteEvents.map((ev) => systemEvent(db, SYSTEM_EVENTS.gift, REVIEW_SYSTEM, ev)),
+    ]);
   }
 }
 

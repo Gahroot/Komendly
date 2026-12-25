@@ -127,9 +127,9 @@ describe("gift on yes", () => {
     const sent: string[] = [];
     const f = fakeDb({
       outboundLead: { findMany: () => [state] },
-      outboundVoiceEvent: { findFirst: () => null },
-      outboundSend: { count: () => voiceSends, create: () => (voiceSends++, { id: "S" }) },
-      outboundMailbox: { findUnique: () => ({ id: "M", address: "ozzy@getkomendly.com" }) },
+      outboundVoiceEvent: { findMany: () => [] },
+      outboundSend: { findMany: () => (voiceSends > 0 ? [{ leadId: state.id }] : []), create: () => (voiceSends++, { id: "S" }) },
+      outboundMailbox: { findMany: () => [{ id: "M", address: "ozzy@getkomendly.com" }] },
     });
     const d = { db: f.db, settings, killSwitch: null, sendingLive: true, startGift: async (ids: string[]) => (started.push(ids), ids.length), transport: () => async (m: { to: string; text: string }) => void sent.push(m.to) };
     const cfg = outboundEnv(env);
@@ -168,9 +168,9 @@ describe("gift by text (v1.1)", () => {
     const mails: string[] = [];
     const f = fakeDb({
       outboundLead: { findMany: () => [state], update: (a) => ((state = { ...state, ...(a as { data: object }).data }), state) },
-      outboundVoiceEvent: { findFirst: () => null },
-      outboundSend: { count: () => voiceSends, create: () => (voiceSends++, { id: "S" }) },
-      outboundMailbox: { findUnique: () => ({ id: "M", address: "ozzy@getkomendly.com" }) },
+      outboundVoiceEvent: { findMany: () => [] },
+      outboundSend: { findMany: () => (voiceSends > 0 ? [{ leadId: state.id }] : []), create: () => (voiceSends++, { id: "S" }) },
+      outboundMailbox: { findMany: () => [{ id: "M", address: "ozzy@getkomendly.com" }] },
     });
     const calls: Array<{ url: string; body: unknown }> = [];
     const fetch: FetchFn = async (url, init) => (calls.push({ url, body: init.body ? JSON.parse(init.body) : undefined }), { ok: smsStatus === 200, status: smsStatus, json: async () => ({}) });

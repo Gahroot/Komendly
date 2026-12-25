@@ -239,15 +239,20 @@ export interface SyncDeps {
 }
 
 /** Put a lead back in the gift queue (regenerate) or drop it. Returns the outcome. */
-async function retryOrDrop(db: Db, lead: { id: string; giftAttempts: number; giftId: string | null }, reason: string, dropError: string, now: Date): Promise<"retry" | "dropped"> {
+async function retryOrDrop(db: Db, lead: { id: string; giftAttempts: number; giftId: string | null }, reason: string, dropError: string): Promise<"retry" | "dropped"> {
   const attempts = Math.max(lead.giftAttempts, lead.giftId ? 1 : 0);
   if (afterReject(attempts) === "regenerate") {
     await db.outboundLead.update({ where: { id: lead.id }, data: { status: "found", giftId: null, giftToken: null, adId: null, giftAttempts: attempts, error: `retry: ${reason}`.slice(0, 300) } });
     return "retry";
   }
   await db.outboundLead.update({ where: { id: lead.id }, data: { status: "failed", error: dropError } });
-  if (dropError === "quality") await bumpDaily(db, now, { giftsRejected: 1 });
   return "dropped";
+}
+
+function pickImageAssetUrl(base: string, giftToken: string | null, assets: readonly { id: string; ratio: string }[] | undefined): string | null {
+  if (!giftToken || !assets?.length) return null;
+  const a = assets.find((x) => x.ratio === "1:1") ?? assets.find((x) => x.ratio !== "preview") ?? assets[0];
+  return a ? `${base}/api/ads/gift-public/${giftToken}/img/${a.id}` : null;
 }
 
 /**
@@ -259,64 +264,121 @@ export async function syncLeadAds(d: SyncDeps): Promise<{ made: number; rejected
   const now = d.now?.() ?? new Date();
   const r = { made: 0, rejected: 0, retried: 0, failed: 0 };
   const leads = await db.outboundLead.findMany({ where: { status: "found", giftId: { not: null }, ...(d.leadIds ? { id: { in: d.leadIds } } : {}) } });
-  for (const l of leads) {
-    if (!l.giftId) continue;
-    const gift = await db.adsGift.findUnique({ where: { id: l.giftId }, select: { id: true, status: true, runId: true, createdAt: true, costMicros: true } });
-    if (!gift) continue;
-    if ((gift.status === "pending" || gift.status === "generating") && now.getTime() - gift.createdAt.getTime() > STUCK_MS) {
-      const marked = await db.adsGift.updateMany({ where: { id: gift.id, status: gift.status }, data: { status: "failed" } });
-      if (marked.count === 1) {
-        log("warn", "kly: gift stuck, marked failed", { leadId: l.id, giftId: gift.id });
-        (await retryOrDrop(db, l, "gift stuck over 2h", "hook ad stuck", now)) === "retry" ? r.retried++ : r.failed++;
+  const giftIds = [...new Set(leads.flatMap((l) => (l.giftId ? [l.giftId] : [])))];
+  if (!giftIds.length) return r;
+
+  type GiftRow = { id: string; status: string; runId: string | null; createdAt: Date; costMicros: bigint };
+  const giftById = new Map<string, GiftRow>();
+  if (giftIds.length === 1) {
+    const g = await db.adsGift.findUnique({ where: { id: giftIds[0]! }, select: { id: true, status: true, runId: true, createdAt: true, costMicros: true } });
+    if (g) giftById.set(g.id, g);
+  } else {
+    const gs = await db.adsGift.findMany({ where: { id: { in: giftIds } }, select: { id: true, status: true, runId: true, createdAt: true, costMicros: true } });
+    for (const g of gs) giftById.set(g.id, g);
+  }
+
+  const readyRunIds = [...new Set([...giftById.values()].filter((g) => g.status === "ready" && g.runId).map((g) => g.runId!))];
+  const adByRun = new Map<string, { id: string }>();
+  if (readyRunIds.length === 1) {
+    const a = await db.ad.findFirst({ where: { runId: readyRunIds[0]!, kind: "static", status: "ready", assets: { some: { mime: { startsWith: "image/" } } } }, orderBy: { index: "asc" }, select: { id: true } });
+    if (a) adByRun.set(readyRunIds[0]!, a);
+  } else if (readyRunIds.length > 1) {
+    const ads = await db.ad.findMany({ where: { runId: { in: readyRunIds }, kind: "static", status: "ready", assets: { some: { mime: { startsWith: "image/" } } } }, orderBy: { index: "asc" }, select: { id: true, runId: true } });
+    for (const a of ads) if (!adByRun.has(a.runId)) adByRun.set(a.runId, { id: a.id });
+  }
+
+  const adIds = [...new Set([...adByRun.values()].map((a) => a.id))];
+  const assetsByAd = new Map<string, Array<{ id: string; ratio: string }>>();
+  if (d.provider && adIds.length === 1) {
+    const assets = await db.adAsset.findMany({ where: { adId: adIds[0]!, mime: { startsWith: "image/" } }, select: { id: true, ratio: true }, orderBy: { createdAt: "asc" } });
+    assetsByAd.set(adIds[0]!, assets);
+  } else if (d.provider && adIds.length > 1) {
+    const assets = await db.adAsset.findMany({ where: { adId: { in: adIds }, mime: { startsWith: "image/" } }, select: { adId: true, id: true, ratio: true }, orderBy: { createdAt: "asc" } });
+    for (const a of assets) {
+      let list = assetsByAd.get(a.adId);
+      if (!list) assetsByAd.set(a.adId, (list = []));
+      list.push(a);
+    }
+  }
+
+  let dailyCostMicros = 0n;
+  let dailyGiftsMade = 0;
+  let dailyGiftsRejected = 0;
+  const recordLeadCost = async (leadId: string, micros: number | bigint) => {
+    const m = BigInt(Math.round(Number(micros)));
+    if (m <= 0n) return;
+    await db.outboundLead.update({ where: { id: leadId }, data: { costMicros: { increment: m } } });
+    dailyCostMicros += m;
+  };
+  try {
+    for (const l of leads) {
+      if (!l.giftId) continue;
+      const gift = giftById.get(l.giftId);
+      if (!gift) continue;
+      if ((gift.status === "pending" || gift.status === "generating") && now.getTime() - gift.createdAt.getTime() > STUCK_MS) {
+        const marked = await db.adsGift.updateMany({ where: { id: gift.id, status: gift.status }, data: { status: "failed" } });
+        if (marked.count === 1) {
+          log("warn", "kly: gift stuck, marked failed", { leadId: l.id, giftId: gift.id });
+          (await retryOrDrop(db, l, "gift stuck over 2h", "hook ad stuck")) === "retry" ? r.retried++ : r.failed++;
+        }
+        continue;
       }
-      continue;
+      if (gift.status === "pending" || gift.status === "generating") continue;
+      const ad = gift.status === "ready" && gift.runId ? adByRun.get(gift.runId) ?? null : null;
+      if (!ad) {
+        await recordLeadCost(l.id, gift.costMicros);
+        (await retryOrDrop(db, l, `hook ad ${gift.status}`, `hook ad ${gift.status}`)) === "retry" ? r.retried++ : r.failed++;
+        continue;
+      }
+      if (!d.provider) continue;
+      const url = pickImageAssetUrl(d.base, l.giftToken, assetsByAd.get(ad.id));
+      const img = url ? await (d.fetchImage ?? defaultImageFetcher)(url).catch(() => null) : null;
+      if (!img) {
+        log("warn", "kly: ad image not fetchable for review", { leadId: l.id });
+        continue;
+      }
+      let verdict;
+      try {
+        // One retry on a transient provider error (e.g. a one-off "Bad Request") before giving up for this tick.
+        const provider = d.provider;
+        const j = await judgeAd(provider, img, l).catch(async (e: unknown) => {
+          log("warn", "kly: quality judge retry", { leadId: l.id, error: errMsg(e) });
+          return judgeAd(provider, img, l);
+        });
+        const totalCost = BigInt(Math.round(Number(j.costMicros))) + BigInt(Math.round(Number(gift.costMicros)));
+        await recordLeadCost(l.id, totalCost);
+        verdict = qualityGate(j.verdict, d.minQualityScore);
+      } catch (e) {
+        log("warn", "kly: quality judge failed", { leadId: l.id, error: errMsg(e) });
+        continue;
+      }
+      if (verdict.pass) {
+        // Kept for the follow-up + late clicks; each send pushes it to 60 days after that send.
+        await db.adAsset.updateMany({ where: { adId: ad.id }, data: { expiresAt: new Date(now.getTime() + d.followUpDays * 86_400_000 + ASSET_KEEP_MS) } });
+        await db.outboundLead.update({ where: { id: l.id }, data: { status: "ad_made", adId: ad.id, qualityScore: verdict.score, qualityNotes: verdict.notes, error: null } });
+        dailyGiftsMade++;
+        r.made++;
+      } else if (l.voiceStatus && VOICE_GIFT_STATUSES.includes(l.voiceStatus) && afterReject(Math.max(l.giftAttempts, 1)) !== "regenerate") {
+        // They said yes on the phone: after the one regeneration a weak ad is still sent (with a short note).
+        await db.outboundLead.update({ where: { id: l.id }, data: { status: "ad_made", adId: ad.id, qualityScore: verdict.score, qualityNotes: `${WEAK_SENT_NOTE} ${verdict.notes}`.slice(0, 500), error: null } });
+        dailyGiftsMade++;
+        r.made++;
+      } else {
+        await db.outboundLead.update({ where: { id: l.id }, data: { qualityScore: verdict.score, qualityNotes: verdict.notes } });
+        if ((await retryOrDrop(db, l, `quality ${verdict.score}/10`, "quality")) === "retry") {
+          r.retried++;
+        } else {
+          dailyGiftsRejected++;
+          r.rejected++;
+        }
+      }
     }
-    if (gift.status === "pending" || gift.status === "generating") continue;
-    const ad = gift.status === "ready" && gift.runId
-      ? await db.ad.findFirst({ where: { runId: gift.runId, kind: "static", status: "ready", assets: { some: { mime: { startsWith: "image/" } } } }, orderBy: { index: "asc" }, select: { id: true } })
-      : null;
-    if (!ad) {
-      await addCost(db, l.id, gift.costMicros, now);
-      (await retryOrDrop(db, l, `hook ad ${gift.status}`, `hook ad ${gift.status}`, now)) === "retry" ? r.retried++ : r.failed++;
-      continue;
-    }
-    if (!d.provider) continue;
-    const url = await adImageUrl(db, d.base, { adId: ad.id, giftToken: l.giftToken });
-    const img = url ? await (d.fetchImage ?? defaultImageFetcher)(url).catch(() => null) : null;
-    if (!img) {
-      log("warn", "kly: ad image not fetchable for review", { leadId: l.id });
-      continue;
-    }
-    let verdict;
-    try {
-      // One retry on a transient provider error (e.g. a one-off "Bad Request") before giving up for this tick.
-      const provider = d.provider;
-      const j = await judgeAd(provider, img, l).catch(async (e: unknown) => {
-        log("warn", "kly: quality judge retry", { leadId: l.id, error: errMsg(e) });
-        return judgeAd(provider, img, l);
-      });
-      await addCost(db, l.id, j.costMicros, now);
-      verdict = qualityGate(j.verdict, d.minQualityScore);
-    } catch (e) {
-      log("warn", "kly: quality judge failed", { leadId: l.id, error: errMsg(e) });
-      continue;
-    }
-    await addCost(db, l.id, gift.costMicros, now);
-    if (verdict.pass) {
-      // Kept for the follow-up + late clicks; each send pushes it to 60 days after that send.
-      await db.adAsset.updateMany({ where: { adId: ad.id }, data: { expiresAt: new Date(now.getTime() + d.followUpDays * 86_400_000 + ASSET_KEEP_MS) } });
-      await db.outboundLead.update({ where: { id: l.id }, data: { status: "ad_made", adId: ad.id, qualityScore: verdict.score, qualityNotes: verdict.notes, error: null } });
-      await bumpDaily(db, now, { giftsMade: 1 });
-      r.made++;
-    } else if (l.voiceStatus && VOICE_GIFT_STATUSES.includes(l.voiceStatus) && afterReject(Math.max(l.giftAttempts, 1)) !== "regenerate") {
-      // They said yes on the phone: after the one regeneration a weak ad is still sent (with a short note).
-      await db.outboundLead.update({ where: { id: l.id }, data: { status: "ad_made", adId: ad.id, qualityScore: verdict.score, qualityNotes: `${WEAK_SENT_NOTE} ${verdict.notes}`.slice(0, 500), error: null } });
-      await bumpDaily(db, now, { giftsMade: 1 });
-      r.made++;
-    } else {
-      await db.outboundLead.update({ where: { id: l.id }, data: { qualityScore: verdict.score, qualityNotes: verdict.notes } });
-      (await retryOrDrop(db, l, `quality ${verdict.score}/10`, "quality", now)) === "retry" ? r.retried++ : r.rejected++;
-    }
+  } finally {
+    const patch: { costMicros?: bigint; giftsMade?: number; giftsRejected?: number } = {};
+    if (dailyCostMicros > 0n) patch.costMicros = dailyCostMicros;
+    if (dailyGiftsMade > 0) patch.giftsMade = dailyGiftsMade;
+    if (dailyGiftsRejected > 0) patch.giftsRejected = dailyGiftsRejected;
+    if (Object.keys(patch).length) await bumpDaily(db, now, patch);
   }
   return r;
 }
@@ -325,8 +387,7 @@ export async function syncLeadAds(d: SyncDeps): Promise<{ made: number; rejected
 export async function adImageUrl(db: Db, base: string, lead: { adId: string | null; giftToken: string | null }): Promise<string | null> {
   if (!lead.adId || !lead.giftToken) return null;
   const assets = await db.adAsset.findMany({ where: { adId: lead.adId, mime: { startsWith: "image/" } }, select: { id: true, ratio: true }, orderBy: { createdAt: "asc" } });
-  const a = assets.find((x) => x.ratio === "1:1") ?? assets.find((x) => x.ratio !== "preview") ?? assets[0];
-  return a ? `${base}/api/ads/gift-public/${lead.giftToken}/img/${a.id}` : null;
+  return pickImageAssetUrl(base, lead.giftToken, assets);
 }
 
 /** Asset retention: 60 days after the last send. */

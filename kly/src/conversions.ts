@@ -63,6 +63,7 @@ export async function syncConversions(db: Db, now: Date = new Date()): Promise<n
   let n = 0;
   const linked = await db.outboundLead.findMany({ where: { workspaceId: { not: null } }, select: { id: true, workspaceId: true, status: true, signedUpAt: true, paidAt: true, revenueCents: true } });
   const wsIds = [...new Set(linked.flatMap((l) => (l.workspaceId ? [l.workspaceId] : [])))];
+  let revenueDelta = 0;
   if (wsIds.length === 1) {
     const wsId = wsIds[0]!;
     const [events, w] = await Promise.all([
@@ -75,7 +76,7 @@ export async function syncConversions(db: Db, now: Date = new Date()): Promise<n
       const u = conversionUpdate(l, rev, w, now);
       if (!u) continue;
       await db.outboundLead.update({ where: { id: l.id }, data: u });
-      if (u.revenueCents !== undefined) await bumpDaily(db, now, { revenueCents: u.revenueCents - l.revenueCents });
+      if (u.revenueCents !== undefined) revenueDelta += u.revenueCents - l.revenueCents;
       n++;
     }
   } else if (wsIds.length > 1) {
@@ -98,10 +99,11 @@ export async function syncConversions(db: Db, now: Date = new Date()): Promise<n
       const u = conversionUpdate(l, ev, wsById.get(l.workspaceId) ?? null, now);
       if (!u) continue;
       await db.outboundLead.update({ where: { id: l.id }, data: u });
-      if (u.revenueCents !== undefined) await bumpDaily(db, now, { revenueCents: u.revenueCents - l.revenueCents });
+      if (u.revenueCents !== undefined) revenueDelta += u.revenueCents - l.revenueCents;
       n++;
     }
   }
+  if (revenueDelta !== 0) await bumpDaily(db, now, { revenueCents: revenueDelta });
   // Domain-match fallback for contacted leads the cookie didn't link.
   // Use a single SQL JOIN on Postgres so >32k contacted domains never exceed the 65,535 bind-parameter limit.
   if (typeof (db as { $queryRaw?: unknown }).$queryRaw === "function") {
