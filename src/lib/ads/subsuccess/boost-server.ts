@@ -57,12 +57,17 @@ export async function sweepExpiredBoosts(now = new Date()): Promise<{ ledgerId: 
 }
 
 export async function subsuccessBoostTick(now = new Date(), env: Record<string, string | undefined> = process.env): Promise<{ dry: boolean; results: Outcome[]; pending: number; expired: { ledgerId: string; expired: number }[]; skipped?: string }> {
-  const expired = await sweepExpiredBoosts(now);
-  const flag = await prisma.adsFeatureFlag.findUnique({ where: { key: SUBSCRIBER_SUCCESS_FLAG }, select: { enabled: true } });
+  const [expired, flag] = await Promise.all([
+    sweepExpiredBoosts(now),
+    prisma.adsFeatureFlag.findUnique({ where: { key: SUBSCRIBER_SUCCESS_FLAG }, select: { enabled: true } }),
+  ]);
   const dry = isSuccessDry(env);
   if (!flag?.enabled) return { dry, results: [], pending: 0, expired, skipped: "flag subscriber_success off" };
-  const reqs = await prisma.adsEvent.findMany({ where: { name: SS_BOOST_REQUEST_EVENT, createdAt: { gte: new Date(now.getTime() - 3 * DAY) } }, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, workspaceId: true, props: true } });
-  const handled = new Set((await prisma.adsEvent.findMany({ where: { name: SS_BOOST_RESULT_EVENT, createdAt: { gte: new Date(now.getTime() - 4 * DAY) } }, select: { props: true } })).map((r) => str(o(r.props).requestId)));
+  const [reqs, handledRows] = await Promise.all([
+    prisma.adsEvent.findMany({ where: { name: SS_BOOST_REQUEST_EVENT, createdAt: { gte: new Date(now.getTime() - 3 * DAY) } }, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, workspaceId: true, props: true } }),
+    prisma.adsEvent.findMany({ where: { name: SS_BOOST_RESULT_EVENT, createdAt: { gte: new Date(now.getTime() - 4 * DAY) } }, select: { props: true } }),
+  ]);
+  const handled = new Set(handledRows.map((r) => str(o(r.props).requestId)));
   const open = reqs.filter((r) => !handled.has(r.id));
   if (dry) return { dry, results: [], pending: open.length, expired, skipped: "dry (SUBSCRIBER_SUCCESS_DRY)" };
   const results: Outcome[] = [];

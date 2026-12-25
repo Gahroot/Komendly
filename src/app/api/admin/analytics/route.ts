@@ -17,7 +17,25 @@ export async function GET() {
     const now = new Date();
     const twoWeeksAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
 
-    // Fetch all stats in parallel
+    const dayFmt = new Intl.DateTimeFormat("default", { month: "short", day: "numeric" });
+    const days: Array<{ start: number; end: number; date: string; count: number }> = [];
+    for (let i = 13; i >= 0; i--) {
+      const dayStart = new Date(now);
+      dayStart.setDate(dayStart.getDate() - i);
+      dayStart.setHours(0, 0, 0, 0);
+      const dayEnd = new Date(dayStart);
+      dayEnd.setHours(23, 59, 59, 999);
+      days.push({
+        start: dayStart.getTime(),
+        end: dayEnd.getTime(),
+        date: dayFmt.format(dayStart),
+        count: 0,
+      });
+    }
+    const firstDayStart = new Date(days[0]!.start);
+    const lastDayEnd = new Date(days[days.length - 1]!.end);
+
+    // Fetch all stats in parallel (1 single round-trip instead of 1 + 14 sequential counts)
     const [
       totalVideos,
       completedVideos,
@@ -26,6 +44,7 @@ export async function GET() {
       usersByPlan,
       usageStats,
       recentVideos,
+      dailyVideos,
     ] = await Promise.all([
       prisma.generatedVideo.count(),
       prisma.generatedVideo.count({ where: { status: "completed" } }),
@@ -55,6 +74,14 @@ export async function GET() {
           completedAt: true,
         },
       }),
+      prisma.generatedVideo.findMany({
+        where: {
+          createdAt: { gte: firstDayStart, lte: lastDayEnd },
+        },
+        select: {
+          createdAt: true,
+        },
+      }),
     ]);
 
     // Calculate average generation time
@@ -70,30 +97,16 @@ export async function GET() {
           1000
         : 0;
 
-    // Generate videos by day (last 14 days)
-    const videosByDay = [];
-    for (let i = 13; i >= 0; i--) {
-      const dayStart = new Date(now);
-      dayStart.setDate(dayStart.getDate() - i);
-      dayStart.setHours(0, 0, 0, 0);
-
-      const dayEnd = new Date(dayStart);
-      dayEnd.setHours(23, 59, 59, 999);
-
-      const count = await prisma.generatedVideo.count({
-        where: {
-          createdAt: {
-            gte: dayStart,
-            lte: dayEnd,
-          },
-        },
-      });
-
-      videosByDay.push({
-        date: dayStart.toLocaleDateString("default", { month: "short", day: "numeric" }),
-        count,
-      });
+    for (const v of dailyVideos) {
+      const ts = new Date(v.createdAt).getTime();
+      for (const d of days) {
+        if (ts >= d.start && ts <= d.end) {
+          d.count++;
+          break;
+        }
+      }
     }
+    const videosByDay = days.map(({ date, count }) => ({ date, count }));
 
     return NextResponse.json({
       totalVideosGenerated: totalVideos,

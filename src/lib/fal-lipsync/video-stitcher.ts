@@ -66,16 +66,20 @@ function cleanupTempDir(tempDir: string): void {
 async function downloadVideo(url: string, outputPath: string): Promise<void> {
   logger.debug({ url: url.substring(0, 50) + "...", outputPath }, "Downloading video");
 
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) {
+    void response.body?.cancel?.().catch(() => undefined);
     throw new Error(`Failed to download video: ${response.status} ${response.statusText}`);
   }
+  if (!response.body) {
+    throw new Error("Failed to download video: empty response body");
+  }
 
-  const arrayBuffer = await response.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-  fs.writeFileSync(outputPath, buffer);
+  const { pipeline } = await import("stream/promises");
+  const { Readable } = await import("stream");
+  await pipeline(Readable.fromWeb(response.body as import("stream/web").ReadableStream), fs.createWriteStream(outputPath));
 
-  logger.debug({ outputPath, size: buffer.length }, "Video downloaded successfully");
+  logger.debug({ outputPath }, "Video downloaded successfully");
 }
 
 /**

@@ -20,20 +20,23 @@ function touchOf(props: unknown): FirstTouch | null {
 }
 
 export async function loadScoreboard(weeksShown = 10, now: Date = new Date()) {
-  const internal = await loadInternalIds();
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const [internal, stoppedRes, verifiedLeads, sends] = await Promise.all([
+    loadInternalIds(),
+    loadStoppedOrDry(prisma, now),
+    prisma.outboundLead.count({ where: { emailCheck: "valid", purgedAt: null, status: { in: UNSENT_LEAD_STATUSES } } }),
+    // Last 7 full UTC days of real (non-dry-run) sequence emails.
+    prisma.outboundSend.count({ where: { dryRun: false, kind: "sequence", sentAt: { gte: new Date(todayUtc - 7 * DAY_MS), lt: new Date(todayUtc) } } }),
+  ]);
   const internalUsers = new Set(internal.userIds);
   const internalWs = new Set(internal.workspaceIds);
-  const signedUp = (
-    await prisma.adsEvent.findMany({
+
+  const [rawSignedUp, payEvents, klyOnly, freePack] = await Promise.all([
+    prisma.adsEvent.findMany({
       where: { name: "signed_up", workspaceId: { not: null, notIn: internal.workspaceIds } },
       orderBy: { createdAt: "asc" },
       select: { workspaceId: true, userId: true, props: true, createdAt: true },
-    })
-  ).filter((s) => !s.userId || !internalUsers.has(s.userId));
-  const firstByWs = new Map<string, (typeof signedUp)[number]>();
-  for (const s of signedUp) if (s.workspaceId && !firstByWs.has(s.workspaceId)) firstByWs.set(s.workspaceId, s);
-
-  const [payEvents, klyOnly] = await Promise.all([
+    }),
     prisma.adsEvent.findMany({
       where: { name: { in: ["purchased", "paid_converted"] }, workspaceId: { not: null, notIn: internal.workspaceIds } },
       select: { workspaceId: true, name: true, props: true, createdAt: true },
@@ -44,29 +47,36 @@ export async function loadScoreboard(weeksShown = 10, now: Date = new Date()) {
       orderBy: { signedUpAt: "asc" },
       select: { workspaceId: true, signedUpAt: true },
     }),
+    prisma.adsWorkspace.findMany({ where: { trialUsedAt: { not: null }, id: { notIn: internal.workspaceIds } }, select: { id: true } }),
   ]);
+  const signedUp = rawSignedUp.filter((s) => !s.userId || !internalUsers.has(s.userId));
+  const firstByWs = new Map<string, (typeof signedUp)[number]>();
+  for (const s of signedUp) if (s.workspaceId && !firstByWs.has(s.workspaceId)) firstByWs.set(s.workspaceId, s);
+
   const allPayments = newPayments(payEvents.flatMap((e) => (e.workspaceId ? [{ ...e, workspaceId: e.workspaceId }] : [])));
+  const allPayers = [...new Set(allPayments.map((p) => p.workspaceId))];
+  const ids = [...new Set([...firstByWs.keys(), ...allPayers])];
+
+  // Fetch refunds, attribution links, and live publishes in one parallel round-trip; filter refunded payers afterward.
+  const [refunds, klyLeads, gifts, referrals, live] = await Promise.all([
+    allPayers.length
+      ? prisma.adsRefund.findMany({ where: { workspaceId: { in: allPayers } }, select: { workspaceId: true, amountCents: true } })
+      : Promise.resolve([]),
+    ids.length ? prisma.outboundLead.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true } }) : Promise.resolve([]),
+    ids.length ? prisma.adsGift.findMany({ where: { claimedWorkspaceId: { in: ids } }, select: { claimedWorkspaceId: true, source: true } }) : Promise.resolve([]),
+    ids.length ? prisma.adsReferral.findMany({ where: { referredWorkspaceId: { in: ids }, status: { not: "rejected" } }, select: { referredWorkspaceId: true } }) : Promise.resolve([]),
+    allPayers.length
+      ? prisma.metaPublish.findMany({ where: { status: "published", ad: { workspaceId: { in: allPayers } } }, select: { ad: { select: { workspaceId: true } } } })
+      : Promise.resolve([]),
+  ]);
   // Money handed back is not a customer: drop workspaces whose first payment was refunded (AdsRefund).
-  const refunds = allPayments.length
-    ? await prisma.adsRefund.findMany({ where: { workspaceId: { in: [...new Set(allPayments.map((p) => p.workspaceId))] } }, select: { workspaceId: true, amountCents: true } })
-    : [];
   const firstPaid = new Map<string, number>();
   for (const p of allPayments) if (!firstPaid.has(p.workspaceId)) firstPaid.set(p.workspaceId, p.amountCents);
   const refunded = fullyRefundedWorkspaces(firstPaid, refunds);
   const payments = allPayments.filter((p) => !refunded.has(p.workspaceId));
   const payers = [...new Set(payments.map((p) => p.workspaceId))];
-  // DB links for sign-ups and for payers we never saw sign up (else they fall to "direct").
-  const ids = [...new Set([...firstByWs.keys(), ...payers])];
+  const payerSet = new Set(payers);
 
-  const [klyLeads, gifts, referrals, freePack, verifiedLeads, sends] = await Promise.all([
-    prisma.outboundLead.findMany({ where: { workspaceId: { in: ids } }, select: { workspaceId: true } }),
-    prisma.adsGift.findMany({ where: { claimedWorkspaceId: { in: ids } }, select: { claimedWorkspaceId: true, source: true } }),
-    prisma.adsReferral.findMany({ where: { referredWorkspaceId: { in: ids }, status: { not: "rejected" } }, select: { referredWorkspaceId: true } }),
-    prisma.adsWorkspace.findMany({ where: { trialUsedAt: { not: null }, id: { notIn: internal.workspaceIds } }, select: { id: true } }),
-    prisma.outboundLead.count({ where: { emailCheck: "valid", purgedAt: null, status: { in: UNSENT_LEAD_STATUSES } } }),
-    // Last 7 full UTC days of real (non-dry-run) sequence emails.
-    prisma.outboundSend.count({ where: { dryRun: false, kind: "sequence", sentAt: { gte: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 7 * DAY_MS), lt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) } } }),
-  ]);
   const kly = new Set([...klyLeads.map((l) => l.workspaceId), ...gifts.filter((g) => KLY_GIFT_SOURCES.includes(g.source)).map((g) => g.claimedWorkspaceId)].filter((x): x is string => !!x));
   const gifted = new Set(gifts.filter((g) => !KLY_GIFT_SOURCES.includes(g.source)).map((g) => g.claimedWorkspaceId).filter((x): x is string => !!x));
   const referred = new Set(referrals.map((r) => r.referredWorkspaceId));
@@ -82,9 +92,6 @@ export async function loadScoreboard(weeksShown = 10, now: Date = new Date()) {
   }
   const payerChannels = new Map<string, ScoreChannel>(payers.filter((id) => !seen.has(id)).map((id) => [id, scoreChannel({ touch: null, klyLead: kly.has(id), referral: referred.has(id), gift: gifted.has(id) })]));
 
-  const live = payers.length
-    ? await prisma.metaPublish.findMany({ where: { status: "published", ad: { workspaceId: { in: payers } } }, select: { ad: { select: { workspaceId: true } } } })
-    : [];
   const freePackIds = new Set(freePack.map((w) => w.id));
   const since7d = new Date(now.getTime() - 7 * DAY_MS);
 
@@ -97,8 +104,7 @@ export async function loadScoreboard(weeksShown = 10, now: Date = new Date()) {
     signupsLast7d: signups.filter((s) => s.at >= since7d).length,
     channelsLast7d: channelsProducing(signups, since7d),
     payingCustomers: payers.length,
-    customersWithAdsLive: new Set(live.map((m) => m.ad.workspaceId)).size,
+    customersWithAdsLive: new Set(live.map((m) => m.ad.workspaceId).filter((ws) => payerSet.has(ws))).size,
   });
-  const stopped = (await loadStoppedOrDry(prisma, now)).lines;
-  return { ...board, stopped, checkpoints, totalSignups: signups.length, recentPayments: payments.slice(-10).reverse() };
+  return { ...board, stopped: stoppedRes.lines, checkpoints, totalSignups: signups.length, recentPayments: payments.slice(-10).reverse() };
 }

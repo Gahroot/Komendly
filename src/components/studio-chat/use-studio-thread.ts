@@ -226,7 +226,9 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
   const unread = messages.some((m) => m.role === "user" && m.status === "queued");
   useEffect(() => {
     if (active || !unread || sending > 0) return;
-    const t = setInterval(() => void refresh(), 2_000);
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 2_000);
     return () => clearInterval(t);
   }, [active, unread, sending, refresh]);
   const stalled = active && clock - lastProgressAt > STUDIO_STALL_MS;
