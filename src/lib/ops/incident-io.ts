@@ -21,16 +21,29 @@ const since = (now: Date, ms: number) => new Date(now.getTime() - ms);
 export async function gatherSignals(db: OpsDb, now: Date, mode: "full" | "watchdog"): Promise<{ signals: Signal[]; evaluated: Set<SignalType> }> {
   const signals: Signal[] = [];
   const evaluated = new Set<SignalType>(["heartbeat", "provider"]);
-  const [worker] = await db.engineHeartbeat.findMany({ where: { kind: "worker", id: { not: "kly" } }, orderBy: { updatedAt: "desc" }, take: 1 });
-  const kly = await db.engineHeartbeat.findUnique({ where: { id: "kly" } });
-  const codex = (await db.engineHeartbeat.findUnique({ where: { id: "provider:codex" } })) as { ok: boolean; message: string | null; updatedAt: Date } | null;
+  const [[worker], kly, codexRaw] = await Promise.all([
+    db.engineHeartbeat.findMany({ where: { kind: "worker", id: { not: "kly" } }, orderBy: { updatedAt: "desc" }, take: 1 }),
+    db.engineHeartbeat.findUnique({ where: { id: "kly" } }),
+    db.engineHeartbeat.findUnique({ where: { id: "provider:codex" } }),
+  ]);
+  const codex = codexRaw as { ok: boolean; message: string | null; updatedAt: Date } | null;
   signals.push(...fromHeartbeats({ engineWorkerAt: worker?.updatedAt ?? null, klyAt: (kly as any)?.updatedAt ?? null, codex: codex ? { ok: codex.ok, message: codex.message, updatedAt: codex.updatedAt } : null }, now));
   if (mode === "watchdog") return { signals, evaluated };
 
   const ev = (name: string, ms: number, take = 200) => db.adsEvent.findMany({ where: { name, createdAt: { gte: since(now, ms) } }, orderBy: { createdAt: "desc" }, take });
-  const [funnel, rel, relSnap, pay, hooks, infraFast, infraSlow, replies, needs, autos, handled] = await Promise.all([
+  const [funnel, rel, relSnap, pay, hooks, infraFast, infraSlow, replies, needs, autos, handled, domains, rows] = await Promise.all([
     ev("funnel_check", 26 * H, 1), ev("reliability_finding", 25 * H, 50), ev("reliability_snapshot", 26 * H, 1), ev("ads_payment_alerted", 24 * H, 100), ev("webhook_failed", H, 100),
     ev("infra_check", 2 * H, 20), ev("infra_check", 26 * H, 40), ev("email_replied", 24 * H, 100), ev("email_needs_human", 24 * H, 100), ev("email_auto_replied", 24 * H, 100), ev("email_reply_handled", 48 * H, 200),
+    db.outboundDomain.findMany({}),
+    Promise.all(GROWTH_SYSTEMS.map(async (s) => {
+      const [flag, hb] = await Promise.all([
+        db.adsFeatureFlag.findUnique({ where: { key: `sys_${s.key}` } }),
+        db.engineHeartbeat.findUnique({ where: { id: systemHeartbeatId(s.key) } }),
+      ]);
+      const enabled = Boolean(flag?.enabled);
+      const beat = hb ? parseBeat(hb.meta) : null;
+      return { key: s.key, enabled, beat, health: systemHealth(s, enabled, beat, now) };
+    })),
   ]);
   if (funnel[0]) { evaluated.add("funnel"); signals.push(...fromFunnelCheck({ ok: obj(funnel[0].props).ok !== false, failures: (obj(funnel[0].props).failures ?? []) as any })); }
   if (relSnap[0]) { evaluated.add("reliability"); signals.push(...fromReliabilityFindings(rel.map((e) => { const p = obj(e.props); return { key: String(p.key ?? e.id), severity: Number(p.severity ?? 2), title: String(p.title ?? "Reliability finding"), detail: String(p.detail ?? "") }; }))); }
@@ -39,16 +52,9 @@ export async function gatherSignals(db: OpsDb, now: Date, mode: "full" | "watchd
   for (const e of hooks) { const k = String(obj(e.props).provider ?? "unknown"); byProvider.set(k, (byProvider.get(k) ?? 0) + 1); }
   signals.push(...fromPayments(pay.length, [...byProvider].map(([provider, n]) => ({ provider, n }))));
 
-  const domains = await db.outboundDomain.findMany({});
   evaluated.add("deliverability"); evaluated.add("kly");
   signals.push(...fromDomains(domains.map((d: any) => ({ domain: d.domain, paused: d.paused, pausedReason: d.pausedReason ?? null, listedOn: d.listedOn ?? [], failStreak: d.failStreak ?? 0 }))));
 
-  const rows = await Promise.all(GROWTH_SYSTEMS.map(async (s) => {
-    const enabled = Boolean((await db.adsFeatureFlag.findUnique({ where: { key: `sys_${s.key}` } }))?.enabled);
-    const hb = await db.engineHeartbeat.findUnique({ where: { id: systemHeartbeatId(s.key) } });
-    const beat = hb ? parseBeat(hb.meta) : null;
-    return { key: s.key, enabled, beat, health: systemHealth(s, enabled, beat, now) };
-  }));
   evaluated.add("system");
   signals.push(...fromSystems(rows, now));
 
@@ -87,8 +93,10 @@ export async function incidentTick(db: OpsDb, send: SendOwner, opts: { now?: Dat
     const [w] = await db.engineHeartbeat.findMany({ where: { kind: "worker", id: { not: "kly" } }, orderBy: { updatedAt: "desc" }, take: 1 });
     if (w && now.getTime() - w.updatedAt.getTime() <= 5 * 60_000) return { created: 0, updated: 0, contained: 0, escalated: 0 };
   }
-  const { signals, evaluated } = await gatherSignals(db, now, mode);
-  const events = await db.adsEvent.findMany({ where: { name: INCIDENT_EVENT, createdAt: { gte: since(now, 40 * 24 * H) } }, orderBy: { createdAt: "desc" }, take: 500 });
+  const [{ signals, evaluated }, events] = await Promise.all([
+    gatherSignals(db, now, mode),
+    db.adsEvent.findMany({ where: { name: INCIDENT_EVENT, createdAt: { gte: since(now, 40 * 24 * H) } }, orderBy: { createdAt: "desc" }, take: 500 }),
+  ]);
   const all = events.map((e) => parseIncident(e.id, e.props)).filter((r): r is IncidentRec => r !== null);
   const open = all.filter((r) => r.status !== "resolved");
   const plan = reconcile({ now, open, resolvedRecent: all.filter((r) => r.status === "resolved"), signals, evaluated });
@@ -100,8 +108,10 @@ export async function incidentTick(db: OpsDb, send: SendOwner, opts: { now?: Dat
       if (hit) hit.ok = false;
     }
   }
-  for (const rec of plan.create) rec.eventId = (await db.adsEvent.create({ data: { name: INCIDENT_EVENT, props: incidentProps(rec) } })).id;
-  for (const { rec } of plan.update) if (rec.eventId) await db.adsEvent.update({ where: { id: rec.eventId }, data: { props: incidentProps(rec) } });
+  await Promise.all([
+    ...plan.create.map(async (rec) => { rec.eventId = (await db.adsEvent.create({ data: { name: INCIDENT_EVENT, props: incidentProps(rec) } })).id; }),
+    ...plan.update.filter(({ rec }) => Boolean(rec.eventId)).map(({ rec }) => db.adsEvent.update({ where: { id: rec.eventId! }, data: { props: incidentProps(rec) } })),
+  ]);
 
   if (plan.undo.length) {
     const stillNeeded = [...plan.create, ...plan.update.map((u) => u.rec)].some((r) => r.status !== "resolved" && r.containment.some((c) => c.action === "maintenance_on"));

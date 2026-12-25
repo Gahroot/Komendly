@@ -64,4 +64,25 @@ describe("incidentTick", () => {
     expect(await dailyIncidentReview(f.db, f.now)).toBe(0);
     expect(f.events.some((e) => e.name === "product_proposal" && e.props.incidentKey === "funnel:x")).toBe(true);
   });
+
+  it("gatherSignals fetches heartbeats, events, domains, flags, and system heartbeats concurrently", async () => {
+    const { gatherSignals } = await import("../incident-io");
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const delay = async <T>(val: T): Promise<T> => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 10));
+      inFlight--;
+      return val;
+    };
+    const db = {
+      adsEvent: { findMany: async () => delay([]), findFirst: async () => null, create: async () => ({ id: "x" }), update: async () => undefined, count: async () => 0 },
+      adsFeatureFlag: { findUnique: async () => delay({ enabled: false }), upsert: async () => undefined },
+      engineHeartbeat: { findMany: async () => delay([{ id: "w", kind: "worker", updatedAt: new Date() }]), findUnique: async () => delay({ ok: true, message: null, updatedAt: new Date(), meta: {} }), upsert: async () => undefined },
+      outboundDomain: { findMany: async () => delay([]), updateMany: async () => undefined },
+    } as unknown as OpsDb;
+    await gatherSignals(db, new Date(), "full");
+    expect(maxInFlight).toBeGreaterThanOrEqual(15);
+  });
 });
