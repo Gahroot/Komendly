@@ -54,17 +54,17 @@ export function hitsText(r: Region, W: number, H: number, boxes: Box[], margin =
   });
 }
 
-/** Mean luminance of the logo's opaque pixels only (transparent areas ignored). */
-async function logoLuminances(logo: Buffer): Promise<number[]> {
+/** Dimensions and sampled opaque-pixel luminances from a single raw decode of the logo. */
+async function logoMetrics(logo: Buffer): Promise<{ width: number; height: number; lums: number[] }> {
   const { data, info } = await sharp(logo).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const out: number[] = [];
+  const lums: number[] = [];
   const step = Math.max(1, Math.floor(data.length / info.channels / 20000)) * info.channels; // sample <= ~20k px
   for (let i = 0; i < data.length; i += step) {
     const a = data[i + 3] ?? 0;
     if (a < 128) continue;
-    out.push(0.299 * (data[i] ?? 0) + 0.587 * (data[i + 1] ?? 0) + 0.114 * (data[i + 2] ?? 0));
+    lums.push(0.299 * (data[i] ?? 0) + 0.587 * (data[i + 1] ?? 0) + 0.114 * (data[i + 2] ?? 0));
   }
-  return out;
+  return { width: info.width || 1, height: info.height || 1, lums };
 }
 
 /**
@@ -122,10 +122,8 @@ export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { t
   const sample = rawRegionStats(adGrey, W, H, { left: 0, top: 0, width: W, height: H });
   // Wordmark colour contrasts with the ad overall; replaced only if a corner chip is needed.
   const trimmed = real?.png ?? (await wordmark(shortBrandName(opts.brandName ?? "", opts.domain), opts.headingFont, Math.round(W * 0.22), sample.lum > 128 ? "#111111" : "#ffffff"));
-  const tm = await sharp(trimmed).metadata();
-  const aspect = (tm.width ?? 1) / (tm.height ?? 1);
-  const logoLums = await logoLuminances(trimmed);
-  const logoLum = logoLums.length ? logoLums.reduce((a, b) => a + b, 0) / logoLums.length : 128;
+  const { width: tmW, height: tmH, lums: logoLums } = await logoMetrics(trimmed);
+  const aspect = tmW / tmH;
   const boxes = opts.textBoxes ?? [];
   const corners: Corner[] = ["tl", "tr", "bl", "br"];
   // Always place a logo. Preference: text-free calm corner > text-free busy corner (chip) > least-bad corner, smaller.
@@ -143,6 +141,7 @@ export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { t
     const calm = free.find((s) => s.c === "tl" && s.std < BUSY_STD) ?? [...free].sort((a, b) => a.std - b.std)[0] ?? (last ? [...stats].sort((a, b) => a.std - b.std)[0] : undefined);
     if (!calm) continue;
     const r = box(calm.c);
+    let cachedSil: { dark: boolean; buf: Buffer } | null = null;
     for (const forceChip of [false, true]) {
       // Chip only when contrast needs it (low luminance difference, textured ground, or touching text).
       const chip = forceChip || legibleShare(logoLums, calm.lum) < 0.85 || calm.std > 35 || !calm.free;
@@ -159,19 +158,25 @@ export async function overlayLogo(ad: Buffer, logoPath: string | null, opts: { t
         const fade = shadeFade(r, { left: calm.c[1] === "l", top: top ? 0 : H - gh, bottom: top ? gh : H }, W, H, boxes);
         const gl = `<linearGradient id="g" x1="0" y1="${top ? 0 : 1}" x2="0" y2="${top ? 1 : 0}"><stop offset="0" stop-color="rgb(${rgb})" stop-opacity="${strength}"/><stop offset="0.45" stop-color="rgb(${rgb})" stop-opacity="${(strength * 0.55).toFixed(2)}"/><stop offset="1" stop-color="rgb(${rgb})" stop-opacity="0"/></linearGradient>`;
         layers.push({ input: Buffer.from(`<svg width="${W}" height="${gh}" xmlns="http://www.w3.org/2000/svg"><defs>${gl}${fade ? `<linearGradient id="h" x1="0" y1="0" x2="1" y2="0">${fade}</linearGradient><mask id="m"><rect width="${W}" height="${gh}" fill="url(#h)"/></mask>` : ""}</defs><rect width="${W}" height="${gh}" fill="url(#g)"${fade ? ' mask="url(#m)"' : ""}/></svg>`), left: 0, top: top ? 0 : H - gh });
-        // A soft shadow of the mark's own silhouette in the same tone.
+        // A soft shadow of the mark's own silhouette in the same tone (reused if forceChip retries at this scale).
         const pad2 = 20;
-        const extRaw = await sharp(logo).extend({ top: pad2, bottom: pad2, left: pad2, right: pad2, background: { r: 0, g: 0, b: 0, alpha: 0 } }).raw().toBuffer({ resolveWithObject: true });
-        const sil = await sharp({ create: { width: logoInfo.width + pad2 * 2, height: logoInfo.height + pad2 * 2, channels: 4, background: dark ? "#0a0b0e" : "#ffffff" } })
-          .composite([{ input: extRaw.data, raw: extRaw.info, blend: "dest-in" }])
-          .blur(7).png().toBuffer();
-        if (r.left + cp - pad2 >= 0 && r.top + cp - pad2 >= 0 && r.left + cp + logoInfo.width + pad2 <= W && r.top + cp + logoInfo.height + pad2 <= H) layers.push({ input: sil, left: r.left + cp - pad2, top: r.top + cp - pad2 });
+        if (r.left + cp - pad2 >= 0 && r.top + cp - pad2 >= 0 && r.left + cp + logoInfo.width + pad2 <= W && r.top + cp + logoInfo.height + pad2 <= H) {
+          if (!cachedSil || cachedSil.dark !== dark) {
+            const extRaw = await sharp(logo).extend({ top: pad2, bottom: pad2, left: pad2, right: pad2, background: { r: 0, g: 0, b: 0, alpha: 0 } }).raw().toBuffer({ resolveWithObject: true });
+            const sil: Buffer = await sharp({ create: { width: logoInfo.width + pad2 * 2, height: logoInfo.height + pad2 * 2, channels: 4, background: dark ? "#0a0b0e" : "#ffffff" } })
+              .composite([{ input: extRaw.data, raw: extRaw.info, blend: "dest-in" }])
+              .blur(7).png().toBuffer();
+            cachedSil = { dark, buf: sil };
+          }
+          layers.push({ input: cachedSil.buf, left: r.left + cp - pad2, top: r.top + cp - pad2 });
+        }
         mark = logo;
       }
       layers.push({ input: mark, left: r.left + cp, top: r.top + cp });
       const out = await sharp(ad).composite(layers).png().toBuffer();
       // Blank check: the placed mark must be visible (e.g. not a white logo on a white ground).
-      if ((await regionStats(out, r)).std < 12 && !forceChip) continue;
+      // Short-circuit forceChip first so we skip decoding the full PNG when the result is accepted unconditionally.
+      if (!forceChip && (await regionStats(out, r)).std < 12) continue;
       return { png: out, corner: calm.c, chip, box: { x: r.left / W, y: r.top / H, w: r.width / W, h: r.height / H }, kind: real ? "file" : "wordmark" };
     }
   }
