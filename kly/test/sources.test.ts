@@ -37,8 +37,14 @@ describe("legal exclusion", () => {
     const settings = { enabled: true, voiceEnabled: true, dailyCallCap: 1000, hourlyCallCap: 100, voiceCursor: 0, minLeadScore: 55 } as never;
     await pushLeads({ db: f.db, settings, killSwitch: null, sendingLive: false, fetch }, { url: "https://t", token: "t" }, outboundEnv({}), now);
     expect(sent).toEqual(["OK"]);
-    const upd = f.of("outboundLead", "update") as Array<{ where: { id: string }; data: { voiceStatus: string; voiceReason: string | null } }>;
-    expect(upd.filter((u) => u.data.voiceReason === "legal").map((u) => u.where.id)).toEqual(["N", "Q", "K"]);
+    const updMany = f.of("outboundLead", "updateMany") as Array<{ where: { id: { in: string[] } }; data: { voiceStatus: string; voiceReason: string | null } }>;
+    const updOne = f.of("outboundLead", "update") as Array<{ where: { id: string }; data: { voiceStatus: string; voiceReason: string | null } }>;
+    const rejectedIds = [
+      ...updMany.filter((u) => u.data.voiceReason === "legal").flatMap((u) => u.where.id.in),
+      ...updOne.filter((u) => u.data.voiceReason === "legal").map((u) => u.where.id),
+    ];
+    expect(rejectedIds).toEqual(["N", "Q", "K"]);
+    expect(updMany).toHaveLength(1);
   });
 });
 

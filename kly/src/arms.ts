@@ -288,18 +288,36 @@ export function pinnedReopens(arms: ReadonlyArray<{ id: string; dimension: strin
   return arms.filter((a) => a.status === "retired" && isPinnedSegment(a) && !checkArmContent(a.dimension, a.content)).map((a) => a.id);
 }
 
+/** Order-independent structural comparison for JSON values returned from Postgres jsonb. */
+export function jsonEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((v, i) => jsonEqual(v, b[i]));
+  }
+  const oa = a as Record<string, unknown>;
+  const ob = b as Record<string, unknown>;
+  const ka = Object.keys(oa);
+  const kb = Object.keys(ob);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(ob, k) && jsonEqual(oa[k], ob[k]));
+}
+
 export async function ensureSeeds(db: Db): Promise<number> {
   const existing = await db.klyArm.findMany({ select: { id: true, dimension: true, key: true, status: true, retiredAt: true, content: true, origin: true, createdAt: true } });
   const have = new Set(existing.map((a) => `${a.dimension}:${a.key}`));
   const partnerOn = await syncPartnerArms(db, existing);
-  const rows = [...seedArms(), ...(partnerOn ? partnerSeedArms() : [])].filter((a) => !have.has(`${a.dimension}:${a.key}`) && !checkArmContent(a.dimension, a.content));
+  // Seed wording fixes ship with code: refresh seed arms whose stored content differs from the current seed.
+  // Postgres jsonb reorders object keys, so compare structurally rather than via JSON.stringify.
+  const allSeeds = seedArms();
+  const rows = [...allSeeds, ...(partnerOn ? partnerSeedArms() : [])].filter((a) => !have.has(`${a.dimension}:${a.key}`) && !checkArmContent(a.dimension, a.content));
   const r = rows.length ? await db.klyArm.createMany({ data: rows.map((a) => ({ dimension: a.dimension, key: a.key, content: a.content as Prisma.InputJsonValue, origin: "seed" })), skipDuplicates: true }) : { count: 0 };
   if (r.count) await decide(db, "arm_new", existing.length ? `Added ${r.count} new starting variants: ${rows.map((a) => `${a.dimension}/${a.key}`).slice(0, 12).join(", ")}.` : `Seeded ${r.count} starting variants (copy, ad angles and ${SEED_NICHES.length} niches x ${SEED_CITIES.length} metros).`, { count: r.count });
-  // Seed wording fixes ship with code: refresh seed arms whose stored content differs from the current seed.
-  const seeds = new Map(seedArms().map((a) => [`${a.dimension}:${a.key}`, a.content]));
+  const seeds = new Map(allSeeds.map((a) => [`${a.dimension}:${a.key}`, a.content]));
   for (const a of existing) {
     const want = seeds.get(`${a.dimension}:${a.key}`);
-    if (want && a.status !== "retired" && JSON.stringify(want) !== JSON.stringify(a.content) && !checkArmContent(a.dimension, want)) {
+    if (want && a.status !== "retired" && !jsonEqual(want, a.content) && !checkArmContent(a.dimension, want)) {
       await db.klyArm.update({ where: { id: a.id }, data: { content: want as Prisma.InputJsonValue } });
       a.content = want as typeof a.content;
     }

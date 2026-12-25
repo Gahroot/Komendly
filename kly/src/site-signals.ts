@@ -97,24 +97,30 @@ export type SiteFetch = (url: string) => Promise<{ status: number; text: string 
  */
 export async function detectSiteSignals(domain: string, fetch: SiteFetch, now: Date, homeText?: string): Promise<LeadSignal[]> {
   const base = `https://${domain}`;
-  const out: LeadSignal[] = [];
   const safe = async <T>(f: () => Promise<T>): Promise<T | null> => { try { return await f(); } catch { return null; } };
   const robots = await safe(async () => { const r = await fetch(`${base}/robots.txt`); return r.status === 200 ? r.text : null; });
   const allowed = (p: string) => robotsAllows(robots, p);
-  const rdap = await safe(async () => { const r = await fetch(`https://rdap.org/domain/${domain}`); return r.status === 200 ? JSON.parse(r.text) as unknown : null; });
+  const [rdap, products, text, sitemap] = await Promise.all([
+    safe(async () => { const r = await fetch(`https://rdap.org/domain/${domain}`); return r.status === 200 ? JSON.parse(r.text) as unknown : null; }),
+    allowed("/products.json")
+      ? safe(async () => { const r = await fetch(`${base}/products.json?limit=30`); return r.status === 200 ? JSON.parse(r.text) as unknown : null; })
+      : Promise.resolve(null),
+    homeText !== undefined
+      ? Promise.resolve(homeText)
+      : allowed("/")
+        ? safe(async () => { const r = await fetch(`${base}/`); return r.status === 200 ? r.text.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") : ""; })
+        : Promise.resolve(""),
+    allowed("/sitemap.xml")
+      ? safe(async () => { const r = await fetch(`${base}/sitemap.xml`); return r.status === 200 ? r.text : null; })
+      : Promise.resolve(null),
+  ]);
+  const out: LeadSignal[] = [];
   const nd = detectNewDomain(rdapRegistration(rdap), now);
   if (nd) out.push(nd);
-  if (allowed("/products.json")) {
-    const p = await safe(async () => { const r = await fetch(`${base}/products.json?limit=30`); return r.status === 200 ? JSON.parse(r.text) as unknown : null; });
-    const s = detectNewShopify(p, now);
-    if (s) out.push(s);
-  }
-  const text = homeText ?? (allowed("/") ? await safe(async () => { const r = await fetch(`${base}/`); return r.status === 200 ? r.text.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") : ""; }) : "");
+  const shopify = products ? detectNewShopify(products, now) : null;
+  if (shopify) out.push(shopify);
   if (text) out.push(...detectHomepageNews(text, now));
-  if (allowed("/sitemap.xml")) {
-    const x = await safe(async () => { const r = await fetch(`${base}/sitemap.xml`); return r.status === 200 ? r.text : null; });
-    const s = x ? detectSitemapRefresh(x, now) : null;
-    if (s) out.push(s);
-  }
+  const refresh = sitemap ? detectSitemapRefresh(sitemap, now) : null;
+  if (refresh) out.push(refresh);
   return out;
 }

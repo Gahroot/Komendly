@@ -1,16 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb } from "./fakes";
-
-vi.mock("node:dns/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:dns/promises")>();
-  return {
-    ...actual,
-    resolveMx: vi.fn(),
-    resolve4: vi.fn(),
-  };
-});
-
-import { resolve4, resolveMx } from "node:dns/promises";
 import { _clearMxCache, defaultHasMx } from "../src/finder";
 import { politeFetch } from "../src/polite-fetch";
 import { verifyTick } from "../src/verify";
@@ -19,28 +8,35 @@ import { assignLeads } from "../src/sender";
 import { activeNiches } from "../src/targets";
 
 describe("PR3 kly optimizations & bounds", () => {
+  beforeEach(() => {
+    _clearMxCache();
+  });
+
   afterEach(() => {
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
     _clearMxCache();
     delete process.env.KLY_VERIFY_EMAILS;
   });
 
   it("defaultHasMx caches definite verdicts and skips caching transient DNS errors", async () => {
-    vi.mocked(resolveMx).mockResolvedValueOnce([{ exchange: "mx.example.com", priority: 10 }]);
-    expect(await defaultHasMx("Example.COM")).toBe(true);
-    expect(await defaultHasMx("example.com")).toBe(true);
+    const resolveMx = vi.fn();
+    const resolve4 = vi.fn();
+    const resolver = { resolveMx, resolve4 } as unknown as Parameters<typeof defaultHasMx>[1];
+    resolveMx.mockResolvedValueOnce([{ exchange: "mx.example.com", priority: 10 }]);
+    expect(await defaultHasMx("Example.COM", resolver)).toBe(true);
+    expect(await defaultHasMx("example.com", resolver)).toBe(true);
     expect(resolveMx).toHaveBeenCalledTimes(1);
 
-    vi.mocked(resolveMx).mockRejectedValueOnce(Object.assign(new Error("timeout"), { code: "ETIMEOUT" }));
-    expect(await defaultHasMx("flaky.test")).toBe(true);
-    vi.mocked(resolveMx).mockResolvedValueOnce([{ exchange: "mx.flaky.test", priority: 10 }]);
-    expect(await defaultHasMx("flaky.test")).toBe(true);
+    resolveMx.mockRejectedValueOnce(Object.assign(new Error("timeout"), { code: "ETIMEOUT" }));
+    expect(await defaultHasMx("flaky.test", resolver)).toBe(true);
+    resolveMx.mockResolvedValueOnce([{ exchange: "mx.flaky.test", priority: 10 }]);
+    expect(await defaultHasMx("flaky.test", resolver)).toBe(true);
     expect(resolveMx).toHaveBeenCalledTimes(3);
 
-    vi.mocked(resolveMx).mockRejectedValueOnce(Object.assign(new Error("nx"), { code: "ENOTFOUND" }));
-    vi.mocked(resolve4).mockRejectedValueOnce(Object.assign(new Error("nx"), { code: "ENOTFOUND" }));
-    expect(await defaultHasMx("dead.test")).toBe(false);
-    expect(await defaultHasMx("dead.test")).toBe(false);
+    resolveMx.mockRejectedValueOnce(Object.assign(new Error("nx"), { code: "ENOTFOUND" }));
+    resolve4.mockRejectedValueOnce(Object.assign(new Error("nx"), { code: "ENOTFOUND" }));
+    expect(await defaultHasMx("dead.test", resolver)).toBe(false);
+    expect(await defaultHasMx("dead.test", resolver)).toBe(false);
     expect(resolveMx).toHaveBeenCalledTimes(4);
     expect(resolve4).toHaveBeenCalledTimes(1);
   });

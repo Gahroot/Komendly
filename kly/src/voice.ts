@@ -141,6 +141,7 @@ export async function pushLeads(d: VoiceDeps, b: BridgeConfig, cfg: OutboundEnv,
     komendlyCustomersFor(db, candDomains, candEmails),
   ]);
   const seen = new Set<string>();
+  const rejectedByReason = new Map<string, string[]>();
   for (const c of candidates) {
     if (inMonthlyTest(c.lead.systemData)) continue;
     if (batch.length >= room) break;
@@ -151,12 +152,19 @@ export async function pushLeads(d: VoiceDeps, b: BridgeConfig, cfg: OutboundEnv,
     // Never call legal businesses (niche, AI qualification flag, or name/domain keywords); cold email is unaffected.
     const why = isLegalLead(l) ? "legal" : (email && isSuppressed(email, sup)) || sup.has(l.domain) ? "suppressed" : (email && customers.emails.has(email)) || customers.domains.has(l.domain) ? "existing_user" : null;
     if (why) {
-      await db.outboundLead.update({ where: { id: l.id }, data: { voiceStatus: "rejected", voiceReason: why } });
+      let ids = rejectedByReason.get(why);
+      if (!ids) rejectedByReason.set(why, (ids = []));
+      ids.push(l.id);
       out.skipped++;
       continue;
     }
     batch.push({ lead: l, phone: c.phone, reason: c.reason });
   }
+  await Promise.all([...rejectedByReason.entries()].map(([why, ids]) =>
+    ids.length === 1
+      ? db.outboundLead.update({ where: { id: ids[0]! }, data: { voiceStatus: "rejected", voiceReason: why } })
+      : db.outboundLead.updateMany({ where: { id: { in: ids } }, data: { voiceStatus: "rejected", voiceReason: why } }),
+  ));
   if (!batch.length) return out;
   const leads = batch.map(({ lead: l, phone, reason }) => ({
     external_id: l.id,
@@ -328,11 +336,28 @@ export async function sendVoiceGifts(d: VoiceDeps, cfg: OutboundEnv, now: Date):
     leads.flatMap((l) => [l.domain, ...(l.email ? [l.email.toLowerCase().split("@")[1] ?? ""] : [])]),
     leads.map((l) => l.email).filter(Boolean),
   );
+  const readyLeads = leads.filter((l) => (isOnClickLead(l) || Boolean(l.adId)) && !l.voiceDeliveredAt);
+  const readyLeadIds = readyLeads.map((l) => l.id);
+  const mailboxIds = [...new Set(readyLeads.flatMap((l) => (l.mailboxId ? [l.mailboxId] : [])))];
+  const cfgAddresses = [...new Set(cfg.mailboxes.map((m) => m.address))];
+  const [sentReplies, giftEvents, mailboxesById, mailboxesByAddr] = readyLeadIds.length
+    ? await Promise.all([
+        db.outboundSend.findMany({ where: { leadId: { in: readyLeadIds }, kind: "reply", copySource: VOICE_COPY_SOURCE }, select: { leadId: true } }),
+        db.outboundVoiceEvent.findMany({ where: { leadId: { in: readyLeadIds }, type: { in: [...GIFT_EVENTS] }, email: { not: null } }, orderBy: { tribunalEventId: "desc" }, select: { leadId: true, email: true } }),
+        mailboxIds.length ? db.outboundMailbox.findMany({ where: { id: { in: mailboxIds } }, select: { id: true, address: true } }) : Promise.resolve([]),
+        d.sendingLive && cfgAddresses.length ? db.outboundMailbox.findMany({ where: { address: { in: cfgAddresses } }, select: { id: true, address: true } }) : Promise.resolve([]),
+      ])
+    : [[], [], [], []];
+  const alreadyReplied = new Set(sentReplies.map((s) => s.leadId));
+  const latestGiftEmail = new Map<string, string>();
+  for (const ev of giftEvents) {
+    if (ev.leadId && ev.email && !latestGiftEmail.has(ev.leadId)) latestGiftEmail.set(ev.leadId, ev.email);
+  }
+  const mailboxById = new Map(mailboxesById.map((m) => [m.id, m]));
+  const mailboxByAddr = new Map(mailboxesByAddr.map((m) => [m.address, m]));
   const b = bridgeConfig(d.env ?? process.env);
   let sent = 0;
-  for (const lead of leads) {
-    if (!isOnClickLead(lead) && !lead.adId) continue; // gift still being made / judged
-    if (lead.voiceDeliveredAt) continue;
+  for (const lead of readyLeads) {
     if (lead.voiceDelivery === "sms" && lead.voiceSmsPhone && b) {
       const firstFail = lead.voiceSmsFailedAt;
       if (!firstFail || now.getTime() - firstFail.getTime() < SMS_RETRY_MS) {
@@ -344,23 +369,22 @@ export async function sendVoiceGifts(d: VoiceDeps, cfg: OutboundEnv, now: Date):
         }
         if (!firstFail) await db.outboundLead.update({ where: { id: lead.id }, data: { voiceSmsFailedAt: now } });
       }
-      const hasEmail = Boolean(lead.email) || Boolean(await db.outboundVoiceEvent.findFirst({ where: { leadId: lead.id, type: { in: [...GIFT_EVENTS] }, email: { not: null } } }));
+      const hasEmail = Boolean(lead.email) || latestGiftEmail.has(lead.id);
       if (!hasEmail) {
         await smsAlert(db, `Voice SMS gift delivery failed for lead ${lead.id} with no email to fall back to; retrying for 24 h.`, lead.id, now);
         continue;
       }
     }
-    if (await db.outboundSend.count({ where: { leadId: lead.id, kind: "reply", copySource: VOICE_COPY_SOURCE } })) continue;
+    if (alreadyReplied.has(lead.id)) continue;
     if (!d.sendingLive || cfg.mailboxes.length === 0) continue;
-    const ev = await db.outboundVoiceEvent.findFirst({ where: { leadId: lead.id, type: { in: [...GIFT_EVENTS] }, email: { not: null } }, orderBy: { tribunalEventId: "desc" } });
-    const to = (ev?.email ?? lead.email).trim().toLowerCase();
+    const to = (latestGiftEmail.get(lead.id) ?? lead.email).trim().toLowerCase();
     if (!EMAIL_RE.test(to) || isSuppressed(to, sup) || sup.has(lead.domain)) continue;
     // Verified addresses only: the promised gift goes to the lead's own checker-"valid" address, nothing else.
     if (!isSendableCheck(lead.emailCheck) || to !== lead.email.trim().toLowerCase()) continue;
-    const row = lead.mailboxId ? await db.outboundMailbox.findUnique({ where: { id: lead.mailboxId } }) : null;
+    const row = lead.mailboxId ? mailboxById.get(lead.mailboxId) ?? null : null;
     const m = cfg.mailboxes.find((x) => x.address === row?.address) ?? cfg.mailboxes[0];
     if (!m) continue;
-    const mailboxId = row && row.address === m.address ? row.id : (await db.outboundMailbox.findUnique({ where: { address: m.address } }))?.id;
+    const mailboxId = row && row.address === m.address ? row.id : mailboxByAddr.get(m.address)?.id;
     if (!mailboxId) continue;
     const unsubscribeUrl = unsubscribeLink(cfg.base, lead.unsubToken);
     const text = replyEmail({
