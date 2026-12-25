@@ -795,22 +795,24 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
     // Double the sampling rate for short gestures. Reuse existing shots on longer cuts.
     const tiles: { jpeg: Buffer; t: number }[] = [];
     const stride = Math.max(1, Math.ceil(duration / step / 64));
-    const addTile = async (t: number, shot: Buffer | null) => {
-      if (!shot || tiles.length >= 64) return;
-      const jpeg = await sharp(shot).resize(240, 240, { fit: "inside" }).jpeg().toBuffer().catch(() => null);
+    const addTile = async (t: number, img: ReturnType<typeof sharp> | null, shot: Buffer | null) => {
+      if ((!img && !shot) || tiles.length >= 64) return;
+      const src = img ? img.clone() : sharp(shot!);
+      const jpeg = await src.resize(240, 240, { fit: "inside" }).jpeg().toBuffer().catch(() => null);
       if (jpeg) tiles.push({ jpeg, t: Math.round(t * 1000) / 1000 });
     };
     for (let t = 0; t < duration - 0.05; t += step) {
       dense.push(await collect(t, true));
       const shot = await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => null);
-      const px = shot ? await sharp(shot).removeAlpha().resize(gw, gh, { fit: "fill" }).raw().toBuffer().catch(() => null) : null;
+      const base = shot ? sharp(shot) : null;
+      const px = base ? await base.clone().removeAlpha().resize(gw, gh, { fit: "fill" }).raw().toBuffer().catch(() => null) : null;
       const footage = await page.evaluate(() => (window as unknown as { __fqaFootage(): number }).__fqaFootage()).catch(() => 0);
       if (px) frames.push({ t: r2(t), px: new Uint8Array(px), ch: 3, footage: footage >= MOTION.footage });
       if (opts.sequence && (dense.length - 1) % stride === 0) {
-        await addTile(t, shot);
+        await addTile(t, base, shot);
         if (duration <= 32 * step && t + step / 2 < duration - 0.02) {
           await seek(t + step / 2);
-          await addTile(t + step / 2, await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => null));
+          await addTile(t + step / 2, null, await page.screenshot({ type: "jpeg", quality: 70 }).catch(() => null));
         }
       }
     }

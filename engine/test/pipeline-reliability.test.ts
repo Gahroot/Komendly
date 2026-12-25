@@ -234,7 +234,7 @@ describe("claimJobs paid tier (mocked SQL)", () => {
     const db = { $queryRaw: async (strings: TemplateStringsArray, ...v: unknown[]) => { sql = strings.join("?"); values = v; return []; } } as unknown as Db;
     await claimJobs(db, "w", ["render_static", "qc"], 2);
     expect(sql).toMatch(/ORDER BY \(\s*c\.priority\s*-- Paid tier/);
-    expect(sql).toContain('"CreditLedger" l WHERE l."workspaceId" = pr."workspaceId"');
+    expect(sql).toContain('"CreditLedger" l WHERE l."workspaceId" = (SELECT COALESCE(k."parentWorkspaceId", k.id) FROM "AdsWorkspace" k WHERE k.id = pr."workspaceId")');
     expect(values).toContain(PAID_BOOST);
     expect(values).toContain(BONUS_FLOOR);
     // A trial job with every boost and max engine priority still sorts below a bare paid job.

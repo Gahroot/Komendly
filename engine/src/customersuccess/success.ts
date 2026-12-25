@@ -53,9 +53,11 @@ export async function successTick(d: CsDeps, now: Date): Promise<number> {
     }
   }
   void SUMMARY_SCHEMA;
-  for (const c of clusters) {
-    await d.db.adsEvent.create({ data: { name: SUCCESS_FINDING_EVENT, props: { day, cause: c.cause, label: c.label, count: c.count, sources: c.sources, example: c.example, suggestedFix: c.suggestedFix, severity: c.severity, ourBug: c.ourBug, summarisedBy: source } } });
-  }
-  await d.db.adsEvent.create({ data: { name: RUN_EVENT, props: { day, signals: signals.length, clusters: clusters.length } } });
+  await Promise.all([
+    ...clusters.map((c) =>
+      d.db.adsEvent.create({ data: { name: SUCCESS_FINDING_EVENT, props: { day, cause: c.cause, label: c.label, count: c.count, sources: c.sources, example: c.example, suggestedFix: c.suggestedFix, severity: c.severity, ourBug: c.ourBug, summarisedBy: source } } }),
+    ),
+    d.db.adsEvent.create({ data: { name: RUN_EVENT, props: { day, signals: signals.length, clusters: clusters.length } } }),
+  ]);
   return clusters.length;
 }

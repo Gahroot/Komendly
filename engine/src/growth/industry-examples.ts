@@ -17,7 +17,13 @@ const SITE = "https://www.komendly.com";
 export async function pingIndexNow(urls: string[], fetchFn: typeof fetch = fetch): Promise<boolean> {
   if (!urls.length) return true;
   try {
-    const r = await fetchFn("https://api.indexnow.org/indexnow", { method: "POST", headers: { "content-type": "application/json; charset=utf-8" }, body: JSON.stringify(indexNowBody(SITE, urls)) });
+    const r = await fetchFn("https://api.indexnow.org/indexnow", {
+      method: "POST",
+      headers: { "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify(indexNowBody(SITE, urls)),
+      signal: AbortSignal.timeout(15_000),
+    });
+    void r.body?.cancel?.().catch(() => undefined);
     return r.ok || r.status === 202;
   } catch {
     return false;
