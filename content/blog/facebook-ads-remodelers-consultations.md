@@ -16,8 +16,9 @@ image:
   alt: "Illustration of Facebook ads for remodelers with kitchen and bath ad cards beside a tape measure and an open gate."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads for remodelers"
 secondary_keywords:
   - "remodeling facebook ads"
