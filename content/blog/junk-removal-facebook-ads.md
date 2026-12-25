@@ -16,8 +16,9 @@ image:
   alt: "Illustration of junk removal Facebook ads paired with trailers that hold small and large loads of furniture."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "junk removal facebook ads"
 secondary_keywords:
   - "junk removal advertising"
