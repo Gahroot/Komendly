@@ -23,7 +23,7 @@ secondary_keywords:
   - "ai ad generator"
   - "ai ad maker"
   - "free ai ad generator"
-answer: "My pick for the best AI ad generator for small business is Komendly when you want ads from your site. It makes on-brand static and animated ads, with 10 free ads and no card required. For more hands-on design work, my pick is Canva, which has a drag-and-drop editor.[^5] Choose by the work you need next."
+answer: "My pick for the best AI ad generator for small business is Komendly when you want ads from your site. It makes on-brand static and animated ads, with 10 free ads and no card required. For hands-on design work, my pick is Canva, which offers an editor and templates.[^5] Choose by the work you need next."
 key_takeaways:
   - "Choose a tool for your next ad job: still images, animation, avatar video or hands-on design."
   - "Use the Usable Ad Scorecard to check cost, brand fit, formats and ease of use."
@@ -131,7 +131,7 @@ claims:
     source: 5
   - text: "Canva offers a Free plan and free trials of Pro and Business."
     source: 5
-  - text: "Canva offers a drag-and-drop editor, templates, image tools and video tools."
+  - text: "Canva offers an editor, templates, image tools and video tools."
     source: 5
   - text: "Canva Free has a limited AI allowance."
     source: 5
@@ -157,7 +157,7 @@ claims:
     source: 8
 ---
 
-Komendly is my pick for the best AI ad generator for small business when you want static and animated ads from your site. For hands-on design work, my pick is Canva, which has a drag-and-drop editor.[^5] Choose the tool that fits your next ad, your budget and the time you have for edits.
+Komendly is my pick for the best AI ad generator for small business when you want static and animated ads from your site. For hands-on design work, my pick is Canva, which offers an editor and templates.[^5] Choose the tool that fits your next ad, your budget and the time you have for edits.
 
 By Nolan Grout, founder of Komendly. Komendly is my product. These picks reflect my view of the official vendor pages. They are not scores from hands-on tests. Use the scorecard below to run your own test.
 
@@ -286,7 +286,7 @@ Track how much of the allowance turns into ads you approve. I would choose a pla
 
 **My verdict: choose Canva over Komendly when hands-on design work matters most.**
 
-Canva has a drag-and-drop editor, templates, image tools and video tools.[^5]
+Canva offers an editor, templates, image tools and video tools.[^5]
 
 **Pro:** Canva offers a Free plan.[^5] **Con:** Free has a limited AI allowance. Its trial AI allowance matches Free.[^5]
 
