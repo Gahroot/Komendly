@@ -3,7 +3,7 @@ title: "Best AI Ad Generator for Small Business (2026)"
 slug: "best-ai-ad-generator-small-business"
 description: "Find the best AI ad generator for small business. Compare cost, ad types and edit time. Try 10 free Komendly ads from your site, no card required."
 date: 2026-11-09
-updated: 2026-12-01
+updated: 2026-12-25
 author: "Nolan Grout"
 type: "listicle"
 tags:
@@ -16,8 +16,9 @@ image:
   alt: "Illustration of an AI machine at a small shop counter printing a stack of ad creatives while a shopkeeper and customer look on"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "best ai ad generator for small business"
 secondary_keywords:
   - "ai ad generator"
