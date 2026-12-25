@@ -183,7 +183,9 @@ export async function sendSlackNotification(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(message),
+      signal: AbortSignal.timeout(10_000),
     });
+    void response.body?.cancel?.().catch(() => undefined);
 
     if (!response.ok) {
       throw new Error(`Slack webhook returned ${response.status}`);
@@ -293,7 +295,9 @@ export async function sendDiscordNotification(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ embeds: [embed] }),
+      signal: AbortSignal.timeout(10_000),
     });
+    void response.body?.cancel?.().catch(() => undefined);
 
     if (!response.ok) {
       throw new Error(`Discord webhook returned ${response.status}`);
@@ -396,7 +400,9 @@ export async function sendCustomWebhookNotification(
         },
         timestamp: payload.timestamp.toISOString(),
       }),
+      signal: AbortSignal.timeout(10_000),
     });
+    void response.body?.cancel?.().catch(() => undefined);
 
     if (!response.ok) {
       throw new Error(`Custom webhook returned ${response.status}`);

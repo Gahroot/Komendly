@@ -3,9 +3,9 @@
 // DB health numbers; emails Nolan once per distinct problem per day (plain text) and always records an AdsEvent
 // `funnel_check` (ok + details) so the revenue digest can show a weekly "all green".
 import { NextResponse } from "next/server";
-import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { appBaseUrl, sendAdsMail } from "@/lib/ads/mailer";
+import { getAdsStripe } from "@/lib/ads/billing-stripe";
 import { systemEnabled } from "@/lib/growth/systems";
 import { isInternalEmail } from "@/lib/internal-email";
 import { isBonusUnlockedById } from "@/lib/ads/bonus-unlock";
@@ -30,31 +30,38 @@ async function get(url: string): Promise<{ status: number; body: string; locatio
 }
 
 async function pageChecks(base: string): Promise<CheckResult[]> {
+  const [pages, sm, offer] = await Promise.all([
+    Promise.all(PAGE_SPECS.map(async (s) => [s, await get(base + s.path)] as const)),
+    get(base + "/sitemap.xml"),
+    get(base + "/api/ads-billing/offer"),
+  ]);
   const out: CheckResult[] = [];
-  const pages = await Promise.all(PAGE_SPECS.map(async (s) => [s, await get(base + s.path)] as const));
   for (const [s, r] of pages) out.push(...checkPage(s, r));
-  const sm = await get(base + "/sitemap.xml");
   out.push("error" in sm || sm.status !== 200 ? { name: "sitemap.xml", ok: false, detail: "error" in sm ? sm.error : `status ${sm.status}` } : checkSitemap(sm.body, base));
-  const offer = await get(base + "/api/ads-billing/offer");
   out.push("error" in offer ? { name: "api /api/ads-billing/offer", ok: false, detail: offer.error } : checkOfferApi(offer.status, offer.body));
   return out;
 }
 
 async function stripeChecks(): Promise<CheckResult[]> {
-  const key = process.env.STRIPE_SECRET_KEY; // read inside the function (serverless)
-  if (!key) return [{ name: "stripe objects", ok: false, detail: "STRIPE_SECRET_KEY not set" }];
-  const stripe = new Stripe(key);
-  const price = async (id?: string) => (id ? await stripe.prices.retrieve(id).catch(() => null) : null);
-  const coupon = async (id?: string) => (id ? await stripe.coupons.retrieve(id).catch(() => null) : null);
+  const stripe = getAdsStripe(); // reads STRIPE_SECRET_KEY at call time (serverless) and caches per key
+  if (!stripe) return [{ name: "stripe objects", ok: false, detail: "STRIPE_SECRET_KEY not set" }];
+  const price = (id?: string) => (id ? stripe.prices.retrieve(id).catch(() => null) : Promise.resolve(null));
+  const coupon = (id?: string) => (id ? stripe.coupons.retrieve(id).catch(() => null) : Promise.resolve(null));
   const apId = process.env[AUTOPILOT_LAUNCH.priceEnv];
   const apCoupon = process.env[AUTOPILOT_LAUNCH.couponEnv ?? ""];
   const unlockId = process.env[UNLOCK_PACK.priceEnv];
   const unlockCoupon = process.env[UNLOCK_PACK_COUPON_ENV];
+  const [apPrice, apCpn, ulPrice, ulCpn] = await Promise.all([
+    price(apId),
+    coupon(apCoupon),
+    price(unlockId),
+    coupon(unlockCoupon),
+  ]);
   return [
-    checkStripePrice("autopilot", apId, await price(apId), EXPECTED_CENTS.autopilot),
-    checkStripeCoupon("autopilot launch", apCoupon, await coupon(apCoupon), EXPECTED_CENTS.autopilotCouponOff),
-    checkStripePrice("unlock pack", unlockId, await price(unlockId), EXPECTED_CENTS.unlock),
-    checkStripeCoupon("unlock pack", unlockCoupon, await coupon(unlockCoupon), EXPECTED_CENTS.unlock),
+    checkStripePrice("autopilot", apId, apPrice, EXPECTED_CENTS.autopilot),
+    checkStripeCoupon("autopilot launch", apCoupon, apCpn, EXPECTED_CENTS.autopilotCouponOff),
+    checkStripePrice("unlock pack", unlockId, ulPrice, EXPECTED_CENTS.unlock),
+    checkStripeCoupon("unlock pack", unlockCoupon, ulCpn, EXPECTED_CENTS.unlock),
   ];
 }
 
@@ -69,9 +76,11 @@ async function dbFacts(now: Date): Promise<DbFacts> {
     prisma.adJob.count({ where: { status: "queued", runAt: { lt: ago(0.5) } } }),
     prisma.adsWorkspace.findMany({ where: { parentWorkspaceId: null, createdAt: { gte: ago(26), lte: ago(2) } }, select: { ownerId: true, runs: { select: { id: true }, take: 1 } }, take: 500 }),
   ]);
-  let paidUnlocksStillLocked = 0;
-  for (const u of unlocks) if (!(await isBonusUnlockedById(u.workspaceId))) paidUnlocksStillLocked++;
-  const users = await prisma.user.findMany({ where: { id: { in: owners.map((o) => o.ownerId) } }, select: { id: true, email: true } });
+  const [unlockFlags, users] = await Promise.all([
+    Promise.all(unlocks.map((u) => isBonusUnlockedById(u.workspaceId))),
+    prisma.user.findMany({ where: { id: { in: owners.map((o) => o.ownerId) } }, select: { id: true, email: true } }),
+  ]);
+  const paidUnlocksStillLocked = unlockFlags.filter((ok) => !ok).length;
   const real = new Set(users.filter((u) => !isInternalEmail(u.email)).map((u) => u.id));
   const mine = owners.filter((o) => real.has(o.ownerId));
   return { finishedPacks24h, finishedPacksNoReadyAds24h, paidUnlocksStillLocked, signups: mine.length, signupsNoPack: mine.filter((o) => o.runs.length === 0).length, stuckRunning, stuckQueued };

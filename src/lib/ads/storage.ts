@@ -13,7 +13,7 @@ function env(name: string): string {
 
 let cachedClient: { key: string; s3: S3Client } | null = null;
 
-function client(): S3Client {
+export function getS3Client(): S3Client {
   const endpoint = env("S3_ENDPOINT");
   const region = process.env.S3_REGION || "auto";
   const forcePathStyle = process.env.S3_URL_STYLE === "path";
@@ -25,6 +25,8 @@ function client(): S3Client {
   cachedClient = { key, s3 };
   return s3;
 }
+
+const client = getS3Client;
 
 function safeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 120) || "file";

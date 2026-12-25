@@ -1,5 +1,6 @@
 // Server side of the ads -> Studio bridge: flag, S3 copy, per-workspace bridge data (for /ads/app).
-import { CopyObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { CopyObjectCommand } from "@aws-sdk/client-s3";
+import { getS3Client } from "@/lib/ads/storage";
 import { prisma } from "@/lib/prisma";
 import { parseBonus } from "@/lib/ads/bonus-access";
 import { parseExtraction } from "@/lib/ads/run-confirm";
@@ -19,14 +20,8 @@ function env(name: string): string {
 
 /** Server-side copy inside the shared bucket (AdAsset -> StudioUpload key). */
 export async function copyObject(fromKey: string, toKey: string, contentType: string, signal?: AbortSignal): Promise<void> {
-  const client = new S3Client({
-    endpoint: env("S3_ENDPOINT"),
-    region: process.env.S3_REGION || "auto",
-    forcePathStyle: process.env.S3_URL_STYLE === "path",
-    credentials: { accessKeyId: env("S3_ACCESS_KEY_ID"), secretAccessKey: env("S3_SECRET_ACCESS_KEY") },
-  });
   const bucket = env("S3_BUCKET");
-  await client.send(
+  await getS3Client().send(
     new CopyObjectCommand({ Bucket: bucket, Key: toKey, CopySource: `${bucket}/${fromKey.split("/").map(encodeURIComponent).join("/")}`, ContentType: contentType, MetadataDirective: "REPLACE" }),
     { abortSignal: signal },
   );

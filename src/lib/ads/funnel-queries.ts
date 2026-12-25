@@ -136,17 +136,23 @@ const STUDIO_CHECKOUT_EVENTS = ["studio_checkout_started", "checkout_started"];
 /** Studio funnel for workspaces that signed up in the last `days` days (test/e2e emails excluded); steps count up to now. */
 export async function loadStudioFunnel(days: number, now: Date = new Date()) {
   const from = new Date(now.getTime() - days * DAY_MS);
-  const signedUp = await prisma.adsEvent.findMany({ where: { name: "signed_up", createdAt: { gte: from, lt: now }, workspaceId: { not: null } }, select: { workspaceId: true, userId: true } });
+  const [signedUp, internal] = await Promise.all([
+    prisma.adsEvent.findMany({ where: { name: "signed_up", createdAt: { gte: from, lt: now }, workspaceId: { not: null } }, select: { workspaceId: true, userId: true } }),
+    loadInternalIds(),
+  ]);
   const userIds = [...new Set(signedUp.map((s) => s.userId).filter((x): x is string => !!x))];
-  const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } });
+  const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } }) : [];
   const test = new Set(users.filter((u) => isFunnelTestEmail(u.email) || isTestEmail(u.email)).map((u) => u.id));
-  for (const id of (await loadInternalIds()).userIds) test.add(id);
-  const ids = [...new Set(signedUp.filter((s) => !s.userId || !test.has(s.userId)).map((s) => s.workspaceId).filter((x): x is string => !!x))].sort();
-  const events = await prisma.adsEvent.findMany({
-    where: { workspaceId: { in: ids }, name: { in: ["studio_session_started", "studio_message_sent", "studio_first_render", "studio_paywall_shown", "studio_offer_viewed", ...STUDIO_CHECKOUT_EVENTS, "purchased", "paid_converted"] } },
-    orderBy: { createdAt: "asc" },
-    select: { workspaceId: true, name: true, props: true, createdAt: true },
-  });
+  for (const id of internal.userIds) test.add(id);
+  const realSignups = signedUp.filter((s) => !s.userId || !test.has(s.userId));
+  const ids = [...new Set(realSignups.map((s) => s.workspaceId).filter((x): x is string => !!x))].sort();
+  const events = ids.length
+    ? await prisma.adsEvent.findMany({
+        where: { workspaceId: { in: ids }, name: { in: ["studio_session_started", "studio_message_sent", "studio_first_render", "studio_paywall_shown", "studio_offer_viewed", ...STUDIO_CHECKOUT_EVENTS, "purchased", "paid_converted"] } },
+        orderBy: { createdAt: "asc" },
+        select: { workspaceId: true, name: true, props: true, createdAt: true },
+      })
+    : [];
   const facts = new Map<string, StudioWorkspaceFacts>(ids.map((id) => [id, { workspaceId: id, sessionAt: null, messageAt: null, firstRenderAt: null, paywallAt: null, checkoutAt: null, paymentsAt: [] }]));
   for (const e of events) {
     const f = e.workspaceId ? facts.get(e.workspaceId) : undefined;
@@ -157,21 +163,25 @@ export async function loadStudioFunnel(days: number, now: Date = new Date()) {
     else if (e.name === "studio_first_render") f.firstRenderAt ??= e.createdAt;
     else if (e.name === "studio_paywall_shown" || e.name === "studio_offer_viewed") f.paywallAt ??= e.createdAt;
     else if (studioCheckout) f.checkoutAt ??= e.createdAt;
-    else if (e.name === "purchased" || e.name === "paid_converted") f.paymentsAt = [...f.paymentsAt, e.createdAt];
+    else if (e.name === "purchased" || e.name === "paid_converted") (f.paymentsAt as Date[]).push(e.createdAt);
   }
-  return { days, from: from.toISOString(), excludedTest: signedUp.length - signedUp.filter((s) => !s.userId || !test.has(s.userId)).length, steps: studioFunnel([...facts.values()]) };
+  return { days, from: from.toISOString(), excludedTest: signedUp.length - realSignups.length, steps: studioFunnel([...facts.values()]) };
 }
 
 /** Pricing & offer drop-off for [from, to): pricing views/clicks + existing offer, checkout and payment events; internal accounts excluded. */
 export async function loadPricingDropoff(from: Date, to: Date) {
-  const internal = await loadInternalIds();
-  const events = await prisma.adsEvent.findMany({
-    where: { name: { in: [...PRICING_FUNNEL_EVENTS] }, createdAt: { gte: from, lt: to } },
-    select: { name: true, userId: true, workspaceId: true, props: true, createdAt: true },
-  });
+  const [internal, events] = await Promise.all([
+    loadInternalIds(),
+    prisma.adsEvent.findMany({
+      where: { name: { in: [...PRICING_FUNNEL_EVENTS] }, createdAt: { gte: from, lt: to } },
+      select: { name: true, userId: true, workspaceId: true, props: true, createdAt: true },
+    }),
+  ]);
   const wsIds = [...new Set(events.map((e) => e.workspaceId).filter((x): x is string => !!x))];
   const userIds = [...new Set(events.map((e) => e.userId).filter((x): x is string => !!x))];
-  const workspaces = await prisma.adsWorkspace.findMany({ where: { OR: [{ id: { in: wsIds } }, { ownerId: { in: userIds } }] }, select: { id: true, ownerId: true, trialUsedAt: true } });
+  const workspaces = wsIds.length || userIds.length
+    ? await prisma.adsWorkspace.findMany({ where: { OR: [{ id: { in: wsIds } }, { ownerId: { in: userIds } }] }, select: { id: true, ownerId: true, trialUsedAt: true } })
+    : [];
   const ownerOf = new Map(workspaces.map((w) => [w.id, w.ownerId]));
   const freePackUsers = new Set(workspaces.filter((w) => w.trialUsedAt).map((w) => w.ownerId));
   return pricingDropoff({ events, ownerOf, freePackUsers, internal });

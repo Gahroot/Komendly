@@ -11,10 +11,15 @@ import type { TTSVoice, TTSOptions, TTSResult } from "./types";
 // OpenAI Client
 // ============================================================================
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY || "",
-  timeout: 60000,
-});
+let cachedOpenAI: { key: string; client: OpenAI } | null = null;
+
+function getOpenAI(): OpenAI {
+  const key = process.env.OPENAI_API_KEY || "";
+  if (cachedOpenAI?.key === key) return cachedOpenAI.client;
+  const client = new OpenAI({ apiKey: key, timeout: 60000 });
+  cachedOpenAI = { key, client };
+  return client;
+}
 
 // ============================================================================
 // Voice Configuration
@@ -57,7 +62,7 @@ export async function generateTTS(
   );
 
   try {
-    const response = await openai.audio.speech.create({
+    const response = await getOpenAI().audio.speech.create({
       model,
       voice,
       input: text,

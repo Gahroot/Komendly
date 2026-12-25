@@ -10,9 +10,15 @@ export function isAdsWebhookConfigured(): boolean {
   return Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_ADS_WEBHOOK_SECRET);
 }
 
+let cachedStripe: { key: string; client: Stripe } | null = null;
+
 export function getAdsStripe(): Stripe | null {
   const key = process.env.STRIPE_SECRET_KEY;
-  return key ? new Stripe(key, { typescript: true }) : null;
+  if (!key) return null;
+  if (cachedStripe?.key === key) return cachedStripe.client;
+  const client = new Stripe(key, { typescript: true });
+  cachedStripe = { key, client };
+  return client;
 }
 
 export function appUrl(): string {
