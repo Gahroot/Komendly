@@ -41,9 +41,25 @@ COPY --from=whisper /w/build/bin/whisper-cli /usr/local/bin/whisper-cli
 COPY --from=whisper /opt/whisper/ /opt/whisper/
 ENV WHISPER_MODEL=/opt/whisper/ggml-small.en-q5_1.bin
 
+# EZ Motion agent (EZ Coder's Motion mode) for the animated ad; pinned. Its bundle brings HyperFrames 0.8.82.
+# 6.8.0: the agent that runs gpt-6.3-astra with video + audio perception (the read tool returns an .mp4's frames and
+# soundtrack; needs @prestyj/ai >= 6.8). run-studio-agent.mjs finds ask-user in the old and the new layout.
+RUN npm install -g @prestyj/cli@6.8.0 && npm cache clean --force
+ENV EZMOTION_CLI_DIST=/usr/local/lib/node_modules/@prestyj/cli/dist
+
+
 WORKDIR /app
 # The engine imports ../src/lib/ads/contracts.ts and generates Prisma from ../prisma/schema.prisma.
 COPY prisma/schema.prisma prisma/schema.prisma
+COPY engine/package.json engine/package-lock.json engine/
+COPY engine/scripts/prisma-generate.mjs engine/scripts/prisma-generate.mjs
+
+WORKDIR /app/engine
+# devDependencies kept: the engine runs TS via tsx and the container test uses vitest.
+RUN npm ci --include=dev && npm cache clean --force
+# Playwright Chromium (same version as engine's playwright) + its system deps.
+RUN npx playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
 COPY src/lib/ads/contracts.ts src/lib/ads/contracts.ts
 COPY src/lib/follow-up/preview.ts src/lib/follow-up/preview.ts
 COPY src/lib/follow-up/activation.ts src/lib/follow-up/activation.ts
@@ -165,24 +181,12 @@ COPY src/lib/ads/meta/readiness.ts src/lib/ads/meta/readiness.ts
 COPY src/lib/ads/subsuccess/ src/lib/ads/subsuccess/
 # Komendly's own brand art (Ozzy poses + the mark) for Studio videos about Komendly (src/studio/brand-extras.ts).
 COPY public/brand/ public/brand/
-COPY engine/package.json engine/package-lock.json engine/
-COPY engine/scripts/prisma-generate.mjs engine/scripts/prisma-generate.mjs
 
 WORKDIR /app/engine
-# devDependencies kept: the engine runs TS via tsx and the container test uses vitest.
-RUN npm ci --include=dev && npm cache clean --force
-# Playwright Chromium (same version as engine's playwright) + its system deps.
-RUN npx playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
-# EZ Motion agent (EZ Coder's Motion mode) for the animated ad; pinned. Its bundle brings HyperFrames 0.8.82.
-# 6.8.0: the agent that runs gpt-6.3-astra with video + audio perception (the read tool returns an .mp4's frames and
-# soundtrack; needs @prestyj/ai >= 6.8). run-studio-agent.mjs finds ask-user in the old and the new layout.
-RUN npm install -g @prestyj/cli@6.8.0 && npm cache clean --force
-ENV EZMOTION_CLI_DIST=/usr/local/lib/node_modules/@prestyj/cli/dist
-
 COPY engine/ ./
 # Shared files under /app/src (contracts, meta core) resolve packages from the engine's node_modules.
 RUN ln -s /app/engine/node_modules /app/node_modules
-RUN node scripts/prisma-generate.mjs && mkdir -p /data \
+RUN mkdir -p /data \
     && SHELL_BIN=$(find /ms-playwright -type f \( -name headless_shell -o -name chrome-headless-shell \) | head -n1) \
     && test -n "$SHELL_BIN" && ln -s "$SHELL_BIN" /opt/headless-shell && /opt/headless-shell --version \
     && chown -R app:app /app /data /ms-playwright \

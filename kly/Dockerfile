@@ -13,6 +13,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 # Kly generates Prisma from the root schema and imports shared web files + the engine's Codex provider/queue directly.
 COPY prisma/schema.prisma prisma/schema.prisma
+COPY kly/package.json kly/package-lock.json kly/
+COPY kly/scripts/prisma-generate.mjs kly/scripts/prisma-generate.mjs
+
+WORKDIR /app/kly
+# devDependencies kept: Kly runs TS via tsx.
+RUN npm ci --include=dev && npm cache clean --force
+WORKDIR /app
 COPY src/lib/ads/contracts.ts src/lib/ads/contracts.ts
 COPY src/lib/writing-style.ts src/lib/writing-style.ts
 COPY src/lib/ads/billing-config.ts src/lib/ads/billing-config.ts
@@ -37,16 +44,11 @@ COPY engine/src/net/ engine/src/net/
 COPY engine/src/util/ engine/src/util/
 # The Codex provider also imports the engine's image-mime helper (and sharp, in kly/package.json).
 COPY engine/src/storage/image-mime.ts engine/src/storage/image-mime.ts
-COPY kly/package.json kly/package-lock.json kly/
-COPY kly/scripts/prisma-generate.mjs kly/scripts/prisma-generate.mjs
 
 WORKDIR /app/kly
-# devDependencies kept: Kly runs TS via tsx.
-RUN npm ci --include=dev && npm cache clean --force
 COPY kly/ ./
 # Shared files under /app/src and /app/engine resolve packages from Kly's node_modules.
 RUN ln -s /app/kly/node_modules /app/node_modules \
-    && node scripts/prisma-generate.mjs \
     && chown -R app:app /app
 
 USER app
