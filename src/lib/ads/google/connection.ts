@@ -61,15 +61,26 @@ export async function readinessFor(conn: GoogleAdsConnection, opts: { fresh?: bo
   const hit = cache.get(conn.workspaceId);
   if (!opts.fresh && hit && hit.key === key && Date.now() - hit.at < READINESS_TTL_MS) return hit.value;
   let value: Readiness;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     value = await Promise.race([
       checkReadiness(authFor(conn), conn.customerId, conn.loginCustomerId ?? undefined),
-      new Promise<never>((_, rej) => setTimeout(() => rej(new Error("readiness timeout")), 6_000)),
+      new Promise<never>((_, rej) => {
+        timer = setTimeout(() => rej(new Error("readiness timeout")), 6_000);
+      }),
     ]);
   } catch {
     value = { ...UNKNOWN, managerLink: (conn.managerLinkStatus as Readiness["managerLink"] | null) ?? "none" };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  cache.set(conn.workspaceId, { at: Date.now(), key, value });
+  const now = Date.now();
+  if (cache.size > 100) {
+    for (const [k, entry] of cache) {
+      if (now - entry.at >= READINESS_TTL_MS) cache.delete(k);
+    }
+  }
+  cache.set(conn.workspaceId, { at: now, key, value });
   if (conn.mode === "manager" && value.managerLink !== "none" && value.managerLink !== conn.managerLinkStatus) {
     await prisma.googleAdsConnection.update({ where: { workspaceId: conn.workspaceId }, data: { managerLinkStatus: value.managerLink } }).catch(() => undefined);
   }

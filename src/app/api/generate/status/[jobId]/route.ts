@@ -194,6 +194,7 @@ export async function GET(
   }
 
   // Create SSE stream for real-time updates
+  let cancelStream: (() => void) | null = null;
   const stream = new ReadableStream({
     async start(controller) {
       const encoder = new TextEncoder();
@@ -294,22 +295,49 @@ export async function GET(
       // Send initial status
       if (!(await sendStatus())) return;
 
-      // Poll for updates every 500ms
-      const interval = setInterval(async () => {
-        if (!(await sendStatus())) {
+      let closed = false;
+      let inFlight = false;
+      let interval: ReturnType<typeof setInterval> | null = null;
+      const cleanup = (closeController: boolean) => {
+        if (closed) return;
+        closed = true;
+        if (interval) {
           clearInterval(interval);
+          interval = null;
         }
+        request.signal.removeEventListener("abort", onAbort);
+        if (closeController) {
+          try {
+            controller.close();
+          } catch {
+            // Already closed
+          }
+        }
+      };
+      const onAbort = () => cleanup(true);
+
+      // Poll for updates every 500ms without overlapping async ticks
+      interval = setInterval(() => {
+        if (closed || inFlight) return;
+        inFlight = true;
+        void sendStatus()
+          .then((keepGoing) => {
+            if (!keepGoing) cleanup(false);
+          })
+          .catch(() => {
+            cleanup(true);
+          })
+          .finally(() => {
+            inFlight = false;
+          });
       }, 500);
 
       // Handle client disconnect
-      request.signal.addEventListener("abort", () => {
-        clearInterval(interval);
-        try {
-          controller.close();
-        } catch {
-          // Already closed
-        }
-      });
+      request.signal.addEventListener("abort", onAbort, { once: true });
+      cancelStream = () => cleanup(false);
+    },
+    cancel() {
+      cancelStream?.();
     },
   });
 

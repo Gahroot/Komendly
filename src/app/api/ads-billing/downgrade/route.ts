@@ -11,14 +11,14 @@ import { CANCEL_SAVE_EVENT, CANCEL_SAVE_TARGET, cancelSaveOffer } from "@/lib/ad
 import { getCookieUser } from "@/lib/auth";
 import { currentAgent } from "@/lib/agent-keys/context";
 import { prisma } from "@/lib/prisma";
-import { adsErrorResponse, getHomeWorkspace, requireUser } from "@/lib/ads/workspace";
+import { adsErrorResponse, getHomeWorkspace } from "@/lib/ads/workspace";
 import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 
 export async function POST() {
   try {
     // A plan change is the owner's call: API keys and connected assistants are refused (policy.ts is left as published).
-    if (currentAgent() || !(await getCookieUser())) return NextResponse.json({ error: "Only you can change your plan. Sign in on komendly.com to do this.", code: "api_key_refused" }, { status: 403 });
-    const user = await requireUser();
+    const user = currentAgent() ? null : await getCookieUser();
+    if (!user) return NextResponse.json({ error: "Only you can change your plan. Sign in on komendly.com to do this.", code: "api_key_refused" }, { status: 403 });
     const shopifyBilled = await refuseIfShopifyBilled({ userId: user.id });
     if (shopifyBilled) return shopifyBilled;
     const stripe = getAdsStripe();

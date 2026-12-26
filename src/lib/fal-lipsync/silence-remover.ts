@@ -63,12 +63,16 @@ interface SilencePeriod {
 // FFmpeg Helpers
 // ============================================================================
 
+const MAX_CMD_OUTPUT_BYTES = 2 * 1024 * 1024;
+const DEFAULT_CMD_TIMEOUT_MS = 120_000;
+
 /**
  * Execute FFmpeg/FFprobe command and return stdout/stderr
  */
 async function executeCommand(
   command: string,
-  args: string[]
+  args: string[],
+  timeoutMs = DEFAULT_CMD_TIMEOUT_MS
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, {
@@ -77,20 +81,33 @@ async function executeCommand(
 
     let stdout = "";
     let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      proc.kill("SIGKILL");
+      reject(new Error(`${command} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
 
     proc.stdout?.on("data", (data: Buffer) => {
-      stdout += data.toString();
+      if (stdout.length < MAX_CMD_OUTPUT_BYTES) stdout += data.toString().slice(0, MAX_CMD_OUTPUT_BYTES - stdout.length);
     });
 
     proc.stderr?.on("data", (data: Buffer) => {
-      stderr += data.toString();
+      if (stderr.length < MAX_CMD_OUTPUT_BYTES) stderr += data.toString().slice(0, MAX_CMD_OUTPUT_BYTES - stderr.length);
     });
 
     proc.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       reject(new Error(`${command} spawn error: ${err.message}`));
     });
 
     proc.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       // silencedetect outputs to stderr, so code 0 is success
       if (code === 0) {
         resolve({ stdout, stderr });
@@ -126,7 +143,8 @@ async function getMediaDuration(filePath: string): Promise<number> {
 async function detectSilencePeriods(
   filePath: string,
   threshold: number,
-  minDuration: number
+  minDuration: number,
+  knownDuration?: number
 ): Promise<SilencePeriod[]> {
   // Run silencedetect filter - output goes to stderr
   const { stderr } = await executeCommand("ffmpeg", [
@@ -162,7 +180,7 @@ async function detectSilencePeriods(
   // Handle case where silence extends to end of file (no silence_end)
   if (currentStart !== null) {
     try {
-      const duration = await getMediaDuration(filePath);
+      const duration = knownDuration ?? (await getMediaDuration(filePath));
       periods.push({
         start: currentStart,
         end: duration,
@@ -255,7 +273,7 @@ export async function removeSilence(
     // Detect silence periods
     // Use the more sensitive threshold for detection
     const threshold = Math.max(startThreshold, stopThreshold);
-    const silencePeriods = await detectSilencePeriods(inputPath, threshold, minSilenceDuration);
+    const silencePeriods = await detectSilencePeriods(inputPath, threshold, minSilenceDuration, inputDuration);
 
     logger.debug(
       { silencePeriods: silencePeriods.length, inputDuration },
@@ -277,7 +295,7 @@ export async function removeSilence(
 
     // If no significant trimming needed, copy the file
     if (trimStart < 0.1 && trimEnd >= inputDuration - 0.1) {
-      fs.copyFileSync(inputPath, outputPath);
+      await fs.promises.copyFile(inputPath, outputPath);
       logger.info({ inputPath }, "No trimming needed, copied original");
       return {
         success: true,
@@ -309,9 +327,9 @@ export async function removeSilence(
     await executeCommand("ffmpeg", ffmpegArgs);
 
     // Verify output exists
-    if (!fs.existsSync(outputPath)) {
+    await fs.promises.access(outputPath).catch(() => {
       throw new Error("FFmpeg did not produce output file");
-    }
+    });
 
     // Get output duration
     const outputDuration = await getMediaDuration(outputPath);
@@ -345,7 +363,7 @@ export async function removeSilence(
 
     // On failure, copy original file
     try {
-      fs.copyFileSync(inputPath, outputPath);
+      await fs.promises.copyFile(inputPath, outputPath);
       const duration = await getMediaDuration(inputPath);
       return {
         success: true, // Still "success" since we have a usable output

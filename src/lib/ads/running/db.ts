@@ -42,12 +42,13 @@ export async function loadLimit(workspaceId: string): Promise<MonthlyLimit | nul
 
 /** Workspaces that have a limit (newest limit event per workspace wins; one that no longer parses means no limit). */
 export async function workspacesWithLimit(): Promise<string[]> {
-  const rows = await prisma.adsEvent.findMany({ where: { name: LIMIT_EVENT, workspaceId: { not: null } }, orderBy: { createdAt: "desc" }, select: { workspaceId: true, props: true }, take: 5000 });
-  const seen = new Set<string>();
+  const rows = await prisma.$queryRaw<{ workspaceId: string; props: unknown }[]>`
+    SELECT DISTINCT ON ("workspaceId") "workspaceId", props
+    FROM "AdsEvent"
+    WHERE name = ${LIMIT_EVENT} AND "workspaceId" IS NOT NULL
+    ORDER BY "workspaceId", "createdAt" DESC`;
   const out: string[] = [];
   for (const r of rows) {
-    if (!r.workspaceId || seen.has(r.workspaceId)) continue;
-    seen.add(r.workspaceId);
     if (parseLimitProps(r.props)) out.push(r.workspaceId);
   }
   return out;
@@ -57,12 +58,15 @@ export async function workspacesWithLimit(): Promise<string[]> {
 export async function loadLastActions(workspaceId: string, campaignIds: string[]): Promise<Map<string, CronCampaign["last"]>> {
   const out = new Map<string, CronCampaign["last"]>();
   if (!campaignIds.length) return out;
-  const rows = await prisma.marketingAction.findMany({
-    where: { workspaceId, outcome: "done", metaObjectId: { in: campaignIds }, kind: { in: ["capped", "uncapped", "owner_paused", "owner_resumed"] } },
-    orderBy: { createdAt: "desc" }, select: { metaObjectId: true, kind: true, evidence: true }, take: 500,
-  });
+  const rows = await prisma.$queryRaw<{ metaObjectId: string; kind: string; evidence: unknown }[]>`
+    SELECT DISTINCT ON ("metaObjectId") "metaObjectId", kind, evidence
+    FROM "MarketingAction"
+    WHERE "workspaceId" = ${workspaceId}
+      AND outcome = 'done'
+      AND "metaObjectId" = ANY(${campaignIds})
+      AND kind = ANY(${["capped", "uncapped", "owner_paused", "owner_resumed"]})
+    ORDER BY "metaObjectId", "createdAt" DESC`;
   for (const r of rows) {
-    if (!r.metaObjectId || out.has(r.metaObjectId)) continue;
     if (r.kind === "capped") {
       const month = (r.evidence as { month?: unknown } | null)?.month;
       out.set(r.metaObjectId, typeof month === "string" ? { kind: "capped", month } : { kind: "owner" });

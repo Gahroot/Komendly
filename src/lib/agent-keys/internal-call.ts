@@ -33,6 +33,8 @@ export async function callRoute<P = Record<string, never>>(
   if ((res.headers.get("content-type") ?? "").includes("application/json")) {
     const parsed: unknown = await res.json().catch(() => ({}));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) json = parsed as Record<string, unknown>;
+  } else {
+    void res.body?.cancel().catch(() => {});
   }
   return { status: res.status, json, location };
 }
