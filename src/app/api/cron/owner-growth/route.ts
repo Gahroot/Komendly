@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { syncDueQuickBooks } from "@/lib/owner-growth/providers-server";
 import { mirrorRecentMetaLeads, sendDueDigests, syncDueStripe } from "@/lib/owner-growth/results-server";
+import { sendWeekTrialReminders } from "@/lib/ads/week-trial-server";
 import { sendPendingRenewalReports } from "@/lib/owner-growth/report-server";
 
 export const runtime = "nodejs";
@@ -30,6 +31,8 @@ export async function GET(request: Request) {
     step("quickbooks", () => syncDueQuickBooks(now)),
     step("metaLeads", () => mirrorRecentMetaLeads(now)),
   ]);
+  // Owed before the first charge of a 7-day free week, so it runs before the optional reports.
+  await step("week_trial_reminders", () => sendWeekTrialReminders(now));
   await step("digest", () => sendDueDigests(new URL(request.url).origin, now));
   await step("renewal_report", () => sendPendingRenewalReports(new URL(request.url).origin, now));
   return NextResponse.json({ ok: true, ...out });

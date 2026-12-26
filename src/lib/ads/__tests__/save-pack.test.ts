@@ -23,7 +23,7 @@ describe("paying from 'Want Ozzy to run them for you?'", () => {
   it("comes back to the pack, where Ozzy sets those ads up", () => {
     const u = checkoutReturnUrls({ base, kind: "offer", key: "launch_department", offerPlan: "ad_department", packReturn: "r1" });
     expect(u.success_url).toBe(`${base}/ads/runs/r1?checkout=success&bought=ad_department&session_id={CHECKOUT_SESSION_ID}`);
-    expect(u.cancel_url).toBe(`${base}/ads/runs/r1?checkout=canceled`);
+    expect(u.cancel_url).toBe(`${base}/ads/runs/r1?checkout=canceled&declined=ad_department`);
     const b = packReturnBanner(parsePackReturn(new URL(u.success_url).search) as never);
     expect(b.action?.href).toMatch(/^\/studio\?prompt=/);
     expect(b.detail).toContain("paused until you turn them on");

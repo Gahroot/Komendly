@@ -8,7 +8,7 @@ import { useShopifyBilling } from "@/components/shopify/billing-context";
 
 interface Props {
   endpoint: "/api/ads-billing/checkout" | "/api/ads-billing/portal";
-  body?: { kind: "plan" | "topup" | "offer"; key: string; /** $9 unlock: come back to this run page after paying (e.g. the new-ad page). */ returnRunId?: string; /** Editor pass: the ad being edited, so Stripe returns to its page. */ returnAdId?: string; interval?: "month" | "year"; offer?: "studio_launch"; placement?: "trial_upsell" | "downsell" | "early_ready" | "early_offer" | "unlock_pack" | "unlock_pack_next" | "trial_done" | "post_download" | "locked_bonus" | "studio_launch" | "autopilot_offer" | "unlock_upsell" | "bfcm_run" | "bfcm_page" | "billing_offer" | "billing_resume" | "editor_paywall" | "giveaway"; promo?: "bfcm" };
+  body?: { kind: "plan" | "topup" | "offer"; key: string; /** $9 unlock: come back to this run page after paying (e.g. the new-ad page). */ returnRunId?: string; /** Editor pass: the ad being edited, so Stripe returns to its page. */ returnAdId?: string; interval?: "month" | "year"; weekTrial?: boolean; offer?: "studio_launch"; placement?: "trial_upsell" | "downsell" | "early_ready" | "early_offer" | "unlock_pack" | "unlock_pack_next" | "trial_done" | "post_download" | "locked_bonus" | "studio_launch" | "autopilot_offer" | "unlock_upsell" | "bfcm_run" | "bfcm_page" | "billing_offer" | "billing_resume" | "editor_paywall" | "giveaway"; promo?: "bfcm" };
   label: string;
   disabled?: boolean;
   variant?: "default" | "outline";
@@ -32,7 +32,7 @@ async function startBilling(endpoint: Props["endpoint"], body: Props["body"]): P
  * Opens Stripe Checkout once for the plan picked on the pricing page (?plan=), then drops ?plan so Back doesn't reopen it.
  * `request` is chosen on the server (autoCheckoutRequest): the viewer's open first-month offer when they have one, else the plan.
  */
-export function AutoCheckout({ request, planName, firstMonth }: { request: { kind: "plan" | "offer"; key: string; interval?: "month" | "year"; placement?: "billing_offer" }; planName: string; firstMonth?: string }) {
+export function AutoCheckout({ request, planName, firstMonth }: { request: { kind: "plan" | "offer"; key: string; interval?: "month" | "year"; weekTrial?: boolean; placement?: "billing_offer" }; planName: string; firstMonth?: string }) {
   const started = useRef(false);
   const shopify = useShopifyBilling();
   useEffect(() => {

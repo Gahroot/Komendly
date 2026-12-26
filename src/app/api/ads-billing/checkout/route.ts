@@ -20,6 +20,8 @@ import { bfcmAnnualFor } from "@/lib/ads/billing-config";
 import { checkoutReturnUrls, launchOfferTerms, oneTimeInvoiceCreation, oneTimePaymentIntentData, savedCardOptions } from "@/lib/ads/plan-checkout";
 import { canEditAds } from "@/lib/ads/edit-access";
 import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
+import { weekTrialEnds, WEEK_TRIAL_DAYS, WEEK_TRIAL_META, weekTrialTerms } from "@/lib/ads/week-trial";
+import { getWeekTrialState } from "@/lib/ads/week-trial-server";
 import { BOT_BLOCKED_MESSAGE, botDetected } from "@/lib/bot-check/server";
 
 /** Shown when a stale page asks for Growth Autopilot while it is not for sale. */
@@ -36,6 +38,8 @@ const Body = z.preprocess(
     /** $9 unlock: the run page to come back to (must be this workspace's run; default = the latest free pack). */
     returnRunId: z.string().max(40).optional(),
     interval: z.enum(["month", "year"]).optional(),
+    /** The $97 first month with 7 free days in front (card required). Only {kind: "offer", key: "launch_department"}; server-checked. */
+    weekTrial: z.boolean().optional(),
     offer: z.literal(STUDIO_LAUNCH_OFFER.key).optional(),
     /** Grandfathered testimonial subscriber switching to an Ozzy plan: the webhook cancels the old plan at period end. */
     switchFromLegacy: z.boolean().optional(),
@@ -119,6 +123,10 @@ export async function POST(request: NextRequest) {
     if (kind === "offer" && !autopilotLaunch && !(await getLaunchOfferState(ws.id)).open) {
       return NextResponse.json({ error: "This launch offer has expired.", code: "offer_expired" }, { status: 410 });
     }
+    const weekTrial = Boolean(parsed.data.weekTrial);
+    if (weekTrial && (kind !== "offer" || key !== LAUNCH_QUARTER.key || !(await getWeekTrialState(ws)).open)) {
+      return NextResponse.json({ error: "The free week isn't available on this account.", code: "offer_expired" }, { status: 410 });
+    }
     if (studioLaunch && !isStudioLaunchOfferOpen(ws.studioOfferReadyAt, new Date())) {
       return NextResponse.json({ error: "This launch offer has expired.", code: "offer_expired" }, { status: 410 });
     }
@@ -153,7 +161,7 @@ export async function POST(request: NextRequest) {
       ? Boolean(await prisma.creditLedger.findFirst({ where: { workspaceId: ws.id, reason: "topup", note: UNLOCK_PACK_NOTE, delta: { gt: 0 } }, select: { id: true } }))
       : false;
     const visitorId = request.cookies.get(VISITOR_COOKIE)?.value?.slice(0, 64); // lets the webhook count `purchased` for offer experiments
-    const metadata = { product: "ads", workspaceId: ws.id, kind, ...(visitorId ? { kmdVid: visitorId } : {}), ...(kind === "plan" || freeMonth ? { plan: freeMonth ? "starter" : key, interval: annual ? "year" : "month", ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key } : {}), ...(legacySwitch ? { legacySwitch } : {}) } : offer ? { plan: offer.plan, offer: offer.key } : { topup: key }), ...(bfcm ? { promo: BFCM_PROMO } : {}) };
+    const metadata = { product: "ads", workspaceId: ws.id, kind, ...(visitorId ? { kmdVid: visitorId } : {}), ...(kind === "plan" || freeMonth ? { plan: freeMonth ? "starter" : key, interval: annual ? "year" : "month", ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key } : {}), ...(legacySwitch ? { legacySwitch } : {}) } : offer ? { plan: offer.plan, offer: offer.key, ...(weekTrial ? WEEK_TRIAL_META : {}) } : { topup: key }), ...(bfcm ? { promo: BFCM_PROMO } : {}) };
     // The $9 unlock returns to the pack that was just unlocked (it used to land on billing and buyers couldn't find their ads).
     const unlockRunId = kind === "topup" && key === UNLOCK_PACK.key
       ? (parsed.data.returnRunId ? (await prisma.adRun.findFirst({ where: { id: parsed.data.returnRunId, workspaceId: ws.id }, select: { id: true } }))?.id : undefined) ??
@@ -168,18 +176,18 @@ export async function POST(request: NextRequest) {
       line_items: [{ price: priceId, quantity: 1 }],
       metadata,
       // Launch offers say the real first charge and renewal ("$97 today, then $197/month") above the pay button.
-      ...komendlyCheckoutText(checkoutTextKind(offer ? offer.plan : freeMonth ? "starter" : kind === "plan" ? key : null, recurring, kind === "topup" ? key : null), { terms: launchCoupon ? (offer ? launchOfferTerms(offer) : launchOfferTerms(LAUNCH_QUARTER, item.priceCents)) : null }),
+      ...komendlyCheckoutText(checkoutTextKind(offer ? offer.plan : freeMonth ? "starter" : kind === "plan" ? key : null, recurring, kind === "topup" ? key : null), { terms: weekTrial ? weekTrialTerms(weekTrialEnds(new Date())) : launchCoupon ? (offer ? launchOfferTerms(offer) : launchOfferTerms(LAUNCH_QUARTER, item.priceCents)) : null }),
       ...(recurring
-        ? { subscription_data: { metadata, ...(freeMonth ? { trial_period_days: freeMonthCheckoutParams().trialDays } : {}) } }
+        ? { subscription_data: { metadata, ...(freeMonth ? { trial_period_days: freeMonthCheckoutParams().trialDays } : weekTrial ? { trial_period_days: WEEK_TRIAL_DAYS } : {}) } }
         : { payment_intent_data: oneTimePaymentIntentData(metadata), ...oneTimeInvoiceCreation(metadata) }),
       // Card on file (shared with the recovery resume route): the next purchase shows the saved card.
       ...savedCardOptions(),
       ...(launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : unlockCredit && couponId ? { discounts: [{ coupon: couponId }] } : {}),
-      ...(freeMonth ? { payment_method_collection: freeMonthCheckoutParams().payment_method_collection } : {}),
+      ...(freeMonth || weekTrial ? { payment_method_collection: freeMonthCheckoutParams().payment_method_collection } : {}),
       ...checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn, studioReturn, packReturn }),
     });
     const trade = await workspaceTrade(ws.id);
-    await trackAdsEvent("checkout_started", { workspaceId: ws.id, userId: user.id, props: { kind, key, sessionId: session.id, ...(trade ? { trade } : {}), ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key, app: "studio", amountCents: item.priceCents, currency: "USD" } : {}), ...(annual ? { interval: "year" } : {}), ...(bfcm ? { promo: BFCM_PROMO } : {}), ...(placement ? { placement } : {}), ...(unlockCredit ? { coupon: "unlock_pack_credit" } : {}) } });
+    await trackAdsEvent("checkout_started", { workspaceId: ws.id, userId: user.id, props: { kind: weekTrial ? "week_trial" : kind, key, sessionId: session.id, ...(trade ? { trade } : {}), ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key, app: "studio", amountCents: item.priceCents, currency: "USD" } : {}), ...(annual ? { interval: "year" } : {}), ...(bfcm ? { promo: BFCM_PROMO } : {}), ...(placement ? { placement } : {}), ...(unlockCredit ? { coupon: "unlock_pack_credit" } : {}) } });
     void recordOfferConversions("checkout_started", request.cookies.get(VISITOR_COOKIE)?.value, { workspaceId: ws.id, key });
     if (studioLaunch) await trackAdsEvent("studio_checkout_started", { workspaceId: ws.id, userId: user.id, props: { offer: STUDIO_LAUNCH_OFFER.key, plan: key, amountCents: item.priceCents } });
     const downsell = placement === "downsell" || placement === "unlock_pack";

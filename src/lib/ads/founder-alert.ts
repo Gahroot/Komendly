@@ -68,7 +68,7 @@ export async function founderAlert(name: string, data: { userId?: string; worksp
   const to = process.env.ADS_ALERT_EMAIL;
   if (!to || !isAlertEvent(name)) return;
   // Ads Stripe checkouts get their PAID email from payment-alert.ts (live mode only, one per payment); Shopify etc. stay here.
-  if (name === "purchased" && typeof data.props?.checkoutSessionId === "string") return;
+  if (name === "purchased" && (typeof data.props?.checkoutSessionId === "string" || data.props?.key === "week_trial")) return;
   try {
     const userId = data.userId ?? (data.workspaceId ? (await prisma.adsWorkspace.findUnique({ where: { id: data.workspaceId }, select: { ownerId: true } }))?.ownerId : undefined);
     if (!userId) return;

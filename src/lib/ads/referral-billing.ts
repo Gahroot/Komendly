@@ -7,6 +7,7 @@ import type Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { trackAdsEvent } from "./events";
 import { FREE_MONTH_TRIAL_DAYS } from "./referrals";
+import { isWeekTrialMeta } from "./week-trial";
 
 export const FREE_MONTH_KIND = "referral_free_month";
 
@@ -26,7 +27,7 @@ export function isTrialStartInvoice(inv: Pick<Stripe.Invoice, "billing_reason" |
 
 /** Subscription status to store after checkout completes. */
 export function statusAfterCheckout(meta: Stripe.Metadata | null | undefined): "active" | "trialing" {
-  return isFreeMonthMeta(meta) ? "trialing" : "active";
+  return isFreeMonthMeta(meta) || isWeekTrialMeta(meta) ? "trialing" : "active";
 }
 
 /** Once per workspace: marks the free month as used (checked by the checkout route). */

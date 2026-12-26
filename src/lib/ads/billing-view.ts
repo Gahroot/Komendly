@@ -61,6 +61,7 @@ export function planCardView(i: PlanCardInput): PlanCardView {
     if (i.live?.cancelAtPeriodEnd && i.live.endsAt) {
       return { title, badge: "ending", line: `Ends ${shortDate(i.live.endsAt, now)}. You keep your plan until then.`, endingSoon: true };
     }
+    if (i.subscriptionStatus === "trialing" && i.currentPeriodEnd) return { title, badge: "free trial", line: `Free until ${shortDate(i.currentPeriodEnd, now)}. Your card is charged that day unless you cancel first.`, endingSoon: false };
     const badge = i.subscriptionStatus === "past_due" ? "payment due" : i.subscriptionStatus;
     return { title, badge, line: i.currentPeriodEnd ? `Renews ${shortDate(i.currentPeriodEnd, now)}` : "Your plan is active.", endingSoon: false };
   }

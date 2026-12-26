@@ -18,6 +18,8 @@ import { recordTeamHired, stopTeamFor } from "./team/stop";
 import { hiresTeam } from "./team/rules";
 import { bfcmAnnualBonusFor, topupCreditsFor } from "./bfcm";
 import { recordDeliveryIssue } from "./delivery-server";
+import { isWeekTrialMeta, WEEK_TRIAL_CREDITS } from "./week-trial";
+import { recordWeekTrialStart } from "./week-trial-server";
 
 
 type Meta = Stripe.Metadata | null | undefined;
@@ -53,7 +55,8 @@ export async function fulfilCheckoutSession(s: Stripe.Checkout.Session) {
     return;
   }
   // Every paid checkout is a "purchased" AdsEvent; only subscription checkouts reach Meta (Purchase:<sessionId>).
-  if (s.payment_status === "paid") {
+  // A free week's $0 checkout is not a sale: its "purchased" comes with the first real payment (fulfilPaidInvoice).
+  if (s.payment_status === "paid" && !isWeekTrialMeta(s.metadata)) {
     await trackOncePer("purchased", "checkoutSessionId", {
       workspaceId: ws.id,
       userId: ws.ownerId,
@@ -96,6 +99,7 @@ export async function fulfilCheckoutSession(s: Stripe.Checkout.Session) {
       data: { stripeSubscriptionId: idOf(s.subscription), ...(plan ? { adsPlan: plan.key } : {}), subscriptionStatus: statusAfterCheckout(s.metadata), canceledAt: null },
     });
     await recordFreeMonthClaim(ws.id, ws.ownerId, s.metadata, s.id);
+    await recordWeekTrialStart(ws, s);
     if (s.metadata?.legacySwitch && s.payment_status === "paid") await endLegacyTestimonialPlan(s.metadata.legacySwitch, ws.ownerId);
     // Ozzy's team: hired once per workspace (team plans only: Growth Autopilot / Agency, incl. the founding first-month offer).
     // Ad Department is DIY and never hires the team. Portal upgrades are recorded in onSubscriptionChanged.
@@ -168,7 +172,9 @@ export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
   // Launch Quarter: 60 credits per quarter, +5 bonus on the first invoice. Annual prepay: all 12 months of credits
   // on each yearly invoice (unused ones expire at the next renewal).
   if (inv.billing_reason === "subscription_create" || inv.billing_reason === "subscription_cycle") {
-    await grantSubscriptionCredits(ws.id, inv.id, periodCredits(inv, plan, offer, inv.billing_reason === "subscription_create"));
+    // The free week's $0 invoice grants a small amount; the full month comes with the first real payment.
+    const weekTrial = isTrialStartInvoice(inv) && isWeekTrialMeta(sub.metadata);
+    await grantSubscriptionCredits(ws.id, inv.id, weekTrial ? WEEK_TRIAL_CREDITS : periodCredits(inv, plan, offer, inv.billing_reason === "subscription_create"));
   } else if (inv.billing_reason === "subscription_update" && inv.amount_paid > 0) {
     // Paid upgrade mid-period (e.g. Starter -> Agency, monthly -> yearly): top up to the new period's credits now.
     const lastGrant = await prisma.creditLedger.findFirst({ where: { workspaceId: ws.id, reason: "subscription_grant" }, orderBy: { createdAt: "desc" }, select: { delta: true } });
@@ -194,6 +200,10 @@ export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
   const already = await prisma.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: ws.id } });
   if (!already) await trackAdsEvent("paid_converted", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, ...(offer ? { offer: offer.key } : {}), invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
   else if (inv.billing_reason === "subscription_cycle") await trackOncePer("renewed", "invoiceId", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
+  // A free week that turned into a customer: its checkout was $0, so the first real payment is the "purchased" (payments list, Meta Purchase).
+  if (!already && inv.amount_paid > 0 && inv.billing_reason === "subscription_cycle" && isWeekTrialMeta(sub.metadata)) {
+    await trackOncePer("purchased", "invoiceId", { workspaceId: ws.id, userId: ws.ownerId, props: { invoiceId: inv.id, subscriptionId: idOf(sub.subscription), kind: "offer", key: "week_trial", mode: "subscription", amountCents: inv.amount_paid, currency: inv.currency ?? "usd", livemode: inv.livemode } });
+  }
   // New subscription money (first invoice, or the first paid invoice after a free-month trial): founder "PAID" email.
   // Same key as the checkout alert (sub:<id>), so a paid checkout + its invoice send one email. Renewals don't alert.
   if (inv.amount_paid > 0 && (inv.billing_reason === "subscription_create" || !already)) {

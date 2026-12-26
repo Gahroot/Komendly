@@ -10,7 +10,7 @@ export type PackReturn = { type: "paid"; bought: string; adId: string | null } |
 export const CANCELED_LINE = "No payment was made. Your ads are still here.";
 
 /** The query keys this page owns on the way back from Stripe: cleared (history.replaceState) once the banner has been read. */
-export const RETURN_PARAMS = ["checkout", "bought", "ad", "session_id"] as const;
+export const RETURN_PARAMS = ["checkout", "bought", "ad", "session_id", "declined"] as const;
 
 export function parsePackReturn(search: string): PackReturn | null {
   const q = new URLSearchParams(search);

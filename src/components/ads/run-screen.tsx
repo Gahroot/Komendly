@@ -213,8 +213,8 @@ export function RunScreen({ initial, packArm = null, unlockCredit = false, retur
         {offerReady && stage === "autopilot" && <AutopilotOfferCard runId={run.id} spotsLeft={offer.spotsLeft} launch={Boolean(offer.autopilotLaunch)} onDecline={declineAutopilot} />}
         {showEarlyOffer && <OfferNudge runId={run.id} ready={readyMain} bonus={run.bonus ?? null} remainingMs={offer.remainingMs} onDismiss={dismissNudge} valueLine={valueLine} />}
         {offerReady && done && trialUnpaid && unlockConfirmed && <UnlockPackNext couponReady={unlockCredit} adsLink={false} runId={run.id} />}
-        {oneOffer && runThem && <RunThemCard runId={run.id} offerOpen={offer.open} remainingMs={offer.remainingMs} />}
-        {runThem && <RunThemDialog runId={run.id} ads={run.ads} offerOpen={offer.open} remainingMs={offer.remainingMs} openNow={qs.get("offer") === "run"} />}
+        {oneOffer && runThem && <RunThemCard runId={run.id} offerOpen={offer.open} remainingMs={offer.remainingMs} freeWeek={offer.weekTrial} />}
+        {runThem && <RunThemDialog runId={run.id} ads={run.ads} offerOpen={offer.open} remainingMs={offer.remainingMs} openNow={qs.get("offer") === "run"} freeWeek={offer.weekTrial} declined={qs.get("declined") === "ad_department"} />}
         {offerReady && oneOffer && <PlansLink runId={run.id} />}
         {!offer.open && apLaunchCard}
         {plansOn && shopifyBilled && <ShopifyPlansCard />}

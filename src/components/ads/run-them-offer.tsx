@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ShieldCheck } from "lucide-react";
 import { BillingActionButton } from "@/app/ads/billing/_components/billing-action-button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { LAUNCH_QUARTER_GUARANTEE } from "@/lib/ads/billing-config";
+import { LAUNCH_QUARTER, LAUNCH_QUARTER_GUARANTEE } from "@/lib/ads/billing-config";
 import { postOfferEvent } from "@/lib/ads/offer-client";
 import { AD_DOWNLOADED_EVENT, modalShownForRun, recordModalShown, useShownWhenVisible } from "@/lib/ads/offer-session";
 import { adDepartmentOffer, livePriceLine } from "@/lib/ads/offer-value";
 import { RUN_THEM_LINES, RUN_THEM_TITLE } from "@/lib/ads/run-them-copy";
 import { OZZY_SPEND_LINE } from "@/lib/ads/ozzy-offer";
+import { WEEK_TRIAL_BUTTON, WEEK_TRIAL_REMINDER_LINE, WEEK_TRIAL_SUBTITLE, WEEK_TRIAL_TITLE, weekTrialEnds, weekTrialTerms } from "@/lib/ads/week-trial";
 import type { AdView } from "@/lib/ads/run-types";
 import { OfferCountdown, trackOfferView } from "./launch-quarter-card";
 
@@ -52,13 +53,36 @@ function Offer({ runId, offerOpen, remainingMs, placement }: { runId: string; of
   );
 }
 
+/** After a "no" to the $97: 7 days free with a card. The price, the charge date and how to stop it sit above the button. */
+function FreeWeek({ runId, placement }: { runId: string; placement: "modal" | "card" }) {
+  const [ends] = useState(() => weekTrialEnds(new Date()));
+  return (
+    <>
+      <ul className="space-y-2 text-sm">
+        {RUN_THEM_LINES.map((l) => <li key={l} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />{l}</li>)}
+      </ul>
+      <div className="space-y-1">
+        <p><span className="text-3xl font-semibold tracking-tight">$0</span> <span className="text-sm">today, card needed</span></p>
+        <p className="text-sm">{weekTrialTerms(ends)}</p>
+        <p className="text-sm text-muted-foreground">{WEEK_TRIAL_REMINDER_LINE} {OZZY_SPEND_LINE}</p>
+      </div>
+      <div onClickCapture={() => postOfferEvent("offer_clicked", { placement: "post_download", runId, offer: "week_trial", pitch: "week_trial", view: placement })}>
+        <BillingActionButton endpoint="/api/ads-billing/checkout" body={{ kind: "offer", key: LAUNCH_QUARTER.key, weekTrial: true, placement: "post_download", returnRunId: runId }} label={WEEK_TRIAL_BUTTON} className="h-12 text-base" />
+      </div>
+    </>
+  );
+}
+
 /**
  * Founder, 23 Dec 2026: people take their free ads and leave, so the moment they have them Ozzy offers to run them, at the
  * first-month price while it is open (server state). Opens once per pack in this browser; `openNow` = they came from the
  * no-login save page and tapped "Yes". The same offer stays on the page as a card.
  */
-export function RunThemDialog({ runId, ads, offerOpen, remainingMs, openNow = false }: { runId: string; ads: AdView[]; offerOpen: boolean; remainingMs: number | null; openNow?: boolean }) {
+export function RunThemDialog({ runId, ads, offerOpen, remainingMs, openNow = false, freeWeek = null, declined = false }: { runId: string; ads: AdView[]; offerOpen: boolean; remainingMs: number | null; openNow?: boolean; freeWeek?: { open: boolean; declined: boolean } | null; /** Back from Stripe without paying the $97. */ declined?: boolean }) {
   const [open, setOpen] = useState(false);
+  // The $97 is always the first ask. "No thanks" there (or leaving its Stripe page) swaps this same pop-up to the free week.
+  const [saidNo, setSaidNo] = useState(false);
+  const week = Boolean(freeWeek?.open) && (saidNo || declined || Boolean(freeWeek?.declined));
   const asked = useRef(false);
   useEffect(() => {
     let timer: number | undefined;
@@ -83,32 +107,48 @@ export function RunThemDialog({ runId, ads, offerOpen, remainingMs, openNow = fa
       window.clearTimeout(timer);
     };
   }, [runId, offerOpen, openNow]);
+  const declinedShown = useRef(false);
+  useEffect(() => {
+    if (!declined || !freeWeek?.open || declinedShown.current) return;
+    declinedShown.current = true;
+    postOfferEvent("offer_dismissed", { placement: "post_download", runId, state: STATE, via: "stripe_back" });
+    postOfferEvent("downsell_shown", { placement: "post_download", runId, state: "week_trial" });
+    const t = window.setTimeout(() => setOpen(true), 300);
+    return () => window.clearTimeout(t);
+  }, [declined, freeWeek?.open, runId]);
   const close = () => {
-    postOfferEvent("offer_dismissed", { placement: "post_download", runId, state: STATE });
+    postOfferEvent("offer_dismissed", { placement: "post_download", runId, state: week ? "week_trial" : STATE });
     setOpen(false);
+  };
+  const noThanks = () => {
+    if (week || !freeWeek?.open) return close();
+    postOfferEvent("offer_dismissed", { placement: "post_download", runId, state: STATE });
+    postOfferEvent("downsell_shown", { placement: "post_download", runId, state: "week_trial" });
+    setSaidNo(true);
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent className="max-h-[95dvh] overflow-y-auto bg-background! p-5 sm:max-w-md sm:p-6" data-testid="run-them-dialog">
         <Fan ads={ads} />
         <div className="space-y-1 pr-6">
-          <DialogTitle className="text-xl">{RUN_THEM_TITLE}</DialogTitle>
-          <DialogDescription>You&apos;ve got your free ads. They do nothing until they&apos;re running.</DialogDescription>
+          <DialogTitle className="text-xl">{week ? WEEK_TRIAL_TITLE : RUN_THEM_TITLE}</DialogTitle>
+          <DialogDescription>{week ? WEEK_TRIAL_SUBTITLE : <>You&apos;ve got your free ads. They do nothing until they&apos;re running.</>}</DialogDescription>
         </div>
-        <Offer runId={runId} offerOpen={offerOpen} remainingMs={remainingMs} placement="modal" />
-        <button type="button" onClick={close} className="min-h-11 text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-2">No thanks, I&apos;ll post them myself</button>
+        {week ? <FreeWeek runId={runId} placement="modal" /> : <Offer runId={runId} offerOpen={offerOpen} remainingMs={remainingMs} placement="modal" />}
+        <button type="button" onClick={noThanks} className="min-h-11 text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-2">No thanks, I&apos;ll post them myself</button>
       </DialogContent>
     </Dialog>
   );
 }
 
 /** The same offer, on the page: still there after the pop-up is closed. */
-export function RunThemCard({ runId, offerOpen, remainingMs }: { runId: string; offerOpen: boolean; remainingMs: number | null }) {
-  const ref = useShownWhenVisible<HTMLElement>(true, () => postOfferEvent("upsell_shown", { placement: "post_download", runId, state: STATE, launchOffer: offerOpen }));
+export function RunThemCard({ runId, offerOpen, remainingMs, freeWeek = null }: { runId: string; offerOpen: boolean; remainingMs: number | null; freeWeek?: { open: boolean; declined: boolean } | null }) {
+  const week = Boolean(freeWeek?.open && freeWeek.declined);
+  const ref = useShownWhenVisible<HTMLElement>(true, () => postOfferEvent("upsell_shown", { placement: "post_download", runId, state: week ? "week_trial" : STATE, launchOffer: offerOpen }));
   return (
     <section ref={ref} id="run-my-ads" aria-labelledby="run-them-title" data-testid="run-them-card" className="mx-auto w-full max-w-xl space-y-4 rounded-2xl border border-primary bg-primary/5 p-5 sm:p-6">
-      <h2 id="run-them-title" className="text-xl font-semibold tracking-tight">{RUN_THEM_TITLE}</h2>
-      <Offer runId={runId} offerOpen={offerOpen} remainingMs={remainingMs} placement="card" />
+      <h2 id="run-them-title" className="text-xl font-semibold tracking-tight">{week ? WEEK_TRIAL_TITLE : RUN_THEM_TITLE}</h2>
+      {week ? <FreeWeek runId={runId} placement="card" /> : <Offer runId={runId} offerOpen={offerOpen} remainingMs={remainingMs} placement="card" />}
     </section>
   );
 }

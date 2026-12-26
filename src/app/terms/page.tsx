@@ -1,3 +1,4 @@
+import { WEEK_TRIAL_DAYS } from "@/lib/ads/week-trial";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/legal/legal-page";
@@ -54,7 +55,7 @@ const SECTIONS: readonly LegalSection[] = [
     title: "Subscriptions, renewal and cancellation",
     body: (
       <ul>
-        <li>Komendly Ads plans: {plans}. Launch offer: within {LAUNCH_QUARTER.windowHours} hours of your free ads, the first month of the Ozzy Ad Department plan is {formatUsd(offerFirstPaymentCents(LAUNCH_QUARTER))}; it then renews at {formatUsd(LAUNCH_QUARTER.priceCents)}/month. {PLAN_TERMS} {PLAN_PRICE_LOCK} Growth Autopilot is not on sale right now; anyone who already subscribed keeps their price for as long as they stay subscribed. Existing Launch Quarter subscribers keep their terms.</li>
+        <li>Komendly Ads plans: {plans}. Launch offer: within {LAUNCH_QUARTER.windowHours} hours of your free ads, the first month of the Ozzy Ad Department plan is {formatUsd(offerFirstPaymentCents(LAUNCH_QUARTER))}; it then renews at {formatUsd(LAUNCH_QUARTER.priceCents)}/month. Some customers are offered {WEEK_TRIAL_DAYS} free days first: a card is required, nothing is charged that day, and the first-month price is charged when the free days end unless you cancel before then. We email you before that charge. One free week per customer. {PLAN_TERMS} {PLAN_PRICE_LOCK} Growth Autopilot is not on sale right now; anyone who already subscribed keeps their price for as long as they stay subscribed. Existing Launch Quarter subscribers keep their terms.</li>
         <li>{EDITOR_PASS.name}: {formatUsd(EDITOR_PASS.priceCents)} one-time for {EDIT_PASS_DAYS} days of changing the words, colours, layout and photo of your ads, across your workspace. Every paid plan includes editing, so you do not need the pass on a plan. It does not renew, and it adds no credits. We may stop selling it at any time; a pass you have already bought runs to its end. A refunded pass ends when the refund is issued.</li>
         <li>Subscriptions renew automatically at the end of each period and Stripe charges the card on file until you cancel. Prices are in US dollars, plus any tax shown at checkout.</li>
         <li>You can cancel any time from your billing page. Cancelling stops future renewals; you keep access until the end of the period you have paid for. Apart from the guarantees below, we do not refund part-used periods.</li>

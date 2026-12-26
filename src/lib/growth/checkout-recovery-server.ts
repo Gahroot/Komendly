@@ -13,7 +13,7 @@ export async function recordCheckoutSession(db: EventDb, session: SessionLike, o
   try {
     const c = checkoutFromSession(session);
     const userId = owner.userId ?? c?.userId;
-    if (!c || !userId) return false;
+    if (!c || !userId || session.metadata?.weekTrial) return false; // free week: the route logs it, and "$97 today" emails would be wrong
     const seen = await db.adsEvent.findFirst({ where: { name: "checkout_started", props: { path: ["sessionId"], equals: session.id } }, select: { id: true } });
     if (seen) return false;
     await db.adsEvent.create({

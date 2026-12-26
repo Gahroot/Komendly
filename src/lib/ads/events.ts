@@ -60,6 +60,9 @@ export type AdsEventName =
   // Give 10, get 10 (referrals) + gift packs. gift_ready / referral rewards are emitted by the engine.
   | "referral_landed"
   | "referral_signed_up"
+  // 7-day free week with a card (week-trial.ts): claimed at checkout (one per workspace), reminder sent before the first charge
+  | "week_trial_started"
+  | "week_trial_reminded"
   | "referral_free_month_claimed"
   | "gift_created"
   | "gift_viewed"
