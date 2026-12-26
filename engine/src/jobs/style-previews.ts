@@ -32,9 +32,6 @@ import type { ClaimedJob } from "../queue/queue";
 const SAME_PICTURE = 3;
 
 /** Tiny grey fingerprint of a thumbnail, for telling look-alike layouts apart. */
-async function fingerprint(jpg: Buffer): Promise<Buffer> {
-  return sharp(jpg).resize(16, 20, { fit: "fill" }).greyscale().raw().toBuffer();
-}
 const distance = (a: Buffer, b: Buffer): number => {
   let sum = 0;
   for (let i = 0; i < a.length; i++) sum += Math.abs((a[i] ?? 0) - (b[i] ?? 0));
@@ -108,9 +105,12 @@ export async function runStylePreviews(ctx: JobContext, job: ClaimedJob = ctx.jo
         // That picture would be labelled with the wrong name, so it is left out.
         const drawn = out.reports?.find((x) => typeof x.template === "string")?.template;
         if (typeof drawn === "string" && drawn !== layout) continue;
-        const jpg = await sharp(await readFile(file.path)).resize({ width: STYLE_PREVIEW_WIDTH }).jpeg({ quality: 74 }).toBuffer();
+        const src = sharp(await readFile(file.path));
         // Several layouts can come out looking the same for one ad (e.g. photo layouts with a single photo): show each look once.
-        const print = await fingerprint(jpg);
+        const [jpg, print] = await Promise.all([
+          src.clone().resize({ width: STYLE_PREVIEW_WIDTH }).jpeg({ quality: 74 }).toBuffer(),
+          src.clone().resize(16, 20, { fit: "fill" }).greyscale().raw().toBuffer(),
+        ]);
         if (seen.some((p) => distance(p, print) < SAME_PICTURE)) continue;
         seen.push(print);
         const key = runKey(ad.workspaceId, ad.runId, "ads", ad.id, `style-v${version}-${layout}.jpg`);

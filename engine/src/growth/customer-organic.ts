@@ -366,20 +366,26 @@ export interface InsightsTickResult { dry: boolean; measured: number; unavailabl
 const FB_POST_METRICS = ["post_total_media_view_unique", "post_media_view", "post_clicks", "post_reactions_like_total"];
 
 async function fbPostMetrics(f: FetchFn, version: string, postId: string, token: string): Promise<{ metrics: Record<string, number>; errors: string[] }> {
+  const settled = await Promise.all(
+    FB_POST_METRICS.map(async (m) => {
+      try {
+        const u = new URL(`https://graph.facebook.com/${version}/${postId}/insights`);
+        u.searchParams.set("metric", m); u.searchParams.set("access_token", token);
+        const res = await f(u, { signal: AbortSignal.timeout(20_000) });
+        const j = (await res.json().catch(() => ({}))) as { data?: Array<{ values?: Array<{ value?: unknown }> }>; error?: { message?: string } };
+        if (!res.ok || j.error) throw new Error(j.error?.message ?? String(res.status));
+        const n = Number(j.data?.[0]?.values?.[0]?.value);
+        return { m, value: Number.isFinite(n) ? n : null, error: null };
+      } catch (e) {
+        return { m, value: null, error: `${m}: ${errMsg(e)}`.replace(/access_token=[^&\s]+/g, "access_token=…").slice(0, 200) };
+      }
+    }),
+  );
   const metrics: Record<string, number> = {};
   const errors: string[] = [];
-  for (const m of FB_POST_METRICS) {
-    try {
-      const u = new URL(`https://graph.facebook.com/${version}/${postId}/insights`);
-      u.searchParams.set("metric", m); u.searchParams.set("access_token", token);
-      const res = await f(u, { signal: AbortSignal.timeout(20_000) });
-      const j = (await res.json().catch(() => ({}))) as { data?: Array<{ values?: Array<{ value?: unknown }> }>; error?: { message?: string } };
-      if (!res.ok || j.error) throw new Error(j.error?.message ?? String(res.status));
-      const n = Number(j.data?.[0]?.values?.[0]?.value);
-      if (Number.isFinite(n)) metrics[m] = n;
-    } catch (e) {
-      errors.push(`${m}: ${errMsg(e)}`.replace(/access_token=[^&\s]+/g, "access_token=…").slice(0, 200));
-    }
+  for (const s of settled) {
+    if (s.value !== null) metrics[s.m] = s.value;
+    if (s.error) errors.push(s.error);
   }
   return { metrics, errors };
 }
@@ -391,13 +397,22 @@ export async function organicInsightsTick(d: OrganicDeps): Promise<InsightsTickR
   const r: InsightsTickResult = { dry: !live, measured: 0, unavailable: 0 };
   if (!live) return r;
   const posts = await db.contentPost.findMany({ where: { status: "posted", postId: { not: null }, createdAt: { gte: new Date(now.getTime() - 21 * DAY), lte: new Date(now.getTime() - DAY) } }, include: { item: { select: { format: true } } }, orderBy: { createdAt: "asc" }, take: 60 });
+  if (!posts.length) return r;
   const version = d.env.META_GRAPH_VERSION || DEFAULT_GRAPH_VERSION;
   const f = d.fetch ?? fetch;
+  const itemIds = [...new Set(posts.map((p) => p.itemId))];
+  const workspaceIds = [...new Set(posts.map((p) => p.workspaceId))];
+  const [prevRows, connRows] = await Promise.all([
+    db.contentInsight.findMany({ where: { itemId: { in: itemIds } } }),
+    db.organicConnection.findMany({ where: { workspaceId: { in: workspaceIds } } }),
+  ]);
+  const prevBy = new Map(prevRows.map((x) => [`${x.itemId}:${x.channel}`, x]));
+  const connBy = new Map(connRows.map((c) => [c.workspaceId, c]));
   for (const p of posts) {
     const ch = p.channel as Channel;
-    const prev = await db.contentInsight.findUnique({ where: { itemId_channel: { itemId: p.itemId, channel: ch } } });
+    const prev = prevBy.get(`${p.itemId}:${ch}`);
     if (prev && now.getTime() - prev.measuredAt.getTime() < 2 * DAY) continue;
-    const conn = await db.organicConnection.findUnique({ where: { workspaceId: p.workspaceId } });
+    const conn = connBy.get(p.workspaceId);
     if (!conn || conn.status !== "connected" || !canReadInsights(ch, conn.grantedScopes)) continue; // permission missing: shown to the owner, never guessed
     let token: string;
     try { token = decryptToken(conn.pageTokenEnc, tokenKey(d.env.ADS_TOKEN_KEY)); } catch { continue; }

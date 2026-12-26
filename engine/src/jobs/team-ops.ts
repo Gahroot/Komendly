@@ -894,9 +894,12 @@ export function prismaTeamStore(db: Db, storage: Storage): TeamStore {
       return !!(await db.metaConnection.findUnique({ where: { workspaceId }, select: { viaPartner: true } }))?.viaPartner;
     },
     async token(workspaceId, now) {
-      const conn = await db.metaConnection.findUnique({ where: { workspaceId }, select: { id: true } });
-      if (!conn) return null;
-      return workspaceToken(db, workspaceId, now.getTime());
+      try {
+        return await workspaceToken(db, workspaceId, now.getTime());
+      } catch (e) {
+        if (e instanceof Error && e.message === "Meta account is not connected") return null;
+        throw e;
+      }
     },
     async brand(workspaceId) {
       // The owner's OWN business (captain/own-business.ts), never just the newest scan: the workspace may hold prospects' sites.
@@ -958,10 +961,13 @@ export function prismaTeamStore(db: Db, storage: Storage): TeamStore {
       await db.metaPublish.create({ data: { adId: r.adId, ratio: r.ratio, metaAdId: r.metaAdId, campaignId: r.campaignId, adSetId: r.adSetId, adAccountId: r.adAccountId, status: r.status, error: r.error ?? null } });
     },
     async upsertPerf(workspaceId, rows) {
-      for (const r of rows) {
-        const data = { workspaceId, adId: r.adId, spendMinor: r.spendMinor, impressions: r.impressions, clicks: r.clicks, leads: r.leads, status: r.status };
-        await db.adPerformanceDay.upsert({ where: { metaAdId_day: { metaAdId: r.metaAdId, day: r.day } }, create: { ...data, metaAdId: r.metaAdId, day: r.day }, update: data });
-      }
+      if (!rows.length) return;
+      await Promise.all(
+        rows.map((r) => {
+          const data = { workspaceId, adId: r.adId, spendMinor: r.spendMinor, impressions: r.impressions, clicks: r.clicks, leads: r.leads, status: r.status };
+          return db.adPerformanceDay.upsert({ where: { metaAdId_day: { metaAdId: r.metaAdId, day: r.day } }, create: { ...data, metaAdId: r.metaAdId, day: r.day }, update: data });
+        }),
+      );
     },
     async requestDrop(m, now) {
       const r = await startWeeklyRun(db, { id: m.workspaceId, ownerId: m.workspace.ownerId }, isoWeekKey(now), now);

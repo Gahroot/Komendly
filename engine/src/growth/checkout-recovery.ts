@@ -181,6 +181,11 @@ async function sendStep(d: RecoveryDeps, c: StartedCheckout, step: RecoveryStep,
   const env = d.env ?? process.env;
   const secret = env.LIFECYCLE_EMAIL_SECRET ?? "";
   const base = appUrl(env);
+  // Idempotency: check before running brand queries or LLM copywriting so duplicates never waste a Codex call.
+  if (!dryRun) {
+    const dup = await d.db.adsEvent.findFirst({ where: { name: "recovery_email_sent", AND: [{ props: { path: ["checkoutKey"], equals: c.key } }, { props: { path: ["step"], equals: step } }] }, select: { id: true } });
+    if (dup) return "skipped";
+  }
   // Their own results (ads billing): the latest finished run's brand + ready ads.
   const run = c.billing === "ads" && c.workspaceId
     ? await d.db.adRun.findFirst({ where: { workspaceId: c.workspaceId, kind: { not: "gift" }, completedAt: { not: null } }, orderBy: { completedAt: "desc" }, select: { id: true } })
@@ -211,9 +216,6 @@ async function sendStep(d: RecoveryDeps, c: StartedCheckout, step: RecoveryStep,
     log("info", "recovery email (dry run)", { userId: c.userId, step, source, reason, text: renderLifecycleText(input) });
     return "dry_run";
   }
-  // Idempotency: one row per checkout + step; claim before sending.
-  const dup = await d.db.adsEvent.findFirst({ where: { name: "recovery_email_sent", AND: [{ props: { path: ["checkoutKey"], equals: c.key } }, { props: { path: ["step"], equals: step } }] }, select: { id: true } });
-  if (dup) return "skipped";
   const info = itemInfo(c.item);
   const claim = await d.db.adsEvent.create({
     data: { name: "recovery_email_sent", userId: c.userId, workspaceId: c.workspaceId, props: { system: RECOVERY_SYSTEM, billing: c.billing, step, checkoutKey: c.key, item: `${c.item.kind}:${c.item.key}`, itemName: info?.name ?? null, discount: isFinalStep(step) && Boolean(ctx.discounted), subject: copy.subject, source } },
