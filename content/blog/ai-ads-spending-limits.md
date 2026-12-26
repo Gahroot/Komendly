@@ -33,11 +33,11 @@ faq:
   - q: "What is an AI ads spending limit?"
     a: "Use the term for the most you allow a tool to spend within a set time and scope. Write down the amount, dates, account, and campaigns. Then check which platform setting enforces that limit."
   - q: "Why did Facebook ads spend more than my daily budget?"
-    a: "Meta treats a daily budget as an average. On days with more chances to get results, it may spend up to 75% more.[^1]"
+    a: "Meta treats a daily budget as an average. It may spend up to 75% more on days with better chances for results.[^1]"
   - q: "Does a Meta lifetime budget cap each day's spend?"
-    a: "A Meta lifetime budget caps the full run of an ad set or campaign. Each day's spend can vary within that total.[^1]"
+    a: "A Meta lifetime budget caps total spend for an ad set or campaign's full run. Each day's spend can vary within that total.[^1]"
   - q: "Does Google Ads use the same daily budget rule as Meta?"
-    a: "For most Google Ads campaigns, the daily billed cap is 2 times the average daily budget. Check your campaign type before you rely on that rule."
+    a: "Google Ads has its own rule: for most campaigns, the daily billed cap is 2 times the average daily budget. Check your campaign type before you rely on that rule."
   - q: "What should happen if I ignore an AI budget request?"
     a: "Set this rule: no reply means no approval. Ask the tool provider to show how it handles that case. If you cannot check the rule, make budget changes yourself."
   - q: "Does Komendly run my ads or manage my spend?"
@@ -49,27 +49,27 @@ sources:
     url: "https://en-gb.facebook.com/business/m/small-business/am-advertiser-success-center/ad-creation/budget-and-schedule"
     accessed: 2026-12-23
 claims:
-  - text: "Meta treats a daily budget as an average for an ad set or campaign."
+  - text: "Meta treats a daily budget as an average daily amount for an ad set or campaign."
     source: 1
   - text: "Meta may spend up to 75% more than the daily budget on days with better opportunities."
     source: 1
-  - text: "A Meta lifetime budget caps total spend for an ad set or campaign's full run; daily spend can vary."
+  - text: "A Meta lifetime budget caps total spend for an ad set or campaign's full run. Daily spend can vary."
     source: 1
-  - text: "Google Ads uses an average daily budget for a campaign's planned daily spend across a month."
+  - text: "Google Ads uses an average daily budget for the amount an advertiser is comfortable spending each day across a month."
     source: null
   - text: "Google Ads lets advertisers set or change their average daily budget at any time."
     source: null
   - text: "For most Google Ads campaigns, the daily billed cap is 2 times the average daily budget."
     source: null
-  - text: "For most Google Ads campaigns running a full month with no budget change, the monthly cap is 30.4 times the average daily budget."
+  - text: "For most Google Ads campaigns running a full month with no budget change, the monthly spending limit is 30.4 times the average daily budget."
     source: null
-  - text: "Google lists no daily spending cap for Pay for Conversions campaigns or Performance Max campaigns with pay-per-lead goals; monthly caps still apply."
+  - text: "Google lists no daily spending limit for Pay for Conversions campaigns or Performance Max campaigns with pay-per-lead goals. Monthly spending limits still apply."
     source: null
   - text: "Google shows how to calculate an average daily budget by dividing a monthly amount by 30.4."
     source: null
-  - text: "Google Ads defines served cost as the cost of a campaign's clicks or impressions."
+  - text: "Google Ads defines served cost as the cost of all clicks or impressions that a campaign receives."
     source: null
-  - text: "Google Ads defines billed cost as the amount owed after account adjustments."
+  - text: "Google Ads defines billed cost as the amount owed after adjustments to the account."
     source: null
 ---
 
@@ -77,9 +77,11 @@ Set an AI ads spending limit by choosing your total test budget, end date, and w
 
 Before you give a tool the right to spend, ask what keeps it within your plan. Ask for a clear rule and proof that the rule works. Use the checks below to review the budget, the dates, and each change you approve.
 
+Treat your written limit as a rule you must check. Ask the provider to show which account setting enforces it. Keep that proof with your plan.
+
 ## Is a daily budget a daily maximum?
 
-[Meta](https://en-gb.facebook.com/business/m/small-business/am-advertiser-success-center/ad-creation/budget-and-schedule) treats a daily budget as an average for an ad set or campaign. On days with more chances to get results, Meta may spend up to 75% more.[^1]
+Meta treats a daily budget as an average for an ad set or campaign. On days with better chances for results, Meta may spend up to 75% more.[^1]
 
 Read the field name with care. If you need a firm daily ceiling, check the rules behind the amount you enter. Ask the provider to show the help page that explains those rules. Keep that page with your spending plan.
 
@@ -99,11 +101,11 @@ Keep the answers in plain words. Use the same names as your ad account so you ca
 
 ## What math should you check before you launch?
 
-Start with the rule for your chosen platform. In [Google Ads](https://support.google.com/google-ads/answer/6385083?hl=en), an average daily budget sets your planned daily spend for a campaign across a month. You can change that budget when you choose.
+Start with the rule for your chosen platform. In Google Ads, an average daily budget sets what you are comfortable spending each day across a month. You can set or change that budget at any time.
 
-For most Google Ads campaigns, the [daily billed cap](https://support.google.com/google-ads/answer/10486637?hl=en) is 2 times the average daily budget. For a full month with no budget change, the monthly cap is 30.4 times that budget.
+For most Google Ads campaigns, the daily billed cap is 2 times the average daily budget. For a full month with no budget change, most campaigns have a monthly spending limit of 30.4 times that budget.
 
-Some rules differ. Google lists no daily spending cap for Pay for Conversions campaigns or Performance Max campaigns with pay-per-lead goals; monthly caps still apply.
+Some rules differ. Google lists no daily spending limit for Pay for Conversions campaigns or Performance Max campaigns with pay-per-lead goals. Monthly spending limits still apply.
 
 Use this worksheet before you approve spend:
 
@@ -116,6 +118,8 @@ Use this worksheet before you approve spend:
 | Change rule | Who may edit the amount and when |
 
 Google's budget guide shows this math: divide your monthly amount by 30.4 to get an average daily budget. Treat that as a planning step for that budget model. Check your campaign type and dates before you use it.
+
+Keep your own cash ceiling beside the worksheet. Check whether the platform's rules fit that ceiling before you approve the test. If the fit is unclear, resolve it first.
 
 For more on the chat setup, see [setting up a Google campaign by chat](/blog/google-search-ads-by-chatting-with-ai). Apply the budget checks here before you approve a launch.
 
@@ -158,7 +162,7 @@ Set a time for that review before the test starts. Name the person who brings th
 
 For this guide, I use a simple rule: check Cash, Approval, and Platform. Call it the CAP check. Use it before a launch and each time you change the plan.
 
-### Cash
+### What cash can you spend?
 
 Write your full test ceiling and end date. List every campaign you plan to include. Add the planned amounts together and compare the sum with your ceiling.
 
@@ -166,13 +170,13 @@ Include any ads you manage yourself in that review. Mark whether each one sits i
 
 Choose who checks the numbers. If you own the business, put that task on your calendar. If someone helps, give them the same written plan.
 
-### Approval
+### Who must approve each change?
 
 Name the person who can approve more spend. Keep a record of each choice. Ask for fresh approval when the amount, scope, or dates change.
 
 Use a short approval note that covers the account, campaign, budget, and end date. Ask the tool provider how it ties that note to the exact change. Check the answer before you depend on the process.
 
-### Platform
+### Do the platform settings match?
 
 Open the ad account and compare its settings with your plan. Check the budget type, amount, and dates. Read the rule for that campaign type.
 
@@ -188,7 +192,7 @@ Start by checking the same account, campaign, dates, and currency. Compare the v
 
 If you need to stop spend, use the platform controls and check the campaign state. Then contact the tool provider with the account details and your approval record. Keep those records until you resolve the issue.
 
-On Google Ads, check which cost you see. [Served cost](https://support.google.com/google-ads/answer/9237921) covers a campaign's clicks or ad views. Billed cost is the sum you owe once Google applies account adjustments.
+On Google Ads, check which cost you see. Served cost covers all the clicks or impressions the campaign gets. Billed cost is the sum you owe after Google applies account adjustments.
 
 Use this review list:
 
