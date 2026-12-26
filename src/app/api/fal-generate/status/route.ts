@@ -57,7 +57,7 @@ export async function GET(request: Request) {
     } else if (compositeVideo.status === "stitching") {
       progress = 90;
     } else if (compositeVideo.status === "generating_clips") {
-      progress = Math.round((completedClips / totalClips) * 80);
+      progress = totalClips > 0 ? Math.round((completedClips / totalClips) * 80) : 0;
     }
 
     // Map clip progress

@@ -1,4 +1,4 @@
-import { fal, configureFalClient, type QueueUpdate, type FalVideo } from "./client";
+import { createFalClientForKey, type QueueUpdate, type FalVideo } from "./client";
 import { videoGenLogger, createPerformanceTimer, logError } from "@/lib/logger";
 
 const KLING_MODEL = "fal-ai/kling-video/v2.5-turbo/pro/text-to-video";
@@ -111,10 +111,10 @@ export async function pollQueueStatus(
   apiKey: string,
   requestId: string
 ): Promise<QueueStatusResult> {
-  configureFalClient(apiKey);
+  const client = createFalClientForKey(apiKey);
 
   try {
-    const status = await fal.queue.status(KLING_MODEL, {
+    const status = await client.queue.status(KLING_MODEL, {
       requestId,
       logs: true,
     });
@@ -145,10 +145,10 @@ export async function getQueueResult(
   apiKey: string,
   requestId: string
 ): Promise<GenerateVideoOutput | null> {
-  configureFalClient(apiKey);
+  const client = createFalClientForKey(apiKey);
 
   try {
-    const result = await fal.queue.result(KLING_MODEL, {
+    const result = await client.queue.result(KLING_MODEL, {
       requestId,
     });
 
@@ -166,11 +166,11 @@ export async function submitVideoGeneration(
   apiKey: string,
   input: GenerateVideoInput
 ): Promise<string> {
-  configureFalClient(apiKey);
+  const client = createFalClientForKey(apiKey);
 
   const aspectRatioConfig = ASPECT_RATIO_CONFIG[input.aspectRatio || "9:16"];
 
-  const { request_id } = await fal.queue.submit(KLING_MODEL, {
+  const { request_id } = await client.queue.submit(KLING_MODEL, {
     input: {
       prompt: input.prompt,
       negative_prompt: input.negativePrompt,
@@ -240,7 +240,7 @@ async function executeVideoGeneration(
   input: GenerateVideoInput,
   onProgress?: ProgressCallback
 ): Promise<GenerateVideoOutput> {
-  configureFalClient(apiKey);
+  const client = createFalClientForKey(apiKey);
 
   const aspectRatioConfig = ASPECT_RATIO_CONFIG[input.aspectRatio || "9:16"];
 
@@ -252,7 +252,7 @@ async function executeVideoGeneration(
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const result = await (fal.subscribe as (model: string, options: any) => Promise<any>)(KLING_MODEL, {
+  const result = await (client.subscribe as (model: string, options: any) => Promise<any>)(KLING_MODEL, {
     input: {
       prompt: input.prompt,
       negative_prompt: input.negativePrompt,

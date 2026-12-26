@@ -174,9 +174,11 @@ async function waitForSession(sessionId: string, deadline: number): Promise<void
   }
 }
 
+type AuthorizedStudioSession = Awaited<ReturnType<typeof requireStudioSession>>["session"];
+
 /** Status + Ozzy's reply to `assistantMessageId` (or the latest) + the video it produced. */
-async function turnResult(info: McpRequestInfo, sessionId: string, assistantMessageId: string | null) {
-  const { session } = await requireStudioSession(sessionId);
+async function turnResult(info: McpRequestInfo, sessionId: string, assistantMessageId: string | null, knownSession?: AuthorizedStudioSession) {
+  const session = knownSession ?? (await requireStudioSession(sessionId)).session;
   const msg = assistantMessageId
     ? await prisma.studioMessage.findFirst({ where: { id: assistantMessageId, sessionId } })
     : await prisma.studioMessage.findFirst({ where: { sessionId, role: "assistant" }, orderBy: { createdAt: "desc" } });
@@ -251,14 +253,25 @@ async function fetchPublicMedia(raw: string, maxBytes: number): Promise<{ bytes:
     const res = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(45_000) }).catch(() => null);
     if (!res) throw new ToolFailure("Couldn't download that URL. Check it's public and try again.");
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-      current = new URL(res.headers.get("location") ?? "", target).toString();
+      const next = new URL(res.headers.get("location") ?? "", target).toString();
+      void res.body?.cancel().catch(() => {});
+      current = next;
       continue;
     }
-    if (!res.ok || !res.body) throw new ToolFailure(`Couldn't download that URL (it answered ${res.status}).`);
+    if (!res.ok || !res.body) {
+      void res.body?.cancel().catch(() => {});
+      throw new ToolFailure(`Couldn't download that URL (it answered ${res.status}).`);
+    }
     const mime = (res.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
-    if (!(STUDIO_UPLOAD_LIMITS.mimes as readonly string[]).includes(mime)) throw new ToolFailure("Ozzy can use MP4, MOV, WebM, PNG, JPG, WebP, MP3, WAV or M4A files, and that URL isn't one of them.");
+    if (!(STUDIO_UPLOAD_LIMITS.mimes as readonly string[]).includes(mime)) {
+      void res.body.cancel().catch(() => {});
+      throw new ToolFailure("Ozzy can use MP4, MOV, WebM, PNG, JPG, WebP, MP3, WAV or M4A files, and that URL isn't one of them.");
+    }
     const declared = Number(res.headers.get("content-length"));
-    if (declared > maxBytes) throw tooLarge(maxBytes);
+    if (declared > maxBytes) {
+      void res.body.cancel().catch(() => {});
+      throw tooLarge(maxBytes);
+    }
     const chunks: Uint8Array[] = [];
     let total = 0;
     const reader = res.body.getReader();
@@ -293,6 +306,7 @@ async function uploadBytes(info: McpRequestInfo, file: { bytes: Uint8Array<Array
   const upload = created.json.upload as { id: string };
   const putUrl = String(created.json.putUrl);
   const put = await fetch(putUrl, { method: "PUT", body: file.bytes, headers: { "Content-Type": file.mime }, signal: AbortSignal.timeout(120_000) }).catch(() => null);
+  void put?.body?.cancel().catch(() => {});
   if (!put?.ok) throw new ToolFailure("The upload didn't go through. Please try again.");
   const done = await callRoute(completeUploadRoute, { ...route(info), method: "POST", path: `/api/studio/uploads/${upload.id}/complete`, params: { id: upload.id } });
   if (done.status >= 400) throw routeFailure(done);
@@ -320,39 +334,41 @@ async function packAds(runId: string) {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const hooks = new Map(adRows.map((r) => [r.id, r.hook]));
   const landingUrl = runRow?.brandProfile?.landingPage || runRow?.brandProfile?.url || runRow?.url || view.url;
-  const ads = [];
-  for (const ad of view.ads) {
-    const assets: CreativeAsset[] = [];
-    for (const a of ad.assets) {
-      const row = byId.get(a.id);
-      const servable = row && !gated && ad.status === "ready" && canServeAsset({ visualBrief: row.ad.visualBrief, assetRatio: row.ratio, unlocked, use: "download" });
-      assets.push({
-        asset_id: a.id,
-        ratio: a.ratio,
-        mime: a.mime,
-        width: a.width,
-        height: a.height,
-        url: servable && row ? await presignShareable(row.storageKey, { contentType: a.mime }) : null,
-        filename: creativeFilename(`ad-${String(ad.index + 1).padStart(2, "0")}-${ad.awareness}`, a.ratio, a.mime),
-        placements: placementsFor(a.ratio),
-      });
-    }
-    ads.push({
-      ad_id: ad.id,
-      kind: ad.kind,
-      status: ad.status,
-      headline: ad.headline,
-      primary_text: ad.body,
-      cta: ad.cta,
-      cta_type: metaCtaFor(ad.cta),
-      hook: hooks.get(ad.id) ?? null,
-      angle: ad.angle,
-      awareness: ad.awareness,
-      landing_url: landingUrl,
-      ...(ad.locked ? { locked: true } : {}),
-      assets,
-    });
-  }
+  const ads = await Promise.all(
+    view.ads.map(async (ad) => {
+      const assets: CreativeAsset[] = await Promise.all(
+        ad.assets.map(async (a) => {
+          const row = byId.get(a.id);
+          const servable = row && !gated && ad.status === "ready" && canServeAsset({ visualBrief: row.ad.visualBrief, assetRatio: row.ratio, unlocked, use: "download" });
+          return {
+            asset_id: a.id,
+            ratio: a.ratio,
+            mime: a.mime,
+            width: a.width,
+            height: a.height,
+            url: servable && row ? await presignShareable(row.storageKey, { contentType: a.mime }) : null,
+            filename: creativeFilename(`ad-${String(ad.index + 1).padStart(2, "0")}-${ad.awareness}`, a.ratio, a.mime),
+            placements: placementsFor(a.ratio),
+          };
+        }),
+      );
+      return {
+        ad_id: ad.id,
+        kind: ad.kind,
+        status: ad.status,
+        headline: ad.headline,
+        primary_text: ad.body,
+        cta: ad.cta,
+        cta_type: metaCtaFor(ad.cta),
+        hook: hooks.get(ad.id) ?? null,
+        angle: ad.angle,
+        awareness: ad.awareness,
+        landing_url: landingUrl,
+        ...(ad.locked ? { locked: true } : {}),
+        assets,
+      };
+    }),
+  );
   return { view, gated, landingUrl, ads, paid: isPaidWorkspace(workspace) };
 }
 
@@ -395,8 +411,8 @@ async function runOut(info: McpRequestInfo, runId: string) {
 // ---------------------------------------------------------------------------------------------------------------
 // Ad copy + campaign kit (hand-off to the user's Meta Ads tool; Ozzy never publishes)
 
-async function studioCopy(sessionId: string): Promise<AdCopy> {
-  const { session } = await requireStudioSession(sessionId);
+async function studioCopy(sessionId: string, knownSession?: AuthorizedStudioSession): Promise<AdCopy> {
+  const session = knownSession ?? (await requireStudioSession(sessionId)).session;
   const [firstUser, brand] = await Promise.all([
     prisma.studioMessage.findFirst({ where: { sessionId, role: "user" }, orderBy: { createdAt: "asc" }, select: { content: true } }),
     prisma.brandProfile.findFirst({ where: { workspaceId: session.workspaceId }, orderBy: { updatedAt: "desc" }, select: { name: true, mainOffer: true, audience: true, landingPage: true, url: true } }),
@@ -537,7 +553,8 @@ export function buildOzzyServer(info: McpRequestInfo): McpServer {
         free_pack_used: paid || workspace.trialUsedAt !== null,
         upgrade_url: upgradeUrlForAgent(),
       };
-      return ok(`Plan: ${data.plan}. Credits: ${data.credits}. Free Ozzy videos left: ${data.free_studio_videos_left}.`, data);
+      const balanceText = "usage_left_percent" in data ? `Usage left: ${data.usage_left_percent}%.` : `Credits: ${data.credits}.`;
+      return ok(`Plan: ${data.plan}. ${balanceText} Free Ozzy videos left: ${data.free_studio_videos_left}.`, data);
     }),
   );
 
@@ -643,16 +660,19 @@ export function buildOzzyServer(info: McpRequestInfo): McpServer {
     { title: "Ozzy chat status", description: "Status, Ozzy's latest reply and every video version (fresh download links) of an Ozzy Studio chat. While Ozzy is working it waits up to 45 seconds for him to finish before answering, so call it again right away until the video is ready (no sleeping needed).", inputSchema: { session_id: z.string().min(1).max(64), wait: z.boolean().optional().describe("Wait up to 45 seconds for Ozzy to finish (default true). false returns right away.") }, annotations: { readOnlyHint: true } },
     ({ session_id, wait }) =>
       run(async () => {
-        await requireStudioSession(session_id);
-        if (wait ?? true) await waitForSession(session_id, Date.now() + GET_WAIT_MS);
-        const base = await turnResult(info, session_id, null);
-        const renders = await prisma.studioRender.findMany({ where: { sessionId: session_id }, orderBy: { version: "asc" } });
-        const labelRows = await prisma.studioMessage.findMany({ where: { sessionId: session_id, role: "assistant" }, select: { attachments: true } });
+        const { session } = await requireStudioSession(session_id);
+        const shouldWait = wait ?? true;
+        if (shouldWait) await waitForSession(session_id, Date.now() + GET_WAIT_MS);
+        const [base, renders, labelRows] = await Promise.all([
+          turnResult(info, session_id, null, shouldWait ? undefined : session),
+          prisma.studioRender.findMany({ where: { sessionId: session_id }, orderBy: { version: "asc" } }),
+          prisma.studioMessage.findMany({ where: { sessionId: session_id, role: "assistant" }, select: { attachments: true } }),
+        ]);
         const labels = new Map(labelRows.flatMap((m) => renderAttachments(m.attachments)).map((a) => [a.renderId, a.label]));
         const data: Structured = { ...base.structuredContent, renders: await Promise.all(renders.map(async (r) => ({ ...(labels.get(r.id) ? { label: labels.get(r.id) } : {}), ...(await renderOut(r)) }))) };
         delete data.video;
         delete data.videos;
-        if (renders.length && data.status !== "working") data.suggested_ad_copy = await studioCopy(session_id);
+        if (renders.length && data.status !== "working") data.suggested_ad_copy = await studioCopy(session_id, session);
         return ok(base.content[0]?.text.split("\n\n")[0] ?? "", data);
       }),
   );

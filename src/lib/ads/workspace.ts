@@ -42,8 +42,13 @@ function workspaceNameFor(user: User): string {
  * home's plan and credits filled in (client-workspaces.ts). Billing, sign-up, referrals and gifts use getHomeWorkspace instead.
  */
 export async function getOrCreateWorkspace(user: User): Promise<AdsWorkspace> {
-  const home = await primaryWorkspace(user);
-  if (currentAgent()) return withHome(prisma, home);
+  const { boundWorkspaceId } = await import("@/lib/agent-keys/binding");
+  const bound = await boundWorkspaceId();
+  if (bound) {
+    const ws = (await requireBoundWorkspace(user, bound)).workspace;
+    return withHome(prisma, ws);
+  }
+  const home = await primaryWorkspaceFor(user, null);
   const picked = await pickedWorkspaceId();
   if (!picked || picked === home.id) return home;
   const member = await prisma.adsWorkspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: picked, userId: user.id } }, include: { workspace: true } });
@@ -67,10 +72,16 @@ async function pickedWorkspaceId(): Promise<string | null> {
 
 /** The bound workspace of a key/grant, else the user's oldest non-client workspace; created (with owner membership) on first use. */
 async function primaryWorkspace(user: User): Promise<AdsWorkspace> {
+  const { boundWorkspaceId } = await import("@/lib/agent-keys/binding");
+  return primaryWorkspaceFor(user, await boundWorkspaceId());
+}
+
+async function primaryWorkspaceFor(user: User, bound: string | null): Promise<AdsWorkspace> {
   // A connected assistant / API key is bound to ONE workspace (AgentApiKey / OAuthGrant .workspaceId): use that one,
   // never "the user's oldest", and fail closed if the user isn't a member of it. Web sessions are unchanged.
-  const bound = currentAgent();
-  if (bound?.workspaceId && bound.user.id === user.id) return (await requireBoundWorkspace(user, bound.workspaceId)).workspace;
+  if (bound) return (await requireBoundWorkspace(user, bound)).workspace;
+  const agent = currentAgent();
+  if (agent?.workspaceId && agent.user.id === user.id) return (await requireBoundWorkspace(user, agent.workspaceId)).workspace;
   const membership = await prisma.adsWorkspaceMember.findFirst({
     where: { userId: user.id, workspace: { parentWorkspaceId: null } },
     orderBy: { createdAt: "asc" },

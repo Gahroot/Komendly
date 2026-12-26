@@ -15,7 +15,8 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const page = parseInt(searchParams.get("page") || "1");
+    const rawPage = Number.parseInt(searchParams.get("page") || "1", 10);
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
     const pageSize = 10;
 
     const now = new Date();
@@ -51,38 +52,42 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    // Generate monthly revenue data (last 6 months)
-    const revenueByMonth = [];
-    for (let i = 5; i >= 0; i--) {
-      const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
-
-      const [monthRevenue, monthPurchases] = await Promise.all([
-        prisma.creditPurchase.aggregate({
-          where: {
-            createdAt: {
-              gte: monthStart,
-              lte: monthEnd,
+    // Generate monthly revenue data (last 6 months) in parallel
+    const months = Array.from({ length: 6 }, (_, idx) => {
+      const i = 5 - idx;
+      return {
+        monthStart: new Date(now.getFullYear(), now.getMonth() - i, 1),
+        monthEnd: new Date(now.getFullYear(), now.getMonth() - i + 1, 1),
+      };
+    });
+    const revenueByMonth = await Promise.all(
+      months.map(async ({ monthStart, monthEnd }) => {
+        const [monthRevenue, monthPurchases] = await Promise.all([
+          prisma.creditPurchase.aggregate({
+            where: {
+              createdAt: {
+                gte: monthStart,
+                lt: monthEnd,
+              },
             },
-          },
-          _sum: { amountPaid: true },
-        }),
-        prisma.creditPurchase.count({
-          where: {
-            createdAt: {
-              gte: monthStart,
-              lte: monthEnd,
+            _sum: { amountPaid: true },
+          }),
+          prisma.creditPurchase.count({
+            where: {
+              createdAt: {
+                gte: monthStart,
+                lt: monthEnd,
+              },
             },
-          },
-        }),
-      ]);
-
-      revenueByMonth.push({
-        month: monthStart.toLocaleString("default", { month: "short" }),
-        revenue: (monthRevenue._sum.amountPaid ?? 0) / 100,
-        purchases: monthPurchases,
-      });
-    }
+          }),
+        ]);
+        return {
+          month: monthStart.toLocaleString("default", { month: "short" }),
+          revenue: (monthRevenue._sum.amountPaid ?? 0) / 100,
+          purchases: monthPurchases,
+        };
+      }),
+    );
 
     // Revenue by plan (based on user's plan at time of purchase)
     const purchasesByPlan = await prisma.creditPurchase.groupBy({

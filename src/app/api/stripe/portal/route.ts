@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeCheckoutOrigin } from "@/lib/checkout-branding";
 import { stripe } from "@/lib/stripe";
 import { prisma } from "@/lib/prisma";
 import { validateSession } from "@/lib/auth";
@@ -36,8 +37,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Get the base URL
-    const origin = request.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    // Get the base URL (validated against allowlist)
+    const origin = safeCheckoutOrigin(request);
 
     // Create Stripe billing portal session
     const portalSession = await stripe.billingPortal.sessions.create({
