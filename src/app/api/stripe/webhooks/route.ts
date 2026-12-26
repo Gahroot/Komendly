@@ -126,8 +126,11 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
 
   console.log(`Checkout completed for user ${userId}, subscription ${subscriptionId}`);
 
-  // Retrieve the subscription to get details
-  const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+  // Retrieve the subscription and current bonus minutes in parallel
+  const [subscription, existingUser] = await Promise.all([
+    stripe.subscriptions.retrieve(subscriptionId),
+    prisma.user.findUnique({ where: { id: userId }, select: { bonusMinutes: true } }),
+  ]);
   const priceId = subscription.items.data[0]?.price.id;
   const resolved = resolveSubscriptionPlan(subscription);
 
@@ -137,6 +140,7 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
   }
 
   const { plan, minutes: minutesLimit } = resolved;
+  const totalMinutesLimit = minutesLimit + (existingUser?.bonusMinutes ?? 0);
 
   // Get period dates from subscription (with validation)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -155,7 +159,7 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
       subscriptionStatus: "active",
       subscriptionPriceId: priceId,
       plan: plan,
-      minutesLimit: minutesLimit,
+      minutesLimit: totalMinutesLimit,
       minutesUsed: 0,
       currentPeriodStart: periodStartDate,
       currentPeriodEnd: periodEndDate,
@@ -163,11 +167,16 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
     },
   });
 
-  console.log(`User ${userId} upgraded to ${plan} with ${minutesLimit} minutes/month`);
+  console.log(`User ${userId} upgraded to ${plan} with ${totalMinutesLimit} minutes/month`);
   // Founder PAID alert (never throws; once per subscription via the testimonial_paid marker).
   await recordCheckoutRecovered(prisma, { userId, billing: "testimonials", amountCents: session.amount_total ?? null, ref: `sub:${subscriptionId}` });
   await recordWinbackPayment(prisma, { userId, billing: "testimonials", amountCents: session.amount_total ?? null, ref: `sub:${subscriptionId}` });
   await testimonialPaidAlert({ userId, paymentId: `sub:${subscriptionId}`, amountCents: session.amount_total ?? null, what: `testimonials ${plan}`, kind: "subscription" });
+}
+
+function invoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
+  const sub = invoice.parent?.subscription_details?.subscription;
+  return sub ? (typeof sub === "string" ? sub : sub.id) : null;
 }
 
 async function handleSubscriptionUpdate(subscription: Stripe.Subscription) {
@@ -180,6 +189,12 @@ async function handleSubscriptionUpdate(subscription: Stripe.Subscription) {
 
   if (!user) {
     console.log(`No user found for customer ${customerId}`);
+    return;
+  }
+
+  // Ignore updates for superseded subscriptions so stale events cannot overwrite the active one.
+  if (user.stripeSubscriptionId && user.stripeSubscriptionId !== subscription.id) {
+    console.log(`Ignoring update for non-active subscription ${subscription.id} (user ${user.id} has ${user.stripeSubscriptionId})`);
     return;
   }
 
@@ -226,6 +241,12 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
     return;
   }
 
+  // Do not let a stale canceled subscription wipe a replacement active subscription.
+  if (user.stripeSubscriptionId && user.stripeSubscriptionId !== subscription.id) {
+    console.log(`Ignoring delete for non-active subscription ${subscription.id} (user ${user.id} has ${user.stripeSubscriptionId})`);
+    return;
+  }
+
   // Downgrade to pending (no active subscription)
   await prisma.user.update({
     where: { id: user.id },
@@ -244,21 +265,27 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
 }
 
 async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
-  // Win-back: a previously failed invoice now paid (any billing reason). Never throws.
-  if (invoice.id && invoice.amount_paid > 0) {
-    const payer = await prisma.user.findUnique({ where: { stripeCustomerId: invoice.customer as string }, select: { id: true } });
-    if (payer) await recordWinbackPayment(prisma, { userId: payer.id, billing: "testimonials", invoiceId: invoice.id, amountCents: invoice.amount_paid, ref: invoice.id });
-  }
-  if (invoice.billing_reason !== "subscription_cycle") {
-    return; // Only handle subscription renewals
-  }
-
   const customerId = invoice.customer as string;
+  const needsWinback = Boolean(invoice.id && invoice.amount_paid > 0);
+  const isRenewal = invoice.billing_reason === "subscription_cycle";
+  if (!needsWinback && !isRenewal) return;
+
   const user = await prisma.user.findUnique({
     where: { stripeCustomerId: customerId },
   });
+  if (!user) return;
 
-  if (!user) {
+  // Win-back: a previously failed invoice now paid (any billing reason). Never throws.
+  if (needsWinback && invoice.id) {
+    await recordWinbackPayment(prisma, { userId: user.id, billing: "testimonials", invoiceId: invoice.id, amountCents: invoice.amount_paid, ref: invoice.id });
+  }
+  if (!isRenewal) {
+    return; // Only reset usage on subscription renewals
+  }
+
+  const subId = invoiceSubscriptionId(invoice);
+  if (subId && user.stripeSubscriptionId && user.stripeSubscriptionId !== subId) {
+    console.log(`Ignoring renewal invoice for non-active subscription ${subId} (user ${user.id} has ${user.stripeSubscriptionId})`);
     return;
   }
 
@@ -288,6 +315,12 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
     return;
   }
 
+  const subId = invoiceSubscriptionId(invoice);
+  if (subId && user.stripeSubscriptionId && user.stripeSubscriptionId !== subId) {
+    console.log(`Ignoring failed invoice for non-active subscription ${subId} (user ${user.id} has ${user.stripeSubscriptionId})`);
+    return;
+  }
+
   await prisma.user.update({
     where: { id: user.id },
     data: {
@@ -295,7 +328,7 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
     },
   });
 
-  if (invoice.id) await recordPaymentFailed(prisma, { userId: user.id, billing: "testimonials", invoiceId: invoice.id, subscriptionId: invoice.parent?.subscription_details?.subscription ? String(typeof invoice.parent.subscription_details.subscription === "string" ? invoice.parent.subscription_details.subscription : invoice.parent.subscription_details.subscription.id) : null, amountCents: invoice.amount_due, plan: user.plan });
+  if (invoice.id) await recordPaymentFailed(prisma, { userId: user.id, billing: "testimonials", invoiceId: invoice.id, subscriptionId: subId, amountCents: invoice.amount_due, plan: user.plan });
   console.log(`Payment failed for user ${user.id}`);
 }
 

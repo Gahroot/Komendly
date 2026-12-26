@@ -1,4 +1,8 @@
-import { fal } from "@fal-ai/client";
+import { createFalClient, fal, type FalClient } from "@fal-ai/client";
+
+export function createFalClientForKey(apiKey: string): FalClient {
+  return createFalClient({ credentials: apiKey });
+}
 
 export function configureFalClient(apiKey: string): void {
   fal.config({ credentials: apiKey });

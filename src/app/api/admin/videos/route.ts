@@ -16,8 +16,10 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const page = parseInt(searchParams.get("page") || "1");
-    const pageSize = parseInt(searchParams.get("pageSize") || "20");
+    const rawPage = Number.parseInt(searchParams.get("page") || "1", 10);
+    const rawPageSize = Number.parseInt(searchParams.get("pageSize") || "20", 10);
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+    const pageSize = Number.isFinite(rawPageSize) && rawPageSize >= 1 ? Math.min(rawPageSize, 100) : 20;
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status");
 

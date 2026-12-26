@@ -29,14 +29,6 @@ const MIRAGE_BASE_URL = 'https://api.captions.ai/api';
  */
 function getMirageApiKey(): string {
   const apiKey = process.env.MIRAGE_API_KEY;
-
-  // Diagnostic logging for production debugging
-  console.log('[Mirage] API Key check:', {
-    exists: !!apiKey,
-    length: apiKey?.length || 0,
-    prefix: apiKey?.substring(0, 8) || 'NONE',
-  });
-
   if (!apiKey) {
     throw new Error('MIRAGE_API_KEY not set in environment variables');
   }

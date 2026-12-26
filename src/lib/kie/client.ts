@@ -84,6 +84,7 @@ export async function submitVideoGeneration(
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify(requestBody),
+    signal: AbortSignal.timeout(30_000),
   });
 
   if (!response.ok) {
@@ -97,8 +98,8 @@ export async function submitVideoGeneration(
 
   const data: KieGenerateResponse = await response.json();
 
-  if (data.code !== 200) {
-    throw new Error(`KIE.ai generation failed: ${data.msg}`);
+  if (data.code !== 200 || !data.data?.taskId) {
+    throw new Error(`KIE.ai generation failed: ${data.msg || "missing taskId"}`);
   }
 
   logger.info({ taskId: data.data.taskId }, "KIE.ai video generation submitted");
@@ -120,6 +121,7 @@ export async function checkTaskStatus(taskId: string): Promise<KieStatusResult> 
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
+      signal: AbortSignal.timeout(30_000),
     }
   );
 
@@ -129,6 +131,10 @@ export async function checkTaskStatus(taskId: string): Promise<KieStatusResult> 
   }
 
   const data: KieStatusResponse = await response.json();
+
+  if (data.code !== 200 || !data.data) {
+    throw new Error(`KIE.ai status check failed: ${data.msg || "missing response data"}`);
+  }
 
   const { successFlag, errorMessage, errorCode, response: taskResponse } = data.data;
 

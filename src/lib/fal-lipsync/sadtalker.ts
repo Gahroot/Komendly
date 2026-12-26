@@ -3,7 +3,7 @@
  * FAL AI SadTalker integration for lip-synced video generation
  */
 
-import { fal } from "@fal-ai/client";
+import { createFalClient, fal } from "@fal-ai/client";
 import { logger } from "@/lib/logger";
 import type { SadTalkerInput, SadTalkerResult } from "./types";
 
@@ -17,6 +17,12 @@ export const SADTALKER_MODEL = "fal-ai/sadtalker";
 /** Configure FAL client */
 export function configureFalClient(apiKey?: string): void {
   fal.config({
+    credentials: apiKey ?? process.env.FAL_API_KEY ?? "",
+  });
+}
+
+function scopedFalClient(apiKey?: string) {
+  return createFalClient({
     credentials: apiKey ?? process.env.FAL_API_KEY ?? "",
   });
 }
@@ -63,8 +69,8 @@ export async function generateLipSyncVideo(
     "Starting SadTalker video generation"
   );
 
-  // Ensure FAL client is configured
-  configureFalClient();
+  // Create a request-scoped FAL client
+  const client = scopedFalClient();
 
   const falInput: FalSadTalkerInput = {
     source_image_url: input.sourceImageUrl,
@@ -77,7 +83,7 @@ export async function generateLipSyncVideo(
   };
 
   try {
-    const result = await fal.subscribe(SADTALKER_MODEL, {
+    const result = await client.subscribe(SADTALKER_MODEL, {
       input: falInput,
       logs: true,
       onQueueUpdate: (update) => {
@@ -113,7 +119,7 @@ export async function generateLipSyncVideoWithProgress(
   input: SadTalkerInput,
   onProgress?: (status: string, logs?: string[]) => void
 ): Promise<SadTalkerResult> {
-  configureFalClient();
+  const client = scopedFalClient();
 
   const falInput: FalSadTalkerInput = {
     source_image_url: input.sourceImageUrl,
@@ -126,7 +132,7 @@ export async function generateLipSyncVideoWithProgress(
   };
 
   try {
-    const result = await fal.subscribe(SADTALKER_MODEL, {
+    const result = await client.subscribe(SADTALKER_MODEL, {
       input: falInput,
       logs: true,
       onQueueUpdate: (update) => {
@@ -159,7 +165,7 @@ export async function generateLipSyncVideoWithProgress(
 export async function submitSadTalkerJob(
   input: SadTalkerInput
 ): Promise<string> {
-  configureFalClient();
+  const client = scopedFalClient();
 
   const falInput: FalSadTalkerInput = {
     source_image_url: input.sourceImageUrl,
@@ -171,7 +177,7 @@ export async function submitSadTalkerJob(
     face_enhancer: undefined,
   };
 
-  const { request_id } = await fal.queue.submit(SADTALKER_MODEL, {
+  const { request_id } = await client.queue.submit(SADTALKER_MODEL, {
     input: falInput,
   });
 
@@ -190,15 +196,15 @@ export async function checkSadTalkerStatus(
   result?: SadTalkerResult;
   error?: string;
 }> {
-  configureFalClient();
+  const client = scopedFalClient();
 
-  const status = await fal.queue.status(SADTALKER_MODEL, {
+  const status = await client.queue.status(SADTALKER_MODEL, {
     requestId,
     logs: true,
   });
 
   if (status.status === "COMPLETED") {
-    const result = await fal.queue.result(SADTALKER_MODEL, { requestId });
+    const result = await client.queue.result(SADTALKER_MODEL, { requestId });
     const output = result.data as FalSadTalkerOutput;
 
     return {

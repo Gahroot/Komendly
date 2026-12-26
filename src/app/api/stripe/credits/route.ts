@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { komendlyCheckoutText } from "@/lib/checkout-branding";
+import { komendlyCheckoutText, safeCheckoutOrigin } from "@/lib/checkout-branding";
 import { stripe, CREDIT_PURCHASE } from "@/lib/stripe";
 import { prisma } from "@/lib/prisma";
 import { validateSession } from "@/lib/auth";
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     if (offer === FIRST_VIDEO_OFFER.key) {
       const offerUser = await findOfferUser(sessionData.user.id);
       if (!offerUser) return NextResponse.json({ error: "User not found" }, { status: 404 });
-      const origin = request.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+      const origin = safeCheckoutOrigin(request);
       const result = await startFirstVideoCheckout(offerUser, origin, "/dashboard/billing?canceled=true");
       if (!result.ok) {
         return NextResponse.json({ error: "The first-video offer isn't available on this account.", reason: result.reason }, { status: 409 });
@@ -44,10 +44,15 @@ export async function POST(request: NextRequest) {
       if (!packUser) return NextResponse.json({ error: "User not found" }, { status: 404 });
       let packCustomer = packUser.stripeCustomerId;
       if (!packCustomer) {
-        packCustomer = (await stripe.customers.create({ email: packUser.email, metadata: { userId: packUser.id } })).id;
+        packCustomer = (
+          await stripe.customers.create(
+            { email: packUser.email, metadata: { userId: packUser.id } },
+            { idempotencyKey: `cust:user:${packUser.id}` },
+          )
+        ).id;
         await prisma.user.update({ where: { id: packUser.id }, data: { stripeCustomerId: packCustomer } });
       }
-      const origin = request.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+      const origin = safeCheckoutOrigin(request);
       const metadata = { type: "credit_purchase", offer: VIDEO_PACK_OFFER.key, userId: packUser.id, minutes: String(VIDEO_PACK_OFFER.minutes) };
       const packSession = await stripe.checkout.sessions.create({
         ...komendlyCheckoutText("testimonials"),
@@ -110,10 +115,13 @@ export async function POST(request: NextRequest) {
     let customerId = user.stripeCustomerId;
 
     if (!customerId) {
-      const customer = await stripe.customers.create({
-        email: user.email,
-        metadata: { userId: user.id },
-      });
+      const customer = await stripe.customers.create(
+        {
+          email: user.email,
+          metadata: { userId: user.id },
+        },
+        { idempotencyKey: `cust:user:${user.id}` },
+      );
       customerId = customer.id;
 
       await prisma.user.update({
@@ -123,7 +131,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Get the base URL
-    const origin = request.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const origin = safeCheckoutOrigin(request);
 
     // Create checkout session for one-time payment
     const checkoutSession = await stripe.checkout.sessions.create({

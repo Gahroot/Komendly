@@ -23,7 +23,10 @@ export async function hashPassword(password: string): Promise<string> {
       KEY_LENGTH,
       DIGEST,
       (err, derivedKey) => {
-        if (err) reject(err);
+        if (err) {
+          reject(err);
+          return;
+        }
         resolve(`${salt}:${derivedKey.toString("hex")}`);
       }
     );
@@ -37,6 +40,11 @@ export async function verifyPassword(
 ): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const [salt, key] = hash.split(":");
+    if (!salt || !key || key.length !== KEY_LENGTH * 2 || !/^[0-9a-f]+$/i.test(key)) {
+      resolve(false);
+      return;
+    }
+    const keyBuf = Buffer.from(key, "hex");
     crypto.pbkdf2(
       password,
       salt,
@@ -44,8 +52,11 @@ export async function verifyPassword(
       KEY_LENGTH,
       DIGEST,
       (err, derivedKey) => {
-        if (err) reject(err);
-        resolve(key === derivedKey.toString("hex"));
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve(keyBuf.length === derivedKey.length && crypto.timingSafeEqual(keyBuf, derivedKey));
       }
     );
   });

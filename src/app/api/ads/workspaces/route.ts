@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { currentAgent } from "@/lib/agent-keys/context";
+import { getCookieUser } from "@/lib/auth";
 import { rateLimit } from "@/lib/ads/abuse";
 import { addClient, renameWorkspace } from "@/lib/ads/client-workspaces-server";
 import { AdsHttpError, adsErrorResponse, requireUser } from "@/lib/ads/workspace";
@@ -12,7 +13,7 @@ const Rename = z.object({ id: z.string().min(1).max(60), name: Name }).strict();
 /** People only: an API key is bound to one workspace and never adds or renames clients. */
 async function person(request: Request) {
   const user = await requireUser();
-  if (currentAgent()) throw new AdsHttpError(403, "person_only", "Sign in on komendly.com to manage clients.");
+  if (currentAgent() || !(await getCookieUser())) throw new AdsHttpError(403, "person_only", "Sign in on komendly.com to manage clients.");
   if (request.headers.get("sec-fetch-site") === "cross-site") throw new AdsHttpError(403, "cross_site", "Not allowed.");
   if (!(await rateLimit(`client_workspaces:${user.id}`, 40, 3600))) throw new AdsHttpError(429, "rate_limited", "Too many changes. Please wait a while and try again.");
   return user;

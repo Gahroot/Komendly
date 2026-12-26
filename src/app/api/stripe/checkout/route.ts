@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { komendlyCheckoutText } from "@/lib/checkout-branding";
+import { komendlyCheckoutText, safeCheckoutOrigin } from "@/lib/checkout-branding";
 import { stripe, STRIPE_PRICE_IDS_V2, resolveSubscriptionPlan } from "@/lib/stripe";
 import { subscriptionLineItem } from "@/lib/plan-pricing";
 import { PLAN_PRICE_VERSION } from "@/lib/stripe-config";
@@ -31,7 +31,7 @@ async function postFirstVideo(request: NextRequest, userId: unknown, email: unkn
   if (!user || user.email.toLowerCase() !== email.toLowerCase()) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
-  const origin = request.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const origin = safeCheckoutOrigin(request);
   const cancelPath = `/pricing?canceled=true&userId=${encodeURIComponent(user.id)}&email=${encodeURIComponent(user.email)}`;
   const result = await startFirstVideoCheckout(user, origin, cancelPath);
   if (!result.ok) {
@@ -91,12 +91,15 @@ export async function POST(request: NextRequest) {
     let customerId = user.stripeCustomerId;
 
     if (!customerId) {
-      const customer = await stripe.customers.create({
-        email: email,
-        metadata: {
-          userId: userId,
+      const customer = await stripe.customers.create(
+        {
+          email: email,
+          metadata: {
+            userId: userId,
+          },
         },
-      });
+        { idempotencyKey: `cust:user:${userId}` },
+      );
       customerId = customer.id;
 
       // Save customer ID to user
@@ -114,8 +117,8 @@ export async function POST(request: NextRequest) {
       if (bought > 0) launchCredit = launchCoupon;
     }
 
-    // Get the base URL from request
-    const origin = request.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    // Get the base URL from request (validated against allowlist)
+    const origin = safeCheckoutOrigin(request);
 
     // Create checkout session
     const session = await stripe.checkout.sessions.create({
@@ -228,6 +231,7 @@ export async function GET(request: NextRequest) {
         plan: true,
         subscriptionStatus: true,
         minutesLimit: true,
+        bonusMinutes: true,
       },
     });
 
@@ -249,6 +253,7 @@ export async function GET(request: NextRequest) {
 
       if (resolved) {
         const { plan, minutes: minutesLimit } = resolved;
+        const totalMinutesLimit = minutesLimit + user.bonusMinutes;
         // Access subscription period timestamps (Stripe returns Unix seconds)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const subData = subscription as any;
@@ -268,7 +273,7 @@ export async function GET(request: NextRequest) {
             subscriptionStatus: "active",
             subscriptionPriceId: priceId,
             plan: plan,
-            minutesLimit: minutesLimit,
+            minutesLimit: totalMinutesLimit,
             minutesUsed: 0,
             currentPeriodStart: periodStartDate,
             currentPeriodEnd: periodEndDate,
@@ -281,10 +286,11 @@ export async function GET(request: NextRequest) {
             plan: true,
             subscriptionStatus: true,
             minutesLimit: true,
+            bonusMinutes: true,
           },
         });
 
-        console.log(`Synced subscription for user ${userId}: ${plan} with ${minutesLimit} minutes (webhook fallback)`);
+        console.log(`Synced subscription for user ${userId}: ${plan} with ${totalMinutesLimit} minutes (webhook fallback)`);
       }
     }
 

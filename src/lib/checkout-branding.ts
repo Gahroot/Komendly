@@ -47,3 +47,37 @@ export function komendlyCheckoutText(kind: CheckoutTextKind = "plan", opts: { te
   const line = opts.terms ? `${opts.terms} ${body}` : body;
   return { custom_text: { submit: { message: line.slice(0, 1200) } }, branding_settings: brandingSettings() };
 }
+
+function parseOrigin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Return an allowlisted origin for Stripe success/cancel/portal redirects, never trusting arbitrary Origin headers. */
+export function safeCheckoutOrigin(request: { headers: { get(name: string): string | null }; nextUrl: { origin: string } }): string {
+  const sent = parseOrigin(request.headers.get("origin"));
+  const configured = parseOrigin(process.env.NEXT_PUBLIC_APP_URL);
+  if (configured) {
+    if (sent === configured) return sent;
+    if (sent) {
+      try {
+        const s = new URL(sent);
+        const c = new URL(configured);
+        if (s.protocol === c.protocol && s.port === c.port && s.hostname.replace(/^www\./, "") === c.hostname.replace(/^www\./, "")) {
+          return sent;
+        }
+      } catch {
+        // fall through to configured origin
+      }
+    }
+    return configured;
+  }
+  const reqOrigin = parseOrigin(request.nextUrl.origin);
+  if (sent && sent === reqOrigin) return sent;
+  return reqOrigin ?? "http://localhost:3000";
+}
