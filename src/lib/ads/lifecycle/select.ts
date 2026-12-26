@@ -241,9 +241,13 @@ export function scheduleFor(c: LifecycleCandidate, start: Date = freeAdsWaysStar
       out.push({ kind: "founder_note", from: new Date(r + FOUNDER_NOTE.delayMs), until: new Date(r + FOUNDER_NOTE.openMs) });
     }
     out.push({ kind: "how_to_run", from: at(w, 24), until: at(w, close - 30) });
-    out.push({ kind: "offer_24h", from: at(w, close - 24), until: at(w, close - 4) });
-    out.push({ kind: "last_chance", from: at(w, close - 2), until: at(w, close) });
-    out.push({ kind: "day7_downsell", from: at(t, 7 * 24), until: at(t, 8 * 24) });
+    // A founder extension moves the real deadline: the "time left" emails follow it, and day 7 ("the offer has ended") waits for it.
+    // 26 Dec 2026: a customer whose price was extended to 5 Jan was told "about 2 hours left".
+    const ends = new Date(Math.max(at(w, close).getTime(), c.offerExtendedUntil?.getTime() ?? 0));
+    out.push({ kind: "offer_24h", from: at(ends, -24), until: at(ends, -4) });
+    out.push({ kind: "last_chance", from: at(ends, -2), until: ends });
+    const d7 = new Date(Math.max(at(t, 7 * 24).getTime(), c.offerExtendedUntil?.getTime() ?? 0));
+    out.push({ kind: "day7_downsell", from: d7, until: at(d7, 24) });
     for (const l of LONG_TAIL) {
       const early = l.kind === "fresh_m1" ? freshEarlyWindow(c) : null;
       out.push(early ? { kind: l.kind, ...early } : { kind: l.kind, from: at(t, l.day * 24), until: at(t, (l.day + l.days) * 24) });

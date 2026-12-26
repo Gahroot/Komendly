@@ -1,7 +1,7 @@
 // Lifecycle email loop (engine side): select due users (shared pure logic), write personalised copy
 // with Codex (validated, fallback template), render the branded email, send via SMTP, record
 // AdsEvent email_sent {kind, subject} for idempotency. Kill switch: AdsFeatureFlag lifecycle_email.
-import { AUTOPILOT_FOUNDING_SPOTS, LAUNCH_QUARTER, launchOfferExpiresAt } from "../../../src/lib/ads/billing-config";
+import { AUTOPILOT_FOUNDING_SPOTS } from "../../../src/lib/ads/billing-config";
 import { autopilotOfferFor, diyOfferFor } from "../../../src/lib/ads/lifecycle/offers";
 import { successOwnsMail } from "../subsuccess/owns";
 import type { CopyContext } from "../../../src/lib/ads/lifecycle/copy";
@@ -13,7 +13,7 @@ import { isUnlockKind, UNLOCK_REPLY_TO, unlockEmail, type UnlockKind } from "../
 import { CYBER_WEEK_KIND, cyberWeekEmail, cyberWeekVariant, cyberWeekWindowOpen } from "../../../src/lib/ads/lifecycle/cyber-week";
 import { isProofCheckinKind, PROOF_CHECKIN_FLAG, proofBrake, proofCheckinEmail, type ProofCheckinKind } from "../../../src/lib/ads/lifecycle/proof-checkin";
 import { loadLifecycleCandidates } from "../../../src/lib/ads/lifecycle/load";
-import { BEST_AD_KINDS, dueEmail, isFreshKind, offerWindowStart, packFilesGone, rankAdsForEmail, isStartKind, isVerifyKind, refreshedPackAllowed, type LifecycleCandidate, type LifecycleKind } from "../../../src/lib/ads/lifecycle/select";
+import { BEST_AD_KINDS, dueEmail, isFreshKind, packFilesGone, rankAdsForEmail, isStartKind, isVerifyKind, refreshedPackAllowed, type LifecycleCandidate, type LifecycleKind } from "../../../src/lib/ads/lifecycle/select";
 import { renderLifecycleHtml, renderLifecycleText, unsubscribeHeaders, type LifecycleEmailInput } from "../../../src/lib/ads/lifecycle/template";
 import { bonusLabel, freeTrialAdsFor, isReplacedAd, parseBonus } from "../../../src/lib/ads/bonus-access";
 import { makeReferralCode } from "../../../src/lib/ads/referral-code";
@@ -191,7 +191,7 @@ export async function sendLifecycleEmail(deps: LifecycleDeps, c: LifecycleCandid
     headlines: brand.headlines,
     readyAdCount: kind === "refreshed_pack" ? brand.headlines.length : (brand.freeCount ?? c.readyAdCount),
     lockedLabel: kind === "ads_ready" || kind === "refreshed_pack" || kind === "how_to_run" ? brand.lockedLabel : null,
-    offerExpiresAt: launchOfferExpiresAt(offerWindowStart(c), LAUNCH_QUARTER),
+    offerExpiresAt: diyOfferFor(c, deps.now?.() ?? new Date()).expiresAt, // a founder extension included
     // Locked bonus ads exist and stay locked (day7 only reaches unpaid users who bought no pack: `paid` covers both).
     hasLockedBonus: Boolean(brand.lockedLabel) && !c.paid,
     code: verification?.code ?? (verify ? "000000" : undefined),

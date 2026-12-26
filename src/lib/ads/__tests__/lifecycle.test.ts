@@ -29,6 +29,17 @@ describe("dueEmail", () => {
     expect(dueEmail(cand(), at(24 * 8 + 1))).toBeNull();
   });
 
+  it("a founder extension moves the deadline emails and holds the 'offer ended' one", () => {
+    const c = cand({ offerExtendedUntil: at(24 * 14) });
+    expect(dueEmail(c, at(49))).toBeNull();
+    expect(dueEmail(c, at(70.5))).toBeNull();
+    expect(dueEmail(c, at(24 * 7 + 1))?.kind).not.toBe("day7_downsell");
+    expect(dueEmail(c, at(24 * 14 - 23))?.kind).toBe("offer_24h");
+    expect(dueEmail(c, at(24 * 14 - 1))?.kind).toBe("last_chance");
+    // An old extension that ended before the normal deadline changes nothing.
+    expect(dueEmail(cand({ offerExtendedUntil: at(10) }), at(70.5))?.kind).toBe("last_chance");
+  });
+
   it("never sends twice and respects the gap (except the real deadline)", () => {
     expect(dueEmail(cand({ sent: [{ kind: "ads_ready", runId: null, at: at(0) }, { kind: "founder_note", runId: null, at: at(0.2) }] }), at(1))).toBeNull();
     expect(dueEmail(cand({ sent: [{ kind: "offer_24h", runId: null, at: at(49) }] }), at(51))).toBeNull();
