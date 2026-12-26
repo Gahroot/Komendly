@@ -145,9 +145,15 @@ export function runCodex(prompt, { env = process.env, timeoutMs: limitMs = timeo
     try {
       const childEnv = { PATH: env.PATH || process.env.PATH, HOME: env.HOME || process.env.HOME, CODEX_HOME: codexHome(env) };
       const { code, stdout, stderr, timedOut } = await new Promise((resolve, reject) => {
-        const child = codexDeps.spawn('codex', codexArgs(env, outFile, cwd, { search }), { cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+        const child = codexDeps.spawn('codex', codexArgs(env, outFile, cwd, { search }), { cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
         let out = '', err = '', timedOut = false;
-        const t = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, limitMs);
+        const t = setTimeout(() => {
+          timedOut = true;
+          if (child.pid) {
+            try { process.kill(-child.pid, 'SIGKILL'); return; } catch {}
+          }
+          child.kill('SIGKILL');
+        }, limitMs);
         child.stdout.on('data', (d) => { if (out.length < 2e6) out += d; });
         child.stderr.on('data', (d) => { if (err.length < 2e5) err += d; });
         child.on('error', (e) => { clearTimeout(t); reject(e); });
@@ -217,11 +223,17 @@ export async function handleFailure(db, err, { env = process.env, now = new Date
 export async function recordSuccess(db, now = new Date()) { await setState(db, 'last_success', now.toISOString()); }
 
 export async function codexStatus(db, env = process.env) {
-  const [installed, a] = await Promise.all([binaryPresent(env), authInfo(env)]);
-  const le = await getState(db, 'last_error').catch(() => null);
+  const [installed, a, le, lastSuccess, backoffUntil, callsLast7Days] = await Promise.all([
+    binaryPresent(env),
+    authInfo(env),
+    getState(db, 'last_error').catch(() => null),
+    getState(db, 'last_success').catch(() => null),
+    getState(db, 'backoff_until').catch(() => null),
+    codexCallsLastWeek(db).catch(() => null),
+  ]);
   let lastError = null; try { lastError = le ? JSON.parse(le) : null; } catch {}
-  return { installed, loggedIn: a.chatgpt, lastRefresh: a.lastRefresh, lastSuccess: await getState(db, 'last_success').catch(() => null),
-    lastError, nightOnly: env.CODEX_ANYTIME !== 'true', backoffUntil: await getState(db, 'backoff_until').catch(() => null), callsLast7Days: await codexCallsLastWeek(db).catch(() => null), weeklyCap: weeklyCap(env), model: env.CODEX_MODEL || null, reasoningEffort: env.CODEX_REASONING_EFFORT || null };
+  return { installed, loggedIn: a.chatgpt, lastRefresh: a.lastRefresh, lastSuccess,
+    lastError, nightOnly: env.CODEX_ANYTIME !== 'true', backoffUntil, callsLast7Days, weeklyCap: weeklyCap(env), model: env.CODEX_MODEL || null, reasoningEffort: env.CODEX_REASONING_EFFORT || null };
 }
 
 export const KEEPALIVE_SCHEDULE = { hour: 5, days: [6] }; // Sat 5:00 NY (night window)

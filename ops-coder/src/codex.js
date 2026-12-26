@@ -1,7 +1,7 @@
 // `codex exec` on the owner's ChatGPT subscription (shared with the paying-customer engine, Kly and the blog engine).
 // Polite by default: one process at a time, p2/p3 tasks only in the NY night window, skip when weekly plan usage is
 // high or the engine has a queue, 24 h back-off after a usage-limit reply.
-import { readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { cleanEnv, run, runAs, scrub, tail } from './exec.js';
 import { materialiseCodexHome } from './codex-auth.js';
@@ -91,6 +91,5 @@ export async function runCodex(prompt, { cfg, cwd, creds, spawnRun = run, tmpPar
     return { ok: true, text: scrub(text) };
   } finally {
     await cleanup();
-    await rm(outFile, { force: true }).catch(() => {});
   }
 }

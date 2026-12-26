@@ -1,5 +1,5 @@
 // One task end to end. Returns the terminal update { status, note, commit? } (the caller writes it).
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { runCodex } from './codex.js';
 import { checkDiff, isTestPath } from './guard.js';
@@ -50,19 +50,24 @@ export async function fixTask(task, deps) {
   if (!testPaths.length) return { status: 'needs_human', note: `Codex did not add or change a test reproducing the bug.\n\n${stat}` };
 
   const patchFile = path.join(cfg.dataDir, 'tmp', `fix-${task.key.replace(/[^\w-]/g, '_')}.patch`);
-  await writeFile(patchFile, diff.patch);
-  // Reproduction: the new/changed tests on base + tests only (should fail when the diff also changes code).
-  let repro = 'test-only change (nothing to reproduce)';
-  const srcChanged = paths.some((p) => !isTestPath(p));
-  if (srcChanged) {
-    await repo.applyOnly(patchFile, testPaths);
-    const r = await checks(planChecks(testPaths, areas).filter((s) => !s.tscFiles), { cfg, repoDir: repo.dir });
-    repro = r.ok ? 'WARNING: the new test also passes without the fix' : 'the new test fails without the fix (bug reproduced)';
-    await repo.applyAll(patchFile);
+  let report;
+  try {
+    await writeFile(patchFile, diff.patch);
+    // Reproduction: the new/changed tests on base + tests only (should fail when the diff also changes code).
+    let repro = 'test-only change (nothing to reproduce)';
+    const srcChanged = paths.some((p) => !isTestPath(p));
+    if (srcChanged) {
+      await repo.applyOnly(patchFile, testPaths);
+      const r = await checks(planChecks(testPaths, areas).filter((s) => !s.tscFiles), { cfg, repoDir: repo.dir });
+      repro = r.ok ? 'WARNING: the new test also passes without the fix' : 'the new test fails without the fix (bug reproduced)';
+      await repo.applyAll(patchFile);
+    }
+    const result = await checks(steps, { cfg, repoDir: repo.dir });
+    report = `Diff:\n${stat}\n\nRepro: ${repro}\n\nTests:\n${summarise(result.results)}\n\nCodex said: ${tail(res.text, 800)}`;
+    if (!result.ok) return { status: 'failed', note: `Tests failed; nothing pushed.\n\n${report}` };
+  } finally {
+    await rm(patchFile, { force: true }).catch(() => {});
   }
-  const result = await checks(steps, { cfg, repoDir: repo.dir });
-  const report = `Diff:\n${stat}\n\nRepro: ${repro}\n\nTests:\n${summarise(result.results)}\n\nCodex said: ${tail(res.text, 800)}`;
-  if (!result.ok) return { status: 'failed', note: `Tests failed; nothing pushed.\n\n${report}` };
 
   if (cfg.dry) {
     return { status: 'shipped', dry: true, note: `[DRY RUN: OPS_CODER_DRY=1, nothing committed or pushed] Would commit "${commitMessage(task)}" to main.\n\n${report}\n\nPatch:\n${tail(diff.patch, 3500)}` };
@@ -98,11 +103,16 @@ async function shipLive(task, { cfg, repo, report, areas, log = console, deploy 
   if (!why) return { status: 'shipped', commit: sha, note: `Shipped ${sha} to main; Vercel success; key pages healthy for ${cfg.webWindowMin} min.\n\n${report}` };
   if (state === 'timeout') return { status: 'needs_human', commit: sha, note: `pushed ${sha} but the Vercel status did not finish in ${Math.round(cfg.vercelTimeoutMs / 60000)} min; not reverting blind.\n\n${report}` };
   // Roll back: a revert commit on top of the latest main (never a force-push).
-  await repo.git(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { auth: true });
-  await repo.git(['checkout', '-q', '-f', '--detach', 'origin/main']);
-  const rev = await repo.revert(sha, `ops-coder: revert ${sha.slice(0, 7)} (${why.slice(0, 80)}) (task ${task.key})`);
-  const rp = await repo.push();
-  if (!rp.ok) return { status: 'needs_human', commit: sha, note: `ROLLBACK NEEDED: ${why}; the revert push failed (${rp.error}). Revert ${sha} by hand.\n\n${report}` };
+  const revertMsg = `ops-coder: revert ${sha.slice(0, 7)} (${why.slice(0, 80)}) (task ${task.key})`;
+  let rp = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await repo.git(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { auth: true });
+    await repo.git(['checkout', '-q', '-f', '--detach', 'origin/main']);
+    await repo.revert(sha, revertMsg);
+    rp = await repo.push();
+    if (rp.ok || !rp.behind) break;
+  }
+  if (!rp || !rp.ok) return { status: 'needs_human', commit: sha, note: `ROLLBACK NEEDED: ${why}; the revert push failed (${rp?.error || 'unknown'}). Revert ${sha} by hand.\n\n${report}` };
   const rstate = await wait(rp.sha);
   return { status: 'rolled_back', commit: sha, note: `${why}. Reverted with ${rp.sha} (Vercel ${rstate}).\n\n${report}` };
 }

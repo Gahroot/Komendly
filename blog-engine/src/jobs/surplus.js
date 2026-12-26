@@ -47,14 +47,17 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
   const d = { usage: codexUsage, available: codexAvailable, draft: draft.run, audit: audit.run, now: () => new Date(), ...deps };
   if (!surplusEnabled(env)) return { skipped: 'disabled (SURPLUS=0)' };
   if (!(await d.available(env))) return { skipped: 'codex not available' };
-  const usage = await d.usage(env);
+  const [usage, runningRes, backoffUntil] = await Promise.all([
+    d.usage(env),
+    db.query("SELECT DISTINCT job FROM job_runs WHERE status = 'running' AND job <> 'surplus'"),
+    getState(db, 'backoff_until'),
+  ]);
   const now = d.now();
   let runs = [];
   if (usage && usage.resetAt) {
     runs = (await db.query("SELECT result FROM job_runs WHERE job = 'surplus' AND started_at >= $1", [windowStart(usage.resetAt, surplusWindowHours(env))])).rows;
   }
-  const codexRunning = (await db.query("SELECT DISTINCT job FROM job_runs WHERE status = 'running' AND job <> 'surplus'")).rows.map((r) => r.job).filter((j) => CODEX_JOBS.includes(j));
-  const backoffUntil = await getState(db, 'backoff_until');
+  const codexRunning = runningRes.rows.map((r) => r.job).filter((j) => CODEX_JOBS.includes(j));
   const pick = decide({ env, usage, now, runs, codexRunning, backoffUntil });
   if (!pick.action) return { skipped: pick.reason, ...(usage ? { pct: usage.pct } : {}) };
   log.log(`[surplus] ${pick.reason} (plan usage ${usage.pct}%)`);

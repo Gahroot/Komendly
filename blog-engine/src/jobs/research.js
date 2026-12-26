@@ -18,11 +18,16 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
   if (!llmConfigured(env)) return { skipped: 'not configured: LLM_PROVIDER_ORDER must be codex' };
   const d = { complete: completeJson, existing: existingArticles, competitors: loadCompetitors, topics: loadTopics, ...deps };
   await seedTopics(db, await d.topics());
-  const gsc = (await db.query(`SELECT query, SUM(impressions)::int AS impressions, SUM(clicks)::int AS clicks, AVG(position) AS position
-    FROM metrics_daily WHERE provider = 'gsc' AND query <> '' AND day > CURRENT_DATE - 28 GROUP BY query ORDER BY impressions DESC LIMIT 150`)).rows;
-  const backlog = (await db.query('SELECT slug, primary_keyword FROM topics ORDER BY id')).rows;
-  const articles = await d.existing({ db, env });
-  const comps = (await d.competitors()).map((c) => ({ name: c.name, category: c.category, best_for: c.best_for }));
+  const [gscRes, backlogRes, articles, compRows] = await Promise.all([
+    db.query(`SELECT query, SUM(impressions)::int AS impressions, SUM(clicks)::int AS clicks, AVG(position) AS position
+      FROM metrics_daily WHERE provider = 'gsc' AND query <> '' AND day > CURRENT_DATE - 28 GROUP BY query ORDER BY impressions DESC LIMIT 150`),
+    db.query('SELECT slug, primary_keyword FROM topics ORDER BY id'),
+    d.existing({ db, env }),
+    d.competitors(),
+  ]);
+  const gsc = gscRes.rows;
+  const backlog = backlogRes.rows;
+  const comps = compRows.map((c) => ({ name: c.name, category: c.category, best_for: c.best_for }));
   const ideas = await d.complete(`You are the SEO/AEO strategist of the #1 SEO agency. ${BRAND}`,
     `Find NEW blog topics that will bring qualified readers (small businesses, founders, marketers running Meta ads) who would try Komendly's free ads.
 Search Console queries (28 days, may be empty): ${JSON.stringify(gsc)}
@@ -32,19 +37,20 @@ Published posts (no near-duplicates; complementary topics only): ${JSON.stringif
 Return a JSON array of up to 12: [{"slug","title","type":"${TYPES.join('|')}","primary_keyword","secondary_keywords":[],"intent","funnel":"tofu|mofu|bofu","cta":"ads|motion","competitors":[],"angle","questions":[],"fit":0-1 (how likely the searcher would make ads with Komendly)}]`,
     { env, db, job: 'research' });
   const gscBy = new Map(gsc.map((g) => [String(g.query).toLowerCase(), g]));
+  const knownEntries = [...articles, ...backlog.map((b) => ({ slug: b.slug, primary_keyword: b.primary_keyword }))];
   let stored = 0;
   for (const o of Array.isArray(ideas) ? ideas : []) {
     if (!o || typeof o.primary_keyword !== 'string' || !o.primary_keyword.trim()) continue;
     const kw = o.primary_keyword.trim().toLowerCase().slice(0, 200);
     const slug = slugify(o.slug || o.title || kw);
-    if (!slug || duplicateOf({ slug, keyword: kw, title: o.title }, [...articles, ...backlog.map((b) => ({ slug: b.slug, primary_keyword: b.primary_keyword }))])) continue;
+    if (!slug || duplicateOf({ slug, keyword: kw, title: o.title }, knownEntries)) continue;
     const g = gscBy.get(kw) || {};
     const r = await db.query(`INSERT INTO topics (slug, title, type, primary_keyword, secondary_keywords, intent, funnel, priority, cta, competitors, angle, questions, source, impressions, position)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'research',$13,$14) ON CONFLICT (slug) DO NOTHING RETURNING id`,
     [slug, String(o.title || '').slice(0, 200), TYPES.includes(o.type) ? o.type : 'guide', kw, JSON.stringify(o.secondary_keywords || []), o.intent || null,
       ['tofu', 'mofu', 'bofu'].includes(o.funnel) ? o.funnel : 'mofu', priorityFor({ ...o, impressions: g.impressions || 0, position: g.position ? Number(g.position) : null }),
       o.cta === 'motion' ? 'motion' : 'ads', JSON.stringify(o.competitors || []), String(o.angle || '').slice(0, 1000), JSON.stringify(o.questions || []), g.impressions || 0, g.position ? Number(g.position) : null]);
-    if (r.rows.length) { stored++; backlog.push({ slug, primary_keyword: kw }); }
+    if (r.rows.length) { stored++; knownEntries.push({ slug, primary_keyword: kw }); }
   }
   log.log(`[research] stored ${stored} topics`);
   return { stored, gscQueries: gsc.length };

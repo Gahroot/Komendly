@@ -37,15 +37,22 @@ function makeButton(card: Element): HTMLElement {
 }
 
 function scan() {
+  const pending: Array<{ parent: Element; before: Node | null; host: HTMLElement; margin: string | null }> = [];
   for (const card of findAdCards(document.body)) {
     if (card.querySelector(`[${OWN_ATTR}="button"]`)) continue;
     const { parent, before, alignWith } = findButtonAnchor(card);
     const host = makeButton(card);
+    // Read all computed styles before mutating the DOM to avoid forced reflows per card.
+    let margin: string | null = null;
     if (alignWith) {
       // Line up with Meta's own button (its wrapper holds the card's side margins).
       const cs = getComputedStyle(alignWith);
-      host.style.margin = `-8px ${cs.marginRight} 0 ${cs.marginLeft}`;
+      margin = `-8px ${cs.marginRight} 0 ${cs.marginLeft}`;
     }
+    pending.push({ parent, before, host, margin });
+  }
+  for (const { parent, before, host, margin } of pending) {
+    if (margin !== null) host.style.margin = margin;
     parent.insertBefore(host, before);
   }
 }

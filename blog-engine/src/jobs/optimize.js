@@ -26,12 +26,16 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
   if (!llmConfigured(env)) return { skipped: 'not configured: LLM_PROVIDER_ORDER must be codex' };
   if (!githubConfigured(env)) return { skipped: 'not configured: GITHUB_TOKEN' };
   const d = { gh, complete: completeJson, openPr: openPostPr, gate: gateOne, knowledge: runtimeKnowledge, ...deps };
-  const rows = (await db.query(`SELECT page, COALESCE(SUM(impressions),0)::int AS impressions, COALESCE(SUM(clicks),0)::int AS clicks,
-      COALESCE(SUM(position*impressions)/NULLIF(SUM(impressions),0),0) AS position
-    FROM metrics_daily WHERE provider='gsc' AND day > CURRENT_DATE - 28 AND page LIKE '%/blog/%' GROUP BY page`)).rows
+  const [metricsRes, recentRes] = await Promise.all([
+    db.query(`SELECT page, COALESCE(SUM(impressions),0)::int AS impressions, COALESCE(SUM(clicks),0)::int AS clicks,
+        COALESCE(SUM(position*impressions)/NULLIF(SUM(impressions),0),0) AS position
+      FROM metrics_daily WHERE provider='gsc' AND day > CURRENT_DATE - 28 AND page LIKE '%/blog/%' GROUP BY page`),
+    db.query("SELECT slug FROM posts WHERE kind = 'refresh' AND updated_at > now() - interval '21 days'"),
+  ]);
+  const rows = metricsRes.rows
     .map((r) => ({ slug: String(r.page).split('/blog/')[1].replace(/[/?#].*$/, ''), impressions: r.impressions, clicks: r.clicks, position: Number(r.position) }))
     .filter((r) => r.slug && r.impressions >= minImpressions(env));
-  const recent = new Set((await db.query("SELECT slug FROM posts WHERE kind = 'refresh' AND updated_at > now() - interval '21 days'")).rows.map((r) => r.slug));
+  const recent = new Set(recentRes.rows.map((r) => r.slug));
   const [cand] = findCandidates(rows.filter((r) => !recent.has(r.slug)));
   if (!cand) return { skipped: rows.length ? 'no post meets refresh criteria' : 'not enough data', checked: rows.length };
   const repo = repoName(env);
@@ -39,8 +43,12 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
   try { f = await d.gh('GET', `/repos/${repo}/contents/${file}?ref=main`, null, env); }
   catch { file = `${CONTENT_DIR}/${cand.slug}.mdx`; f = await d.gh('GET', `/repos/${repo}/contents/${file}?ref=main`, null, env); }
   const post = parsePost(Buffer.from(f.content, 'base64').toString('utf8'));
-  const queries = (await db.query("SELECT query, SUM(impressions)::int AS impressions FROM metrics_daily WHERE provider='gsc' AND page LIKE $1 AND day > CURRENT_DATE - 28 GROUP BY query ORDER BY 2 DESC LIMIT 20", [`%/blog/${cand.slug}%`])).rows;
-  const saved = (await db.query("SELECT id, suggestion FROM optimize_suggestions WHERE slug = $1 AND NOT used AND created_at > now() - interval '14 days' ORDER BY id DESC LIMIT 1", [cand.slug])).rows[0];
+  const [queriesRes, savedRes] = await Promise.all([
+    db.query("SELECT query, SUM(impressions)::int AS impressions FROM metrics_daily WHERE provider='gsc' AND page LIKE $1 AND day > CURRENT_DATE - 28 GROUP BY query ORDER BY 2 DESC LIMIT 20", [`%/blog/${cand.slug}%`]),
+    db.query("SELECT id, suggestion FROM optimize_suggestions WHERE slug = $1 AND NOT used AND created_at > now() - interval '14 days' ORDER BY id DESC LIMIT 1", [cand.slug]),
+  ]);
+  const queries = queriesRes.rows;
+  const saved = savedRes.rows[0];
   let imp = saved && saved.suggestion, id = saved && saved.id;
   if (!imp) {
     const k = await d.knowledge(env);

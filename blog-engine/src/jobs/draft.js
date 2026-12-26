@@ -152,12 +152,12 @@ export async function draftOne({ db, env, log, d, knowledge, competitors }) {
     const raw = await d.complete(draftSystem(knowledge), topicPrompt(topic, { related, competitors: competitorFacts(topic, competitors) }), { env, db, job: 'draft', search: true });
     post = buildPost(raw, { today, topic });
     await db.query("DELETE FROM posts WHERE slug = $1 AND status = 'rejected'", [post.slug]);
-    if ((await db.query('SELECT 1 FROM posts WHERE slug = $1', [post.slug])).rows.length) {
+    const inserted = await db.query("INSERT INTO posts (slug, title, primary_keyword, status, kind, draft_md, topic_id) VALUES ($1,$2,$3,'pending','new',$4,$5) ON CONFLICT (slug) DO NOTHING RETURNING slug",
+      [post.slug, post.title, post.primary_keyword, serializePost(post), topic.id]);
+    if (!inserted.rows.length) {
       await db.query("UPDATE topics SET status = 'duplicate', post_slug = $2, updated_at = now() WHERE id = $1", [topic.id, post.slug]);
       return { skipped: `slug ${post.slug} already tracked` };
     }
-    await db.query("INSERT INTO posts (slug, title, primary_keyword, status, kind, draft_md, topic_id) VALUES ($1,$2,$3,'pending','new',$4,$5)",
-      [post.slug, post.title, post.primary_keyword, serializePost(post), topic.id]);
   }
   let fin = await d.finalize(post, { knowledge, competitors, knownSlugs });
   if (fin.issues.length) {

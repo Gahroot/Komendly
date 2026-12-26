@@ -13,16 +13,26 @@ function safeEqual(a, b) {
 export async function adminStatus({ db, scheduler, env = process.env, codexStatus = defaultCodexStatus, githubStatus = defaultGithubStatus }) {
   const connected = await dbConnected(db);
   const out = { db: { connected } };
-  if (scheduler) { try { Object.assign(out, await scheduler.status()); } catch (e) { out.scheduler = { error: e.message }; } }
-  try { out.codex = await codexStatus(db, env); } catch (e) { out.codex = { error: e.message }; }
-  const g = await githubStatus(env).catch((e) => ({ configured: Boolean(env.GITHUB_TOKEN), ok: false, error: e.message }));
+  const [sched, codex, g, topics, recentRuns] = await Promise.all([
+    scheduler ? scheduler.status().catch((e) => ({ scheduler: { error: e.message } })) : Promise.resolve(null),
+    codexStatus(db, env).catch((e) => ({ error: e.message })),
+    githubStatus(env).catch((e) => ({ configured: Boolean(env.GITHUB_TOKEN), ok: false, error: e.message })),
+    connected
+      ? db.query('SELECT status, COUNT(*)::int AS n FROM topics GROUP BY status').then((r) => Object.fromEntries(r.rows.map((row) => [row.status, row.n]))).catch((e) => ({ error: e.message }))
+      : Promise.resolve(undefined),
+    connected
+      ? db.query('SELECT job, status, attempts, started_at, finished_at, error FROM job_runs ORDER BY id DESC LIMIT 20').then((r) => r.rows).catch((e) => ({ error: e.message }))
+      : Promise.resolve(undefined),
+  ]);
+  if (sched) Object.assign(out, sched);
+  out.codex = codex;
   out.github = { tokenSet: Boolean(env.GITHUB_TOKEN), repoAccess: Boolean(g.ok), repo: g.repo || env.GITHUB_REPO || 'Gahroot/Komendly', push: g.push ?? null, ...(g.error ? { error: g.error } : {}) };
   out.gsc = { configured: gscConfigured(env), site: env.GSC_SITE_URL || 'sc-domain:komendly.com' };
   out.bing = { configured: Boolean(env.BING_API_KEY) };
   out.autoPublish = String(env.AUTO_PUBLISH ?? 'true').toLowerCase() !== 'false';
   if (connected) {
-    try { out.topics = Object.fromEntries((await db.query('SELECT status, COUNT(*)::int AS n FROM topics GROUP BY status')).rows.map((r) => [r.status, r.n])); } catch (e) { out.topics = { error: e.message }; }
-    try { out.recentRuns = (await db.query('SELECT job, status, attempts, started_at, finished_at, error FROM job_runs ORDER BY id DESC LIMIT 20')).rows; } catch (e) { out.recentRuns = { error: e.message }; }
+    out.topics = topics;
+    out.recentRuns = recentRuns;
   }
   return out;
 }

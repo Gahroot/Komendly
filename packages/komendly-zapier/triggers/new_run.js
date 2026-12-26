@@ -10,7 +10,14 @@ const DETAILED = 5;
 const perform = async (z) => {
   const { runs } = (await z.request({ url: url('/api/ads/runs') })).data;
   const list = runs || [];
-  const detailed = await Promise.all(list.slice(0, DETAILED).map((r) => getRun(z, r.id).catch(() => runFromSummary(r))));
+  const detailed = await Promise.all(
+    list.slice(0, DETAILED).map((r) =>
+      getRun(z, r.id).catch((err) => {
+        if (err && (err.status === 401 || err.status === 403 || err.name === 'AuthenticationError')) throw err;
+        return runFromSummary(r);
+      }),
+    ),
+  );
   return [...detailed, ...list.slice(DETAILED).map(runFromSummary)];
 };
 

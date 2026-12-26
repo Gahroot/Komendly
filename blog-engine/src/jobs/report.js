@@ -15,7 +15,7 @@ export async function buildReport(db, { since = 7, env = process.env } = {}) {
     q(`SELECT pr_number, slugs, outcome, mode, detail FROM gate_results WHERE created_at > now() - interval '${since} days' ORDER BY id DESC`),
     q("SELECT status, COUNT(*)::int AS n FROM topics GROUP BY status ORDER BY status"),
     q("SELECT slug, priority FROM topics WHERE status='open' ORDER BY priority, id LIMIT 5"),
-    q("SELECT COUNT(*)::int AS n FROM ai_usage WHERE provider = 'codex' AND created_at > now() - interval '7 days'"),
+    q("SELECT COUNT(*)::int AS n FROM ai_usage WHERE provider = 'codex' AND job <> 'codex_keepalive' AND job NOT LIKE 'surplus:%' AND created_at > now() - interval '7 days'"),
     getState(db, 'usage_limit_at').catch(() => null),
     q("SELECT ok, detail FROM checks WHERE name='sitemap' ORDER BY id DESC LIMIT 1"),
   ]);
