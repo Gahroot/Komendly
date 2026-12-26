@@ -73,12 +73,13 @@ export async function falQueueRun(
   const now = o.now ?? Date.now;
   const headers = { Authorization: `Key ${falKey(o.env)}`, "Content-Type": "application/json" };
   // status/response URLs use the app id (first two path segments), not the full endpoint path.
+  const withTimeout = (signal?: AbortSignal) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000));
   const app = endpointId.split("/").slice(0, 2).join("/");
   let sub: FalSubmitted;
   if (o.resume) {
     sub = o.resume;
   } else {
-    const r = await f(`${QUEUE}/${endpointId}`, { method: "POST", headers, body: JSON.stringify(input), signal: o.signal });
+    const r = await f(`${QUEUE}/${endpointId}`, { method: "POST", headers, body: JSON.stringify(input), signal: withTimeout(o.signal) });
     if (!r.ok) throw new Error(`FAL submit ${endpointId} failed: ${r.status} ${(await r.text()).slice(0, 300)}`);
     const j = (await r.json()) as { request_id?: string; status_url?: string; response_url?: string };
     if (!j.request_id) throw new Error("FAL submit returned no request_id");
@@ -90,15 +91,18 @@ export async function falQueueRun(
   const responseUrl = sub.responseUrl ?? `${QUEUE}/${app}/requests/${sub.requestId}`;
   const deadline = now() + o.timeoutMs;
   for (;;) {
-    const st = await f(statusUrl, { headers, signal: o.signal });
-    if (!st.ok) throw new Error(`FAL status failed: ${st.status}`);
+    const st = await f(statusUrl, { headers, signal: withTimeout(o.signal) });
+    if (!st.ok) {
+      void st.body?.cancel?.().catch(() => undefined);
+      throw new Error(`FAL status failed: ${st.status}`);
+    }
     const body = (await st.json()) as { status?: string; error?: string };
     if (body.status === "COMPLETED") break;
     if (body.status === "FAILED" || body.status === "ERROR") throw new Error(`FAL request failed: ${body.error ?? body.status}`);
     if (now() > deadline) throw new Error(`FAL request ${s.request_id} timed out`);
     await wait(o.pollMs, o.signal);
   }
-  const res = await f(responseUrl, { headers, signal: o.signal });
+  const res = await f(responseUrl, { headers, signal: withTimeout(o.signal) });
   if (!res.ok) throw new Error(`FAL result failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
   return { requestId: s.request_id, output: await res.json() };
 }
@@ -106,16 +110,23 @@ export async function falQueueRun(
 /** Upload bytes to FAL CDN (same flow as @fal-ai/client storage.upload); returns the public URL. */
 export async function falUpload(body: Buffer, contentType: string, fileName: string, o: HttpDeps & { signal?: AbortSignal } = {}): Promise<string> {
   const f = o.fetchImpl ?? fetch;
+  const withTimeout = (signal?: AbortSignal) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000));
   const init = await f("https://rest.alpha.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3", {
     method: "POST",
     headers: { Authorization: `Key ${falKey(o.env)}`, "Content-Type": "application/json" },
     body: JSON.stringify({ content_type: contentType, file_name: fileName }),
-    signal: o.signal,
+    signal: withTimeout(o.signal),
   });
-  if (!init.ok) throw new Error(`FAL upload initiate failed: ${init.status}`);
+  if (!init.ok) {
+    void init.body?.cancel?.().catch(() => undefined);
+    throw new Error(`FAL upload initiate failed: ${init.status}`);
+  }
   const { upload_url, file_url } = (await init.json()) as { upload_url?: string; file_url?: string };
   if (!upload_url || !file_url) throw new Error("FAL upload initiate returned no URLs");
-  const put = await f(upload_url, { method: "PUT", headers: { "Content-Type": contentType }, body: new Uint8Array(body), signal: o.signal });
-  if (!put.ok) throw new Error(`FAL upload failed: ${put.status}`);
+  const put = await f(upload_url, { method: "PUT", headers: { "Content-Type": contentType }, body: new Uint8Array(body), signal: withTimeout(o.signal) });
+  if (!put.ok) {
+    void put.body?.cancel?.().catch(() => undefined);
+    throw new Error(`FAL upload failed: ${put.status}`);
+  }
   return file_url;
 }

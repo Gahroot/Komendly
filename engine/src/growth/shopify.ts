@@ -18,6 +18,7 @@ export async function checkShopifyEndpoints(base: string, fetchFn: typeof fetch 
     const hj = (await h.json().catch(() => null)) as { ok?: boolean; configured?: unknown } | null;
     if (h.status !== 200 || !hj?.ok) return `health ${h.status}: ${JSON.stringify(hj?.configured ?? null)}`;
     const w = await fetchFn(`${base}/api/shopify/webhooks`, { method: "POST", headers: { "content-type": "application/json", "x-shopify-hmac-sha256": "synthetic-check", "x-shopify-topic": "app/uninstalled" }, body: "{}", signal: AbortSignal.timeout(15_000) });
+    void w.body?.cancel?.().catch(() => undefined);
     if (w.status !== 401) return `webhooks answered ${w.status} to a bad HMAC (expected 401)`;
     return null;
   } catch (e) {

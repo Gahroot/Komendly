@@ -16,7 +16,11 @@ import { createSmtpSender, smtpConfigured, type SendMail } from "../lifecycle/ma
 import { errMsg, log } from "../log";
 import { workspaceToken } from "./publish-meta";
 
-const fetcher: FetchLike = (u, init) => fetch(u, { ...init, cache: "no-store" } as RequestInit);
+const fetcher: FetchLike = (u, init) => {
+  const timeout = AbortSignal.timeout(30_000);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  return fetch(u, { ...init, signal, cache: "no-store" } as RequestInit);
+};
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 const graphVersion = () => process.env.META_GRAPH_VERSION || "v25.0";
 const appUrlOf = (env: NodeJS.ProcessEnv) => (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");

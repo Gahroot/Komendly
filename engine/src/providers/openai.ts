@@ -15,6 +15,9 @@ export interface OpenAIProviderOptions {
   limiter: Limiter;
 }
 
+const OPENAI_TIMEOUT_MS = 120_000;
+const withTimeout = (signal?: AbortSignal) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(OPENAI_TIMEOUT_MS)]) : AbortSignal.timeout(OPENAI_TIMEOUT_MS));
+
 export class OpenAIProvider implements AIProvider {
   readonly name = "openai" as const;
   constructor(private readonly o: OpenAIProviderOptions) {}
@@ -29,10 +32,13 @@ export class OpenAIProvider implements AIProvider {
       method: "POST",
       headers: { Authorization: `Bearer ${this.key()}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal,
+      signal: withTimeout(signal),
     });
     const text = await res.text();
-    if (res.status === 429) throw new ProviderUnavailableError(`OpenAI rate limit: ${text.slice(0, 300)}`, 60_000);
+    if (res.status === 429) {
+      this.o.limiter.pauseUntil(Date.now() + 60_000);
+      throw new ProviderUnavailableError(`OpenAI rate limit: ${text.slice(0, 300)}`, 60_000);
+    }
     if (!res.ok) throw new Error(`OpenAI ${path} (${res.status}): ${text.slice(0, 500)}`);
     return JSON.parse(text) as Record<string, unknown>;
   }
@@ -94,9 +100,13 @@ export class OpenAIProvider implements AIProvider {
           method: "POST",
           headers: { Authorization: `Bearer ${this.key()}` },
           body: form,
-          signal: req.signal,
+          signal: withTimeout(req.signal),
         });
         const text = await res.text();
+        if (res.status === 429) {
+          this.o.limiter.pauseUntil(Date.now() + 60_000);
+          throw new ProviderUnavailableError(`OpenAI rate limit: ${text.slice(0, 300)}`, 60_000);
+        }
         if (!res.ok) throw new Error(`OpenAI images/edits (${res.status}): ${text.slice(0, 500)}`);
         r = JSON.parse(text) as Record<string, unknown>;
       } else {

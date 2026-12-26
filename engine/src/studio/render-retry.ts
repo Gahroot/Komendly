@@ -2,6 +2,8 @@
 // HyperFrames then reports it as "headless dependencies" missing; that clears once other renders finish, so
 // those failures get a longer backoff than an ordinary hiccup.
 
+import { sleep as abortableSleep } from "../util/sleep";
+
 export interface RenderTry { code: number; stdout: string; stderr: string }
 
 /** Pure: the render failed because the machine was out of capacity (not a broken composition). */
@@ -23,7 +25,7 @@ export async function renderWithRetries<R extends RenderTry>(
   render: (o: { attempt: number; workers1: boolean }) => Promise<R>,
   o: { signal: AbortSignal; sleep?: (ms: number) => Promise<void>; onRetry?: (attempt: number, r: R) => void; waitForRoom?: () => Promise<void> },
 ): Promise<R> {
-  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
+  const sleep = o.sleep ?? ((ms: number) => abortableSleep(ms, o.signal).catch(() => undefined));
   // Before every attempt: wait until the box has task room (several turns rendering at once ran it out: prod 4 Dec, spawn EAGAIN).
   const room = async () => { if (o.waitForRoom) await o.waitForRoom().catch(() => undefined); };
   await room();

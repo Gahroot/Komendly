@@ -42,6 +42,7 @@ export class Limiter {
 
   private async acquire(signal?: AbortSignal): Promise<void> {
     for (;;) {
+      signal?.throwIfAborted();
       const t = this.now();
       this.starts = this.starts.filter((s) => s > t - this.o.windowMs);
       if (t < this.pausedUntil) {
@@ -54,7 +55,19 @@ export class Limiter {
         return;
       }
       if (this.active >= this.o.maxConcurrent) {
-        await new Promise<void>((r) => this.waiters.push(r));
+        await new Promise<void>((resolve, reject) => {
+          const waiter = () => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+          };
+          const onAbort = () => {
+            const idx = this.waiters.indexOf(waiter);
+            if (idx !== -1) this.waiters.splice(idx, 1);
+            reject(signal?.reason);
+          };
+          this.waiters.push(waiter);
+          signal?.addEventListener("abort", onAbort, { once: true });
+        });
       } else {
         const oldest = this.starts[0] ?? t;
         await sleep(Math.max(10, oldest + this.o.windowMs - t), signal);

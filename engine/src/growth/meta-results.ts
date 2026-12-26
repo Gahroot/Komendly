@@ -168,7 +168,10 @@ export async function metaResultsTick(d: MetaResultsDeps): Promise<MetaResultsTi
   if (!(await systemEnabled(d.db, SYSTEM))) return out; // off: no cycle, no heartbeat
   out.enabled = true;
   const now = d.now?.() ?? new Date();
-  const f: FetchLike = d.fetch ?? ((u, init) => fetch(u, init));
+  const f: FetchLike = d.fetch ?? ((u, init) => {
+    const timeout = AbortSignal.timeout(30_000);
+    return fetch(u, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+  });
   const errors: string[] = [];
   let done = 0;
   const teamWs = new Set<string>();
