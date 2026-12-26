@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const BANNED = [/guarantee[ds]? (leads|sales|revenue|roi)/i, /\bget \d+ (leads|customers|sign-?ups|appointments)/i, /one[- ]click/i];
+const BANNED = [/guarantee[ds]? (leads|sales|revenue|roi)/i, /\bget \d+ (leads|customers|sign-?ups|appointments)/i, /\bone[- ]click\b/i];
 const root = process.cwd();
 const walk = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "__tests__" ? [] : walk(join(dir, e.name))) : [join(dir, e.name)]));
 const strip = (s: string) => s.replace(/List-Unsubscribe=One-Click/g, "").replace(/RFC 8058 one-click[^\n]*/g, "");
