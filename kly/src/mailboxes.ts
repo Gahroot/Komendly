@@ -113,14 +113,32 @@ export async function upsertStoredMailboxes(db: Db, rawKey: string | undefined, 
   const addrs = items.map((i) => i.address.trim().toLowerCase());
   const existing = new Map((await db.outboundMailbox.findMany({ where: { address: { in: addrs } } })).map((r) => [r.address, r]));
   const r = { created: 0, updated: 0, unchanged: 0 };
+  const toCreate: Array<{
+    address: string;
+    displayName: string;
+    smtpHost: string;
+    smtpPort: number;
+    smtpUser: string;
+    imapHost: string;
+    imapPort: number;
+    provider: string;
+    domain: string;
+    vendorId: string | null;
+    vendorStatus: string | null;
+    secretRef: string;
+    secretEnc: string;
+    dailyCap: number;
+    readyAt: Date | null;
+    warmupStartedAt: Date;
+  }> = [];
+  const toUpdate: Array<{ id: string; data: Record<string, unknown> }> = [];
   for (const i of items) {
     const address = i.address.trim().toLowerCase();
     const domain = mailDomain(address);
     const base = { displayName: i.displayName, smtpHost: i.smtpHost, smtpPort: i.smtpPort, smtpUser: i.user ?? address, imapHost: i.imapHost, imapPort: i.imapPort, provider: i.provider, domain, vendorId: i.vendorId ?? null, vendorStatus: i.vendorStatus ?? null };
     const row = existing.get(address);
     if (!row) {
-      await db.outboundMailbox.create({ data: { address, ...base, secretRef: DB_SECRET_REF, secretEnc: encryptToken(i.password, key), dailyCap: i.dailyCap ?? (i.provider === "maildoso" ? MAILDOSO_DAILY_CAP : DEFAULT_DAILY_CAP), readyAt: i.readyAt ?? null, warmupStartedAt: now } });
-      r.created++;
+      toCreate.push({ address, ...base, secretRef: DB_SECRET_REF, secretEnc: encryptToken(i.password, key), dailyCap: i.dailyCap ?? (i.provider === "maildoso" ? MAILDOSO_DAILY_CAP : DEFAULT_DAILY_CAP), readyAt: i.readyAt ?? null, warmupStartedAt: now });
       continue;
     }
     let samePass = false;
@@ -134,8 +152,20 @@ export async function upsertStoredMailboxes(db: Db, rawKey: string | undefined, 
       r.unchanged++;
       continue;
     }
-    await db.outboundMailbox.update({ where: { id: row.id }, data: { ...base, secretRef: DB_SECRET_REF, ...(samePass ? {} : { secretEnc: encryptToken(i.password, key) }) } });
-    r.updated++;
+    toUpdate.push({ id: row.id, data: { ...base, secretRef: DB_SECRET_REF, ...(samePass ? {} : { secretEnc: encryptToken(i.password, key) }) } });
+  }
+  if (toCreate.length === 1) {
+    await db.outboundMailbox.create({ data: toCreate[0]! });
+    r.created = 1;
+  } else if (toCreate.length > 1) {
+    const created = await db.outboundMailbox.createMany({ data: toCreate, skipDuplicates: true });
+    r.created = created?.count ?? toCreate.length;
+  }
+  if (toUpdate.length) {
+    const res = await mapPool(toUpdate, 10, (u) => db.outboundMailbox.update({ where: { id: u.id }, data: u.data }));
+    const err = res.find((x): x is Error => x instanceof Error);
+    if (err) throw err;
+    r.updated = toUpdate.length;
   }
   return r;
 }

@@ -86,10 +86,10 @@ describe("maildoso importer", () => {
       : { ok: true, status: 200, json: async () => ({ items: [acct(1), acct(2)], meta: { total: 2 } }) };
     const r = await syncMaildoso(f.db, { token: "t", tokenKey: KEY, now: NOW, fetch: fetchFn });
     expect(r).toMatchObject({ created: 2, prewarmed: 1 });
-    const created = f.of("outboundMailbox", "create") as Array<{ data: { address: string; readyAt: Date } }>;
-    expect(created.find((c) => c.data.address === "box1@d1.com")?.data.readyAt).toEqual(NOW);
-    expect(created.find((c) => c.data.address === "box2@d0.com")?.data.readyAt.getTime()).toBeGreaterThan(NOW.getTime());
-    expect(f.of("outboundDomain", "upsert")).toEqual([{ where: { domain: "d1.com" }, create: { domain: "d1.com", dailyCap: 750 }, update: {} }]);
+    const created = (f.of("outboundMailbox", "createMany")[0] as { data: Array<{ address: string; readyAt: Date }> }).data;
+    expect(created.find((c) => c.address === "box1@d1.com")?.readyAt).toEqual(NOW);
+    expect(created.find((c) => c.address === "box2@d0.com")?.readyAt.getTime()).toBeGreaterThan(NOW.getTime());
+    expect(f.of("outboundDomain", "createMany")).toEqual([{ data: [{ domain: "d1.com", dailyCap: 750 }], skipDuplicates: true }]);
   });
 
   it("fails loudly on HTTP errors and cancels unread response bodies", async () => {

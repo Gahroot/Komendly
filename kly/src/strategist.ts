@@ -85,13 +85,16 @@ const SYSTEM = [
 
 export async function strategistTick(db: Db, provider: AIProvider | null, now: Date): Promise<string | null> {
   if (!provider || (await decidedSince(db, "insight", dayStart(now)))) return null;
-  const arms = await db.klyArm.findMany({ where: { status: { not: "retired" } }, orderBy: [{ dimension: "asc" }, { key: "asc" }] });
+  const [arms, replies, relKnowledge] = await Promise.all([
+    db.klyArm.findMany({ where: { status: { not: "retired" } }, orderBy: [{ dimension: "asc" }, { key: "asc" }] }),
+    db.outboundSend.findMany({ where: { replied: true, replySnippet: { not: null } }, orderBy: { sentAt: "desc" }, take: 15, select: { replySnippet: true, lead: { select: { replyIntent: true, niche: true } } } }),
+    // Collective intelligence (src/lib/optimizer/knowledge.ts): measured/assumed findings from other subsystems. Never blocks the tick.
+    getRelevantKnowledge(db as never, "cold email subject body reply segment niche offer conversion", { limit: 6 }),
+  ]);
   const stat = (a: (typeof arms)[number]) => `${a.dimension}/${a.key} [${a.status}] sends=${a.sends} clicks=${a.clicks} replies=${a.replies} positive=${a.positiveReplies} signups=${a.signups} paid=${a.paid} rev=$${(a.revenueCents / 100).toFixed(0)} score=${posteriorMean(a).toFixed(3)}`;
   const copy = arms.filter((a) => a.dimension !== "segment").map((a) => `${stat(a)} :: ${JSON.stringify(a.content).slice(0, 300)}`);
   const segs = arms.filter((a) => a.dimension === "segment").sort((a, b) => posteriorMean(b) - posteriorMean(a) || a.key.localeCompare(b.key)).slice(0, 25).map(stat);
-  const replies = await db.outboundSend.findMany({ where: { replied: true, replySnippet: { not: null } }, orderBy: { sentAt: "desc" }, take: 15, select: { replySnippet: true, lead: { select: { replyIntent: true, niche: true } } } });
-  // Collective intelligence (src/lib/optimizer/knowledge.ts): measured/assumed findings from other subsystems. Never blocks the tick.
-  const known = knowledgeForPrompt(await getRelevantKnowledge(db as never, "cold email subject body reply segment niche offer conversion", { limit: 6 }));
+  const known = knowledgeForPrompt(relKnowledge);
   const r = await ask(provider, ProposalSchema, {
     system: SYSTEM,
     prompt: [`Copy/angle arms:\n${copy.join("\n")}`, `Top segments:\n${segs.join("\n")}`, `Recent replies:\n${replies.map((x) => `[${x.lead.replyIntent ?? "?"} ${x.lead.niche}] ${(x.replySnippet ?? "").slice(0, 200)}`).join("\n") || "(none yet)"}`, ...(known ? [known] : [])].join("\n\n"),
@@ -100,7 +103,12 @@ export async function strategistTick(db: Db, provider: AIProvider | null, now: D
   await addCost(db, null, r.costMicros, now);
   const active: Record<string, number> = {};
   for (const a of arms) active[a.dimension] = (active[a.dimension] ?? 0) + 1;
-  const keys = new Set((await db.klyArm.findMany({ select: { dimension: true, key: true } })).map((a) => `${a.dimension}:${a.key}`));
+  const candidateOr = r.out.newArms.map((p) => ({ dimension: p.dimension, key: p.key }));
+  const keys = new Set(
+    candidateOr.length
+      ? (await db.klyArm.findMany({ where: { OR: candidateOr }, select: { dimension: true, key: true } })).map((a) => `${a.dimension}:${a.key}`)
+      : [],
+  );
   for (const { p, content } of acceptProposals(r.out.newArms, active, keys)) {
     await db.klyArm.create({ data: { dimension: p.dimension, key: p.key, content: content as Prisma.InputJsonValue, origin: "ai", rationale: p.rationale } });
     await decide(db, p.dimension === "segment" ? "segment" : "arm_new", `New ${p.dimension} variant "${p.key}": ${p.rationale}`, { dimension: p.dimension, key: p.key });

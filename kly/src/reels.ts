@@ -3,7 +3,7 @@
 // token and unique-claim idempotency as the daily static post: KlySocialPost.platform = "<platform>_reel:<slot>" (no schema change), so
 // each (day, platform, slot) is claimed before publishing and N reels/day (default 1, max 3) never double-post. Auth/policy errors pause
 // the platform (AdsEvent reel_paused) until someone resumes it. Docs: docs/growth-ecosystem/reels.md.
-import { openSecret } from "./mailboxes";
+import { mapPool, openSecret } from "./mailboxes";
 import type { Db } from "./db";
 import { errMsg, log } from "./log";
 import { founderNotice } from "./notices";
@@ -81,15 +81,21 @@ const readyProps = (e: { props: unknown }) => e.props as ReelReadyProps;
 export async function reelsState(db: Db, now: Date): Promise<{ on: boolean; postedToday: Set<SocialPlatform>; ready: boolean; paused: Set<string> }> {
   if (!(await reelsOn(db))) return { on: false, postedToday: new Set(), ready: false, paused: new Set() };
   const day = etDay(now);
-  const rows = await db.klySocialPost.findMany({ where: { day }, select: { platform: true, status: true } });
+  const [rows, events, paused] = await Promise.all([
+    db.klySocialPost.findMany({ where: { day }, select: { platform: true, status: true } }),
+    db.adsEvent.findMany({ where: { name: REEL_EVENTS.ready, createdAt: { gte: new Date(now.getTime() - 7 * DAY) } }, select: { props: true }, take: 50 }),
+    pausedPlatforms(db),
+  ]);
   const postedToday = new Set<SocialPlatform>();
   for (const r of rows) {
     const s = parseSlotPlatform(r.platform);
     if (s && r.status !== "failed") postedToday.add(s.platform);
   }
-  const events = await db.adsEvent.findMany({ where: { name: REEL_EVENTS.ready, createdAt: { gte: new Date(now.getTime() - 7 * DAY) } }, select: { props: true }, take: 50 });
-  const used = new Set((await db.klySocialPost.findMany({ where: { sourceKind: "reel" }, select: { sourceRef: true }, take: 1000 })).map((r) => r.sourceRef));
-  return { on: true, postedToday, ready: events.some((e) => !used.has(readyProps(e).reelId)), paused: await pausedPlatforms(db) };
+  const readyIds = [...new Set(events.map((e) => readyProps(e).reelId).filter(Boolean))];
+  const used = readyIds.length
+    ? new Set((await db.klySocialPost.findMany({ where: { sourceKind: "reel", sourceRef: { in: readyIds } }, select: { sourceRef: true } })).map((r) => r.sourceRef))
+    : new Set<string>();
+  return { on: true, postedToday, ready: readyIds.some((id) => !used.has(id)), paused };
 }
 
 export type ReelsResult = { skipped: string } | { posted: Array<{ platform: ReelPlatform; slot: number; ok: boolean; id?: string; error?: string }> };
@@ -104,23 +110,30 @@ export async function reelsTick(d: ReelsDeps): Promise<ReelsResult> {
   if (gate || !conn) return { skipped: gate ?? "not connected" };
   const day = etDay(now);
   const cap = dailyCap(d.env);
-  const paused = await pausedPlatforms(db);
-  const today = await db.klySocialPost.findMany({ where: { day }, select: { platform: true } });
+  const [paused, today, readyEvents] = await Promise.all([
+    pausedPlatforms(db),
+    db.klySocialPost.findMany({ where: { day }, select: { platform: true } }),
+    db.adsEvent.findMany({ where: { name: REEL_EVENTS.ready, createdAt: { gte: new Date(now.getTime() - 7 * DAY) } }, orderBy: { createdAt: "asc" }, take: 50, select: { props: true } }),
+  ]);
   const taken = new Set(today.map((r) => r.platform));
-  const ready = (await db.adsEvent.findMany({ where: { name: REEL_EVENTS.ready, createdAt: { gte: new Date(now.getTime() - 7 * DAY) } }, orderBy: { createdAt: "asc" }, take: 50, select: { props: true } })).map(readyProps);
-  const claimed = await db.klySocialPost.findMany({ where: { sourceKind: "reel" }, select: { sourceRef: true, platform: true }, take: 1000 });
+  const ready = readyEvents.map(readyProps);
+  const readyIds = [...new Set(ready.map((r) => r.reelId).filter(Boolean))];
+  const claimed = readyIds.length
+    ? await db.klySocialPost.findMany({ where: { sourceKind: "reel", sourceRef: { in: readyIds } }, select: { sourceRef: true, platform: true } })
+    : [];
   const token = openSecret(conn.pageTokenEnc, key);
   const version = d.env.META_GRAPH_VERSION || DEFAULT_GRAPH_VERSION;
   const f = d.fetch ?? fetch;
   const posted: Array<{ platform: ReelPlatform; slot: number; ok: boolean; id?: string; error?: string }> = [];
   const platforms = REEL_PLATFORMS.filter((p) => p === "facebook" || conn.igUserId);
+  let cachedFirst: { firstReel: boolean; approved: boolean } | null = null;
   for (const platform of platforms) {
     if (paused.has(platform)) continue;
     const slot = Array.from({ length: cap }, (_, i) => i + 1).find((s) => !taken.has(reelSlotPlatform(platform, s)));
     if (!slot || !reelDue(etMinutes(now), d.settings.socialHourEt, day, platform, slot)) continue;
     const reel = ready.find((r) => !claimed.some((c) => c.sourceRef === r.reelId && (parseSlotPlatform(c.platform)?.platform === platform)));
     if (!reel) continue;
-    const first = await firstReelGate(db);
+    const first = cachedFirst ?? (cachedFirst = await firstReelGate(db));
     if (first.firstReel && !first.approved) {
       log("warn", `kly reels: FIRST reel ${reel.reelId} is waiting for approval: turn ON AdsFeatureFlag '${FIRST_APPROVED_FLAG}' after reviewing reels/${reel.reelId}/silent.mp4`, { reelId: reel.reelId });
       const seen = await db.adsEvent.findMany({ where: { name: FIRST_AWAITING_EVENT }, take: 1, select: { createdAt: true } }).catch(() => [] as Array<{ createdAt: Date }>);
@@ -183,22 +196,51 @@ export async function reelInsightsTick(d: ReelsDeps): Promise<InsightsResult> {
     const version = d.env.META_GRAPH_VERSION || DEFAULT_GRAPH_VERSION;
     const f = d.fetch ?? fetch;
     const rows = await db.klySocialPost.findMany({ where: { sourceKind: "reel", status: "posted", createdAt: { gte: new Date(now.getTime() - 35 * DAY), lte: new Date(now.getTime() - DAY) } }, select: { sourceRef: true, platform: true, postId: true }, take: 100 });
-    for (const r of rows) {
+    const eligible = rows.flatMap((r) => {
       const slot = parseSlotPlatform(r.platform);
-      if (!slot || !r.postId) continue;
-      const out = slot.platform === "facebook" ? await fbReelInsights(f, version, r.postId, token) : await igReelInsights(f, version, r.postId, token);
-      const none = Object.keys(out.metrics).length === 0;
-      if (none) unavailable = true;
-      if (none) log("info", "kly reels: insights unavailable", { reelId: r.sourceRef, platform: slot.platform, errors: out.errors.slice(0, 2) });
-      await db.adsEvent.create({ data: { name: REEL_EVENTS.insights, props: { reelId: r.sourceRef, platform: slot.platform, metrics: out.metrics, errors: out.errors, unavailable: none } } }).catch(() => undefined);
-      if (!none) measured++;
+      return slot && r.postId ? [{ r, slot, postId: r.postId }] : [];
+    });
+    const fetched = await mapPool(eligible, 5, async ({ r, slot, postId }) => {
+      const signal = AbortSignal.timeout(30_000);
+      const out = slot.platform === "facebook"
+        ? await fbReelInsights(f, version, postId, token, signal)
+        : await igReelInsights(f, version, postId, token, signal);
+      return { r, slot, out };
+    });
+    const insightRows: Array<{ name: string; props: { reelId: string; platform: string; metrics: Record<string, number>; errors: string[]; unavailable: boolean } }> = [];
+    for (const res of fetched) {
+      if (res instanceof Error) {
+        unavailable = true;
+        continue;
+      }
+      const none = Object.keys(res.out.metrics).length === 0;
+      if (none) {
+        unavailable = true;
+        log("info", "kly reels: insights unavailable", { reelId: res.r.sourceRef, platform: res.slot.platform, errors: res.out.errors.slice(0, 2) });
+      } else {
+        measured++;
+      }
+      insightRows.push({
+        name: REEL_EVENTS.insights,
+        props: { reelId: res.r.sourceRef, platform: res.slot.platform, metrics: res.out.metrics, errors: res.out.errors, unavailable: none },
+      });
+    }
+    if (insightRows.length) {
+      if (typeof (db.adsEvent as { createMany?: unknown }).createMany === "function") {
+        await db.adsEvent.createMany({ data: insightRows }).catch(() => undefined);
+      } else {
+        await Promise.all(insightRows.map((data) => db.adsEvent.create({ data }).catch(() => undefined)));
+      }
     }
   } else unavailable = true;
-  const ready = (await db.adsEvent.findMany({ where: { name: REEL_EVENTS.ready }, orderBy: { createdAt: "desc" }, take: 300, select: { props: true } })).map(readyProps);
-  const ins = await db.adsEvent.findMany({ where: { name: REEL_EVENTS.insights }, orderBy: { createdAt: "desc" }, take: 500, select: { props: true, createdAt: true } });
+  const [readyRaw, ins, first] = await Promise.all([
+    db.adsEvent.findMany({ where: { name: REEL_EVENTS.ready }, orderBy: { createdAt: "desc" }, take: 300, select: { props: true } }),
+    db.adsEvent.findMany({ where: { name: REEL_EVENTS.insights }, orderBy: { createdAt: "desc" }, take: 500, select: { props: true, createdAt: true } }),
+    firstReelGate(db),
+  ]);
+  const ready = readyRaw.map(readyProps);
   const perfs = perfsFromEvents(ready, ins.map((e) => ({ ...(e.props as { reelId: string; platform: string; metrics?: Record<string, number> }), at: e.createdAt })));
   const md = learningMarkdown(week, perfs);
-  const first = await firstReelGate(db);
   const waiting = first.firstReel && !first.approved && ready.length > 0;
   const note = waiting ? `${md.note} FIRST REEL IS WAITING FOR APPROVAL: nothing has been published yet; turn ON AdsFeatureFlag '${FIRST_APPROVED_FLAG}' after reviewing it.` : md.note;
   if (waiting) log("warn", `kly reels digest: first reel awaiting approval (flag ${FIRST_APPROVED_FLAG})`);

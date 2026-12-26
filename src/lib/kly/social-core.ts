@@ -248,34 +248,48 @@ export function publishInstagramReel(o: { f: FetchFn; version: string; igUserId:
 
 /** Instagram Insights for one Reel: each metric is requested on its own so one bad/unsupported name can't blank the rest. */
 export async function igReelInsights(f: FetchFn, version: string, mediaId: string, token: string, signal?: AbortSignal): Promise<{ metrics: Record<string, number>; errors: string[] }> {
+  const names = ["views", "reach", "shares", "saved", "likes", "comments", "follows"] as const;
+  const settled = await Promise.all(
+    names.map(async (m) => {
+      try {
+        const r = await graph(f, version, `${mediaId}/insights`, { metric: m, access_token: token }, "GET", signal);
+        const v = (Array.isArray(r.data) ? (r.data as Array<{ values?: Array<{ value?: unknown }>; total_value?: { value?: unknown } }>)[0] : undefined);
+        const n = Number(v?.total_value?.value ?? v?.values?.[0]?.value);
+        return { m, value: Number.isFinite(n) ? n : null, error: null };
+      } catch (e) {
+        return { m, value: null, error: `${m}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200) };
+      }
+    }),
+  );
   const metrics: Record<string, number> = {};
   const errors: string[] = [];
-  for (const m of ["views", "reach", "shares", "saved", "likes", "comments", "follows"]) {
-    try {
-      const r = await graph(f, version, `${mediaId}/insights`, { metric: m, access_token: token }, "GET", signal);
-      const v = (Array.isArray(r.data) ? (r.data as Array<{ values?: Array<{ value?: unknown }>; total_value?: { value?: unknown } }>)[0] : undefined);
-      const n = Number(v?.total_value?.value ?? v?.values?.[0]?.value);
-      if (Number.isFinite(n)) metrics[m] = n;
-    } catch (e) {
-      errors.push(`${m}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200));
-    }
+  for (const s of settled) {
+    if (s.value !== null) metrics[s.m] = s.value;
+    if (s.error) errors.push(s.error);
   }
   return { metrics, errors };
 }
 
 /** Facebook Reel insights (Page video_insights), one metric per request, same tolerance as above. */
 export async function fbReelInsights(f: FetchFn, version: string, videoId: string, token: string, signal?: AbortSignal): Promise<{ metrics: Record<string, number>; errors: string[] }> {
+  const names = ["blue_reels_play_count", "post_impressions_unique", "post_video_social_actions", "post_video_likes_by_reaction_type"] as const;
+  const settled = await Promise.all(
+    names.map(async (m) => {
+      try {
+        const r = await graph(f, version, `${videoId}/video_insights`, { metric: m, access_token: token }, "GET", signal);
+        const v = (Array.isArray(r.data) ? (r.data as Array<{ values?: Array<{ value?: unknown }> }>)[0] : undefined)?.values?.[0]?.value;
+        const n = typeof v === "object" && v ? Object.values(v as Record<string, unknown>).reduce<number>((a, x) => a + (Number(x) || 0), 0) : Number(v);
+        return { m, value: Number.isFinite(n) ? n : null, error: null };
+      } catch (e) {
+        return { m, value: null, error: `${m}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200) };
+      }
+    }),
+  );
   const metrics: Record<string, number> = {};
   const errors: string[] = [];
-  for (const m of ["blue_reels_play_count", "post_impressions_unique", "post_video_social_actions", "post_video_likes_by_reaction_type"]) {
-    try {
-      const r = await graph(f, version, `${videoId}/video_insights`, { metric: m, access_token: token }, "GET", signal);
-      const v = (Array.isArray(r.data) ? (r.data as Array<{ values?: Array<{ value?: unknown }> }>)[0] : undefined)?.values?.[0]?.value;
-      const n = typeof v === "object" && v ? Object.values(v as Record<string, unknown>).reduce<number>((a, x) => a + (Number(x) || 0), 0) : Number(v);
-      if (Number.isFinite(n)) metrics[m] = n;
-    } catch (e) {
-      errors.push(`${m}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200));
-    }
+  for (const s of settled) {
+    if (s.value !== null) metrics[s.m] = s.value;
+    if (s.error) errors.push(s.error);
   }
   return { metrics, errors };
 }

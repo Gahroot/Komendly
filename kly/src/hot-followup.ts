@@ -257,11 +257,42 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
 
   // 1. Human-verified views in the window: AdsEvent gift_viewed with props.human = true (earliest per gift).
   const since = new Date(now.getTime() - HOT_MAX_AGE_MS - 3_600_000);
-  const events = await db.adsEvent.findMany({ where: { name: "gift_viewed", createdAt: { gte: since }, props: { path: ["human"], equals: true } }, orderBy: { createdAt: "asc" }, take: MAX_HUMAN_EVENTS, select: { createdAt: true, props: true } });
   const humanAt = new Map<string, Date>();
-  for (const e of events) {
-    const g = (e.props as { giftId?: unknown } | null)?.giftId;
-    if (typeof g === "string" && !humanAt.has(g)) humanAt.set(g, e.createdAt);
+  if (typeof (db as { $queryRaw?: unknown }).$queryRaw === "function") {
+    const grouped = await db.$queryRaw<Array<{ giftId: string; firstAt: Date }>>`
+      SELECT e.props->>'giftId' AS "giftId", MIN(e."createdAt") AS "firstAt"
+      FROM "AdsEvent" e
+      JOIN "OutboundLead" l ON l."giftId" = e.props->>'giftId'
+      WHERE e.name = 'gift_viewed'
+        AND e."createdAt" >= ${since}
+        AND e.props @> '{"human":true}'::jsonb
+        AND jsonb_typeof(e.props->'giftId') = 'string'
+        AND l."clickedAt" IS NOT NULL
+        AND l."purgedAt" IS NULL
+        AND l."repliedAt" IS NULL
+        AND l."signedUpAt" IS NULL
+        AND l."paidAt" IS NULL
+        AND l."userId" IS NULL
+        AND l."system" IS NULL
+        AND l.email <> ''
+        AND l.status NOT IN ('replied', 'signed_up', 'paid', 'bounced', 'unsubscribed', 'complained', 'failed')
+        AND NOT EXISTS (
+          SELECT 1 FROM "OutboundSend" hs
+          WHERE hs."leadId" = l.id AND hs.kind = ${HOT_FOLLOWUP_KIND} AND hs."dryRun" = false
+        )
+      GROUP BY 1
+      ORDER BY 2 ASC
+      LIMIT ${MAX_LEADS}
+    `;
+    for (const row of grouped) {
+      if (typeof row.giftId === "string" && row.firstAt) humanAt.set(row.giftId, row.firstAt instanceof Date ? row.firstAt : new Date(row.firstAt));
+    }
+  } else {
+    const events = await db.adsEvent.findMany({ where: { name: "gift_viewed", createdAt: { gte: since }, props: { path: ["human"], equals: true } }, orderBy: { createdAt: "asc" }, take: MAX_HUMAN_EVENTS, select: { createdAt: true, props: true } });
+    for (const e of events) {
+      const g = (e.props as { giftId?: unknown } | null)?.giftId;
+      if (typeof g === "string" && !humanAt.has(g)) humanAt.set(g, e.createdAt);
+    }
   }
   if (!humanAt.size) return res;
 
@@ -274,14 +305,18 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
   res.candidates = leads.length;
   if (!leads.length) return res;
   const leadIds = leads.map((l) => l.id);
-  const sends = await db.outboundSend.findMany({ where: { leadId: { in: leadIds }, dryRun: false, kind: { in: [SEQUENCE_KIND, HOT_FOLLOWUP_KIND] } }, orderBy: { sentAt: "asc" }, select: { leadId: true, kind: true, step: true, messageId: true, subject: true, mailboxId: true, sentAt: true } });
+  const supValues = [...new Set(leads.flatMap((l) => [l.email.toLowerCase(), l.domain]))];
+  const [sends, supRows] = await Promise.all([
+    db.outboundSend.findMany({ where: { leadId: { in: leadIds }, dryRun: false, kind: { in: [SEQUENCE_KIND, HOT_FOLLOWUP_KIND] } }, orderBy: { sentAt: "asc" }, select: { leadId: true, kind: true, step: true, messageId: true, subject: true, mailboxId: true, sentAt: true } }),
+    db.outboundSuppression.findMany({ where: { value: { in: supValues } }, select: { value: true } }),
+  ]);
   const firstSend = new Map<string, NonNullable<HotFacts["firstSend"]>>();
   const hotSent = new Set<string>();
   for (const s of sends) {
     if (s.kind === HOT_FOLLOWUP_KIND) hotSent.add(s.leadId);
     else if (s.step === 1 && !firstSend.has(s.leadId)) firstSend.set(s.leadId, s);
   }
-  const sup = new Set((await db.outboundSuppression.findMany({ where: { value: { in: [...new Set(leads.flatMap((l) => [l.email.toLowerCase(), l.domain]))] } }, select: { value: true } })).map((s) => s.value));
+  const sup = new Set(supRows.map((s) => s.value));
 
   const ready: Array<{ lead: LeadRow; at: Date; first: NonNullable<HotFacts["firstSend"]> }> = [];
   for (const lead of leads) {

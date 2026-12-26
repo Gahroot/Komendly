@@ -417,10 +417,14 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
   const day = sendDayStart(now);
   const senderIds = senders.map((b) => b.id);
   const receiverIds = receivers.map((b) => b.id);
-  const [sentG, recvG, pairs] = await Promise.all([
+  const senderDomains = [...new Set(senders.map((b) => b.domain))];
+  const [sentG, recvG, pairs, domRows, domSent, pending] = await Promise.all([
     db.klyWarmupMessage.groupBy({ by: ["senderId"], where: { senderId: { in: senderIds }, sentAt: { gte: day } }, _count: { _all: true } }),
     db.klyWarmupMessage.groupBy({ by: ["recipientId"], where: { recipientId: { in: receiverIds }, sentAt: { gte: day } }, _count: { _all: true } }),
     db.klyWarmupMessage.findMany({ where: { sentAt: { gte: day }, depth: 1 }, select: { senderId: true, recipientId: true } }),
+    db.outboundDomain.findMany({ where: { domain: { in: senderDomains } }, select: { domain: true, createdAt: true } }),
+    db.klyWarmupMessage.groupBy({ by: ["senderDomain"], where: { senderDomain: { in: senderDomains }, sentAt: { gte: day } }, _count: { _all: true } }),
+    db.klyWarmupMessage.findMany({ where: { recipientId: { in: senderIds }, replyWanted: true, repliedAt: null, seenAt: { not: null }, sentAt: { gte: new Date(now.getTime() - 2 * DAY_MS) } }, orderBy: { sentAt: "asc" }, take: WARMUP_MAX_PER_TICK }),
   ]);
   const sentToday = new Map(sentG.map((g) => [g.senderId, g._count._all]));
   const recvToday = new Map(recvG.map((g) => [g.recipientId, g._count._all]));
@@ -428,11 +432,6 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
   const senderRank = new Map(senders.map((b) => [b.id, tieRank(dayIso, b.id)]));
   const quota = new Map(senders.map((b) => [b.id, Math.min(WARMUP_PER_MAILBOX_PER_TICK, dueByNow(rampedTarget(s.warmupPerDay, b.row.warmupSince, now), now, (senderRank.get(b.id) ?? 0) / 2 ** 32) - (sentToday.get(b.id) ?? 0))]));
   // Domain ceiling: trim per-mailbox quotas so a whole domain never exceeds its age-based daily warm-up total.
-  const senderDomains = [...new Set(senders.map((b) => b.domain))];
-  const [domRows, domSent] = await Promise.all([
-    db.outboundDomain.findMany({ where: { domain: { in: senderDomains } }, select: { domain: true, createdAt: true } }),
-    db.klyWarmupMessage.groupBy({ by: ["senderDomain"], where: { senderDomain: { in: senderDomains }, sentAt: { gte: day } }, _count: { _all: true } }),
-  ]);
   const bornAt = new Map(domRows.filter((r) => r.createdAt instanceof Date).map((r) => [r.domain, r.createdAt as Date]));
   const domSentMap = new Map((domSent as Array<{ senderDomain: string; _count: { _all: number } }>).map((g) => [g.senderDomain, g._count._all]));
   const earliestByDomain = new Map<string, Date>();
@@ -457,7 +456,6 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
 
   const out: Outgoing[] = [];
   // Replies the receivers decided on (engagement pass), oldest first, within each replier's quota.
-  const pending = await db.klyWarmupMessage.findMany({ where: { recipientId: { in: senders.map((b) => b.id) }, replyWanted: true, repliedAt: null, seenAt: { not: null }, sentAt: { gte: new Date(now.getTime() - 2 * DAY_MS) } }, orderBy: { sentAt: "asc" }, take: WARMUP_MAX_PER_TICK });
   for (const p of pending) {
     const from = byId.get(p.recipientId);
     const to = byId.get(p.senderId);
@@ -545,9 +543,14 @@ export async function engageMailbox(db: Db, m: StoredMailbox, s: WarmupSettings,
     for (const [path, folder] of [["INBOX", "inbox"], ...(junk ? [[junk, "spam"]] : [])] as Array<[string, "inbox" | "spam"]>) {
       const lock = await client.getMailboxLock(path);
       try {
-        const uids = (await client.search({ since: new Date(now.getTime() - ENGAGE_LOOKBACK_MS) }, { uid: true })) || [];
-        if (!uids.length) continue;
-        const msgs = (await client.fetchAll(uids, { uid: true, envelope: true, flags: true }, { uid: true })).filter((x) => isWarmupMessageId(x.envelope?.messageId, secret));
+        const allUids = (await client.search({ since: new Date(now.getTime() - ENGAGE_LOOKBACK_MS) }, { uid: true })) || [];
+        if (!allUids.length) continue;
+        const uids = allUids.length > 200 ? allUids.slice(-200) : allUids;
+        const msgs: Array<{ uid: number; envelope?: { messageId?: string }; flags?: Set<string> }> = [];
+        for (let i = 0; i < uids.length; i += 100) {
+          const batch = await client.fetchAll(uids.slice(i, i + 100), { uid: true, envelope: true, flags: true }, { uid: true });
+          for (const x of batch) if (isWarmupMessageId(x.envelope?.messageId, secret)) msgs.push(x);
+        }
         if (!msgs.length) continue;
         const rows = await db.klyWarmupMessage.findMany({ where: { recipientId: m.id, messageId: { in: msgs.map((x) => normalizeMessageId(x.envelope?.messageId ?? "")) } } });
         const rowOf = new Map(rows.map((x) => [x.messageId, x]));
@@ -602,13 +605,19 @@ export async function warmupEngageTick(d: WarmupDeps, open: (m: MailboxEnv) => I
   });
 }
 
+async function pruneWarmupMessages(db: Db, now: Date): Promise<void> {
+  await Promise.all([
+    db.klyWarmupMessage.updateMany({ where: { placement: null, sentAt: { lt: new Date(now.getTime() - MISSING_AFTER_MS) } }, data: { placement: "missing" } }),
+    db.klyWarmupMessage.deleteMany({ where: { sentAt: { lt: new Date(now.getTime() - WARMUP_RETENTION_MS) } } }),
+  ]);
+}
+
 /** Every ~30 min: stamp missing placements, prune old rows, auto-pause / resume cold sending on the 7-day spam rate. */
 export async function warmupHealthTick(d: Pick<WarmupDeps, "db" | "settings" | "boxes" | "now" | "rt">): Promise<string[]> {
   const { db, settings: s, now } = d;
   if (Date.now() - d.rt.lastHealthAt < WARMUP_HEALTH_EVERY_MS) return [];
   d.rt.lastHealthAt = Date.now();
-  await db.klyWarmupMessage.updateMany({ where: { placement: null, sentAt: { lt: new Date(now.getTime() - MISSING_AFTER_MS) } }, data: { placement: "missing" } });
-  await db.klyWarmupMessage.deleteMany({ where: { sentAt: { lt: new Date(now.getTime() - WARMUP_RETENTION_MS) } } });
+  await pruneWarmupMessages(db, now);
   const inWarmup = d.boxes.filter((b) => b.provider !== "gmail" && b.row.warmupEnabled);
   if (!inWarmup.length) return [];
   // Judged only on mail to receivers we read (the Gmail boxes): old Maildoso-peer mail is never seen by design.
@@ -617,13 +626,16 @@ export async function warmupHealthTick(d: Pick<WarmupDeps, "db" | "settings" | "
   const [cSent, cSeen] = await Promise.all([db.klyWarmupMessage.count({ where: rented }), db.klyWarmupMessage.count({ where: { ...rented, seenAt: { not: null } } })]);
   const dead = canaryVerdict(cSent, cSeen);
   if (dead) {
-    await db.klySettings.update({ where: { id: SETTINGS_ID }, data: { warmupEnabled: false } });
-    await db.klyDecision.create({ data: { kind: "pause", summary: `Switched warm-up off: ${dead}. Mail nobody receives builds no reputation and looks like bulk spam; fix delivery before turning it back on.`, data: { sent: cSent, seen: cSeen } } });
+    await Promise.all([
+      db.klySettings.update({ where: { id: SETTINGS_ID }, data: { warmupEnabled: false } }),
+      db.klyDecision.create({ data: { kind: "pause", summary: `Switched warm-up off: ${dead}. Mail nobody receives builds no reputation and looks like bulk spam; fix delivery before turning it back on.`, data: { sent: cSent, seen: cSeen } } }),
+    ]);
     log("error", "kly warm-up off: delivery canary", { sent: cSent, seen: cSeen });
     return [WARMUP_CANARY_OFF];
   }
   const p = await placementsBy(db, "senderId", { senderId: { in: inWarmup.map((b) => b.id) }, sentAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } });
   const out: string[] = [];
+  const writes: Array<Promise<unknown>> = [];
   for (const b of inWarmup) {
     const c = p.get(b.id) ?? { inbox: 0, spam: 0, missing: 0 };
     const forWarmup = Boolean(b.row.paused && b.row.pausedReason?.startsWith(WARMUP_PAUSE_PREFIX));
@@ -631,19 +643,24 @@ export async function warmupHealthTick(d: Pick<WarmupDeps, "db" | "settings" | "
     const pct = `${(((spamPlacementRate(c.inbox, c.spam) ?? 0) * 100)).toFixed(0)}%`;
     if (v === "pause" && !b.row.paused) {
       const reason = `${WARMUP_PAUSE_PREFIX} ${pct} over 7 days`;
-      await db.outboundMailbox.update({ where: { id: b.id }, data: { paused: true, pausedReason: reason } });
-      await db.klyDecision.create({ data: { kind: "pause", summary: `Paused cold sending from ${b.address}: ${pct} of its warm-up emails landed in spam over the last 7 days (limit ${s.warmupPauseSpamPct}%, ${c.inbox + c.spam} placements). Warm-up keeps running so it can recover.`, data: { mailbox: b.address, ...c } } });
+      writes.push(
+        db.outboundMailbox.update({ where: { id: b.id }, data: { paused: true, pausedReason: reason } }),
+        db.klyDecision.create({ data: { kind: "pause", summary: `Paused cold sending from ${b.address}: ${pct} of its warm-up emails landed in spam over the last 7 days (limit ${s.warmupPauseSpamPct}%, ${c.inbox + c.spam} placements). Warm-up keeps running so it can recover.`, data: { mailbox: b.address, ...c } } }),
+      );
       b.row.paused = true;
       b.row.pausedReason = reason;
       out.push(`${b.address}: paused (${pct} spam)`);
     } else if (v === "resume") {
-      await db.outboundMailbox.update({ where: { id: b.id }, data: { paused: false, pausedReason: null } });
-      await db.klyDecision.create({ data: { kind: "resume", summary: `Resumed cold sending from ${b.address}: warm-up spam placement is back to ${pct} (under ${s.warmupReadySpamPct}%).`, data: { mailbox: b.address, ...c } } });
+      writes.push(
+        db.outboundMailbox.update({ where: { id: b.id }, data: { paused: false, pausedReason: null } }),
+        db.klyDecision.create({ data: { kind: "resume", summary: `Resumed cold sending from ${b.address}: warm-up spam placement is back to ${pct} (under ${s.warmupReadySpamPct}%).`, data: { mailbox: b.address, ...c } } }),
+      );
       b.row.paused = false;
       b.row.pausedReason = null;
       out.push(`${b.address}: resumed (${pct} spam)`);
     }
   }
+  if (writes.length) await Promise.all(writes);
   return out;
 }
 
@@ -656,18 +673,29 @@ export async function spamCheckDomainTick(d: Pick<WarmupDeps, "db" | "settings" 
   if (Date.now() - d.rt.lastHealthAt < WARMUP_HEALTH_EVERY_MS) return [];
   d.rt.lastHealthAt = Date.now();
   const domains = [...new Set(d.boxes.filter((b) => b.provider !== "gmail").map((b) => b.domain))];
-  if (!domains.length) return [];
-  const p = await placementsBy(db, "senderDomain", { senderDomain: { in: domains }, sentAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } });
-  const rows = await db.outboundDomain.findMany({ where: { domain: { in: domains } }, select: { domain: true, paused: true } });
+  const prunePromise = pruneWarmupMessages(db, now);
+  if (!domains.length) {
+    await prunePromise;
+    return [];
+  }
+  const [, p, rows] = await Promise.all([
+    prunePromise,
+    placementsBy(db, "senderDomain", { senderDomain: { in: domains }, sentAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } }),
+    db.outboundDomain.findMany({ where: { domain: { in: domains } }, select: { domain: true, paused: true } }),
+  ]);
   const out: string[] = [];
+  const writes: Array<Promise<unknown>> = [];
   for (const r of rows) {
     const c = p.get(r.domain) ?? { inbox: 0, spam: 0, missing: 0 };
     if (r.paused || warmupVerdict(c, s, false) !== "pause") continue;
     const pct = `${Math.round((spamPlacementRate(c.inbox, c.spam) ?? 0) * 100)}%`;
-    await db.outboundDomain.update({ where: { domain: r.domain }, data: { paused: true, pausedReason: `${SPAM_CHECK_PAUSE_PREFIX} ${pct} of Gmail placements in spam` } });
-    await db.klyDecision.create({ data: { kind: "pause", summary: `Paused every mailbox on ${r.domain}: ${pct} of its emails checked at our Gmail inboxes landed in spam over 7 days (limit ${s.warmupPauseSpamPct}%, ${c.inbox + c.spam} checked).`, data: { domain: r.domain, ...c } } });
+    writes.push(
+      db.outboundDomain.update({ where: { domain: r.domain }, data: { paused: true, pausedReason: `${SPAM_CHECK_PAUSE_PREFIX} ${pct} of Gmail placements in spam` } }),
+      db.klyDecision.create({ data: { kind: "pause", summary: `Paused every mailbox on ${r.domain}: ${pct} of its emails checked at our Gmail inboxes landed in spam over 7 days (limit ${s.warmupPauseSpamPct}%, ${c.inbox + c.spam} checked).`, data: { domain: r.domain, ...c } } }),
+    );
     out.push(`${r.domain}: paused (${pct} spam)`);
   }
+  if (writes.length) await Promise.all(writes);
   return out;
 }
 

@@ -6,6 +6,7 @@ import { promises as dnsp } from "node:dns";
 import { DEFAULT_DOMAIN_DAILY_CAP } from "../../src/lib/ads/outbound/policy";
 import type { Db } from "./db";
 import { log } from "./log";
+import { mapPool } from "./mailboxes";
 
 export const DOMAIN_CHECK_EVERY_MS = 6 * 3600_000;
 export const DOMAINS_PER_TICK = 10;
@@ -38,6 +39,7 @@ async function authoritativeIps(zone: string): Promise<string[]> {
 async function listResolve4(zone: string, name: string): Promise<string[]> {
   let e = listServers.get(zone);
   if (!e || Date.now() - e.at > LIST_NS_TTL_MS) {
+    const prev = e?.resolver;
     const ips = authoritativeIps(zone);
     const resolver = ips.then((list) => {
       if (!list.length) return null;
@@ -47,6 +49,7 @@ async function listResolve4(zone: string, name: string): Promise<string[]> {
     }, () => null);
     e = { at: Date.now(), ips, resolver };
     listServers.set(zone, e);
+    if (prev) void prev.then((r) => r?.cancel?.()).catch(() => undefined);
   }
   const r = await e.resolver;
   if (!r) {
@@ -176,25 +179,31 @@ export async function ensureDomains(db: Db, domains: readonly string[]): Promise
 export async function domainHealthTick(db: Db, domains: readonly string[], now: Date, r: Resolver = systemResolver, perTick = DOMAINS_PER_TICK): Promise<string[]> {
   await ensureDomains(db, domains);
   const due = await db.outboundDomain.findMany({ where: { domain: { in: [...domains] }, OR: [{ checkedAt: null }, { checkedAt: { lt: new Date(now.getTime() - DOMAIN_CHECK_EVERY_MS) } }] }, orderBy: [{ checkedAt: { sort: "asc", nulls: "first" } }, { domain: "asc" }], take: perTick });
-  const out: string[] = [];
-  for (const d of due) {
+  const results = await mapPool(due, 5, async (d): Promise<string | null> => {
     const c = await checkDomain(d.domain, d.dkimSelector, r);
     const v = domainVerdict(c, d.failStreak);
     const note = [c.lookalike ? `warning: ${c.lookalike}` : null, v.dnsBroken.length ? v.dnsBroken.join(", ") : null, c.skippedLists.length ? `not checked: ${c.skippedLists.join(", ")}` : null].filter(Boolean).join("; ") || null;
     const base = { mxOk: c.mx, spfOk: c.spf, dkimOk: c.dkim, dmarcOk: c.dmarc, listedOn: c.listedOn, failStreak: v.dnsBroken.length ? d.failStreak + 1 : 0, checkNote: note, checkedAt: now };
     if (v.pause && !d.paused) {
-      await db.outboundDomain.update({ where: { domain: d.domain }, data: { ...base, paused: true, pausedReason: `auto: ${v.pause}` } });
-      await db.klyDecision.create({ data: { kind: "pause", summary: `Paused every mailbox on ${d.domain}: ${v.pause}.`, data: { domain: d.domain, ...c } } });
+      await Promise.all([
+        db.outboundDomain.update({ where: { domain: d.domain }, data: { ...base, paused: true, pausedReason: `auto: ${v.pause}` } }),
+        db.klyDecision.create({ data: { kind: "pause", summary: `Paused every mailbox on ${d.domain}: ${v.pause}.`, data: { domain: d.domain, ...c } } }),
+      ]);
       log("warn", "kly domain auto-paused", { domain: d.domain, reason: v.pause });
-      out.push(`${d.domain}: paused (${v.pause})`);
-    } else if (!v.pause && d.paused && d.pausedReason?.startsWith("auto:") && !v.dnsBroken.length && !(d.pausedReason.includes("listed on") && c.skippedLists.length)) {
-      // A blocklist pause lifts only when every list actually answered (Spamhaus refuses public resolvers: no answer != clean).
-      await db.outboundDomain.update({ where: { domain: d.domain }, data: { ...base, paused: false, pausedReason: null } });
-      await db.klyDecision.create({ data: { kind: "resume", summary: `Resumed mailboxes on ${d.domain}: its DNS and blocklist checks are clean again (it was paused for: ${d.pausedReason.slice(6)}).`, data: { domain: d.domain } } });
-      out.push(`${d.domain}: resumed`);
-    } else {
-      await db.outboundDomain.update({ where: { domain: d.domain }, data: base });
+      return `${d.domain}: paused (${v.pause})`;
     }
-  }
-  return out;
+    if (!v.pause && d.paused && d.pausedReason?.startsWith("auto:") && !v.dnsBroken.length && !(d.pausedReason.includes("listed on") && c.skippedLists.length)) {
+      // A blocklist pause lifts only when every list actually answered (Spamhaus refuses public resolvers: no answer != clean).
+      await Promise.all([
+        db.outboundDomain.update({ where: { domain: d.domain }, data: { ...base, paused: false, pausedReason: null } }),
+        db.klyDecision.create({ data: { kind: "resume", summary: `Resumed mailboxes on ${d.domain}: its DNS and blocklist checks are clean again (it was paused for: ${d.pausedReason.slice(6)}).`, data: { domain: d.domain } } }),
+      ]);
+      return `${d.domain}: resumed`;
+    }
+    await db.outboundDomain.update({ where: { domain: d.domain }, data: base });
+    return null;
+  });
+  const firstErr = results.find((x): x is Error => x instanceof Error);
+  if (firstErr) throw firstErr;
+  return results.filter((x): x is string => typeof x === "string");
 }

@@ -33,11 +33,14 @@ const cancelBody = (res: { body?: { cancel?: () => Promise<unknown> } | null }) 
   void res.body?.cancel?.().catch(() => {});
 };
 
+const MAILDOSO_TIMEOUT_MS = 30_000;
+const withTimeout = (signal?: AbortSignal) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(MAILDOSO_TIMEOUT_MS)]) : AbortSignal.timeout(MAILDOSO_TIMEOUT_MS));
+
 export async function listMaildosoAccounts(token: string, f: Fetch = fetch, signal?: AbortSignal): Promise<MaildosoAccount[]> {
   const out: MaildosoAccount[] = [];
   for (let page = 0, offset = 0; page < MAX_PAGES; page++) {
     const url = `${MAILDOSO_BASE}/v1/user/accounts-lookup?limit=${MAILDOSO_PAGE}&offset=${offset}&order_by=id`;
-    const res = await f(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal });
+    const res = await f(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal: withTimeout(signal) });
     if (!res.ok) {
       cancelBody(res);
       throw new Error(`Maildoso accounts-lookup HTTP ${res.status}`);
@@ -80,7 +83,7 @@ const Prewarmed = z.array(z.object({ domain_name: z.string(), status: z.string()
 
 /** The user's active pre-warmed domains (lowercase names). */
 export async function listPrewarmedDomains(token: string, f: Fetch = fetch, signal?: AbortSignal): Promise<Set<string>> {
-  const res = await f(`${MAILDOSO_BASE}/v1/user/prewarmed-domains`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal });
+  const res = await f(`${MAILDOSO_BASE}/v1/user/prewarmed-domains`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal: withTimeout(signal) });
   if (!res.ok) {
     cancelBody(res);
     throw new Error(`maildoso prewarmed-domains ${res.status}`);
@@ -109,7 +112,7 @@ export async function syncMaildoso(db: Db, o: { token: string; tokenKey: string 
   // release mailboxes created before the domain was known as pre-warmed.
   if (warm.size) {
     const warmDomains = [...warm];
-    await Promise.all(warmDomains.map((domain) => db.outboundDomain.upsert({ where: { domain }, create: { domain, dailyCap: PREWARMED_DOMAIN_DAILY_CAP }, update: {} })));
+    await db.outboundDomain.createMany({ data: warmDomains.map((domain) => ({ domain, dailyCap: PREWARMED_DOMAIN_DAILY_CAP })), skipDuplicates: true });
     await Promise.all([
       db.outboundDomain.updateMany({ where: { domain: { in: warmDomains }, dailyCap: DEFAULT_DOMAIN_DAILY_CAP }, data: { dailyCap: PREWARMED_DOMAIN_DAILY_CAP } }),
       db.outboundMailbox.updateMany({ where: { domain: { in: warmDomains }, provider: "maildoso", readyAt: { gt: o.now } }, data: { readyAt: o.now } }),
