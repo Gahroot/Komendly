@@ -22,8 +22,12 @@ export interface MediaOps {
 export function realMedia(fetchImpl: typeof fetch = fetch): MediaOps {
   return {
     async download(url, dest, signal) {
-      const r = await fetchImpl(url, { signal });
-      if (!r.ok) throw new Error(`download failed ${r.status}: ${url.slice(0, 80)}`);
+      const timeout = AbortSignal.timeout(60_000);
+      const r = await fetchImpl(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      if (!r.ok) {
+        void r.body?.cancel?.().catch(() => undefined);
+        throw new Error(`download failed ${r.status}: ${url.slice(0, 80)}`);
+      }
       await writeFile(dest, Buffer.from(await r.arrayBuffer()));
     },
     async upload(file, contentType, signal) {

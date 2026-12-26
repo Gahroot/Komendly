@@ -161,6 +161,7 @@ export function kieVeoAdapter(cfg: PipelineConfig["nativeSpeech"], deps: HttpDep
       const key = (deps.env ?? process.env).KIE_API_KEY;
       if (!key) throw new Error("KIE_API_KEY is not set");
       const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
+      const withTimeout = (signal?: AbortSignal) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000));
       const sub = await f(`${KIE}/generate`, {
         method: "POST",
         headers,
@@ -172,7 +173,7 @@ export function kieVeoAdapter(cfg: PipelineConfig["nativeSpeech"], deps: HttpDep
           enableTranslation: true,
           imageUrls: [r.imageUrl],
         }),
-        signal: r.signal,
+        signal: withTimeout(r.signal),
       });
       if (!sub.ok) throw new Error(`KIE.ai API error: ${sub.status} - ${(await sub.text()).slice(0, 300)}`);
       const d = (await sub.json()) as { code?: number; msg?: string; data?: { taskId?: string } };
@@ -180,8 +181,11 @@ export function kieVeoAdapter(cfg: PipelineConfig["nativeSpeech"], deps: HttpDep
       if (d.code !== 200 || !taskId) throw new Error(`KIE.ai generation failed: ${d.msg ?? "no taskId"}`);
       const deadline = now() + cfg.timeoutMs;
       for (;;) {
-        const st = await f(`${KIE}/record-info?taskId=${encodeURIComponent(taskId)}`, { headers, signal: r.signal });
-        if (!st.ok) throw new Error(`KIE.ai status check failed: ${st.status}`);
+        const st = await f(`${KIE}/record-info?taskId=${encodeURIComponent(taskId)}`, { headers, signal: withTimeout(r.signal) });
+        if (!st.ok) {
+          void st.body?.cancel?.().catch(() => undefined);
+          throw new Error(`KIE.ai status check failed: ${st.status}`);
+        }
         const s = (await st.json()) as {
           data?: { successFlag?: number; errorMessage?: string; errorCode?: number; response?: { resultUrls?: string[]; originUrls?: string[] } };
         };

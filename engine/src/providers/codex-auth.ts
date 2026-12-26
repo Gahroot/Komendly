@@ -3,6 +3,7 @@
 // else CODEX_AUTH_JSON (the `openai` entry of ~/.ezcoder/auth.json as JSON), else
 // CODEX_AUTH_FILE (a whole ~/.ezcoder/auth.json, or just the openai entry).
 // Refresh mirrors @prestyj/core (oauth/openai.ts refreshOpenAIToken + AuthStorage threshold).
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -166,10 +167,21 @@ export class CodexAuth {
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) {
+      void res.body?.cancel?.().catch(() => undefined);
       this.lastError = `Codex token refresh failed (${res.status}); log in again`;
       throw new Error(this.lastError);
     }
-    const d = (await res.json()) as { access_token: string; refresh_token: string; expires_in: number };
+    const RefreshSchema = z.object({
+      access_token: z.string().min(1),
+      refresh_token: z.string().min(1),
+      expires_in: z.number().finite().positive(),
+    });
+    const parsed = RefreshSchema.safeParse(await res.json());
+    if (!parsed.success) {
+      this.lastError = "Codex token refresh returned an invalid payload";
+      throw new Error(this.lastError);
+    }
+    const d = parsed.data;
     const next: CodexCreds = {
       accessToken: d.access_token,
       refreshToken: d.refresh_token,
@@ -186,7 +198,7 @@ export class CodexAuth {
   private async persist(c: CodexCreds): Promise<void> {
     if (!this.o.tokenStore) return;
     await mkdir(path.dirname(this.o.tokenStore), { recursive: true });
-    const tmp = `${this.o.tokenStore}.${process.pid}.tmp`;
+    const tmp = `${this.o.tokenStore}.${process.pid}.${randomUUID()}.tmp`;
     await writeFile(tmp, JSON.stringify(c), { mode: 0o600 });
     await rename(tmp, this.o.tokenStore);
   }
@@ -206,6 +218,7 @@ export class CodexAuth {
     const cur = await this.load();
     if (cur && (next.refreshToken === cur.refreshToken || next.expiresAt <= cur.expiresAt)) return false;
     this.creds = next;
+    this.lastError = null;
     this.loading = Promise.resolve(next);
     await this.persist(next);
     if (this.o.store) await this.o.store.seed(next);

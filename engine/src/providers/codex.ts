@@ -74,11 +74,12 @@ export class CodexProvider implements AIProvider {
       }
       const c = res.message.content;
       const text = typeof c === "string" ? c : c.map((p) => (p.type === "text" ? p.text : "")).join("");
+      const model = req.model ?? this.o.textModel;
       const usage: UsageMeter = {
         latencyMs: Date.now() - started,
         inputTokens: res.usage.inputTokens,
         outputTokens: res.usage.outputTokens,
-        costMicros: textCostMicros(this.o.prices, this.o.textModel, res.usage.inputTokens, res.usage.outputTokens),
+        costMicros: textCostMicros(this.o.prices, model, res.usage.inputTokens, res.usage.outputTokens),
       };
       const parsed = req.jsonSchema ? tryParseModelJson(text) : null;
       return { text, json: parsed?.ok ? parsed.value : undefined, usage };
@@ -109,6 +110,9 @@ export class CodexProvider implements AIProvider {
           throw new ProviderUnavailableError(`Codex image limit reached: ${e.message}`, Math.max(60_000, until - Date.now()));
         }
         if (e instanceof ImageAccessError) throw new ProviderUnavailableError(e.message, 60 * 60_000);
+        if (/401|unauthori[sz]ed/i.test(e instanceof Error ? e.message : String(e))) {
+          await this.o.auth.refresh().catch(() => undefined);
+        }
         throw e;
       }
       const dims = imageSize(png) ?? { width: 0, height: 0 };

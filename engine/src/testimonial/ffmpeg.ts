@@ -154,7 +154,10 @@ export function runBinary(bin: string, args: readonly string[], signal?: AbortSi
     const p = spawn(bin, args, { signal, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    p.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+    p.stdout.on("data", (d: Buffer) => {
+      stdout += d.toString();
+      if (stdout.length > 2_000_000) stdout = stdout.slice(-1_000_000);
+    });
     p.stderr.on("data", (d: Buffer) => {
       stderr += d.toString();
       if (stderr.length > 2_000_000) stderr = stderr.slice(-1_000_000);

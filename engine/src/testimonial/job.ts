@@ -130,9 +130,18 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
 
     // 3. Clips (skip finished ones)
     const actor = loaded.video.actor;
-    const saveState = async (next: PipelineState) => {
-      state = next;
-      await d.store.updateVideo(id, { pipelineState: state });
+    let stateQueue: Promise<void> = Promise.resolve();
+    const updateState = (
+      mutate: (cur: PipelineState) => PipelineState,
+      extra?: (next: PipelineState) => Record<string, unknown>,
+    ): Promise<void> => {
+      const task = stateQueue.then(async () => {
+        const next = mutate(state);
+        state = next;
+        await d.store.updateVideo(id, { pipelineState: next, ...(extra ? extra(next) : {}) });
+      });
+      stateQueue = task.catch(() => undefined);
+      return task;
     };
     const nv = cfg.nativeVoice;
     // One seed per video: every take of this video gets the same seed + the same voice description,
@@ -154,7 +163,7 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
         const v = await d.adapters.nativeVoice.cloneVoice(audioUrl, d.signal);
         spend(d, v.costMicros);
         const winner = await d.store.lockActorVoice(actor.id, v.voiceId);
-        await saveState({ ...state, klingVoiceId: winner, preCostMicros: (state.preCostMicros ?? 0) + v.costMicros });
+        await updateState((cur) => ({ ...cur, klingVoiceId: winner, preCostMicros: (cur.preCostMicros ?? 0) + v.costMicros }));
       } catch (e) {
         if (d.signal?.aborted) throw e;
         // Unlocked is still a valid video: the voicePrompt keeps the accent; retry on the next take.
@@ -183,8 +192,8 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
               const resume = pend && pend.model === mk ? { requestId: pend.requestId, statusUrl: pend.statusUrl, responseUrl: pend.responseUrl } : undefined;
               const durationSec = takeSecondsFor(part.text, m, nv.wordsPerSecond, nv.tailSeconds);
               let submitted = resume !== undefined;
-              const dropPending = () => {
-                const next = { ...state.pendingFal };
+              const dropPending = (cur: PipelineState) => {
+                const next = { ...cur.pendingFal };
                 delete next[pkey];
                 return next;
               };
@@ -203,20 +212,20 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
                   resume,
                   onSubmit: async (sub) => {
                     submitted = true;
-                    await saveState({ ...state, pendingFal: { ...state.pendingFal, [pkey]: { model: mk, ...sub } } });
+                    await updateState((cur) => ({ ...cur, pendingFal: { ...cur.pendingFal, [pkey]: { model: mk, ...sub } } }));
                   },
                 });
               } catch (e) {
                 if (d.signal?.aborted) throw e; // keep pendingFal: the retry resumes the same request
                 const lost = submitted ? estimateMicros(m.price, { seconds: durationSec }) : 0;
                 if (lost) spend(d, lost);
-                await saveState({ ...state, pendingFal: dropPending(), preCostMicros: (state.preCostMicros ?? 0) + lost });
+                await updateState((cur) => ({ ...cur, pendingFal: dropPending(cur), preCostMicros: (cur.preCostMicros ?? 0) + lost }));
                 throw e;
               }
               spend(d, r.costMicros);
               saved.urls[i] = r.url;
               saved.costs[i] = r.costMicros;
-              await saveState({ ...state, pendingFal: dropPending(), takeParts: { ...state.takeParts, [key]: { ...saved } } });
+              await updateState((cur) => ({ ...cur, pendingFal: dropPending(cur), takeParts: { ...cur.takeParts, [key]: { ...saved } } }));
               await lockVoiceFrom(r.url);
             }
             const urls = saved.urls.filter((u): u is string => !!u);
@@ -233,9 +242,11 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
               await d.media.concat(ins, joined, d.signal);
               url = await d.media.upload(joined, "video/mp4", d.signal);
             }
-            const takeParts = { ...state.takeParts };
-            delete takeParts[key];
-            await saveState({ ...state, takeParts });
+            await updateState((cur) => {
+              const takeParts = { ...cur.takeParts };
+              delete takeParts[key];
+              return { ...cur, takeParts };
+            });
             return { model: m.endpointId, url, costMicros };
           } catch (e) {
             if (d.signal?.aborted) throw e;
@@ -244,9 +255,16 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
             const prevParts = state.takeParts?.[key];
             const isLast = attempt === nv.retriesPerModel || isInputError(e);
             if (isLast && prevParts?.model === mk) {
-              const takeParts = { ...state.takeParts };
-              delete takeParts[key];
-              await saveState({ ...state, takeParts, preCostMicros: (state.preCostMicros ?? 0) + prevParts.costs.reduce((a, b) => a + b, 0) });
+              await updateState((cur) => {
+                const takeParts = { ...cur.takeParts };
+                const lostParts = cur.takeParts?.[key];
+                delete takeParts[key];
+                return {
+                  ...cur,
+                  takeParts,
+                  preCostMicros: (cur.preCostMicros ?? 0) + (lostParts?.model === mk ? lostParts.costs.reduce((a, b) => a + b, 0) : 0),
+                };
+              });
             }
             if (isInputError(e)) break; // same input would be rejected (and billed) again: go to the next model
           }
@@ -287,18 +305,18 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
               resume,
               onSubmit: async (sub) => {
                 submitted = true;
-                state = { ...state, pendingFal: { ...state.pendingFal, [key]: { model: nf.model, ...sub } } };
-                await d.store.updateVideo(id, { pipelineState: state });
+                await updateState((cur) => ({ ...cur, pendingFal: { ...cur.pendingFal, [key]: { model: nf.model, ...sub } } }));
               },
             });
           } catch (e) {
             if (d.signal?.aborted) throw e;
-            const next = { ...state.pendingFal };
-            delete next[key];
             const lost = submitted ? nf.estimateMicros(durationSec) : 0;
             if (lost) spend(d, lost);
-            state = { ...state, pendingFal: next, preCostMicros: (state.preCostMicros ?? 0) + lost };
-            await d.store.updateVideo(id, { pipelineState: state });
+            await updateState((cur) => {
+              const next = { ...cur.pendingFal };
+              delete next[key];
+              return { ...cur, pendingFal: next, preCostMicros: (cur.preCostMicros ?? 0) + lost };
+            });
             throw e;
           }
         } else if (cfg.mode === "native_speech") {
@@ -309,11 +327,12 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
           const fb = d.adapters.avatarFallback;
           const key = String(c.clipIndex);
           const setPending = async (v?: NonNullable<PipelineState["pendingFal"]>[string]) => {
-            const next = { ...state.pendingFal };
-            if (v) next[key] = v;
-            else delete next[key];
-            state = { ...state, pendingFal: next };
-            await d.store.updateVideo(id, { pipelineState: state });
+            await updateState((cur) => {
+              const next = { ...cur.pendingFal };
+              if (v) next[key] = v;
+              else delete next[key];
+              return { ...cur, pendingFal: next };
+            });
           };
           const attempt = async (ad: AvatarAdapter): Promise<MediaResult> => {
             const pend = state.pendingFal?.[key];
@@ -331,13 +350,13 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
             } catch (e) {
               // Aborted (shutdown): keep the pending request so the retry resumes it.
               if (d.signal?.aborted) throw e;
-              if (submitted) {
-                // FAL bills a submitted request even when it fails or we give up on it.
-                const lost = ad.estimateMicros?.(req1.durationSec) ?? 0;
-                spend(d, lost);
-                state = { ...state, preCostMicros: (state.preCostMicros ?? 0) + lost };
-              }
-              await setPending(undefined);
+              const lost = submitted ? (ad.estimateMicros?.(req1.durationSec) ?? 0) : 0;
+              if (lost) spend(d, lost);
+              await updateState((cur) => {
+                const next = { ...cur.pendingFal };
+                delete next[key];
+                return { ...cur, pendingFal: next, ...(lost ? { preCostMicros: (cur.preCostMicros ?? 0) + lost } : {}) };
+              });
               throw e;
             }
           };
@@ -353,10 +372,16 @@ export async function runTestimonial(d: TestimonialDeps, p: TestimonialJobPayloa
           }
         }
         if (cfg.mode !== "native_voice") spend(d, r.costMicros); // native_voice spends per take
-        const pendingFal = { ...state.pendingFal };
-        delete pendingFal[String(c.clipIndex)];
-        state = { ...state, pendingFal, clipModels: { ...state.clipModels, [String(c.clipIndex)]: model } };
-        await d.store.updateVideo(id, { pipelineState: state, modelConfig: { ...cfg, used: { tts: cfg.mode === "audio_driven" ? cfg.tts.endpointId : null, clips: state.clipModels, seed: cfg.mode === "native_fal" ? videoSeed : undefined, klingVoiceId: cfg.mode === "native_voice" ? (lockedVoice() ?? undefined) : undefined } } });
+        await updateState(
+          (cur) => {
+            const pendingFal = { ...cur.pendingFal };
+            delete pendingFal[String(c.clipIndex)];
+            return { ...cur, pendingFal, clipModels: { ...cur.clipModels, [String(c.clipIndex)]: model } };
+          },
+          (next) => ({
+            modelConfig: { ...cfg, used: { tts: cfg.mode === "audio_driven" ? cfg.tts.endpointId : null, clips: next.clipModels, seed: cfg.mode === "native_fal" ? videoSeed : undefined, klingVoiceId: cfg.mode === "native_voice" ? (lockedVoice() ?? undefined) : undefined } },
+          }),
+        );
         c.status = "completed";
         c.videoUrl = r.url;
         c.costMicros = r.costMicros;

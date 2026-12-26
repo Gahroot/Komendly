@@ -188,8 +188,15 @@ export interface RecordOptions {
 
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej) => {
   if (signal?.aborted) return rej(signal.reason);
-  const t = setTimeout(res, ms);
-  signal?.addEventListener("abort", () => { clearTimeout(t); rej(signal.reason); }, { once: true });
+  const onAbort = () => {
+    clearTimeout(t);
+    rej(signal?.reason);
+  };
+  const t = setTimeout(() => {
+    signal?.removeEventListener("abort", onAbort);
+    res();
+  }, ms);
+  signal?.addEventListener("abort", onAbort, { once: true });
 });
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 
@@ -257,14 +264,20 @@ async function recordClip(context: BrowserContext, page: Page, vp: Viewport, o: 
   await cdp.send("Page.startScreencast", { format: "jpeg", quality: 90, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
   const started = Date.now();
   // Keep frames flowing even on static pages (screencast only sends changes): a 1px cursor nudge.
+  const raceAc = new AbortController();
+  const onOuterAbort = () => raceAc.abort(o.signal.reason);
+  if (o.signal.aborted) raceAc.abort(o.signal.reason);
+  else o.signal.addEventListener("abort", onOuterAbort, { once: true });
   try {
-    await Promise.race([act(), sleep(STUDIO_CAPTURE_LIMITS.maxClipSeconds * 1000, o.signal)]);
+    await Promise.race([act(), sleep(STUDIO_CAPTURE_LIMITS.maxClipSeconds * 1000, raceAc.signal)]);
   } finally {
+    o.signal.removeEventListener("abort", onOuterAbort);
+    raceAc.abort();
     await cdp.send("Page.stopScreencast").catch(() => undefined);
+    await cdp.detach().catch(() => undefined);
   }
   const endT = (frames[0]?.t ?? 0) + (Date.now() - started) / 1000;
   await Promise.all(writes);
-  await cdp.detach().catch(() => undefined);
   if (frames.length < 2) return null;
   const list = join(dir, "list.ffconcat");
   await writeFile(list, frameConcat(frames, endT));

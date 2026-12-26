@@ -14,6 +14,7 @@ import { kbAnswer } from "../../../src/lib/ops/kb";
 import { codeFixStale, errorSignature, idsIn, incidentHumanOnly } from "../../../src/lib/ops/agent/freshness";
 import { currentBuild } from "./build";
 import { guaranteeBreach, partnerAccountPicked, partnerRequestedAt } from "../../../src/lib/growth/proof";
+import { withHome } from "../../../src/lib/ads/client-workspaces";
 import { TEAM_PLAN_KEYS } from "../../../src/lib/ads/billing-config";
 import { WRITING_RULES } from "../../../src/lib/writing-style";
 import type { Db } from "../db";
@@ -191,12 +192,16 @@ async function doRefund(c: Ctx, basis: "30_day" | "live_7_day", quote: string): 
   const st = await customerState(c.d.db, { email: c.task.email, userId: c.task.userId, workspaceId: c.task.workspaceId });
   const wsId = st?.workspaceId;
   if (!st || !wsId) return record(c, "request_refund", args, { ok: false, blocked: "no workspace", result: "" });
-  const ws = await c.d.db.adsWorkspace.findUnique({ where: { id: wsId }, select: { adsPlan: true, stripeSubscriptionId: true, subscriptionStatus: true, ownerId: true } });
-  const owner = ws ? await c.d.db.user.findUnique({ where: { id: ws.ownerId }, select: { email: true } }) : null;
-  const first = await c.d.db.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: wsId }, orderBy: { createdAt: "asc" }, select: { props: true, createdAt: true } });
+  const rawWs = await c.d.db.adsWorkspace.findUnique({ where: { id: wsId }, select: { id: true, parentWorkspaceId: true, adsPlan: true, stripeSubscriptionId: true, subscriptionStatus: true, ownerId: true } });
+  const ws = rawWs ? await withHome(c.d.db, rawWs) : null;
+  const payerId = ws?.parentWorkspaceId ?? wsId;
+  const [owner, first] = await Promise.all([
+    ws ? c.d.db.user.findUnique({ where: { id: ws.ownerId }, select: { email: true } }) : null,
+    c.d.db.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: payerId }, orderBy: { createdAt: "asc" }, select: { props: true, createdAt: true } }),
+  ]);
   const fp = o(first?.props);
   const [workspaceRefunds, priorSelf, conn, mandate, partnerReq, hired] = await Promise.all([
-    c.d.db.adsRefund.count({ where: { workspaceId: wsId } }),
+    c.d.db.adsRefund.count({ where: { workspaceId: payerId } }),
     c.d.db.adsEvent.count({ where: { name: "self_refund", OR: [{ userId: ws?.ownerId }, { props: { path: ["email"], equals: (owner?.email ?? "").toLowerCase() } }] } }),
     c.d.db.metaConnection.findUnique({ where: { workspaceId: wsId }, select: { createdAt: true, viaPartner: true, adAccountId: true, pageId: true } }),
     c.d.db.marketingMandate.findUnique({ where: { workspaceId: wsId }, select: { authorizedAt: true, launchedAt: true } }).catch(() => null),
@@ -211,9 +216,9 @@ async function doRefund(c: Ctx, basis: "30_day" | "live_7_day", quote: string): 
     refundsToday: await countToday(c.d.db, c.d.now, actionWhere("request_refund", c.d.dry)),
   });
   if (!gate.ok) return record(c, "request_refund", args, { ok: false, blocked: `${gate.reason} (escalate if the customer still wants a refund)`, result: "" });
-  const req = { workspaceId: wsId, basis: gate.basis, invoiceId: gate.invoiceId, amountCents: gate.amountCents, quote, taskKey: c.task.key, liveGuaranteeDays: LIVE_GUARANTEE_DAYS };
+  const req = { workspaceId: payerId, basis: gate.basis, invoiceId: gate.invoiceId, amountCents: gate.amountCents, quote, taskKey: c.task.key, liveGuaranteeDays: LIVE_GUARANTEE_DAYS };
   if (c.d.dry) { c.done.push(`A full refund of $${(gate.amountCents / 100).toFixed(2)} for the first payment was requested and will go back to the original card.`); return record(c, "request_refund", { ...args, request: req }, { ok: true, dryAction: true, result: `DRY: would request refund of ${gate.amountCents} cents (web cron executes)` }); }
-  await c.d.db.adsEvent.create({ data: { name: "ops_refund_request", workspaceId: wsId, userId: c.task.userId, props: req as unknown as Prisma.InputJsonValue } });
+  await c.d.db.adsEvent.create({ data: { name: "ops_refund_request", workspaceId: payerId, userId: c.task.userId, props: req as unknown as Prisma.InputJsonValue } });
   c.done.push(`A full refund of $${(gate.amountCents / 100).toFixed(2)} for the first payment was requested and will go back to the original card.`);
   return record(c, "request_refund", { ...args, request: req }, { ok: true, result: "refund requested (web cron executes with Stripe)" });
 }
