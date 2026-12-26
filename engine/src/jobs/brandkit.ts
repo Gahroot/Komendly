@@ -47,25 +47,20 @@ export async function buildBrandKit(
     await writeFile(file, await storage.get(key));
     return file;
   };
-  // A logo file QC could not find in this run's ads (illegible text, a site screenshot): the brand-name wordmark instead.
-  const rawLogo = logoKey && logoKey !== rejectedLogoKey(src.extraction) ? await fetchTo(logoKey).catch(skipUnlessTransient) : null;
-  // A placeholder app icon (solid plate, almost no mark) is worse than no logo: renderers use the brand-name wordmark.
-  const logoPath = rawLogo && isBlankLogo(await logoInk(rawLogo)) ? null : rawLogo;
-  // Spec'd assets first, then the rest (renderers may pick alternates), capped at 8.
-  // Another brand's sample ad on this site (komendly.com /ads/samples/...) is never used as this brand's image.
   const order = withoutForeignSamples([...assets]).sort((a, b) => Number(wantedAssetKeys.includes(b.key)) - Number(wantedAssetKeys.includes(a.key))).slice(0, 8);
-  const local: BrandKit["assets"] = [];
-  for (const a of order) {
-    const p2 = await fetchTo(a.key).catch(skipUnlessTransient);
-    if (p2) local.push({ ...a, path: p2 });
-  }
-  const fontFiles: NonNullable<BrandKit["fontFiles"]> = [];
-  for (const f of fonts) {
-    if (f.sourceUrl?.startsWith("ws/")) {
-      const fp = await fetchTo(f.sourceUrl).catch(skipUnlessTransient);
-      if (fp) fontFiles.push({ family: f.family, role: f.role, path: fp });
-    }
-  }
+  const wsFonts = fonts.filter((f): f is typeof f & { sourceUrl: string } => Boolean(f.sourceUrl?.startsWith("ws/")));
+  const [logoPath, localPaths, fontPaths] = await Promise.all([
+    (async () => {
+      // A logo file QC could not find in this run's ads (illegible text, a site screenshot): the brand-name wordmark instead.
+      const rawLogo = logoKey && logoKey !== rejectedLogoKey(src.extraction) ? await fetchTo(logoKey).catch(skipUnlessTransient) : null;
+      // A placeholder app icon (solid plate, almost no mark) is worse than no logo: renderers use the brand-name wordmark.
+      return rawLogo && isBlankLogo(await logoInk(rawLogo)) ? null : rawLogo;
+    })(),
+    Promise.all(order.map((a) => fetchTo(a.key).catch(skipUnlessTransient))),
+    Promise.all(wsFonts.map((f) => fetchTo(f.sourceUrl).catch(skipUnlessTransient))),
+  ]);
+  const local: BrandKit["assets"] = order.flatMap((a, i) => (localPaths[i] ? [{ ...a, path: localPaths[i]! }] : []));
+  const fontFiles: NonNullable<BrandKit["fontFiles"]> = wsFonts.flatMap((f, i) => (fontPaths[i] ? [{ family: f.family, role: f.role, path: fontPaths[i]! }] : []));
   return {
     brandName: p?.name ?? (ex.success ? ex.data.brandName : "Brand"),
     colors,

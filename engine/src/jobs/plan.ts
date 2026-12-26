@@ -168,11 +168,13 @@ export async function planJob(ctx: JobContext): Promise<unknown> {
   const history = process.env.BRAND_MEMORY_PLAN === "1" ? await loadBrandHistory(db, run) : EMPTY_HISTORY;
   const hOff = hookOffset(history);
   const slotList = slots.map((l, i) => `slot ${i}: ${l}${hOff ? ` (hook format ${(i + hOff) % 10})` : ""}`).join("\n");
-  const weeklyAvoid = isWeeklyRun(run) ? await weeklyAvoidPrompt(db, run) : "";
-  const customerMemory = await memoryPromptForRun(db, run); // sys_customer_memory (default off) -> "" 
+  const [weeklyAvoid, customerMemory, seed] = await Promise.all([
+    isWeeklyRun(run) ? weeklyAvoidPrompt(db, run) : Promise.resolve(""),
+    memoryPromptForRun(db, run), // sys_customer_memory (default off) -> ""
+    // "Make 5 more like the winner" (Ozzy Ad Coach): planning is seeded from the winning ad.
+    loadRunSeed(db, run.id, job.payload),
+  ]);
   const memory = [historyPrompt(history, ex.assets), weeklyAvoid, customerMemory].filter(Boolean).join("\n\n");
-  // "Make 5 more like the winner" (Ozzy Ad Coach): planning is seeded from the winning ad.
-  const seed = await loadRunSeed(db, run.id, job.payload);
   const basePrompt = `${untrusted("brand-brief", brief)}${memory ? `\n\n${untrusted("brand-history", memory)}` : ""}${seed ? `\n\n${untrusted("winner-seed", seedPrompt(seed))}` : ""}\n\nWrite ${slots.length} static ads, one per slot:\n${slotList}${hOff ? "\n(Hook format per slot is given in brackets above; it overrides the slot-number rule.)" : ""}\n\nAlso return strongestSlot: the slot whose angle is the strongest (it will also become the animated ad).`;
 
   // Two parallel batches; each gets its own share of the pains so angles diverge.

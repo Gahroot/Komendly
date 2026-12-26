@@ -50,8 +50,10 @@ export async function maybeFinalizeRun(db: Db, runId: string, now: Date = new Da
   }
   const ready = ads.filter((a) => a.status === "ready").length;
   const inFlight = ads.filter((a) => !TERMINAL.has(a.status)).length;
-  const jobCost = await db.adJob.aggregate({ where: { runId }, _sum: { costMicros: true } });
-  const released = await db.creditLedger.aggregate({ where: { runId, reason: "release" }, _sum: { delta: true } });
+  const [jobCost, released] = await Promise.all([
+    db.adJob.aggregate({ where: { runId }, _sum: { costMicros: true } }),
+    db.creditLedger.aggregate({ where: { runId, reason: "release" }, _sum: { delta: true } }),
+  ]);
   const creditsCharged = Math.max(0, run.creditsReserved - (released._sum.delta ?? 0));
   const res = await db.adRun.updateMany({
     where: { id: runId, status: { in: ["queued", "generating"] } },

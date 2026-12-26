@@ -26,7 +26,9 @@ export function prismaPublishStore(db: Db, storage: Storage, o: { runId: string;
       const run = await db.adRun.findUniqueOrThrow({ where: { id: o.runId } });
       const ex = (run.extraction ?? {}) as { landingPage?: string; brandName?: string };
       const corr = (run.corrections ?? {}) as { landingPage?: string };
-      return { goal: run.resolvedGoal ?? run.goal, landingPage: corr.landingPage ?? ex.landingPage ?? run.url, brandName: ex.brandName ?? new URL(run.url).hostname };
+      let host = run.url;
+      try { host = new URL(run.url).hostname; } catch { /* leave raw url fallback */ }
+      return { goal: run.resolvedGoal ?? run.goal, landingPage: corr.landingPage ?? ex.landingPage ?? run.url, brandName: ex.brandName ?? host };
     },
     async loadAds(adIds) {
       const ads = await db.ad.findMany({ where: { id: { in: adIds }, runId: o.runId, workspaceId: o.workspaceId }, include: { assets: true }, orderBy: { index: "asc" } });
@@ -40,11 +42,11 @@ export function prismaPublishStore(db: Db, storage: Storage, o: { runId: string;
       const filename = `komendly-${ad.id}-${asset.ratio.replace(":", "x")}`;
       if (asset.mime.startsWith("video/")) {
         const poster = (await db.adAsset.findFirst({ where: { adId: ad.id, ratio: "poster" } }))?.storageKey;
-        return {
-          kind: "video", filename,
-          fileUrl: await storage.presignGet(asset.storageKey, VIDEO_URL_TTL_SECONDS),
-          thumbnailUrl: await storage.presignGet(poster ?? asset.storageKey, VIDEO_URL_TTL_SECONDS),
-        };
+        const [fileUrl, thumbnailUrl] = await Promise.all([
+          storage.presignGet(asset.storageKey, VIDEO_URL_TTL_SECONDS),
+          storage.presignGet(poster ?? asset.storageKey, VIDEO_URL_TTL_SECONDS),
+        ]);
+        return { kind: "video", filename, fileUrl, thumbnailUrl };
       }
       return { kind: "image", filename, mime: asset.mime, bytes: new Uint8Array(await storage.get(asset.storageKey)) };
     },
@@ -62,12 +64,12 @@ export async function workspaceToken(db: Db, workspaceId: string, now: number, e
   if (!conn) throw new PermanentJobError("Meta account is not connected");
   const system = systemTokenFor(conn, env);
   if (system) return system;
-  const key = tokenKey(process.env.ADS_TOKEN_KEY);
+  const key = tokenKey(env.ADS_TOKEN_KEY);
   let token = JSON.parse(decryptToken(conn.encryptedToken, key)) as StoredMetaToken;
   if (token.expiresAt && token.expiresAt - now < 5 * 60 * 1000) {
     if (conn.viaPartner) throw new PermanentJobError("Komendly's partner Meta connection expired; Komendly will reconnect it");
-    if (token.mode !== "mcp" || !process.env.META_APP_ID) throw new PermanentJobError("Meta connection expired; reconnect");
-    token = await refreshMcpToken(META_MCP_TOKEN_ENDPOINT_FALLBACK, process.env.META_APP_ID, token, now);
+    if (token.mode !== "mcp" || !env.META_APP_ID) throw new PermanentJobError("Meta connection expired; reconnect");
+    token = await refreshMcpToken(META_MCP_TOKEN_ENDPOINT_FALLBACK, env.META_APP_ID, token, now);
     await db.metaConnection.update({ where: { workspaceId }, data: { encryptedToken: encryptToken(JSON.stringify(token), key), tokenExpiresAt: token.expiresAt ? new Date(token.expiresAt) : null } });
   }
   return token;

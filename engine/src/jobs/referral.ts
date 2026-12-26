@@ -139,35 +139,67 @@ export async function sweepReferralExpiry(db: Db, now: Date = new Date()): Promi
   const done = new Set(
     (await db.creditLedger.findMany({ where: { stripeRef: { in: due.map((d) => expireRef(d.id)) } }, select: { stripeRef: true } })).map((r) => r.stripeRef),
   );
+  const pending = due.filter((d) => !done.has(expireRef(d.id)));
+  if (!pending.length) return [];
+  const fullDue = await db.creditLedger.findMany({
+    where: { id: { in: pending.map((d) => d.id) } },
+    select: { id: true, workspaceId: true, delta: true, createdAt: true, expiresAt: true },
+  });
+  const byWs = new Map<string, typeof fullDue>();
+  for (const g of fullDue) {
+    if (!g.expiresAt) continue;
+    let list = byWs.get(g.workspaceId);
+    if (!list) byWs.set(g.workspaceId, (list = []));
+    list.push(g);
+  }
   const out: Array<{ ledgerId: string; expired: number }> = [];
-  for (const d of due) {
-    if (done.has(expireRef(d.id))) continue;
-    const expired = await db.$transaction(async (tx) => {
-      const g = await tx.creditLedger.findUnique({ where: { id: d.id }, select: { id: true, workspaceId: true, delta: true, createdAt: true, expiresAt: true } });
-      if (!g?.expiresAt) return null;
+  for (const [workspaceId, wsDue] of byWs) {
+    const expiredList = await db.$transaction(async (tx) => {
       const ws = await tx.$queryRaw<Array<{ creditBalance: number }>>`
-        SELECT "creditBalance" FROM "AdsWorkspace" WHERE id = ${g.workspaceId} FOR UPDATE`;
-      const balance = ws[0]?.creditBalance;
-      if (balance === undefined) return null;
-      if (await tx.creditLedger.findUnique({ where: { stripeRef: expireRef(g.id) }, select: { id: true } })) return null;
-      const grants = (await tx.creditLedger.findMany({
-        where: { workspaceId: g.workspaceId, reason: "referral_reward", expiresAt: { not: null }, createdAt: { lt: g.expiresAt } },
-        select: { id: true, delta: true, createdAt: true, expiresAt: true },
-      })).flatMap((r) => (r.expiresAt ? [{ ...r, expiresAt: r.expiresAt }] : []));
-      const earliest = grants.reduce((m, r) => Math.min(m, r.createdAt.getTime()), g.createdAt.getTime());
+        SELECT "creditBalance" FROM "AdsWorkspace" WHERE id = ${workspaceId} FOR UPDATE`;
+      let balance = ws[0]?.creditBalance;
+      if (balance === undefined) return [];
+      const sorted = [...wsDue].sort((a, b) => a.expiresAt!.getTime() - b.expiresAt!.getTime());
+      const maxExpiry = sorted[sorted.length - 1]!.expiresAt!;
+      const refs = sorted.map((g) => expireRef(g.id));
+      const [alreadyRows, grantsRaw] = await Promise.all([
+        tx.creditLedger.findMany({ where: { stripeRef: { in: refs } }, select: { stripeRef: true } }),
+        tx.creditLedger.findMany({
+          where: { workspaceId, reason: "referral_reward", expiresAt: { not: null }, createdAt: { lt: maxExpiry } },
+          select: { id: true, delta: true, createdAt: true, expiresAt: true },
+        }),
+      ]);
+      const already = new Set(alreadyRows.map((r) => r.stripeRef));
+      const grants = grantsRaw.flatMap((r) => (r.expiresAt ? [{ ...r, expiresAt: r.expiresAt }] : []));
+      const earliest = grants.reduce(
+        (m, r) => Math.min(m, r.createdAt.getTime()),
+        sorted.reduce((m, g) => Math.min(m, g.createdAt.getTime()), Infinity),
+      );
       const movements = await tx.creditLedger.findMany({
-        where: { workspaceId: g.workspaceId, reason: { in: ["reserve", "release"] }, createdAt: { gte: new Date(earliest), lt: g.expiresAt } },
+        where: { workspaceId, reason: { in: ["reserve", "release"] }, createdAt: { gte: new Date(earliest), lt: maxExpiry } },
         select: { delta: true, createdAt: true },
       });
-      const amount = expiryAmount({ ...g, expiresAt: g.expiresAt }, grants, movements, balance);
-      // A 0-credit row still marks the grant as processed (idempotency via stripeRef).
-      await tx.creditLedger.create({
-        data: { workspaceId: g.workspaceId, delta: -amount, balanceAfter: balance - amount, reason: "expire", stripeRef: expireRef(g.id), note: "referral credits expired" },
-      });
-      if (amount > 0) await tx.adsWorkspace.update({ where: { id: g.workspaceId }, data: { creditBalance: balance - amount } });
-      return amount;
+      const results: Array<{ ledgerId: string; expired: number }> = [];
+      for (const g of sorted) {
+        const ref = expireRef(g.id);
+        if (already.has(ref) || !g.expiresAt) continue;
+        const gExp = g.expiresAt.getTime();
+        const gGrants = grants.filter((r) => r.createdAt.getTime() < gExp);
+        const gMovements = movements.filter((r) => r.createdAt.getTime() < gExp);
+        const amount = expiryAmount({ ...g, expiresAt: g.expiresAt }, gGrants, gMovements, balance);
+        // A 0-credit row still marks the grant as processed (idempotency via stripeRef).
+        await tx.creditLedger.create({
+          data: { workspaceId, delta: -amount, balanceAfter: balance - amount, reason: "expire", stripeRef: ref, note: "referral credits expired" },
+        });
+        balance -= amount;
+        results.push({ ledgerId: g.id, expired: amount });
+      }
+      if (balance !== ws[0]!.creditBalance) {
+        await tx.adsWorkspace.update({ where: { id: workspaceId }, data: { creditBalance: balance } });
+      }
+      return results;
     });
-    if (expired !== null) out.push({ ledgerId: d.id, expired });
+    out.push(...expiredList);
   }
   return out;
 }

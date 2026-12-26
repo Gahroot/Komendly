@@ -65,7 +65,11 @@ export async function handlePublishGoogle(ctx: JobContext, deps: { client?: Goog
   }
   const store = deps.store ?? prismaGoogleStore(db, ctx.storage, { runId: job.runId, workspaceId: job.workspaceId, jobId: job.id, customerId: payload.customerId, adIds: payload.adIds });
   const run = await db.adRun.findUnique({ where: { id: job.runId }, select: { url: true, extraction: true } });
-  const businessName = ((run?.extraction ?? {}) as { brandName?: string }).brandName || (run ? new URL(run.url).hostname.replace(/^www\./, "") : "Your business");
+  let runHost = "Your business";
+  if (run?.url) {
+    try { runHost = new URL(run.url).hostname.replace(/^www\./, ""); } catch { /* leave default */ }
+  }
+  const businessName = ((run?.extraction ?? {}) as { brandName?: string }).brandName || runHost;
   let client = deps.client;
   let currency = "USD";
   try {

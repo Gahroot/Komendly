@@ -44,12 +44,17 @@ export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = p
     userIds.length ? db.adsEvent.findMany({ where: { userId: { in: userIds }, name: { in: ["email_sent", "email_auto_replied"] } }, select: { userId: true, createdAt: true } }) : [],
     senders.length ? db.outboundSend.findMany({ where: { lead: { email: { in: senders, mode: "insensitive" } } }, select: { sentAt: true, lead: { select: { email: true } } } }).catch(() => []) : [],
   ]);
+  const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => {
+    let arr = m.get(k);
+    if (!arr) m.set(k, (arr = []));
+    arr.push(v);
+  };
   const outByUser = new Map<string, Date[]>();
-  for (const r of sentRows) if (r.userId) outByUser.set(r.userId, [...(outByUser.get(r.userId) ?? []), r.createdAt]);
+  for (const r of sentRows) if (r.userId) push(outByUser, r.userId, r.createdAt);
   const outByEmail = new Map<string, Date[]>();
-  for (const k of klySends) { const em = k.lead.email.toLowerCase(); outByEmail.set(em, [...(outByEmail.get(em) ?? []), k.sentAt]); }
+  for (const k of klySends) push(outByEmail, k.lead.email.toLowerCase(), k.sentAt);
   const inByEmail = new Map<string, Date[]>();
-  for (const e of replies) { const f = s(o(e.props).from).trim().toLowerCase(); const at = new Date(s(o(e.props).receivedAt) || e.createdAt.toISOString()); inByEmail.set(f, [...(inByEmail.get(f) ?? []), at]); }
+  for (const e of replies) { const f = s(o(e.props).from).trim().toLowerCase(); const at = new Date(s(o(e.props).receivedAt) || e.createdAt.toISOString()); push(inByEmail, f, at); }
   const needsBy = new Map(needs.map((e) => [s(o(e.props).emailId), o(e.props)]));
   for (const e of replies) {
     const p = o(e.props);
@@ -107,7 +112,7 @@ export async function collectTasks(db: Db, now: Date, env: NodeJS.ProcessEnv = p
     const b = s(p.adId) ? blockerOf.get(s(p.adId)) : null;
     if (b && b.state !== "render") { skip(`delivery_now_${b.state}`); continue; }
     const g = s(p.runId) || i.workspaceId || s(p.key);
-    byGroup.set(g, [...(byGroup.get(g) ?? []), { i, now: b ? b.detail : s(p.detail) }]);
+    push(byGroup, g, { i, now: b ? b.detail : s(p.detail) });
   }
   for (const [g, list] of byGroup) {
     const first = list[0]!.i;

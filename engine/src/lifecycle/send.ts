@@ -325,9 +325,10 @@ async function sendUnlockEmail(deps: LifecycleDeps, c: LifecycleCandidate, kind:
   const base = appUrl(env);
   const unsubscribeUrl = `${base}/api/ads/email-unsubscribe?t=${signEmailToken({ p: "unsub", u: c.userId }, env.LIFECYCLE_EMAIL_SECRET ?? "")}`;
   // The server's windows (offers.ts mirrors getAutopilotLaunchState / getLaunchOfferState, offer_extended included).
-  const taken = await deps.db.adsWorkspace.count({ where: { adsPlan: "autopilot", subscriptionStatus: { in: ["active", "trialing", "past_due"] } } });
   const ap = autopilotOfferFor(c, now);
-  const autopilotOpen = env.LIFECYCLE_AUTOPILOT_FIRST_MONTH === "1" && taken < AUTOPILOT_FOUNDING_SPOTS && ap.open;
+  const autopilotOpen = env.LIFECYCLE_AUTOPILOT_FIRST_MONTH === "1" && ap.open
+    ? (await deps.db.adsWorkspace.count({ where: { adsPlan: "autopilot", subscriptionStatus: { in: ["active", "trialing", "past_due"] } } })) < AUTOPILOT_FOUNDING_SPOTS
+    : false;
   const diy = diyOfferFor(c, now);
   // Click-tracked (email_clicked {kind}); plain URLs when LIFECYCLE_CLICK_TRACKING is off.
   const link = (p: string) => trackedLink(base, env.LIFECYCLE_EMAIL_SECRET ?? "", c.userId, kind, p, env);

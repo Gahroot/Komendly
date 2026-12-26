@@ -194,7 +194,7 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
   const onScreen = ad.kind === "motion" ? motionOnScreen(ad.visualBrief) : [];
   const mapped = mapClaimsToFacts(spec.claims, facts);
   for (const m of mapped) checks.push({ name: "claim_mapped", pass: m.factIndex !== null, detail: m.claim });
-  const g = await structured(
+  const groundingPromise = structured(
     ctx.provider,
     GroundingOut,
     {
@@ -205,42 +205,10 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
     },
     ctx.usage,
   );
-  checks.push({ name: "grounded", pass: g.pass && g.unsupported.length === 0, detail: g.unsupported.map((u) => `${u.text}: ${u.why}`).join("; ") || undefined });
-  // Deterministic copy rules: invented urgency/numbers, outcome guarantees, personal-attribute callouts, vague CTA.
-  const copyIssues = copyProblems(spec, sourceText(run.extraction, run.corrections, facts));
-  checks.push({ name: "copy_rules", pass: copyIssues.length === 0, detail: copyIssues.join("; ") || undefined });
-
-  // (b) vision on the first image (poster for motion)
+  // (b) vision on the first image (poster for motion) — runs concurrently with grounding
   const img = ad.assets.find((a) => a.mime.startsWith("image/") && a.ratio !== "poster") ?? ad.assets.find((a) => a.ratio === "poster");
-  if (img) {
-    const bytes = await storage.get(img.storageKey);
-    const brand = run.brandProfile;
-    const palette = (ad.visualBrief as { palette?: unknown } | null)?.palette;
-    const v = await structured(
-      ctx.provider,
-      VisionOut,
-      {
-        system: VISION_SYSTEM,
-        prompt: `Brand: ${brand?.name ?? ""}; brand colors: ${JSON.stringify(brand?.colors ?? [])}.${palette ? `\nEffective palette the renderer used (all of these count as on-brand, as do their tints/shades): ${JSON.stringify(palette)}.` : ""}\n${onScreen.length ? `This is the end-card frame of a video. Text the video shows (any of it may be on this frame): ${JSON.stringify(onScreen)}.` : intendedCopy(spec, ad.visualBrief)} Awareness: ${spec.awareness}. Angle: ${spec.angle}.\nReturn one entry per check name listed in your instructions.`,
-        images: [{ mediaType: imageMime(bytes, img.mime), base64: bytes.toString("base64") }, ...(await logoCrop(bytes, ad.visualBrief))],
-        reasoning: "low",
-        signal: ctx.signal,
-      },
-      ctx.usage,
-    );
-    const logoless = noUsableLogo(brand, run.extraction, ad.visualBrief);
-    for (const c of v.checks) {
-      // A video's poster is its end card (brand + CTA): the buyer's moment lives in its opening, judged below.
-      if (onScreen.length && (c.name === "buyer_moment" || c.name === "audience_callout")) continue;
-      // No usable logo file: nothing for the judge to find. Recorded as a pass so the report says why.
-      if (c.name === "logo_present" && logoless && !c.pass) {
-        checks.push({ name: "vision_logo_present", pass: true, detail: `not required: brand has no usable logo (${c.detail})` });
-        continue;
-      }
-      checks.push({ name: `vision_${c.name}`, pass: c.pass, detail: c.detail });
-    }
-    if (onScreen.length) {
-      const o = await structured(
+  const openingPromise = img && onScreen.length
+    ? structured(
         ctx.provider,
         OpeningOut,
         {
@@ -250,14 +218,58 @@ export async function qcJob(ctx: JobContext): Promise<unknown> {
           signal: ctx.signal,
         },
         ctx.usage,
-      );
-      checks.push({ name: "vision_buyer_moment", pass: o.pass, detail: `opening: ${o.detail}` });
-      // Motion only: Reels safe zone + no fake button on the end card.
-      if (ad.assets.some((a) => a.ratio === "9:16")) {
-        const e = await structured(ctx.provider, OpeningOut, { system: END_CARD_POLICY_SYSTEM, prompt: "Reply with JSON {pass, detail}.", images: [{ mediaType: imageMime(bytes, img.mime), base64: bytes.toString("base64") }], reasoning: "low", signal: ctx.signal }, ctx.usage);
-        checks.push({ name: "vision_end_card_policy", pass: e.pass, detail: e.detail });
+      )
+    : Promise.resolve(null);
+  const visionBundlePromise = img
+    ? (async () => {
+        const bytes = await storage.get(img.storageKey);
+        const mediaType = imageMime(bytes, img.mime);
+        const base64 = bytes.toString("base64");
+        const brand = run.brandProfile;
+        const palette = (ad.visualBrief as { palette?: unknown } | null)?.palette;
+        const crop = await logoCrop(bytes, ad.visualBrief);
+        const visionPromise = structured(
+          ctx.provider,
+          VisionOut,
+          {
+            system: VISION_SYSTEM,
+            prompt: `Brand: ${brand?.name ?? ""}; brand colors: ${JSON.stringify(brand?.colors ?? [])}.${palette ? `\nEffective palette the renderer used (all of these count as on-brand, as do their tints/shades): ${JSON.stringify(palette)}.` : ""}\n${onScreen.length ? `This is the end-card frame of a video. Text the video shows (any of it may be on this frame): ${JSON.stringify(onScreen)}.` : intendedCopy(spec, ad.visualBrief)} Awareness: ${spec.awareness}. Angle: ${spec.angle}.\nReturn one entry per check name listed in your instructions.`,
+            images: [{ mediaType, base64 }, ...crop],
+            reasoning: "low",
+            signal: ctx.signal,
+          },
+          ctx.usage,
+        );
+        const endCardPromise = onScreen.length && ad.assets.some((a) => a.ratio === "9:16")
+          ? structured(ctx.provider, OpeningOut, { system: END_CARD_POLICY_SYSTEM, prompt: "Reply with JSON {pass, detail}.", images: [{ mediaType, base64 }], reasoning: "low", signal: ctx.signal }, ctx.usage)
+          : Promise.resolve(null);
+        const [v, e] = await Promise.all([visionPromise, endCardPromise]);
+        return { v, e };
+      })()
+    : Promise.resolve(null);
+
+  const [g, visionBundle, opening] = await Promise.all([groundingPromise, visionBundlePromise, openingPromise]);
+  checks.push({ name: "grounded", pass: g.pass && g.unsupported.length === 0, detail: g.unsupported.map((u) => `${u.text}: ${u.why}`).join("; ") || undefined });
+  // Deterministic copy rules: invented urgency/numbers, outcome guarantees, personal-attribute callouts, vague CTA.
+  const copyIssues = copyProblems(spec, sourceText(run.extraction, run.corrections, facts));
+  checks.push({ name: "copy_rules", pass: copyIssues.length === 0, detail: copyIssues.join("; ") || undefined });
+
+  if (visionBundle) {
+    const brand = run.brandProfile;
+    const logoless = noUsableLogo(brand, run.extraction, ad.visualBrief);
+    for (const c of visionBundle.v.checks) {
+      // A video's poster is its end card (brand + CTA): the buyer's moment lives in its opening, judged below.
+      if (onScreen.length && (c.name === "buyer_moment" || c.name === "audience_callout")) continue;
+      // No usable logo file: nothing for the judge to find. Recorded as a pass so the report says why.
+      if (c.name === "logo_present" && logoless && !c.pass) {
+        checks.push({ name: "vision_logo_present", pass: true, detail: `not required: brand has no usable logo (${c.detail})` });
+        continue;
       }
+      checks.push({ name: `vision_${c.name}`, pass: c.pass, detail: c.detail });
     }
+    if (opening) checks.push({ name: "vision_buyer_moment", pass: opening.pass, detail: `opening: ${opening.detail}` });
+    // Motion only: Reels safe zone + no fake button on the end card.
+    if (visionBundle.e) checks.push({ name: "vision_end_card_policy", pass: visionBundle.e.pass, detail: visionBundle.e.detail });
   } else if (ad.kind === "static") {
     checks.push({ name: "vision", pass: false, detail: "no image to inspect" });
   }
