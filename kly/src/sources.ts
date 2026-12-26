@@ -52,8 +52,16 @@ export function createSourceRuntime(o: Partial<Pick<SourceRuntime, "now" | "slee
     blocks: new Map(),
     now: o.now ?? Date.now,
     sleep: o.sleep ?? ((ms, signal) => new Promise<void>((res, rej) => {
-      const t = setTimeout(res, ms);
-      signal?.addEventListener("abort", () => (clearTimeout(t), rej(signal.reason)), { once: true });
+      if (signal?.aborted) return rej(signal.reason);
+      const onAbort = () => {
+        clearTimeout(t);
+        rej(signal?.reason);
+      };
+      const t = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        res();
+      }, ms);
+      signal?.addEventListener("abort", onAbort, { once: true });
     })),
   };
 }

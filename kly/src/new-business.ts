@@ -86,7 +86,8 @@ export function recentCtDomains(rows: readonly CtRow[], now: Date, days = NEW_SI
 export function firstCertAt(rows: readonly CtRow[]): Date | null {
   let min: number | null = null;
   for (const r of rows) {
-    const t = new Date(`${r.not_before ?? ""}${/Z$/.test(r.not_before ?? "") ? "" : "Z"}`).getTime();
+    const raw = r.not_before ?? "";
+    const t = new Date(`${raw}${/Z|[+-]\d\d:?\d\d$/.test(raw) ? "" : "Z"}`).getTime();
     if (Number.isFinite(t) && (min === null || t < min)) min = t;
   }
   return min === null ? null : new Date(min);
@@ -214,6 +215,12 @@ async function findNew(d: NewBizDeps, rt: NewBizRuntime, k: { kw: string; niche:
   const { suppressed, taken } = await blockedDomainsFor(db, unseen);
   const fresh = unseen.filter((dom) => !taken.has(dom) && !suppressed.has(dom)).slice(0, CHECK_PER_CYCLE);
   const qualify = d.qualify?.(k.niche);
+  const env = d.env ?? process.env;
+  let cachedSender: Awaited<ReturnType<typeof senderWorkspace>> | undefined;
+  const getSender = async () => {
+    if (cachedSender === undefined) cachedSender = await senderWorkspace(d.db, env);
+    return cachedSender;
+  };
   for (const domain of fresh) {
     rememberSeen(rt.seen, domain);
     r.checked++;
@@ -230,7 +237,8 @@ async function findNew(d: NewBizDeps, rt: NewBizRuntime, k: { kw: string; niche:
     const place = { name, website: site.finalUrl, city: loc.city, state: loc.state, lat: null, lon: null, source: "ct" } as unknown as Parameters<Qualifier>[0];
     const q = qualify ? await qualify(place, site.homeHtml).catch((e: unknown) => (log("warn", "kly new_business qualify failed", { domain, error: errMsg(e) }), null)) : null;
     if (qualify && (!q || q.score < d.minScore)) { skip("unqualified"); continue; }
-    const id = await createLead(d, { domain, name, site, loc, niche: k.niche, first: first!, q });
+    const sender = (await getSender()) ?? null;
+    const id = await createLead(d, sender, env, { domain, name, site, loc, niche: k.niche, first: first!, q });
     if (!id) { skip("taken"); continue; }
     r.leads++;
     await systemEvent(db, SYSTEM_EVENTS.lead, NEW_BIZ_SYSTEM, { leadId: id, domain, firstCertAt: first!.toISOString() });
@@ -241,10 +249,10 @@ async function findNew(d: NewBizDeps, rt: NewBizRuntime, k: { kw: string; niche:
 /** Lead + on-click gift page in one transaction (sendable at once; Ozzy draws the ads when they open it). */
 async function createLead(
   d: NewBizDeps,
+  sender: Awaited<ReturnType<typeof senderWorkspace>>,
+  env: NodeJS.ProcessEnv,
   x: { domain: string; name: string; site: { email: string | null; page: string; finalUrl: string; phone: string | null }; loc: { city: string; state: string }; niche: string; first: Date; q: { score: number; qualification: unknown; costMicros: number } | null },
 ): Promise<string | null> {
-  const env = d.env ?? process.env;
-  const sender = await senderWorkspace(d.db, env);
   if (!sender) throw new Error("kly: no sender workspace (set OUTBOUND_GIFT_WORKSPACE_ID or OUTBOUND_ADMIN_EMAIL)");
   const reachBy = new Date(x.first.getTime() + REACH_WITHIN_DAYS * 86_400_000);
   return d.db.$transaction(async (tx) => {

@@ -78,14 +78,19 @@ export async function socialTick(d: SocialDeps): Promise<SocialResult> {
   const gate = socialGate({ socialEnabled: d.settings.socialEnabled, socialHourEt: d.settings.socialHourEt, connected: Boolean(conn?.pageId && conn.pageTokenEnc), hasTokenKey: Boolean(key), now });
   if (gate || !conn) return { skipped: gate ?? "not connected" };
   const day = etDay(now);
-  const done = await db.klySocialPost.findMany({ where: { day }, select: { platform: true } });
-  // Reels (sys_reels) take the day's slot: the static post only stands in when no reel went out / is ready (src/lib/growth/reels-core staticShouldYield).
-  const rs = await reelsState(db, now).catch(() => null);
+  const [done, rs] = await Promise.all([
+    db.klySocialPost.findMany({ where: { day }, select: { platform: true } }),
+    // Reels (sys_reels) take the day's slot: the static post only stands in when no reel went out / is ready (src/lib/growth/reels-core staticShouldYield).
+    reelsState(db, now).catch(() => null),
+  ]);
   const platforms = (["facebook", ...(conn.igUserId ? ["instagram"] : [])] as SocialPlatform[]).filter((p) => !done.some((x) => x.platform === p) && !(rs && staticShouldYield({ reelsOn: rs.on, reelPostedToday: rs.postedToday.has(p), reelReady: rs.ready, etHour: etHour(now), hourEt: d.settings.socialHourEt, paused: rs.paused.has(p) })));
   if (!platforms.length) return { skipped: "already posted today" };
 
-  const recent = await db.klySocialPost.findMany({ where: { status: "posted" }, orderBy: { createdAt: "desc" }, take: 200, select: { sourceRef: true, createdAt: true } });
-  const content = pickContent(await contentPool(db), recent.map((r) => ({ ref: r.sourceRef, at: r.createdAt })), day);
+  const [recent, pool] = await Promise.all([
+    db.klySocialPost.findMany({ where: { status: "posted" }, orderBy: { createdAt: "desc" }, take: 200, select: { sourceRef: true, createdAt: true } }),
+    contentPool(db),
+  ]);
+  const content = pickContent(pool, recent.map((r) => ({ ref: r.sourceRef, at: r.createdAt })), day);
   if (!content) return { skipped: "no content" };
   const captions = await writeCaptions(d.provider, content, db, now);
   const token = openSecret(conn.pageTokenEnc, key);

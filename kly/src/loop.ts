@@ -264,10 +264,12 @@ export function pickCities(cities: readonly string[], n: number, rng: Rng): stri
  * The niche with the most unused adlib places that has a live segment arm, plus up to CITIES_PER_DISCOVERY of those
  * places' cities ("City, ST"). Null when none wait or no arm matches the niche.
  */
-export async function adlibSegment(db: Db, rng: Rng): Promise<{ arm: Awaited<ReturnType<typeof chooseArm>> & object; cities: string[] } | null> {
-  const groups = await db.klyPlace.groupBy({ by: ["niche"], where: { ...WARM_SOURCE, usedAt: null }, _count: { _all: true } });
+export async function adlibSegment(db: Db, rng: Rng, cachedArms?: Awaited<ReturnType<typeof db.klyArm.findMany>>): Promise<{ arm: Awaited<ReturnType<typeof chooseArm>> & object; cities: string[] } | null> {
+  const [groups, arms] = await Promise.all([
+    db.klyPlace.groupBy({ by: ["niche"], where: { ...WARM_SOURCE, usedAt: null }, _count: { _all: true } }),
+    cachedArms ? Promise.resolve(cachedArms) : db.klyArm.findMany({ where: { dimension: "segment", status: { not: "retired" } } }),
+  ]);
   if (!groups.length) return null;
-  const arms = await db.klyArm.findMany({ where: { dimension: "segment", status: { not: "retired" } } });
   const byNiche = new Map<string, (typeof arms)[number]>();
   const active = new Set(activeNiches());
   for (const a of arms) {
@@ -286,9 +288,10 @@ export async function adlibSegment(db: Db, rng: Rng): Promise<{ arm: Awaited<Ret
 }
 
 /** Bandit pick among live segment arms of the active niches (null when none is live yet). */
-export async function activeSegmentArm(db: Db, rng: Rng, explorationPct: number): Promise<Awaited<ReturnType<typeof chooseArm>>> {
+export async function activeSegmentArm(db: Db, rng: Rng, explorationPct: number, cachedArms?: Awaited<ReturnType<typeof db.klyArm.findMany>>): Promise<Awaited<ReturnType<typeof chooseArm>>> {
   const active = new Set(activeNiches());
-  const arms = (await db.klyArm.findMany({ where: { dimension: "segment", status: { not: "retired" } } })).filter((a) => active.has((a.content as { niche?: string } | null)?.niche ?? ""));
+  const raw = cachedArms ?? (await db.klyArm.findMany({ where: { dimension: "segment", status: { not: "retired" } } }));
+  const arms = raw.filter((a) => active.has((a.content as { niche?: string } | null)?.niche ?? ""));
   return pickArm(arms, rng, explorationPct);
 }
 
@@ -310,9 +313,11 @@ export async function discover(db: Db, ai: KlyAI | null, s: KlySettingsRow, need
   const skipWarm = !hasAdlib || rt.now() < (warmRetryAt.get(rt) ?? 0);
   let warm: Awaited<ReturnType<typeof adlibSegment>> = null;
   let warmEmpty = hasAdlib && skipWarm;
+  let cachedArms: Awaited<ReturnType<typeof db.klyArm.findMany>> | undefined;
   if (hasAdlib && !skipWarm) {
     try {
-      warm = await adlibSegment(db, rng);
+      cachedArms = await db.klyArm.findMany({ where: { dimension: "segment", status: { not: "retired" } } });
+      warm = await adlibSegment(db, rng, cachedArms);
       warmEmpty = warm === null;
       if (warmEmpty) warmRetryAt.set(rt, rt.now() + WARM_EMPTY_BACKOFF_MS);
       else warmRetryAt.delete(rt);
@@ -322,7 +327,7 @@ export async function discover(db: Db, ai: KlyAI | null, s: KlySettingsRow, need
   }
   const runnableSources = s.sources.filter((x) => !(warmEmpty && x === "adlib") && !(x === "codex_search" && (!ai || s.codexSearchPerTick <= 0)));
   if (!warm && !runnableSources.length) return { segment: null, created: 0 };
-  const arm = warm?.arm ?? (await activeSegmentArm(db, rng, s.explorationPct));
+  const arm = warm?.arm ?? (await activeSegmentArm(db, rng, s.explorationPct, cachedArms));
   if (!arm) return { segment: null, created: 0 };
   const c = arm.content as { niche?: string; city?: string; cities?: string[] };
   const cities = warm ? warm.cities : c.cities?.length ? pickCities(c.cities, CITIES_PER_DISCOVERY, rng) : c.city ? [c.city] : [];
@@ -367,16 +372,17 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
     log("error", "kly settings unreadable", { error: errMsg(e) });
     return;
   }
-  const kill = await killSwitchReason(db, s).catch((e: unknown) => `kill switch unreadable: ${errMsg(e)}`);
+  const [kill, boxes, brake] = await Promise.all([
+    killSwitchReason(db, s).catch((e: unknown) => `kill switch unreadable: ${errMsg(e)}`),
+    // Env Gmail boxes + DB-stored rented mailboxes (decrypted with ADS_TOKEN_KEY).
+    loadMailboxes(db, env).catch((e: unknown) => (log("warn", "kly mailboxes unreadable", { error: errMsg(e) }), [] as StoredMailbox[])),
+    // What can actually go out today: the autoscale brake, capped by the mailboxes' warm-up limits (no mailboxes: the brake).
+    currentVolume(db, s).catch(() => s.dailySendCeiling),
+    step(state, "seeds", () => ensureSeeds(db)),
+  ]);
   state.killSwitch = kill;
-  // Env Gmail boxes + DB-stored rented mailboxes (decrypted with ADS_TOKEN_KEY).
-  const boxes: StoredMailbox[] = await loadMailboxes(db, env).catch((e: unknown) => (log("warn", "kly mailboxes unreadable", { error: errMsg(e) }), []));
   state.mailboxCount = boxes.length;
   const sendingLive = !kill && cfg.enabled && !cfg.dryRun && boxes.length > 0;
-
-  await step(state, "seeds", () => ensureSeeds(db));
-  // What can actually go out today: the autoscale brake, capped by the mailboxes' warm-up limits (no mailboxes: the brake).
-  const brake = await currentVolume(db, s).catch(() => s.dailySendCeiling);
   const warm = sendingLive ? await warmupCapacity(db, boxes.map((m) => m.address), now).catch(() => brake) : brake;
   const volume = Math.max(1, Math.min(brake, warm));
   state.dailyVolume = volume;
@@ -384,8 +390,8 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   // Spend gates (budget + Codex weekly usage, the latter cached ~15 min).
   let stop: string | null = null;
   await step(state, "spend", async () => {
-    if (d.ai && Date.now() - state.codexPctAt >= CODEX_USAGE_EVERY_MS) {
-      state.codexPctAt = Date.now();
+    if (d.ai && now.getTime() - state.codexPctAt >= CODEX_USAGE_EVERY_MS) {
+      state.codexPctAt = now.getTime();
       const u = await codexWeeklyUsage(d.ai.auth).catch((e: unknown) => (log("warn", "kly codex usage unknown", { error: errMsg(e) }), undefined));
       if (u !== undefined) {
         state.codexPct = u?.pct ?? null;
@@ -409,18 +415,20 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
     await step(state, "runs", () => processRunRequest(db, (n) => qualifierFor(d.ai, n), s.minLeadScore, { sources: s.sources, rt: state.sources, ai: d.ai, codexSearchCalls: s.codexSearchPerTick, allowPhoneOnly: s.voiceEnabled }));
     if (!stop) await step(state, "discovery", async () => discover(db, d.ai, s, discoveryNeed(supplyVolume(volume, s), await leadBuffer(db, s.voiceEnabled), discoveryPerTick(s), sendingLive ? LEAD_FLOOR : 0), rng, state.sources));
     await step(state, "gifts", async () => {
-      // AI gift runs started today (on-click gift pages without a run yet cost nothing).
-      const giftsToday = await db.adsGift.count({ where: { source: OUTBOUND_GIFT_SOURCE, runId: { not: null }, createdAt: { gte: dayStart(now) } } });
+      const [giftsToday, unsent, waiting] = await Promise.all([
+        // AI gift runs started today (on-click gift pages without a run yet cost nothing).
+        db.adsGift.count({ where: { source: OUTBOUND_GIFT_SOURCE, runId: { not: null }, createdAt: { gte: dayStart(now) } } }),
+        // Only make gifts a little ahead of what can actually be sent (no mailboxes yet -> a small ready stock).
+        db.outboundLead.count({ where: { step: 0, giftId: { not: null }, status: { in: ["found", "ad_made", "queued"] } } }),
+        // Timing first (free): on-click leads become sendable at once; prebuilt ones join the AI queue below.
+        // Pre-made gifts are capped per day (dailyGiftCap); once a day's worth is queued, new leads go on-click so
+        // sending at mailbox scale never waits on the gift queue.
+        prebuiltWaiting(db),
+      ]);
       // Surplus mode: a 7-day buffer and a higher daily cap (prebuilt-arm leads only; spendStop still applies).
       const plan = giftPlan(state.surplus, s.dailyGiftCap, env);
       const g = giftAllowance({ dailyGiftCap: plan.dailyCap, giftsToday, overBudget: stop === "monthly budget reached", codexPct: state.codexPct, maxCodexWeeklyPct: s.maxCodexWeeklyPct }, plan.perTick);
-      // Only make gifts a little ahead of what can actually be sent (no mailboxes yet -> a small ready stock).
-      const unsent = await db.outboundLead.count({ where: { step: 0, giftId: { not: null }, status: { in: ["found", "ad_made", "queued"] } } });
       const headroom = giftHeadroom(sendingLive, volume, unsent, plan.bufferDays);
-      // Timing first (free): on-click leads become sendable at once; prebuilt ones join the AI queue below.
-      // Pre-made gifts are capped per day (dailyGiftCap); once a day's worth is queued, new leads go on-click so
-      // sending at mailbox scale never waits on the gift queue.
-      const waiting = await prebuiltWaiting(db);
       const t = await assignGiftTiming(db, { limit: Math.max(0, headroom - Math.min(waiting, plan.dailyCap)), senderName: cfg.senderName, minScore: s.minLeadScore, rng, explorationPct: s.explorationPct, forceOnClick: Boolean(stop) || waiting >= plan.dailyCap, env });
       if (t.onClick || t.prebuilt) log("info", "kly gift timing", t);
       const allowed = Math.min(g.allowed, headroom);
@@ -510,8 +518,8 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   }
   await step(state, "mailbox upkeep", async () => {
     const token = env.MAILDOSO_API_TOKEN?.trim();
-    if (token && Date.now() - state.mail.lastMaildosoAt >= MAILDOSO_SYNC_EVERY_MS) {
-      state.mail.lastMaildosoAt = Date.now();
+    if (token && now.getTime() - state.mail.lastMaildosoAt >= MAILDOSO_SYNC_EVERY_MS) {
+      state.mail.lastMaildosoAt = now.getTime();
       log("info", "kly maildoso sync", await syncMaildoso(db, { token, tokenKey: env.ADS_TOKEN_KEY, now }));
     }
     const changed = await domainHealthTick(db, [...new Set(boxes.map((b) => b.domain))], now);
@@ -585,6 +593,7 @@ export function startLoop(d: LoopDeps, state: LoopState = newLoopState(), everyM
       stopped = true;
       clearInterval(t);
       if (running) await running;
+      state.mail.pool.closeAll();
     },
   };
 }

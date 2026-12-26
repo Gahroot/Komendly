@@ -200,7 +200,8 @@ describe("reelInsightsTick", () => {
     });
     const r = await reelInsightsTick({ db: d.db, settings: { socialEnabled: true, socialHourEt: 0 }, env: { ADS_TOKEN_KEY: KEY }, now: NOON_ET, fetch: async () => json({ error: { message: "(#10) permission", code: 10 } }, 400) });
     expect(r).toEqual({ measured: 0, unavailable: true });
-    const names = (d.of("adsEvent", "create") as Array<{ data: { name: string } }>).map((e) => e.data.name);
-    expect(names).toEqual(["reel_insights", "reel_learning"]);
+    const batched = (d.of("adsEvent", "createMany") as Array<{ data: Array<{ name: string }> }>).flatMap((e) => e.data.map((row) => row.name));
+    const single = (d.of("adsEvent", "create") as Array<{ data: { name: string } }>).map((e) => e.data.name);
+    expect([...batched, ...single]).toEqual(["reel_insights", "reel_learning"]);
   });
 });

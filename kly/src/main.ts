@@ -96,7 +96,16 @@ async function main(): Promise<void> {
   const state = newLoopState();
   const loop = startLoop({ db, ai, alert: createAlert(env), env }, state);
   let stopping = false;
-  const beat = () => heartbeat(db, statusOf(state, env, Boolean(ai)), stopping).catch((e: unknown) => log("warn", "kly heartbeat failed", { error: errMsg(e) }));
+  let beating = false;
+  const beat = () => {
+    if (beating) return Promise.resolve();
+    beating = true;
+    return heartbeat(db, statusOf(state, env, Boolean(ai)), stopping)
+      .catch((e: unknown) => log("warn", "kly heartbeat failed", { error: errMsg(e) }))
+      .finally(() => {
+        beating = false;
+      });
+  };
   const hb = setInterval(() => void beat(), HEARTBEAT_MS);
   void beat();
   const port = Number(env.PORT || 4200);
