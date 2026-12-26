@@ -31,3 +31,13 @@ describe("service business references", () => {
     expect(p(false)).toContain("Show only products");
   });
 });
+
+describe("badges", () => {
+  const badge = { ...read, productNotInReferences: false, hasBadgeOrStars: true } as ReadBack;
+  it("a mark printed on the real product passes; one drawn into the ad, or with no reference to compare, fails", () => {
+    expect(judge({ ...badge, badgeOnlyInReference: true }, allowed)).toEqual([]);
+    expect(judge({ ...badge, badgeOnlyInReference: false }, allowed)).toContain("badge or stars");
+    expect(judge(badge, allowed)).toContain("badge or stars");
+    expect(judge({ ...badge, badgeOnlyInReference: true }, { ...allowed, productRefs: [] })).toContain("badge or stars");
+  });
+});

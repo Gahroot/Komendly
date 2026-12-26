@@ -9,6 +9,7 @@ const Read = z.object({
   incidentalText: z.array(z.string()).describe("text that is part of a pictured object: words inside a device/app screenshot, or printed on a product label/packaging"),
   hasQuoteOrAttribution: z.boolean(),
   hasBadgeOrStars: z.boolean(),
+  badgeOnlyInReference: z.boolean().describe("true only when every badge, seal, emblem or star counted in hasBadgeOrStars is physically printed on the pictured product, exactly as on that product in a reference image; false when any is drawn in the ad's own layout, was added to the product, or there is none").optional(),
   hasHumanFace: z.boolean(),
   hasThirdPartyBrand: z.boolean().describe("a recognisable logo or storefront sign of another company is prominent"),
   hasFrame: z.boolean().describe("a drawn border or frame runs around the whole ad"),
@@ -66,7 +67,8 @@ export function judge(read: ReadBack, a: Allowed): string[] {
   // The headline is often a first-person thought set in quotes; only an extra quote or a credit counts.
   const extra = reasons.some((r) => r.startsWith("extra text"));
   if (read.hasQuoteOrAttribution && extra) reasons.push("quote/attribution");
-  if (read.hasBadgeOrStars) reasons.push("badge or stars");
+  // A certification mark or star printed on the real product (a paddle, a pen) is the product, not an invented badge.
+  if (read.hasBadgeOrStars && !(hasRefs && read.badgeOnlyInReference)) reasons.push("badge or stars");
   if (read.hasHumanFace) reasons.push("human face");
   if (read.hasThirdPartyBrand) reasons.push("third-party brand prominent");
   if (read.hasFrame) reasons.push("frame around ad");
