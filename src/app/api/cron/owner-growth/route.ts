@@ -25,9 +25,11 @@ export async function GET(request: Request) {
       out[name] = { error: e instanceof Error ? e.message : String(e) };
     }
   };
-  await step("stripe", () => syncDueStripe(now));
-  await step("quickbooks", () => syncDueQuickBooks(now));
-  await step("metaLeads", () => mirrorRecentMetaLeads(now));
+  await Promise.all([
+    step("stripe", () => syncDueStripe(now)),
+    step("quickbooks", () => syncDueQuickBooks(now)),
+    step("metaLeads", () => mirrorRecentMetaLeads(now)),
+  ]);
   await step("digest", () => sendDueDigests(new URL(request.url).origin, now));
   await step("renewal_report", () => sendPendingRenewalReports(new URL(request.url).origin, now));
   return NextResponse.json({ ok: true, ...out });

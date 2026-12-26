@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { createGift, CreateGiftSchema, giftQuotaFor, giftView } from "@/lib/ads/gifts";
+import { createGift, CreateGiftSchema, giftQuotaFor, giftViews } from "@/lib/ads/gifts";
 import { firstName } from "@/lib/ads/referrals";
 import { adsErrorResponse, AdsHttpError, getHomeWorkspace, requireUser } from "@/lib/ads/workspace";
 
@@ -13,7 +13,7 @@ export async function GET() {
       prisma.adsGift.findMany({ where: { senderWorkspaceId: ws.id }, orderBy: { createdAt: "desc" }, take: 50 }),
       giftQuotaFor(user, ws),
     ]);
-    return NextResponse.json({ gifts: await Promise.all(rows.map(giftView)), quota, senderName: user.name ? firstName(user.name) : "", emailVerified: Boolean(user.emailVerifiedAt) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ gifts: await giftViews(rows), quota, senderName: user.name ? firstName(user.name) : "", emailVerified: Boolean(user.emailVerifiedAt) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return adsErrorResponse(error);
   }

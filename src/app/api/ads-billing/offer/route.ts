@@ -22,22 +22,26 @@ export async function GET() {
     if (await shopifyBillingFor({ userId: user.id, workspaceId: ws.id })) {
       return NextResponse.json({ open: false, expiresAt: null, serverNow: new Date().toISOString(), unlockPack: false, trade: null, autopilot: false, spotsLeft: null, autopilotLaunch: false, autopilotLaunchExpiresAt: null, autopilotLaunchSpotsLeft: null, bfcm: null }, { headers: { "Cache-Control": "no-store" } });
     }
-    const state = await getLaunchOfferState(ws.id);
     const eligible = !isPaidWorkspace(ws) && !ws.suspendedAt;
+    const [state, trade, launchState, bfcm] = await Promise.all([
+      getLaunchOfferState(ws.id),
+      workspaceTrade(ws.id),
+      AUTOPILOT_ON_SALE && eligible ? getAutopilotLaunchState(ws.id) : Promise.resolve(null),
+      getBfcmState(ws),
+    ]);
     // Trade workspaces (roofers) lead with Growth Autopilot when it can be bought (src/lib/ads/roofer-offer.ts).
     // Paused (AUTOPILOT_ON_SALE false): both Autopilot flags stay false, so every trade gets the Ad Department offer.
-    const trade = await workspaceTrade(ws.id);
     const autopilotPlan = getPlan(AUTOPILOT_PLAN_KEY);
     const sellable = AUTOPILOT_ON_SALE && eligible && usesAutopilotOffer(trade) && autopilotForSale() && Boolean(autopilotPlan && priceIdFor(autopilotPlan));
-    const spotsLeft = sellable ? await foundingSpotsLeft(prisma).catch(() => null) : null;
-    const autopilot = sellable && spotsLeft !== 0;
     // Growth Autopilot first month ($97): finished free pack, 7 days, once, founding spot free, price + coupon configured.
-    const launchState = AUTOPILOT_ON_SALE && eligible ? await getAutopilotLaunchState(ws.id) : null;
     const launchConfigured = Boolean(priceIdFor(AUTOPILOT_LAUNCH) && offerCouponId(AUTOPILOT_LAUNCH));
-    const launchSpots = launchState?.open && launchConfigured ? await foundingSpotsLeft(prisma).catch(() => null) : null;
+    const needSpots = sellable || Boolean(launchState?.open && launchConfigured);
+    const spots = needSpots ? await foundingSpotsLeft(prisma).catch(() => null) : null;
+    const spotsLeft = sellable ? spots : null;
+    const autopilot = sellable && spotsLeft !== 0;
+    const launchSpots = launchState?.open && launchConfigured ? spots : null;
     const autopilotLaunch = Boolean(launchState?.open && launchConfigured && launchSpots !== 0);
     // Black Friday to Cyber Monday (server clock, real deadline): $9 unlock + bonus until bought, then the annual prepay plans.
-    const bfcm = await getBfcmState(ws);
     // serverNow lets the client run a real countdown against server time (expiresAt = 3rd ready trial ad + 72h).
     // unlockPack = the $9 downsell can be bought (the run screen shows it only after the Launch Quarter).
     return NextResponse.json(

@@ -14,16 +14,25 @@ export async function GET(request: Request) {
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const now = new Date();
   const started = Date.now();
+  const workspaceIds = await workspacesWithLimit();
   const results: Array<Record<string, unknown>> = [];
-  for (const workspaceId of await workspacesWithLimit()) {
-    if (Date.now() - started > 90_000) { results.push({ workspaceId, skipped: "out_of_time" }); continue; } // the next run picks it up
-    try {
-      const r = await enforceWorkspaceLimit(workspaceId, defaultEnforceDeps, now);
-      if (r.paused.length || r.resumed.length || r.failed.length || r.skipped === "needs_reconnect") results.push({ ...r });
-    } catch (e) {
-      console.error("[meta-limits cron]", workspaceId, e);
-      results.push({ workspaceId, error: e instanceof Error ? e.message : String(e) });
+  let idx = 0;
+  const runWorker = async () => {
+    while (idx < workspaceIds.length) {
+      const workspaceId = workspaceIds[idx++]!;
+      if (Date.now() - started > 90_000) {
+        results.push({ workspaceId, skipped: "out_of_time" });
+        continue; // the next run picks it up
+      }
+      try {
+        const r = await enforceWorkspaceLimit(workspaceId, defaultEnforceDeps, now);
+        if (r.paused.length || r.resumed.length || r.failed.length || r.skipped === "needs_reconnect") results.push({ ...r });
+      } catch (e) {
+        console.error("[meta-limits cron]", workspaceId, e);
+        results.push({ workspaceId, error: e instanceof Error ? e.message : String(e) });
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, workspaceIds.length) }, runWorker));
   return NextResponse.json({ ok: true, acted: results });
 }

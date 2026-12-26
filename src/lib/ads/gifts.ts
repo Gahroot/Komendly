@@ -215,19 +215,17 @@ function brandNameOf(extraction: unknown): string | null {
   return typeof n === "string" && n.trim() ? n.trim().slice(0, 60) : null;
 }
 
-/** Gift + its ready static ads; image URLs go through the token-checked public route. */
-export async function giftView(gift: GiftRow): Promise<GiftView> {
-  const run = gift.runId
-    ? await prisma.adRun.findUnique({
-        where: { id: gift.runId },
-        select: {
-          status: true,
-          extraction: true,
-          staticCount: true,
-          ads: { where: { kind: "static", status: "ready" }, orderBy: { index: "asc" }, include: { assets: { where: { mime: { startsWith: "image/" } } } } },
-        },
-      })
-    : null;
+const GIFT_RUN_SELECT = {
+  id: true,
+  status: true,
+  extraction: true,
+  staticCount: true,
+  ads: { where: { kind: "static", status: "ready" }, orderBy: { index: "asc" as const }, include: { assets: { where: { mime: { startsWith: "image/" } } } } },
+} as const;
+
+type GiftRunRow = NonNullable<Awaited<ReturnType<typeof prisma.adRun.findUnique<{ where: { id: string }; select: typeof GIFT_RUN_SELECT }>>>>;
+
+function buildGiftView(gift: GiftRow, run: GiftRunRow | null, extra: GiftRunRow | null): GiftView {
   const domain = new URL(gift.recipientUrl).hostname.replace(/^www\./, "");
   // Kly on-click gift: no run until a real person opens the page, then one 3-ad run (no encore).
   const onClick = gift.source === "outbound" && (!gift.runId || (run?.staticCount ?? 0) >= ON_CLICK_STATIC);
@@ -236,12 +234,6 @@ export async function giftView(gift: GiftRow): Promise<GiftView> {
     return asset ? [{ id: ad.id, headline: ad.headline, imageUrl: `/api/ads/gift-public/${gift.token}/img/${asset.id}`, width: asset.width, height: asset.height }] : [];
   }).slice(0, onClick ? ON_CLICK_STATIC : giftExpected(gift.source));
   // Outbound encore: up to 2 more ads from a second gift run, appended after the hook ad.
-  const extra = gift.source === "outbound" && gift.extraRunId
-    ? await prisma.adRun.findUnique({
-        where: { id: gift.extraRunId },
-        select: { status: true, ads: { where: { kind: "static", status: "ready" }, orderBy: { index: "asc" }, include: { assets: { where: { mime: { startsWith: "image/" } } } } } },
-      })
-    : null;
   const encore = onClick ? "done" : gift.source === "outbound" ? encoreState(extra, gift.extraRunId) : "none";
   const extraAds: GiftAdView[] = (extra?.ads ?? []).flatMap((ad) => {
     const asset = ad.assets.find((a) => a.ratio === "1:1") ?? ad.assets.find((a) => a.ratio !== "preview") ?? ad.assets[0];
@@ -274,6 +266,33 @@ export async function giftView(gift: GiftRow): Promise<GiftView> {
     source: gift.source,
     encore,
   };
+}
+
+/** Gift + its ready static ads; image URLs go through the token-checked public route. */
+export async function giftView(gift: GiftRow): Promise<GiftView> {
+  const [view] = await giftViews([gift]);
+  return view!;
+}
+
+/** Batch-loads ad runs for many gifts in a single query instead of 2N+1 lookups. */
+export async function giftViews(gifts: GiftRow[]): Promise<GiftView[]> {
+  if (!gifts.length) return [];
+  const runIds = [
+    ...new Set(
+      gifts.flatMap((g) => [g.runId, g.source === "outbound" ? g.extraRunId : null]).filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const runs = runIds.length
+    ? await prisma.adRun.findMany({ where: { id: { in: runIds } }, select: GIFT_RUN_SELECT })
+    : [];
+  const byId = new Map(runs.map((r) => [r.id, r]));
+  return gifts.map((gift) =>
+    buildGiftView(
+      gift,
+      gift.runId ? (byId.get(gift.runId) ?? null) : null,
+      gift.source === "outbound" && gift.extraRunId ? (byId.get(gift.extraRunId) ?? null) : null,
+    ),
+  );
 }
 
 export async function giftByToken(token: string) {

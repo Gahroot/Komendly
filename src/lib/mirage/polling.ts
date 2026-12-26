@@ -114,6 +114,7 @@ export async function pollPendingVideos(): Promise<{
  * For production, use a proper job queue like BullMQ
  */
 let pollingInterval: NodeJS.Timeout | null = null;
+let pollingInFlight = false;
 
 export function startPolling(intervalMs: number = 30000): void {
   if (pollingInterval) {
@@ -124,10 +125,14 @@ export function startPolling(intervalMs: number = 30000): void {
   logger.info({ intervalMs }, 'Starting video status polling');
 
   pollingInterval = setInterval(async () => {
+    if (pollingInFlight) return;
+    pollingInFlight = true;
     try {
       await pollPendingVideos();
     } catch (error) {
       logger.error({ error }, 'Polling interval error');
+    } finally {
+      pollingInFlight = false;
     }
   }, intervalMs);
 }

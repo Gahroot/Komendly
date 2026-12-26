@@ -24,8 +24,6 @@ export async function GET(request: Request) {
     const gender = url.searchParams.get("gender");
     const style = url.searchParams.get("style");
     const reviewId = url.searchParams.get("reviewId");
-    const picks = reviewId ? await getReadyRecommendation(user.id, reviewId) : null;
-    const rank = new Map((picks ?? []).map((p, i) => [p.actorId, i + 1]));
 
     // Build filter
     const where: Record<string, unknown> = {
@@ -40,11 +38,15 @@ export async function GET(request: Request) {
       where.style = style;
     }
 
-    // Fetch actors
-    const actors = await prisma.falActor.findMany({
-      where,
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    });
+    // Fetch recommendations and actors in parallel
+    const [picks, actors] = await Promise.all([
+      reviewId ? getReadyRecommendation(user.id, reviewId) : Promise.resolve(null),
+      prisma.falActor.findMany({
+        where,
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      }),
+    ]);
+    const rank = new Map((picks ?? []).map((p, i) => [p.actorId, i + 1]));
 
     const response: FalActorsResponse = {
       actors: actors.map((actor) => ({

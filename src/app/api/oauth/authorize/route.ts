@@ -37,8 +37,11 @@ export async function POST(request: Request) {
   if (form?.get("decision") !== "allow") {
     return Response.redirect(clientRedirect(check.redirectUri, { error: "access_denied", error_description: "The user declined.", state: check.state }, origin), 303);
   }
-  const existing = await prisma.oAuthGrant.count({ where: { userId: session.user.id, clientId: check.client.id, revokedAt: null } });
-  if (!existing && !(await assistantConnectionsOpen())) return page(CONNECTIONS_PAUSED_MESSAGE, 503);
+  const [existing, connectionsOpen] = await Promise.all([
+    prisma.oAuthGrant.count({ where: { userId: session.user.id, clientId: check.client.id, revokedAt: null } }),
+    assistantConnectionsOpen(),
+  ]);
+  if (!existing && !connectionsOpen) return page(CONNECTIONS_PAUSED_MESSAGE, 503);
   const workspace = await getOrCreateWorkspace(session.user);
   if (!existing) {
     const newUser = Date.now() - new Date(session.user.createdAt).getTime() < 3_600_000;

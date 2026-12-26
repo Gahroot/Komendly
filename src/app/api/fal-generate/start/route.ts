@@ -44,21 +44,22 @@ export async function POST(request: Request) {
     }
     const { reviewId, actorId, targetDuration, aspectRatio, voiceId, useAIScript, customScript } = parsed.data;
 
-    const review = await prisma.review.findFirst({ where: { id: reviewId, userId: user.id } });
+    const [review, actor, existingVideo] = await Promise.all([
+      prisma.review.findFirst({ where: { id: reviewId, userId: user.id } }),
+      prisma.falActor.findFirst({ where: { id: actorId, isActive: true } }),
+      prisma.falCompositeVideo.findFirst({
+        where: { reviewId, userId: user.id, status: { in: ["pending", "generating_clips", "stitching"] } },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
     if (!review) {
       return NextResponse.json({ error: "Review not found" }, { status: 404 });
     }
-
-    const actor = await prisma.falActor.findFirst({ where: { id: actorId, isActive: true } });
     if (!actor) {
       return NextResponse.json({ error: "Actor not found" }, { status: 404 });
     }
 
     // Deduplication: an in-progress video for this review is returned as-is (no second charge).
-    const existingVideo = await prisma.falCompositeVideo.findFirst({
-      where: { reviewId: review.id, userId: user.id, status: { in: ["pending", "generating_clips", "stitching"] } },
-      orderBy: { createdAt: "desc" },
-    });
     if (existingVideo) {
       const response: FalGenerateStartResponse = {
         success: true,
