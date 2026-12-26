@@ -310,8 +310,9 @@ async function reviseInCheckout(dir, posts, g, texts, { env, deps, db, round, br
       dropped: detail('sources resolve').split(', ').filter(Boolean), completeImpl: deps.complete });
     const fin = await finalize({ ...next, slug, date: post.date }, { fetchImpl: deps.fetch });
     const out = { ...fin.post, ...(post.image ? { image: post.image } : {}), slug, date: post.date, published: false, status: 'draft', approved_by: '' };
-    await writeFile(file, serializePost(out));
-    await db.query('UPDATE posts SET draft_md = $2, updated_at = now() WHERE slug = $1', [slug, serializePost(out)]);
+    const serialized = serializePost(out);
+    await writeFile(file, serialized);
+    await db.query('UPDATE posts SET draft_md = $2, updated_at = now() WHERE slug = $1', [slug, serialized]);
     changed.push(slug);
   }
   await deps.commitAndPush(dir, branch, `Auto-revise post from gate feedback (round ${round}/${maxRevisions(env)})`, env);
@@ -418,15 +419,20 @@ export async function run({ db, env = process.env, log = console, deps: d = {} }
       errors.push(`PR #${pr.number}: ${e.message}`);
     }
   }
-  const tracked = (await db.query("SELECT slug, pr_number FROM posts WHERE status <> 'published' AND pr_number IS NOT NULL")).rows;
+  const tracked = (await db.query("SELECT slug, pr_number FROM posts WHERE status NOT IN ('published', 'rejected', 'closed') AND pr_number IS NOT NULL")).rows;
   const openPrNumbers = new Set(prs.map((p) => p.number));
   const toCheck = tracked.filter((t) => !openPrNumbers.has(Number(t.pr_number)));
   let idx = 0;
   async function checkTracked() {
     while (idx < toCheck.length) {
       const t = toCheck[idx++];
-      const pr = await deps.gh('GET', `/repos/${repo}/pulls/${t.pr_number}`, null, env);
-      if (pr && pr.merged_at) await db.query("UPDATE posts SET status = 'published', updated_at = now() WHERE slug = $1", [t.slug]);
+      try {
+        const pr = await deps.gh('GET', `/repos/${repo}/pulls/${t.pr_number}`, null, env);
+        if (pr && pr.merged_at) await db.query("UPDATE posts SET status = 'published', updated_at = now() WHERE slug = $1", [t.slug]);
+        else if (pr && pr.state === 'closed') await db.query("UPDATE posts SET status = 'closed', updated_at = now() WHERE slug = $1", [t.slug]);
+      } catch (e) {
+        errors.push(`PR #${t.pr_number} (${t.slug}): ${e.message}`);
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(5, toCheck.length) }, checkTracked));

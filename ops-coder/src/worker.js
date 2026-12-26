@@ -61,8 +61,21 @@ export function createWorker({ pool, env = process.env, log = console, deps = {}
       if (!(await flagOn(pool))) { state.lastBlock = 'AdsFeatureFlag ops_coder is off'; return { skipped: state.lastBlock }; }
       const { tasks, updates } = await loadTasks(pool);
       const { next, exhausted } = pickTask(tasks, updates, cfg);
-      for (const t of exhausted) await addUpdate(pool, { key: t.key, status: 'failed', note: `gave up after ${cfg.maxClaims} attempts (the worker restarted or crashed mid-task)` });
-      if (!next) { state.lastBlock = 'no open tasks'; return { skipped: 'idle' }; }
+      if (!next && !exhausted.length) { state.lastBlock = 'no open tasks'; return { skipped: 'idle' }; }
+
+      if (!next) {
+        const lock = await acquireLocks(pool, exhausted[0].key);
+        if (!lock) { state.lastBlock = 'another ops-coder holds the lock'; return { skipped: 'locked' }; }
+        try {
+          const again = await loadTasks(pool);
+          const freshExhausted = pickTask(again.tasks, again.updates, cfg).exhausted;
+          for (const t of freshExhausted) await addUpdate(pool, { key: t.key, status: 'failed', note: `gave up after ${cfg.maxClaims} attempts (the worker restarted or crashed mid-task)` });
+        } finally {
+          await lock.release();
+        }
+        state.lastBlock = 'no open tasks';
+        return { skipped: 'idle' };
+      }
 
       const claimsToday = await claimsLastDay(pool);
       const earlyBlock = politeBlock({ cfg, task: next, backoffUntil: state.backoffUntil, claimsToday, usage: null, engineQueue: 0 });
@@ -82,7 +95,9 @@ export function createWorker({ pool, env = process.env, log = console, deps = {}
       try {
         // Re-check under the lock: someone may have finished it meanwhile.
         const again = await loadTasks(pool);
-        const fresh = pickTask(again.tasks, again.updates, cfg).next;
+        const picked = pickTask(again.tasks, again.updates, cfg);
+        for (const t of picked.exhausted) await addUpdate(pool, { key: t.key, status: 'failed', note: `gave up after ${cfg.maxClaims} attempts (the worker restarted or crashed mid-task)` });
+        const fresh = picked.next;
         if (!fresh || fresh.key !== next.key) return { skipped: 'raced' };
         state.current = next.key;
         state.lastBlock = null;

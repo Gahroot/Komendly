@@ -75,13 +75,23 @@ function hasAdContent(e: Element): boolean {
  *  (page link + body or media), never one that also holds another card's label. */
 export function findAdCards(root: ParentNode): Element[] {
   const ids = findLibraryIdElements(root);
+  // Count how many Library ID labels lie inside each ancestor (up to depth 30) in O(N * depth).
+  const labelCounts = new Map<Element, number>();
+  for (const { el } of ids) {
+    let e: Element = el;
+    for (let depth = 0; depth < 30 && e.parentElement && e.parentElement.tagName !== "BODY"; depth++) {
+      const p = e.parentElement;
+      labelCounts.set(p, (labelCounts.get(p) ?? 0) + 1);
+      e = p;
+    }
+  }
   const cards: Element[] = [];
   for (const { el } of ids) {
     let e: Element = el;
     let found: Element | null = null;
     for (let depth = 0; depth < 30 && e.parentElement && e.parentElement.tagName !== "BODY"; depth++) {
       const p = e.parentElement;
-      if (ids.some((o) => o.el !== el && p.contains(o.el))) break;
+      if ((labelCounts.get(p) ?? 0) > 1) break;
       e = p;
       if (hasAdContent(e)) {
         found = e;

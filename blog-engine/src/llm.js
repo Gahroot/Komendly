@@ -85,9 +85,11 @@ function scanBalanced(text, start) {
 function parseFromText(raw) {
   let firstError = null;
   let sawCandidate = false;
+  let attempts = 0;
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
     if (ch !== '{' && ch !== '[') continue;
+    if (++attempts > 250) break;
     const end = scanBalanced(raw, i);
     if (end < 0) continue;
     sawCandidate = true;

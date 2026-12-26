@@ -91,7 +91,11 @@ export function createCodexAuth({ pool, env = process.env, fetchImpl = fetch, no
         throw Object.assign(new Error(`Codex token refresh failed (${res.status}); log in again`), { kind: 'auth' });
       }
       const d = await res.json();
-      const next = { accessToken: d.access_token, refreshToken: d.refresh_token, expiresAt: now() + d.expires_in * 1000, accountId: accountIdFromToken(d.access_token) ?? stored.accountId };
+      const expiresIn = Number(d?.expires_in);
+      if (typeof d?.access_token !== 'string' || !d.access_token || typeof d?.refresh_token !== 'string' || !d.refresh_token || !Number.isFinite(expiresIn) || expiresIn <= 0) {
+        throw Object.assign(new Error('Codex token refresh returned an invalid payload; log in again'), { kind: 'auth' });
+      }
+      const next = { accessToken: d.access_token, refreshToken: d.refresh_token, expiresAt: now() + expiresIn * 1000, accountId: accountIdFromToken(d.access_token) ?? stored.accountId };
       await writeRow(c, next, key());
       await c.query('COMMIT');
       return next;

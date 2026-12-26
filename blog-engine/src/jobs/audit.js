@@ -21,9 +21,11 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
   if (!githubConfigured(env)) return { skipped: 'not configured: GITHUB_TOKEN' };
   const d = { gh, list: listMainPosts, openPr: openPostPr, gate: gateOne, factCheck, revise: reviseFromFeedback, finalize: finalizePost,
     knowledge: runtimeKnowledge, competitors: loadCompetitors, today: () => NY_DAY_FMT.format(new Date()), ...deps };
-  const [open, mainFiles] = await Promise.all([
+  const cutoff = new Date(Date.now() - auditEveryDays(env) * 86_400_000);
+  const [open, mainFiles, auditRows] = await Promise.all([
     d.gh('GET', `/repos/${env.GITHUB_REPO || 'Gahroot/Komendly'}/pulls?state=open&per_page=100`, null, env),
     d.list(env, d.gh),
+    db.query('SELECT DISTINCT slug FROM post_audits WHERE checked_at > $1', [cutoff]),
   ]);
   const busy = new Set((open || []).map((p) => (p.head && p.head.ref) || '').filter((r) => r.startsWith('blog/')).map((r) => r.slice(5).replace(/-refresh-\d{4}-\d{2}-\d{2}$/, '')));
   const posts = [];
@@ -31,8 +33,7 @@ export async function run({ db, env = process.env, log = console, deps = {} }) {
     try { const post = parsePost(f.text); if (post.published !== false) posts.push({ slug: f.name.replace(/\.mdx?$/, ''), file: f.path, post }); } catch {}
   }
   posts.sort((a, b) => a.slug.localeCompare(b.slug));
-  const cutoff = new Date(Date.now() - auditEveryDays(env) * 86_400_000);
-  const recent = new Set((await db.query('SELECT DISTINCT slug FROM post_audits WHERE checked_at > $1', [cutoff])).rows.map((r) => r.slug));
+  const recent = new Set(auditRows.rows.map((r) => r.slug));
   const due = posts.filter((p) => !recent.has(p.slug) && !busy.has(p.slug));
   if (!due.length) return { skipped: 'every published post was audited recently or has an open PR', posts: posts.length };
   const [knowledge, competitors] = await Promise.all([d.knowledge(env), d.competitors()]);
