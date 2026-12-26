@@ -27,6 +27,7 @@ vi.mock("@/lib/ads/trade-server", () => ({ workspaceTrade: async () => null }));
 vi.mock("@/lib/ads/referrals", () => ({ referralSummary: async () => ({ freeMonth: "none" }) }));
 
 import { POST } from "@/app/api/ads-billing/checkout/route";
+import { adsCheckout } from "../ads-checkout";
 import { getLaunchOfferState } from "../launch-offer";
 import { firstMonthForViewer } from "../first-month-viewer";
 import { autoCheckoutRequest, billingLaunchOffers, firstMonthView, type AutoCheckoutRequest } from "../plan-checkout";
@@ -83,6 +84,17 @@ describe("eligible: free ads finished inside the 72h window", () => {
     expect(p.metadata).toMatchObject({ product: "ads", workspaceId: "w1", kind: "offer", plan: "ad_department", offer: "launch_department" });
     expect(JSON.stringify(p)).toContain("$97 today, then $197/month");
     expect(p.success_url).toContain("/ads/billing?checkout=success");
+  });
+  it("from the no-sign-in save page: same $97, back to that page, and no saved card is ever shown", async () => {
+    finishedFreeAds(1);
+    const req = new NextRequest("http://x/api/ads/save/checkout", { method: "POST" });
+    const res = await adsCheckout(req, { id: "u1", email: "a@b.co" } as Parameters<typeof adsCheckout>[1], { kind: "offer", key: "launch_department", placement: "save_page" }, "tok.sig");
+    expect(res.status).toBe(200);
+    const p = sessionArgs();
+    expect(p.discounts).toEqual([{ coupon: "coup_first" }]);
+    expect(p.success_url).toBe("https://www.komendly.com/ads/save/tok.sig?checkout=success");
+    expect(p.cancel_url).toBe("https://www.komendly.com/ads/save/tok.sig?checkout=canceled");
+    expect(p.saved_payment_method_options).toBeUndefined();
   });
   it("the page says the $97 is open (with the time left)", async () => {
     finishedFreeAds(1);

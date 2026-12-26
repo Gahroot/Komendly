@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { parseViewBeacon, recordGiftView } from "@/lib/ads/gifts";
 import { startGiftEncore, startOnClickRun } from "@/lib/kly/encore";
-import { recordHumanClick } from "@/lib/ads/outbound/server";
+import { isScannerView, recordHumanClick } from "@/lib/ads/outbound/server";
 import { clientIpFromHeaders, isMetaIp } from "@/lib/ads/meta-ip";
 
 /**
@@ -13,7 +13,10 @@ import { clientIpFromHeaders, isMetaIp } from "@/lib/ads/meta-ip";
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const { human, signal } = parseViewBeacon(await request.json().catch(() => null));
+  const beacon = parseViewBeacon(await request.json().catch(() => null));
+  // `human: false` in the answer tells the page to keep watching for a real touch or scroll.
+  const human = beacon.human && !(await isScannerView(token, beacon.signal).catch(() => false));
+  const signal = human ? beacon.signal : null;
   const viewer = await getCurrentUser().catch(() => null);
   const counted = await recordGiftView(token, {
     ua: request.headers.get("user-agent"),

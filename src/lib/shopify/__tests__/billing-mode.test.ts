@@ -64,7 +64,7 @@ describe("Shopify-billed accounts never reach a Stripe purchase (App Store rule 
 
   it("every route that can start a Stripe payment or open the Stripe portal checks it", () => {
     const routes = [
-      "src/app/api/ads-billing/checkout/route.ts",
+      "src/lib/ads/ads-checkout.ts",
       "src/app/api/ads-billing/portal/route.ts",
       "src/app/api/stripe/checkout/route.ts",
       "src/app/api/stripe/credits/route.ts",
@@ -75,6 +75,7 @@ describe("Shopify-billed accounts never reach a Stripe purchase (App Store rule 
       "src/app/api/ads-billing/editor-pass/route.ts",
     ];
     for (const r of routes) expect(readFileSync(join(process.cwd(), r), "utf8"), r).toMatch(/refuseIfShopifyBilled|shopifyBillingFor/);
+    for (const r of ["src/app/api/ads-billing/checkout/route.ts", "src/app/api/ads/save/checkout/route.ts"]) expect(readFileSync(join(process.cwd(), r), "utf8"), r).toContain("await adsCheckout(request");
   });
 
   it("the buy button becomes a link to the Shopify admin, with no Stripe action", () => {

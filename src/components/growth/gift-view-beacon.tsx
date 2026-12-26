@@ -28,14 +28,37 @@ export function GiftViewBeacon({ token }: { token: string }) {
   useEffect(() => {
     const key = `gift_viewed:${token}`;
     if (seen(key)) return;
-    return watchHuman(
-      { win: window, doc: document, setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id as number), now: () => Date.now() },
-      (signal: HumanSignal) => {
-        if (seen(key)) return;
+    const env = { win: window, doc: document, setInterval: (fn: () => void, ms: number) => window.setInterval(fn, ms), clearInterval: (id: unknown) => window.clearInterval(id as number), now: () => Date.now() };
+    const send = (signal: HumanSignal) => fetch(`/api/ads/gift-public/${token}/view`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ interacted: true, signal }) });
+    let gone = false;
+    let stop = watchHuman(env, (signal) => {
+      if (seen(key)) return;
+      if (signal === "input") {
         mark(key);
-        void fetch(`/api/ads/gift-public/${token}/view`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ interacted: true, signal }) }).catch(() => undefined);
-      },
-    );
+        void send(signal).catch(() => undefined);
+        return;
+      }
+      // Time on the page alone can be a mail scanner. Until the server accepts it, a touch or scroll still counts.
+      let settled = false;
+      stop = watchHuman(env, (s) => {
+        if (settled) return;
+        settled = true;
+        mark(key);
+        void send(s).catch(() => undefined);
+      }, Infinity);
+      const stopInput = stop;
+      void send(signal).then((r) => r.json()).then((r: { human?: boolean }) => {
+        if (r.human === false || settled) return;
+        settled = true;
+        mark(key);
+        stopInput();
+      }).catch(() => undefined);
+      if (gone) stop();
+    });
+    return () => {
+      gone = true;
+      stop();
+    };
   }, [token]);
   return null;
 }

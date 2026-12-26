@@ -29,9 +29,9 @@ export interface HumanWatchEnv {
 
 /**
  * Calls `onHuman` once, with the first signal seen, then stops watching. Returns a cleanup (use it as the effect cleanup:
- * it also stops a watch that never fired).
+ * it also stops a watch that never fired). `dwellMs: Infinity` waits for input only.
  */
-export function watchHuman(env: HumanWatchEnv, onHuman: (signal: HumanSignal) => void): () => void {
+export function watchHuman(env: HumanWatchEnv, onHuman: (signal: HumanSignal) => void, dwellMs: number = DWELL_MS): () => void {
   let done = false;
   let visibleMs = 0;
   let last = env.now();
@@ -59,7 +59,7 @@ export function watchHuman(env: HumanWatchEnv, onHuman: (signal: HumanSignal) =>
     last = t;
     if (!visible() || !env.doc.hasFocus()) return;
     visibleMs += dt;
-    if (visibleMs >= DWELL_MS) fire("dwell");
+    if (visibleMs >= dwellMs) fire("dwell");
   }, POLL_MS);
   return () => {
     if (!done) stop();

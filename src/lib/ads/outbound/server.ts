@@ -30,6 +30,25 @@ export async function claimRedirect(token: string, _ua?: string | null): Promise
   return { path: claimGiftPath(lead.giftToken, nicheCampaign(lead.niche), token), claimToken: token };
 }
 
+/** Opening the page and sitting still this soon after the email went out is a mail scanner, not a reader. */
+export const SCANNER_WINDOW_MS = 60_000;
+
+/**
+ * 26 Dec 2026: 18 of 19 "human" gift views came 15-26 s after the send, all from dwell time alone: sandboxes that keep a
+ * focused page open. Each one stopped the follow-up, scored the copy and drew free ads for nobody. A touch, scroll or
+ * key press always counts; dwell counts only once the email has been out for a minute.
+ */
+export function isScannerDwell(signal: "input" | "dwell" | null, lastSentAt: Date | null, now: Date = new Date()): boolean {
+  if (signal !== "dwell" || !lastSentAt) return false;
+  return now.getTime() - lastSentAt.getTime() < SCANNER_WINDOW_MS;
+}
+
+export async function isScannerView(giftToken: string, signal: "input" | "dwell" | null, now: Date = new Date()): Promise<boolean> {
+  if (signal !== "dwell") return false;
+  const lead = await prisma.outboundLead.findUnique({ where: { giftToken }, select: { lastSentAt: true } });
+  return isScannerDwell(signal, lead?.lastSentAt ?? null, now);
+}
+
 /** A real person opened the outbound gift page (JS view beacon): that's the click. Idempotent. */
 export async function recordHumanClick(giftToken: string, now: Date = new Date()): Promise<boolean> {
   const lead = await prisma.outboundLead.findUnique({ where: { giftToken }, select: { id: true, status: true, clickedAt: true, system: true } });

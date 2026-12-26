@@ -11,7 +11,10 @@ import { trackAdsEvent } from "./events";
 import { isPaidWorkspace } from "./billing-gates";
 import { domainOf } from "./run";
 import { presignGet } from "./storage";
-import { AdsHttpError } from "./workspace";
+import { AdsHttpError, getHomeWorkspace } from "./workspace";
+import { getLaunchOfferState } from "./launch-offer";
+import { getWeekTrialState } from "./week-trial-server";
+import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 
 export interface DownloadAccess { user: User; workspace: AdsWorkspace }
 
@@ -48,10 +51,31 @@ export async function saveLinkAccess(token: string, assetId?: string): Promise<D
   return { runId, user, workspace };
 }
 
+/**
+ * May this link start a payment without signing in? Only for someone who never paid: a returning buyer has a card on file,
+ * and a forwarded link must never reach it.
+ */
+export async function saveLinkMayPay(user: User, workspace: AdsWorkspace): Promise<boolean> {
+  if (isPaidWorkspace(workspace) || (await refuseIfShopifyBilled({ userId: user.id }))) return false;
+  const home = await getHomeWorkspace(user);
+  if (home.id !== workspace.id || home.stripeSubscriptionId) return false;
+  return !(await prisma.adsEvent.findFirst({ where: { workspaceId: home.id, name: { in: ["purchased", "paid_converted", "week_trial_started"] } }, select: { id: true } }));
+}
+
+/** What the save page can sell on the spot. Null = it keeps the "sign in" button. */
+export interface SaveOffer { remainingMs: number; freeWeek: boolean; declined: boolean }
+
+async function saveOffer(access: DownloadAccess, now = new Date()): Promise<SaveOffer | null> {
+  if (!(await saveLinkMayPay(access.user, access.workspace))) return null;
+  const [offer, week] = await Promise.all([getLaunchOfferState(access.workspace.id, now), getWeekTrialState(access.workspace, now)]);
+  if (!offer.open || !offer.expiresAt) return null;
+  return { remainingMs: offer.expiresAt.getTime() - now.getTime(), freeWeek: week.open, declined: week.declined };
+}
+
 export interface SaveAd { id: string; assetId: string; headline: string; video: boolean; width: number; height: number; src: string }
 
 /** What the save page shows: the pack's ads this person may download (one file each; every size is in the ZIP). Null = bad or expired link. */
-export async function loadSavePage(token: string): Promise<{ ads: SaveAd[]; domain: string; offerRunId: string | null } | null> {
+export async function loadSavePage(token: string): Promise<{ ads: SaveAd[]; domain: string; offerRunId: string | null; offer: SaveOffer | null } | null> {
   const access = await saveLinkAccess(token).catch((e) => { if (e instanceof AdsHttpError) return null; throw e; });
   if (!access) return null;
   const run = await prisma.adRun.findUniqueOrThrow({ where: { id: access.runId }, select: { url: true, isTrial: true, ads: { where: { status: "ready" }, orderBy: { index: "asc" }, include: { assets: true } } } });
@@ -64,7 +88,9 @@ export async function loadSavePage(token: string): Promise<{ ads: SaveAd[]; doma
     return file ? [{ ad, file }] : [];
   });
   const ads = await Promise.all(picks.map(async ({ ad, file }) => ({ id: ad.id, assetId: file.id, headline: ad.headline, video: file.mime.startsWith("video/"), width: file.width, height: file.height, src: await presignGet(file.storageKey, { seconds: 3600 }) })));
-  await trackAdsEvent("save_page_opened", { workspaceId: access.workspace.id, userId: access.user.id, runId: access.runId, props: { ads: ads.length } });
-  // A free pack: the page may ask if Ozzy should run these ads (the price is on the pack page).
-  return { ads, domain: domainOf(run.url), offerRunId: run.isTrial && !isPaidWorkspace(access.workspace) ? access.runId : null };
+  const asks = run.isTrial && !isPaidWorkspace(access.workspace);
+  const offer = asks ? await saveOffer(access).catch((e: unknown) => (console.error("[save-page] offer state failed", e), null)) : null; // the downloads never wait on the offer
+  await trackAdsEvent("save_page_opened", { workspaceId: access.workspace.id, userId: access.user.id, runId: access.runId, props: { ads: ads.length, offer: offer ? "first_month" : null } });
+  // A free pack: the page may ask if Ozzy should run these ads, and take the payment when the first-month price is open.
+  return { ads, domain: domainOf(run.url), offerRunId: asks ? access.runId : null, offer };
 }
