@@ -317,6 +317,16 @@ export function isChallengePage(p: { title: string; text: string; url?: string }
   return (CHALLENGE_RE.test(p.title) || CHALLENGE_RE.test(t.slice(0, 600))) && t.length < 1500;
 }
 
+/**
+ * The host's own "nothing here" page (closed Shopify store, parked or suspended domain), not the business: 25 Dec 2026 a closed
+ * store's page became the brand "Store unavailable" and ten ads. Counted as unreadable, so the owner is asked what they sell.
+ */
+const DEAD_SITE_RE = /this store is (currently )?unavailable|store unavailable|this shop is (currently )?unavailable|this (domain|website) (name )?(is|may be) for sale|buy this domain|this domain is parked|domain has expired|this account has been suspended|there isn'?t a github pages site here|website (is )?not connected|looks like this domain isn'?t connected/i;
+export function isDeadSitePage(p: { title: string; text: string }): boolean {
+  const t = p.text.trim().replace(/[\u2018\u2019]/g, "'");
+  return t.length < 600 && (DEAD_SITE_RE.test(p.title) || DEAD_SITE_RE.test(t));
+}
+
 /** Hosts/pages listed in a sitemap (<loc>) and the images it declares (<image:loc>), same-origin only. */
 export function sitemapEntries(xml: string, origin: string): { pages: string[]; sitemaps: string[]; images: string[] } {
   const locs = (re: RegExp) => [...xml.matchAll(re)].map((m) => decodeEntities((m[1] ?? "").trim())).filter((u) => { try { return new URL(u).origin === origin; } catch { return false; } });
@@ -328,7 +338,7 @@ export function sitemapEntries(xml: string, origin: string): { pages: string[]; 
 
 /** At least one page with real, readable site content. */
 export function hasReadableContent(r: Pick<CrawlResult, "pages">): boolean {
-  return r.pages.some((p) => p.text.trim().length >= 50 && !isChallengePage(p));
+  return r.pages.some((p) => p.text.trim().length >= 50 && !isChallengePage(p) && !isDeadSitePage(p));
 }
 
 /** A direct way of reading the live site (browser, plain fetch); tests replace them. */

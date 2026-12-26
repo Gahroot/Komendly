@@ -18,6 +18,17 @@ describe("bot challenge pages", () => {
   });
 });
 
+describe("dead sites", () => {
+  it("a closed store or parked domain is not a business", () => {
+    const text = "Store unavailable \u2190 Shopify This store is currently unavailable. Did you mean ? Start a free trial";
+    expect(hasReadableContent({ pages: [{ title: "Store unavailable", text } as never] })).toBe(false);
+    expect(hasReadableContent({ pages: [{ title: "acme.com", text: "This domain is for sale. Make an offer today and get started now." } as never] })).toBe(false);
+  });
+  it("a real page with an unavailable product still counts", () => {
+    expect(hasReadableContent({ pages: [{ title: "Pet beds", text: "Soft beds for small dogs. This item is currently unavailable, see our other beds and blankets." } as never] })).toBe(true);
+  });
+});
+
 import { imageDeadline, MIN_IMAGE_BUDGET_MS } from "../src/jobs/extract/crawl";
 describe("photo download budget floor", () => {
   it("gives photos at least the floor even when the crawl deadline already passed", () => {
