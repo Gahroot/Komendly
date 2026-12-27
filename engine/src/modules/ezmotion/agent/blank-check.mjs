@@ -36,16 +36,33 @@ export function blankFixPrompt(times) {
   return `[Studio QA, automatic] The stills at ${times.map((t) => `${t}s`).join(", ")} are blank (one flat colour, nothing readable). Those scenes are not visible in the video. Find why (hidden elements, a wipe or overlay left covering the frame, elements never animated in, wrong timing or visibility) and fix index.html so every scene shows its content. Then check those exact times again with \`hf snapshot --at\` and look at the images. Keep everything else the same. When it's fixed, reply to the user again in one or two plain lines about the video (don't mention this check or any fixing).`;
 }
 
+function killTree(pid) {
+  if (!pid) return;
+  try {
+    if (process.platform !== "win32") process.kill(-pid, "SIGKILL");
+    else process.kill(pid, "SIGKILL");
+  } catch { /* already exited */ }
+}
+
 function run(cmd, args, opts = {}) {
   return new Promise((resolve) => {
-    const c = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], ...opts });
+    if (opts.signal?.aborted) return resolve({ code: -1, stdout: Buffer.alloc(0), stderr: "aborted" });
+    const { signal, timeoutMs, ...spawnOpts } = opts;
+    const c = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32", ...spawnOpts });
     const out = [];
     let err = "";
     c.stdout.on("data", (d) => out.push(d));
     c.stderr.on("data", (d) => (err = (err + d.toString()).slice(-2000)));
-    const t = setTimeout(() => c.kill("SIGKILL"), opts.timeoutMs ?? 120_000);
-    c.on("close", (code) => { clearTimeout(t); resolve({ code, stdout: Buffer.concat(out), stderr: err }); });
-    c.on("error", () => { clearTimeout(t); resolve({ code: -1, stdout: Buffer.alloc(0), stderr: "spawn failed" }); });
+    const kill = () => killTree(c.pid);
+    const t = setTimeout(kill, timeoutMs ?? 120_000);
+    signal?.addEventListener("abort", kill, { once: true });
+    const finish = (code, fallbackErr) => {
+      clearTimeout(t);
+      signal?.removeEventListener("abort", kill);
+      resolve({ code, stdout: Buffer.concat(out), stderr: fallbackErr ?? err });
+    };
+    c.on("close", (code) => finish(code));
+    c.on("error", () => finish(-1, "spawn failed"));
   });
 }
 
@@ -301,14 +318,27 @@ async function frameStats(projectDir, { sinceMs = 0, ffmpeg = "ffmpeg" } = {}) {
     if (snap.code !== 0) return none;
     const files = (await readdir(outDir)).filter((f) => f.endsWith(".png")).sort();
     if (files.length < shots.length) return none;
-    const flat = [], half = [], bare = [];
-    for (const f of files.slice(0, shots.length)) {
-      const g = await run(ffmpeg, ["-v", "error", "-i", join(outDir, f), "-vf", "scale=160:-1,format=gray", "-f", "rawvideo", "-"], { timeoutMs: 20_000 });
-      const ok = g.code === 0 && g.stdout.length > 0;
-      flat.push(ok && isBlankSpread(lumaSpread(g.stdout)));
-      half.push(ok && lopsided(g.stdout, 160));
-      bare.push(ok && detailScore(g.stdout, 160) < EMPTY_DETAIL);
-    }
+    const targets = files.slice(0, shots.length);
+    const results = new Array(targets.length);
+    let idx = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(4, targets.length) }, async () => {
+        for (;;) {
+          const i = idx++;
+          if (i >= targets.length) return;
+          const g = await run(ffmpeg, ["-v", "error", "-i", join(outDir, targets[i]), "-vf", "scale=160:-1,format=gray", "-f", "rawvideo", "-"], { timeoutMs: 20_000 });
+          const ok = g.code === 0 && g.stdout.length > 0;
+          results[i] = {
+            flat: ok && isBlankSpread(lumaSpread(g.stdout)),
+            half: ok && lopsided(g.stdout, 160),
+            bare: ok && detailScore(g.stdout, 160) < EMPTY_DETAIL,
+          };
+        }
+      }),
+    );
+    const flat = results.map((r) => r.flat);
+    const half = results.map((r) => r.half);
+    const bare = results.map((r) => r.bare);
     const blank = times.filter((_, i) => flat[2 * i] && flat[2 * i + 1]);
     // Mostly empty: half the frame flat in both stills, and that's true for 3+ of the 10 check times.
     const sparseTimes = times.filter((t, i) => !blank.includes(t) && half[2 * i] && half[2 * i + 1]);

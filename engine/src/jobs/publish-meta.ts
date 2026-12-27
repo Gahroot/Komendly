@@ -64,12 +64,14 @@ export async function workspaceToken(db: Db, workspaceId: string, now: number, e
   if (!conn) throw new PermanentJobError("Meta account is not connected");
   const system = systemTokenFor(conn, env);
   if (system) return system;
-  const key = tokenKey(env.ADS_TOKEN_KEY);
+  const adsTokenKey = Object.hasOwn(env, "ADS_TOKEN_KEY") ? env.ADS_TOKEN_KEY : process.env.ADS_TOKEN_KEY;
+  const metaAppId = Object.hasOwn(env, "META_APP_ID") ? env.META_APP_ID : process.env.META_APP_ID;
+  const key = tokenKey(adsTokenKey);
   let token = JSON.parse(decryptToken(conn.encryptedToken, key)) as StoredMetaToken;
   if (token.expiresAt && token.expiresAt - now < 5 * 60 * 1000) {
     if (conn.viaPartner) throw new PermanentJobError("Komendly's partner Meta connection expired; Komendly will reconnect it");
-    if (token.mode !== "mcp" || !env.META_APP_ID) throw new PermanentJobError("Meta connection expired; reconnect");
-    token = await refreshMcpToken(META_MCP_TOKEN_ENDPOINT_FALLBACK, env.META_APP_ID, token, now);
+    if (token.mode !== "mcp" || !metaAppId) throw new PermanentJobError("Meta connection expired; reconnect");
+    token = await refreshMcpToken(META_MCP_TOKEN_ENDPOINT_FALLBACK, metaAppId, token, now);
     await db.metaConnection.update({ where: { workspaceId }, data: { encryptedToken: encryptToken(JSON.stringify(token), key), tokenExpiresAt: token.expiresAt ? new Date(token.expiresAt) : null } });
   }
   return token;

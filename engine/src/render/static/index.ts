@@ -381,7 +381,7 @@ export async function renderStaticAdWith(browser: Browser, input: StaticRenderIn
 }
 
 export async function launchRenderBrowser(): Promise<Browser> {
-  return chromium.launch({ args: ["--force-color-profile=srgb", "--font-render-hinting=none"] });
+  return chromium.launch({ args: ["--force-color-profile=srgb", "--font-render-hinting=none", "--disable-dev-shm-usage"] });
 }
 
 export const renderStaticAd: RenderStaticAd = async (input) => {

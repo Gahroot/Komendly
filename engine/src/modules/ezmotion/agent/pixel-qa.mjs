@@ -288,16 +288,32 @@ export function pixelFixParts({ motion = null, text = null } = {}) {
 
 // ---------- tools ----------
 
+function killTree(pid) {
+  if (!pid) return;
+  try {
+    if (process.platform !== "win32") process.kill(-pid, "SIGKILL");
+    else process.kill(pid, "SIGKILL");
+  } catch { /* already exited */ }
+}
+
 function run(cmd, args, opts = {}) {
   return new Promise((done) => {
-    const c = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], env: opts.env ?? process.env });
+    if (opts.signal?.aborted) return done({ code: -1, stdout: Buffer.alloc(0), stderr: "aborted" });
+    const c = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], env: opts.env ?? process.env, detached: process.platform !== "win32" });
     const out = [];
     let err = "";
     c.stdout.on("data", (d) => out.push(d));
     c.stderr.on("data", (d) => (err = (err + d.toString()).slice(-2000)));
-    const t = setTimeout(() => c.kill("SIGKILL"), opts.timeoutMs ?? 120_000);
-    c.on("close", (code) => { clearTimeout(t); done({ code, stdout: Buffer.concat(out), stderr: err }); });
-    c.on("error", () => { clearTimeout(t); done({ code: -1, stdout: Buffer.alloc(0), stderr: "spawn failed" }); });
+    const kill = () => killTree(c.pid);
+    const t = setTimeout(kill, opts.timeoutMs ?? 120_000);
+    opts.signal?.addEventListener("abort", kill, { once: true });
+    const finish = (code, fallbackErr) => {
+      clearTimeout(t);
+      opts.signal?.removeEventListener("abort", kill);
+      done({ code, stdout: Buffer.concat(out), stderr: fallbackErr ?? err });
+    };
+    c.on("close", (code) => finish(code));
+    c.on("error", () => finish(-1, "spawn failed"));
   });
 }
 
@@ -549,7 +565,7 @@ export async function flashSafe(video, { ffmpeg = process.env.HYPERFRAMES_FFMPEG
   if (first.ok) return { ok: true, file: video, windows: [], softened: false, ms: Date.now() - t0 };
   const windows = flashWindows(first);
   const soft = video.replace(/(\.[^./]+)?$/, "-soft.mp4");
-  const r = await run(ffmpeg, ["-y", "-v", "error", "-i", video, "-vf", softenFilter(windows), "-c:a", "copy", "-pix_fmt", "yuv420p", soft], { timeoutMs: 300_000 });
+  const r = await run(ffmpeg, ["-y", "-v", "error", "-i", video, "-vf", softenFilter(windows), "-c:a", "copy", "-pix_fmt", "yuv420p", soft], { timeoutMs: 300_000, signal });
   const again = r.code === 0 ? await analyze(soft, signal).catch(() => null) : null;
   return { ok: Boolean(again?.ok), file: again?.ok ? soft : null, windows, softened: r.code === 0, ms: Date.now() - t0 };
 }

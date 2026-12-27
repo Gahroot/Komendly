@@ -42,7 +42,7 @@ export function heroCrop(visual: { x: number; y: number; width: number; height: 
 /** Clean live screenshot of the landing page hero/product region (1440 wide, overlays hidden). Null on any failure. */
 export async function captureLiveHero(url: string, outPath: string, signal?: AbortSignal): Promise<Asset | null> {
   const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ args: ["--force-color-profile=srgb"] });
+  const browser = await chromium.launch({ args: ["--force-color-profile=srgb", "--disable-dev-shm-usage"] });
   const abort = () => void browser.close();
   signal?.addEventListener("abort", abort, { once: true });
   try {

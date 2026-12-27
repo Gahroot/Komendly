@@ -55,12 +55,20 @@ export class MimoTextProvider {
       const ask = async (prompt: string) => {
         const content = [{ type: "text" as const, text: prompt }, ...(req.images ?? []).map((i) => ({ type: "image" as const, mediaType: i.mediaType, data: i.base64 }))];
         let res;
+        const ac = new AbortController();
+        const onParentAbort = () => ac.abort(req.signal?.reason);
+        req.signal?.addEventListener("abort", onParentAbort, { once: true });
+        const timer = setTimeout(() => ac.abort(new Error("mimo request timed out")), 120_000);
         try {
-          res = await stream({ provider: "xiaomi", model: this.o.model, apiKey: this.o.apiKey, baseUrl: this.o.baseUrl, messages: [{ role: "system", content: req.system }, { role: "user", content }], thinking: req.reasoning ?? "low", signal: req.signal }).response;
+          req.signal?.throwIfAborted();
+          res = await stream({ provider: "xiaomi", model: this.o.model, apiKey: this.o.apiKey, baseUrl: this.o.baseUrl, messages: [{ role: "system", content: req.system }, { role: "user", content }], thinking: req.reasoning ?? "low", signal: ac.signal }).response;
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
           if (/rate.?limit|429|quota|insufficient/i.test(msg)) this.o.limiter.pauseUntil(Date.now() + 60_000);
           throw e;
+        } finally {
+          clearTimeout(timer);
+          req.signal?.removeEventListener("abort", onParentAbort);
         }
         const c = res.message.content;
         const text = stripThinking(typeof c === "string" ? c : c.map((p) => (p.type === "text" ? p.text : "")).join(""));

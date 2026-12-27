@@ -24,12 +24,15 @@ export class ImageLimitError extends Error {
   }
 }
 
+const MAX_RETRY_AFTER_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 120_000;
+
 export function retryDelayMs(retry: number, retryAfter: string | null, random = Math.random, now = Date.now): number {
   const value = retryAfter?.trim();
   if (value) {
-    if (/^\d+$/.test(value)) return Number(value) * 1000;
+    if (/^\d+$/.test(value)) return Math.min(MAX_RETRY_AFTER_MS, Number(value) * 1000);
     const date = Date.parse(value);
-    if (Number.isFinite(date)) return Math.max(0, date - now());
+    if (Number.isFinite(date)) return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, date - now()));
   }
   const jitter = 0.9 + random() * 0.2;
   return Math.floor(RETRY_BASE_DELAY_MS * 2 ** (retry - 1) * jitter);
@@ -60,9 +63,13 @@ export async function codexImage(c: CodexImageCall): Promise<Buffer> {
   const url = `${CODEX_IMAGES_BASE}/${refs.length > 0 ? "edits" : "generations"}`;
   const turnId = randomUUID();
   const body = JSON.stringify(request);
-  const signal = c.signal ?? new AbortController().signal;
   const f = c.fetchImpl ?? fetch;
   for (let attempt = 0; ; attempt++) {
+    c.signal?.throwIfAborted();
+    const ac = new AbortController();
+    const onParentAbort = () => ac.abort(c.signal?.reason);
+    c.signal?.addEventListener("abort", onParentAbort, { once: true });
+    const timer = setTimeout(() => ac.abort(new Error("codex image request timed out")), REQUEST_TIMEOUT_MS);
     let res: Response;
     let text: string;
     try {
@@ -79,18 +86,25 @@ export async function codexImage(c: CodexImageCall): Promise<Buffer> {
           "x-codex-image-turn-id": turnId,
         },
         body,
-        signal,
+        signal: ac.signal,
       });
       if (res.status >= 500 && attempt < MAX_RETRIES) {
         void res.body?.cancel().catch(() => undefined);
-        await sleep(retryDelayMs(attempt + 1, res.headers.get("retry-after")), signal);
+        clearTimeout(timer);
+        c.signal?.removeEventListener("abort", onParentAbort);
+        await sleep(retryDelayMs(attempt + 1, res.headers.get("retry-after")), c.signal);
         continue;
       }
       text = await res.text();
     } catch (err) {
-      if (signal.aborted || attempt >= MAX_RETRIES) throw err;
-      await sleep(retryDelayMs(attempt + 1, null), signal);
+      clearTimeout(timer);
+      c.signal?.removeEventListener("abort", onParentAbort);
+      if (c.signal?.aborted || attempt >= MAX_RETRIES) throw err;
+      await sleep(retryDelayMs(attempt + 1, null), c.signal);
       continue;
+    } finally {
+      clearTimeout(timer);
+      c.signal?.removeEventListener("abort", onParentAbort);
     }
     return parseImageResponse(res.status, text, attempt + 1);
   }
