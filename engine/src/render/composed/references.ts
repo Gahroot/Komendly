@@ -32,10 +32,20 @@ async function toPng(path: string): Promise<string> {
 }
 
 export async function buildReferences(spec: AdSpec, brand: BrandKit): Promise<ComposedRef[]> {
-  const out: ComposedRef[] = [];
   // The logo is NOT passed: the model redrew it, duplicating the real overlay.
-  for (const a of pickAssets(spec, brand)) {
-    try { out.push({ label: a.kind === "screenshot" ? "real product screenshot" : `real ${a.kind} photo`, mediaType: "image/png", base64: await toPng(a.path), screenshot: a.kind === "screenshot" }); } catch { /* skip */ }
-  }
-  return out.slice(0, 4);
+  const settled = await Promise.all(
+    pickAssets(spec, brand).map(async (a): Promise<ComposedRef | null> => {
+      try {
+        return {
+          label: a.kind === "screenshot" ? "real product screenshot" : `real ${a.kind} photo`,
+          mediaType: "image/png",
+          base64: await toPng(a.path),
+          screenshot: a.kind === "screenshot",
+        };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return settled.filter((r): r is ComposedRef => r !== null).slice(0, 4);
 }

@@ -9,6 +9,8 @@ export interface Storage {
   presignGet(key: string, ttlSeconds?: number): Promise<string>;
   /** Deletes run objects; refuses brand-profile keys. */
   deleteRunObjects(keys: string[]): Promise<number>;
+  /** Deletes run objects and reports any keys whose S3 deletion failed. Optional so test fakes needn't implement it. */
+  deleteRunObjectsDetailed?(keys: string[]): Promise<{ deleted: number; failedKeys: string[] }>;
   ping(): Promise<void>;
   /** HEAD: false only when the object is definitely gone (404); other errors throw. Optional so test fakes needn't implement it. */
   exists?(key: string): Promise<boolean>;
@@ -25,6 +27,21 @@ export function createStorage(env: NodeJS.ProcessEnv = process.env): Storage {
     forcePathStyle: env.S3_URL_STYLE === "path",
     credentials: { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY },
   });
+  async function deleteRunObjectsDetailed(keys: string[]) {
+    const safe = keys.filter((k) => !isBrandKey(k));
+    let n = 0;
+    const failedKeys: string[] = [];
+    for (let i = 0; i < safe.length; i += 1000) {
+      const chunk = safe.slice(i, i + 1000);
+      const res = await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: chunk.map((Key) => ({ Key })), Quiet: true } }), { abortSignal: AbortSignal.timeout(30_000) });
+      const errs = res.Errors ?? [];
+      for (const err of errs) {
+        if (err.Key) failedKeys.push(err.Key);
+      }
+      n += Math.max(0, chunk.length - errs.length);
+    }
+    return { deleted: n, failedKeys };
+  }
   return {
     async put(key, body, contentType) {
       await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }), { abortSignal: AbortSignal.timeout(60_000) });
@@ -38,16 +55,9 @@ export function createStorage(env: NodeJS.ProcessEnv = process.env): Storage {
       return getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: ttlSeconds });
     },
     async deleteRunObjects(keys) {
-      const safe = keys.filter((k) => !isBrandKey(k));
-      let n = 0;
-      for (let i = 0; i < safe.length; i += 1000) {
-        const chunk = safe.slice(i, i + 1000);
-        const res = await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: chunk.map((Key) => ({ Key })), Quiet: true } }), { abortSignal: AbortSignal.timeout(30_000) });
-        const failed = res.Errors?.length ?? 0;
-        n += Math.max(0, chunk.length - failed);
-      }
-      return n;
+      return (await deleteRunObjectsDetailed(keys)).deleted;
     },
+    deleteRunObjectsDetailed,
     async ping() {
       await s3.send(new HeadBucketCommand({ Bucket: bucket }), { abortSignal: AbortSignal.timeout(10_000) });
     },

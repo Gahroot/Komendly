@@ -213,8 +213,10 @@ export class Runner {
           } catch (e) {
             if (!isBrowserCrash(e)) throw e;
             const old = this.browser;
-            this.browser = null;
-            await old?.then((b) => b.close()).catch(() => undefined);
+            if (old && this.browser === old) {
+              this.browser = null;
+              await old.then((b) => b.close()).catch(() => undefined);
+            }
             return await fn(await this.shared.renderBrowser());
           } finally {
             this.browserUsers--;
@@ -554,7 +556,10 @@ export class Runner {
     }
     await this.heartbeat().catch(() => undefined);
     const b = this.browser;
-    if (b) await (await b).close().catch(() => undefined);
+    if (b) {
+      const resolved = await b.catch(() => null);
+      if (resolved) await resolved.close().catch(() => undefined);
+    }
     await closeCrawlBrowser().catch(() => undefined);
   }
 

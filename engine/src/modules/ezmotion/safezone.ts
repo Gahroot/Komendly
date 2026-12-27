@@ -97,7 +97,11 @@ export async function inspectComposition(dir: string, opts: { executablePath?: s
   const html = await readFile(join(dir, "index.html"), "utf8").catch(() => "");
   if (!html) return null;
   const { chromium } = await import("playwright");
+  if (opts.signal?.aborted) return null;
   const browser = await chromium.launch({ ...(opts.executablePath ? { executablePath: opts.executablePath } : {}), args: ["--force-color-profile=srgb", "--disable-dev-shm-usage", "--allow-file-access-from-files"] });
+  const closeNow = () => { void browser.close().catch(() => undefined); };
+  const timer = setTimeout(closeNow, 60_000);
+  opts.signal?.addEventListener("abort", closeNow, { once: true });
   try {
     const m = /data-width="(\d+)"[^>]*data-height="(\d+)"/.exec(html) ?? /data-height="(\d+)"[^>]*data-width="(\d+)"/.exec(html);
     const width = Number(m?.[1] ?? 1080);
@@ -177,6 +181,8 @@ export async function inspectComposition(dir: string, opts: { executablePath?: s
     }
     return { width, height, duration, boxes };
   } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", closeNow);
     await browser.close().catch(() => undefined);
   }
 }

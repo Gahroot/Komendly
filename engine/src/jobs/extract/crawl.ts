@@ -19,8 +19,9 @@ export interface CrawledPage {
  * An image from the site, or through a public image relay when the site's wall answers our IP with a challenge page
  * instead of the image (the page itself may still have been read by the browser).
  */
-export async function fetchImageOrRelay(src: string, opts: { maxBytes: number; timeoutMs?: number }): Promise<{ status: number; contentType: string; body: Buffer; from: string } | null> {
+export async function fetchImageOrRelay(src: string, opts: { maxBytes: number; timeoutMs?: number; signal?: AbortSignal }): Promise<{ status: number; contentType: string; body: Buffer; from: string } | null> {
   for (const u of [src, ...imageRelays(src)]) {
+    if (opts.signal?.aborted) return null;
     try {
       const f = await safeFetch(u, opts);
       if (f.status === 200 && f.contentType.startsWith("image/")) return { status: f.status, contentType: f.contentType, body: f.body, from: u };
@@ -693,18 +694,23 @@ export async function downloadImages(
             }
           }
           if (!f) continue;
-          const meta = await sharp(f.body).metadata();
+          const base = sharp(f.body);
+          const meta = await base.metadata();
           const width = meta.width ?? c.w;
           const height = meta.height ?? c.h;
           if (width < 300 || height < 200) continue;
           let bytes = f.body;
           let mime = f.contentType.split(";")[0] ?? "image/jpeg";
           // Normalise formats renderers may not handle well (avif/gif) to PNG.
-          if (/avif|gif/.test(mime)) {
-            bytes = await sharp(f.body).png().toBuffer();
+          const needPng = /avif|gif/.test(mime);
+          const [pngBuf, thumb] = await Promise.all([
+            needPng ? base.clone().png().toBuffer() : Promise.resolve(null),
+            base.clone().resize(512, 512, { fit: "inside" }).flatten({ background: "#ffffff" }).jpeg({ quality: 60 }).toBuffer(),
+          ]);
+          if (pngBuf) {
+            bytes = pngBuf;
             mime = "image/png";
           }
-          const thumb = await sharp(f.body).resize(512, 512, { fit: "inside" }).flatten({ background: "#ffffff" }).jpeg({ quality: 60 }).toBuffer();
           out[n] = { sourceUrl: c.src, width, height, alt: c.alt, bytes, mime, thumb, ...(from !== c.src ? { fetchedFrom: from } : {}) };
         } catch {
           /* skip image */
@@ -954,7 +960,7 @@ async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, 
       let next = 0;
       await Promise.all(
         Array.from({ length: Math.min(tabs, targets.length) }, async () => {
-          const tab = await ctx.newPage();
+          let tab = await ctx.newPage();
           try {
             for (;;) {
               const i = next++;
@@ -965,7 +971,10 @@ async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, 
                 const extra = await within(tab.evaluate(BRAND_JS), 6_000, "brand scan");
                 results[i] = { page: { url: tab.url(), title: p.info.title, description: p.info.description, og: p.info.og, text: p.info.text }, images: extra.images };
               } catch {
-                /* skip page */
+                // Close the tab after any timeout/error so a still-running navigation can never race the next URL.
+                await tab.close().catch(() => undefined);
+                if (Date.now() > deadline || signal?.aborted) return;
+                tab = await ctx.newPage();
               }
             }
           } finally {
@@ -979,7 +988,13 @@ async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, 
         allImages.push(...r.images);
       }
       if (fontLoads.size > 0) {
-        await Promise.race([Promise.allSettled([...fontLoads]), new Promise((r) => setTimeout(r, 500))]);
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          Promise.allSettled([...fontLoads]),
+          new Promise((r) => { timer = setTimeout(r, 500); }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer);
+        });
       }
       return { finalUrl, pages, allImages, brand, homeOg: homeInfo.og };
     },
@@ -992,14 +1007,17 @@ async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, 
   const images = await downloadImages(allImages, limits, deadline + 4_000, signal);
 
   // Logo: best candidate, then apple-touch/icon, then og:image.
+  const logoDeadline = deadline + 8_000;
+  const logoTimeout = () => Math.max(1_000, Math.min(8_000, logoDeadline - Date.now()));
   let logo: CrawlResult["logo"] = null;
   for (const c of brand.logos) {
     if (c.svg) {
       logo = { sourceUrl: finalUrl, bytes: Buffer.from(c.svg), mime: "image/svg+xml" };
       break;
     }
+    if (Date.now() > logoDeadline || signal?.aborted) break;
     try {
-      const f = await fetchImageOrRelay(c.src, { maxBytes: 2_000_000 });
+      const f = await fetchImageOrRelay(c.src, { maxBytes: 2_000_000, timeoutMs: logoTimeout(), signal });
       if (f) {
         logo = { sourceUrl: c.src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png", ...(f.from !== c.src ? { fetchedFrom: f.from } : {}) };
         break;
@@ -1008,11 +1026,12 @@ async function crawlWithBrowser(url: string, limits: CrawlLimits, tabs: number, 
       /* next */
     }
   }
-  if (!logo) {
+  if (!logo && !signal?.aborted) {
     const fallbacks = [...brand.icons.filter((i) => /apple-touch|\.svg|\.png/i.test(i)), homeOg["og:image"] ?? ""].filter(Boolean);
     for (const src of fallbacks) {
+      if (Date.now() > logoDeadline || signal?.aborted) break;
       try {
-        const f = await fetchImageOrRelay(src, { maxBytes: 2_000_000 });
+        const f = await fetchImageOrRelay(src, { maxBytes: 2_000_000, timeoutMs: logoTimeout(), signal });
         if (f) {
           logo = { sourceUrl: src, bytes: f.body, mime: f.contentType.split(";")[0] ?? "image/png", ...(f.from !== src ? { fetchedFrom: f.from } : {}) };
           break;

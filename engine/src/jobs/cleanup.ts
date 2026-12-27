@@ -43,11 +43,20 @@ export async function cleanupJob(ctx: JobContext): Promise<unknown> {
     const rows = await db.adAsset.findMany({ where: expiredUnpaidWhere(ctx.now(), ledgerPaid, planPaid), select: { id: true, storageKey: true }, take: 500 });
     if (rows.length === 0) break;
     const keys = rows.map((r) => r.storageKey).filter((k) => !isBrandKey(k));
-    if (keys.length) await storage.deleteRunObjects(keys);
-    await db.adAsset.deleteMany({ where: { id: { in: rows.filter((r) => !isBrandKey(r.storageKey)).map((r) => r.id) } } });
+    const failedKeys = new Set<string>();
+    if (keys.length) {
+      if (typeof storage.deleteRunObjectsDetailed === "function") {
+        const res = await storage.deleteRunObjectsDetailed(keys);
+        for (const k of res.failedKeys) failedKeys.add(k);
+      } else {
+        await storage.deleteRunObjects(keys);
+      }
+    }
+    const deletableIds = rows.filter((r) => !isBrandKey(r.storageKey) && !failedKeys.has(r.storageKey)).map((r) => r.id);
+    if (deletableIds.length) await db.adAsset.deleteMany({ where: { id: { in: deletableIds } } });
     // Brand-key rows are never deleted: just clear their TTL.
     await db.adAsset.updateMany({ where: { id: { in: rows.filter((r) => isBrandKey(r.storageKey)).map((r) => r.id) } }, data: { expiresAt: null } });
-    deleted += keys.length;
+    deleted += deletableIds.length;
   }
   // Delivery guarantee watchdog: restores swept paid packs (was restorePaidAssets), re-queues lost renders, flags
   // stuck/dead work and undelivered purchases, emails the owner (delivery-watch.ts).
