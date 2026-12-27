@@ -11,14 +11,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && groupadd --system app && useradd --system --gid app --create-home --home-dir /home/app app
 
 WORKDIR /app
+RUN mkdir -p /app/kly && chown app:app /app /app/kly
 # Kly generates Prisma from the root schema and imports shared web files + the engine's Codex provider/queue directly.
-COPY prisma/schema.prisma prisma/schema.prisma
-COPY kly/package.json kly/package-lock.json kly/
-COPY kly/scripts/prisma-generate.mjs kly/scripts/prisma-generate.mjs
+COPY --chown=app:app prisma/schema.prisma prisma/schema.prisma
+COPY --chown=app:app kly/package.json kly/package-lock.json kly/
+COPY --chown=app:app kly/scripts/prisma-generate.mjs kly/scripts/prisma-generate.mjs
 
 WORKDIR /app/kly
 # devDependencies kept: Kly runs TS via tsx.
-RUN npm ci --include=dev && npm cache clean --force
+# Install as app user so node_modules never needs a duplicating chown -R layer.
+RUN su -s /bin/sh app -c "HOME=/home/app npm ci --include=dev && HOME=/home/app npm cache clean --force"
 WORKDIR /app
 COPY src/lib/ads/contracts.ts src/lib/ads/contracts.ts
 COPY src/lib/writing-style.ts src/lib/writing-style.ts
@@ -46,10 +48,12 @@ COPY engine/src/util/ engine/src/util/
 COPY engine/src/storage/image-mime.ts engine/src/storage/image-mime.ts
 
 WORKDIR /app/kly
-COPY kly/ ./
+# Exclude kly/test and dev config files from the runtime image.
+COPY --chown=app:app kly/tsconfig.json ./
+COPY --chown=app:app kly/src/ ./src/
+COPY --chown=app:app kly/scripts/ ./scripts/
 # Shared files under /app/src and /app/engine resolve packages from Kly's node_modules.
-RUN ln -s /app/kly/node_modules /app/node_modules \
-    && chown -R app:app /app
+RUN ln -s /app/kly/node_modules /app/node_modules
 
 USER app
 ENV HOME=/home/app

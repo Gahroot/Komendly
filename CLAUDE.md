@@ -10,6 +10,8 @@ Paid SaaS on one Next.js app + one Postgres DB: **testimonials** (reviews → AI
 - `engine/` (Node ≥22, ESM, tsx, Railway): ad rendering, Studio turns, gift/autopilot pipelines.
 - `kly/` (Railway, port 4200): cold-email worker (leads, gift ads, SMTP/IMAP). State in `Kly*`/`Outbound*` models.
 - `blog-engine/`: separate Railway service with its own Postgres; it only opens PRs into `content/blog`.
+- `ops-coder/`: Railway worker that picks up `ops_task` `code_fix` rows and verifies fixes into commits/PRs (reads first 9k chars of this file).
+- Integrations: `packages/komendly-{extension,zapier,wordpress}/` (Chrome Ad Library extension, Zapier app, WordPress plugin).
 
 ## Architecture
 - **Web, engine and kly never talk over HTTP; only through Postgres.** The web app inserts `AdJob` rows (also `studio_turn|probe|ingest|capture` for Studio) and the engine claims them with `FOR UPDATE SKIP LOCKED`. Kly inserts gift `AdRun`/`AdJob` rows and waits for the engine. Studio progress is streamed as `StudioEvent` rows (the SSE route tails them).
@@ -41,9 +43,10 @@ Paid SaaS on one Next.js app + one Postgres DB: **testimonials** (reviews → AI
 - **No workspaces.** Each of root, `engine/`, `kly/`, `blog-engine/` and `packages/komendly-cli/` has its own lockfile and `npm install`.
 - **After a schema change:** run `node scripts/prisma-generate.mjs` in both `engine/` and `kly/` (postinstall also runs it). It regenerates each client from the root schema with the Debian binary target.
 - **Tests:**
-  - Web: `npx vitest run` (no script). It only picks up `src/**/__tests__/**/*.test.ts`, loads `.env.local`, and may hit real services.
+  - Web: `npm test` (or `npx vitest run`) and `npm run typecheck`. Picks up `src/**/__tests__/**/*.test.ts`, loads `.env.local`, and may hit real services.
   - `engine/` and `kly/`: `npm test` and `npm run typecheck`.
-  - CLI: `npm test` in `packages/komendly-cli`.
+  - `blog-engine/` and `ops-coder/`: `npm test`.
+  - `packages/komendly-cli/`: `npm run typecheck`, `npm run build`, `npm test`.
 - **Engine/kly local runs:** neither auto-loads env, so run `set -a; . ../.env.local; set +a; npm run dev` first.
 - **Engine/kly Railway builds** use the **repo root as context**: `docker build -f engine/Dockerfile .` (same for `kly/`). The health check is `/healthz`; the engine runs on port 4100.
 - **Scripts** (`npx tsx scripts/<x>.ts`) load env differently; check each file's header.
