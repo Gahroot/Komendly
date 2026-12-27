@@ -41,6 +41,7 @@ export function GoogleConnectHost({ onReady, onLeave }: { onReady: () => void; o
     const r = readReturnParams(window.location.href);
     if (r.result) {
       window.history.replaceState(window.history.state, "", r.cleaned);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the return address is only readable in the browser
       setReturnError(r.result === "error" ? connectErrorText(r.reason) : null);
       setOpen(true);
     }

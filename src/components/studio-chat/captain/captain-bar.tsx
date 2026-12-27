@@ -190,6 +190,7 @@ export function KnowsDrawer({ open, onOpenChange, focus, result, sessionId, onFo
                           <ShieldCheck className="size-4 shrink-0 text-[var(--studio-gold)]" aria-hidden />
                           <span className="min-w-0 flex-1">
                             <span className="block font-medium text-foreground">{p.title}</span>
+                            {/* eslint-disable-next-line react-hooks/purity -- "3 h ago" label: the current time at render is what it shows */}
                             <span className="cpt-num block text-[12.5px] text-muted-foreground">{PROPOSAL_ACTION_LABEL[p.action]}, {expiresIn(p.expiresAt, Date.now()).text.toLowerCase()}</span>
                           </span>
                           {/* ui-design: keep arrow-link — same row affordance as the Studio rail and starter lists */}
@@ -251,6 +252,7 @@ export function AwayStrip({ away }: { away: CaptainStateView["away"] }) {
     setHidden(seen);
   }, [key]);
   if (hidden || away.items.length === 0) return null;
+  // eslint-disable-next-line react-hooks/purity -- "3 h ago" labels: the current time at render is what they show
   const now = Date.now();
   const shown = all ? away.items : away.items.slice(0, 3);
   return (
