@@ -20,7 +20,15 @@ export async function GET() {
     const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const firstDayOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-    // Fetch all stats in parallel
+    const months = Array.from({ length: 6 }, (_, idx) => {
+      const i = 5 - idx;
+      return {
+        monthStart: new Date(now.getFullYear(), now.getMonth() - i, 1),
+        monthEnd: new Date(now.getFullYear(), now.getMonth() - i + 1, 1),
+      };
+    });
+
+    // Fetch all stats in parallel (single round-trip including 6-month revenue)
     const uid = { notIn: (await loadInternalIds()).userIds };
     const [
       totalUsers,
@@ -34,6 +42,7 @@ export async function GET() {
       recentVideos,
       videosByStatus,
       creditPurchases,
+      ...monthPurchaseAggs
     ] = await Promise.all([
       prisma.user.count({ where: { id: uid } }),
       prisma.user.count({
@@ -96,6 +105,12 @@ export async function GET() {
       prisma.creditPurchase.aggregate({
         _sum: { amountPaid: true },
       }),
+      ...months.map(({ monthStart, monthEnd }) =>
+        prisma.creditPurchase.aggregate({
+          where: { createdAt: { gte: monthStart, lt: monthEnd } },
+          _sum: { amountPaid: true },
+        }),
+      ),
     ]);
 
     // Calculate growth percentages
@@ -107,31 +122,10 @@ export async function GET() {
       ? Math.round(((videosThisMonth - videosLastMonth) / videosLastMonth) * 100)
       : videosThisMonth > 0 ? 100 : 0;
 
-    // Generate monthly revenue data (last 6 months) in parallel
-    const months = Array.from({ length: 6 }, (_, idx) => {
-      const i = 5 - idx;
-      return {
-        monthStart: new Date(now.getFullYear(), now.getMonth() - i, 1),
-        monthEnd: new Date(now.getFullYear(), now.getMonth() - i + 1, 1),
-      };
-    });
-    const monthlyRevenue = await Promise.all(
-      months.map(async ({ monthStart, monthEnd }) => {
-        const monthPurchases = await prisma.creditPurchase.aggregate({
-          where: {
-            createdAt: {
-              gte: monthStart,
-              lt: monthEnd,
-            },
-          },
-          _sum: { amountPaid: true },
-        });
-        return {
-          month: monthStart.toLocaleString("default", { month: "short" }),
-          revenue: (monthPurchases._sum.amountPaid ?? 0) / 100,
-        };
-      }),
-    );
+    const monthlyRevenue = months.map(({ monthStart }, idx) => ({
+      month: monthStart.toLocaleString("default", { month: "short" }),
+      revenue: (monthPurchaseAggs[idx]?._sum.amountPaid ?? 0) / 100,
+    }));
 
     return NextResponse.json({
       totalUsers,

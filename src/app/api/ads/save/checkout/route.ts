@@ -15,7 +15,13 @@ export async function POST(request: NextRequest) {
     const { token, weekTrial } = parsed.data;
     const { user, workspace } = await saveLinkAccess(token);
     if (!(await saveLinkMayPay(user, workspace))) return NextResponse.json({ error: "Please sign in to Komendly to do this.", code: "sign_in" }, { status: 409 });
-    return await adsCheckout(request, user, { kind: "offer", key: LAUNCH_QUARTER.key, placement: "save_page", ...(weekTrial ? { weekTrial: true } : {}) }, token);
+    return await adsCheckout(
+      request,
+      user,
+      { kind: "offer", key: LAUNCH_QUARTER.key, placement: "save_page", ...(weekTrial ? { weekTrial: true } : {}) },
+      token,
+      { shopifyChecked: true, homeWorkspace: workspace },
+    );
   } catch (error) {
     return adsErrorResponse(error);
   }

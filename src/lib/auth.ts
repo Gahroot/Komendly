@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { cache as reactCache } from "react";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 
@@ -161,12 +162,16 @@ export async function createUser(data: {
 }
 
 /** The signed-in user from the session cookie only (never an API key). Key management uses this. */
-export async function getCookieUser() {
+async function readCookieUser() {
   const token = await getSessionToken();
   if (!token) return null;
   const result = await validateSession(token);
   return result?.user ?? null;
 }
+
+// React.cache memoizes within a single RSC render (eliminating duplicate layout + page Session lookups)
+// and falls through on every call in API routes and tests.
+export const getCookieUser = typeof reactCache === "function" ? reactCache(readCookieUser) : readCookieUser;
 
 /**
  * Current user: the hosted MCP server's agent (request-scoped), else the cookie session (priority), else a personal

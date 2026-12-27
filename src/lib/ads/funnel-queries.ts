@@ -37,11 +37,31 @@ export async function loadSourceFunnel(from: Date, to: Date, by: GroupBy, now: D
   ]);
   const ws = new Map(workspaces.map((w) => [w.id, w]));
   const trialDone = new Set(trials.map((t) => t.workspaceId));
+  const paymentsByWs = new Map<string, typeof payments>();
+  for (const p of payments) {
+    if (!p.workspaceId) continue;
+    let list = paymentsByWs.get(p.workspaceId);
+    if (!list) {
+      list = [];
+      paymentsByWs.set(p.workspaceId, list);
+    }
+    list.push(p);
+  }
+  const adsByWs = new Map<string, typeof ads>();
+  for (const a of ads) {
+    let list = adsByWs.get(a.workspaceId);
+    if (!list) {
+      list = [];
+      adsByWs.set(a.workspaceId, list);
+    }
+    list.push(a);
+  }
   const rows: SignupRow[] = signedUp.flatMap((s) => {
     const id = s.workspaceId;
     if (!id) return [];
     const w = ws.get(id);
-    const pays = payments.filter((p) => p.workspaceId === id);
+    const pays = paymentsByWs.get(id) ?? [];
+    const wsAds = adsByWs.get(id) ?? [];
     const money = revenuePayments(pays);
     const day30 = s.createdAt.getTime() + 30 * DAY_MS;
     return [{
@@ -55,7 +75,7 @@ export async function loadSourceFunnel(from: Date, to: Date, by: GroupBy, now: D
       currentlyActive: !!w?.stripeSubscriptionId && ACTIVE.has(w.subscriptionStatus),
       revenueCents: sumRevenueCents(money),
       revenue30dCents: sumRevenueCents(money.filter((p) => p.createdAt.getTime() <= day30)),
-      cost30dMicros: ads.filter((a) => a.workspaceId === id && a.createdAt.getTime() <= day30).reduce((t, a) => t + Number(a.costMicros), 0),
+      cost30dMicros: wsAds.filter((a) => a.createdAt.getTime() <= day30).reduce((t, a) => t + Number(a.costMicros), 0),
     }];
   });
   // Landed = real visitors (realVisits: no bots, no internal browsers/networks, one per ad click per day); engaged = same anonId sent the engagement beacon that UTC day.

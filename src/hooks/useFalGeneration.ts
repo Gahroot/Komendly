@@ -51,6 +51,8 @@ const POLL_INTERVAL = 5000; // 5 seconds
 export function useFalGeneration() {
   const [state, setState] = useState<FalGenerationState>(INITIAL_STATE);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const pollInFlightRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastParamsRef = useRef<GenerateParams | null>(null);
 
@@ -60,6 +62,11 @@ export function useFalGeneration() {
       clearInterval(pollingRef.current);
       pollingRef.current = null;
     }
+    if (pollAbortRef.current) {
+      pollAbortRef.current.abort();
+      pollAbortRef.current = null;
+    }
+    pollInFlightRef.current = false;
   }, []);
 
   // Map composite status to generation status
@@ -82,9 +89,14 @@ export function useFalGeneration() {
 
   // Poll for status updates
   const pollStatus = useCallback(async (compositeVideoId: string) => {
+    if (pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
     try {
       const response = await fetch(
-        `/api/fal-generate/status?id=${compositeVideoId}`
+        `/api/fal-generate/status?id=${compositeVideoId}`,
+        { signal: controller.signal }
       );
 
       if (!response.ok) {
@@ -93,6 +105,7 @@ export function useFalGeneration() {
       }
 
       const data = await response.json();
+      if (controller.signal.aborted) return;
 
       // Debug logging
       console.log("[FAL Poll] Status response:", {
@@ -122,8 +135,14 @@ export function useFalGeneration() {
         stopPolling();
       }
     } catch (err) {
+      if (controller.signal.aborted) return;
       console.error("Polling error:", err);
       // Don't stop polling on transient errors
+    } finally {
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+        pollInFlightRef.current = false;
+      }
     }
   }, [stopPolling]);
 
@@ -133,11 +152,11 @@ export function useFalGeneration() {
       stopPolling();
 
       // Initial poll
-      pollStatus(compositeVideoId);
+      void pollStatus(compositeVideoId);
 
       // Start interval
       pollingRef.current = setInterval(() => {
-        pollStatus(compositeVideoId);
+        void pollStatus(compositeVideoId);
       }, POLL_INTERVAL);
     },
     [pollStatus, stopPolling]

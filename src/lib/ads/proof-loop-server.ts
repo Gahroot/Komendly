@@ -125,9 +125,9 @@ function toItem(row: { id: string; props: unknown; createdAt: Date }): ProofItem
 }
 
 /** What is live on the site: consented stories whose latest decision is "approved". Never throws (empty = show nothing). */
-export async function loadPublishedProof(limit = 3): Promise<ProofItem[]> {
+export async function loadPublishedProof(limit = 3, preloaded?: Map<string, { decision: ProofDecision; by: string }>): Promise<ProofItem[]> {
   try {
-    const decisions = await latestDecisions();
+    const decisions = preloaded ?? (await latestDecisions());
     const ids = [...decisions].filter(([, d]) => d.decision === "approved").map(([id]) => id);
     if (!ids.length) return [];
     const rows = await prisma.adsEvent.findMany({ where: { name: SUBMITTED, id: { in: ids } }, orderBy: { createdAt: "desc" }, take: limit, select: { id: true, props: true, createdAt: true } });
@@ -162,10 +162,12 @@ export async function liveVideoUrl(id: string): Promise<string | null> {
 }
 
 /** Waiting for the founder: consented stories with no decision or a pending one. */
-export async function loadPendingProof(now: Date = new Date(), days = 45): Promise<ProofItem[]> {
+export async function loadPendingProof(now: Date = new Date(), days = 45, preloaded?: Map<string, { decision: ProofDecision; by: string }>): Promise<ProofItem[]> {
   const since = new Date(now.getTime() - days * 86_400_000);
-  const rows = await prisma.adsEvent.findMany({ where: { name: SUBMITTED, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, props: true, createdAt: true } });
-  const decisions = await latestDecisions();
+  const [rows, decisions] = await Promise.all([
+    prisma.adsEvent.findMany({ where: { name: SUBMITTED, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, props: true, createdAt: true } }),
+    preloaded ? Promise.resolve(preloaded) : latestDecisions(),
+  ]);
   return rows.flatMap((r) => { const i = toItem(r); const d = decisions.get(r.id)?.decision; return i && (!d || d === "pending") ? [i] : []; });
 }
 
@@ -180,12 +182,15 @@ export interface ProofStats {
 
 /** The numbers for the Monday email, from the first send date on. */
 export async function loadProofStats(since: Date, now: Date = new Date()): Promise<ProofStats> {
-  const [asked, answers, subs, pending, live] = await Promise.all([
+  const [asked, answers, subs, decisions] = await Promise.all([
     prisma.adsEvent.findMany({ where: { name: "email_sent", createdAt: { gte: since }, props: { path: ["kind"], string_starts_with: "proof_checkin" } }, select: { userId: true } }),
     prisma.adsEvent.findMany({ where: { name: ANSWER, createdAt: { gte: since } }, orderBy: { createdAt: "asc" }, select: { userId: true, props: true } }),
     prisma.adsEvent.findMany({ where: { name: SUBMITTED, createdAt: { gte: since } }, select: { props: true } }),
-    loadPendingProof(now),
-    loadPublishedProof(50),
+    latestDecisions(),
+  ]);
+  const [pending, live] = await Promise.all([
+    loadPendingProof(now, 45, decisions),
+    loadPublishedProof(50, decisions),
   ]);
   const latest = new Map<string, string>();
   for (const a of answers) latest.set(a.userId ?? "", s(propsOf(a.props).answer));

@@ -43,8 +43,7 @@ export async function GET() {
       videosByCreator,
       usersByPlan,
       usageStats,
-      recentVideos,
-      dailyVideos,
+      windowVideos,
     ] = await Promise.all([
       prisma.generatedVideo.count(),
       prisma.generatedVideo.count({ where: { status: "completed" } }),
@@ -66,26 +65,18 @@ export async function GET() {
       }),
       prisma.generatedVideo.findMany({
         where: {
-          createdAt: { gte: twoWeeksAgo },
-          completedAt: { not: null },
+          createdAt: { gte: twoWeeksAgo < firstDayStart ? twoWeeksAgo : firstDayStart },
         },
         select: {
           createdAt: true,
           completedAt: true,
         },
       }),
-      prisma.generatedVideo.findMany({
-        where: {
-          createdAt: { gte: firstDayStart, lte: lastDayEnd },
-        },
-        select: {
-          createdAt: true,
-        },
-      }),
     ]);
 
-    // Calculate average generation time
-    const completedWithTime = recentVideos.filter((v) => v.completedAt);
+    // Calculate average generation time (videos created since twoWeeksAgo that completed)
+    const twoWeeksMs = twoWeeksAgo.getTime();
+    const completedWithTime = windowVideos.filter((v) => v.completedAt && v.createdAt.getTime() >= twoWeeksMs);
     const avgTime =
       completedWithTime.length > 0
         ? completedWithTime.reduce((acc, v) => {
@@ -97,8 +88,11 @@ export async function GET() {
           1000
         : 0;
 
-    for (const v of dailyVideos) {
+    const firstStartMs = firstDayStart.getTime();
+    const lastEndMs = lastDayEnd.getTime();
+    for (const v of windowVideos) {
       const ts = new Date(v.createdAt).getTime();
+      if (ts < firstStartMs || ts > lastEndMs) continue;
       for (const d of days) {
         if (ts >= d.start && ts <= d.end) {
           d.count++;

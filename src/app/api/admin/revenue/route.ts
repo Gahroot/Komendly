@@ -22,12 +22,22 @@ export async function GET(request: NextRequest) {
     const now = new Date();
     const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-    // Fetch all stats in parallel
+    const months = Array.from({ length: 6 }, (_, idx) => {
+      const i = 5 - idx;
+      return {
+        monthStart: new Date(now.getFullYear(), now.getMonth() - i, 1),
+        monthEnd: new Date(now.getFullYear(), now.getMonth() - i + 1, 1),
+      };
+    });
+
+    // Fetch all stats in parallel (single round-trip including 6-month aggregates)
     const [
       totalRevenue,
       monthlyRevenue,
       totalPurchases,
       recentPurchases,
+      purchasesByPlan,
+      ...monthAggs
     ] = await Promise.all([
       prisma.creditPurchase.aggregate({
         _sum: { amountPaid: true },
@@ -50,52 +60,27 @@ export async function GET(request: NextRequest) {
           },
         },
       }),
+      prisma.creditPurchase.groupBy({
+        by: ["userId"],
+        _sum: { amountPaid: true },
+        _count: true,
+      }),
+      ...months.map(({ monthStart, monthEnd }) =>
+        prisma.creditPurchase.aggregate({
+          where: { createdAt: { gte: monthStart, lt: monthEnd } },
+          _sum: { amountPaid: true },
+          _count: true,
+        }),
+      ),
     ]);
 
-    // Generate monthly revenue data (last 6 months) in parallel
-    const months = Array.from({ length: 6 }, (_, idx) => {
-      const i = 5 - idx;
-      return {
-        monthStart: new Date(now.getFullYear(), now.getMonth() - i, 1),
-        monthEnd: new Date(now.getFullYear(), now.getMonth() - i + 1, 1),
-      };
-    });
-    const revenueByMonth = await Promise.all(
-      months.map(async ({ monthStart, monthEnd }) => {
-        const [monthRevenue, monthPurchases] = await Promise.all([
-          prisma.creditPurchase.aggregate({
-            where: {
-              createdAt: {
-                gte: monthStart,
-                lt: monthEnd,
-              },
-            },
-            _sum: { amountPaid: true },
-          }),
-          prisma.creditPurchase.count({
-            where: {
-              createdAt: {
-                gte: monthStart,
-                lt: monthEnd,
-              },
-            },
-          }),
-        ]);
-        return {
-          month: monthStart.toLocaleString("default", { month: "short" }),
-          revenue: (monthRevenue._sum.amountPaid ?? 0) / 100,
-          purchases: monthPurchases,
-        };
-      }),
-    );
+    const revenueByMonth = months.map(({ monthStart }, idx) => ({
+      month: monthStart.toLocaleString("default", { month: "short" }),
+      revenue: (monthAggs[idx]?._sum.amountPaid ?? 0) / 100,
+      purchases: monthAggs[idx]?._count ?? 0,
+    }));
 
     // Revenue by plan (based on user's plan at time of purchase)
-    const purchasesByPlan = await prisma.creditPurchase.groupBy({
-      by: ["userId"],
-      _sum: { amountPaid: true },
-      _count: true,
-    });
-
     const userPlans = await prisma.user.findMany({
       where: {
         id: { in: purchasesByPlan.map((p) => p.userId) },

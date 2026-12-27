@@ -52,17 +52,31 @@ export function CoachApp() {
   }, [load]);
 
   // Poll the open check-up until Ozzy is done.
+  const currentId = current?.id;
+  const currentStatus = current?.status;
   useEffect(() => {
-    if (!current || current.status === "ready" || current.status === "failed") return;
+    if (!currentId || currentStatus === "ready" || currentStatus === "failed") return;
+    let active = true;
+    let inFlight = false;
     const t = setInterval(async () => {
-      const r = await api<{ review: CoachReviewView }>(`/api/ads/coach/${current.id}`);
-      if (r.ok) {
-        setCurrent(r.data.review);
-        if (r.data.review.status === "ready" || r.data.review.status === "failed") void load();
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const r = await api<{ review: CoachReviewView }>(`/api/ads/coach/${currentId}`);
+        if (!active) return;
+        if (r.ok) {
+          setCurrent(r.data.review);
+          if (r.data.review.status === "ready" || r.data.review.status === "failed") void load();
+        }
+      } finally {
+        inFlight = false;
       }
     }, 2500);
-    return () => clearInterval(t);
-  }, [current, load]);
+    return () => {
+      active = false;
+      clearInterval(t);
+    };
+  }, [currentId, currentStatus, load]);
 
   const addFiles = (list: FileList | File[]) => {
     setError(null);

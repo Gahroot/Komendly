@@ -24,12 +24,15 @@ export async function GET() {
       return NextResponse.json({ open: false, expiresAt: null, serverNow: new Date().toISOString(), unlockPack: false, trade: null, autopilot: false, spotsLeft: null, autopilotLaunch: false, autopilotLaunchExpiresAt: null, autopilotLaunchSpotsLeft: null, bfcm: null, weekTrial: null }, { headers: { "Cache-Control": "no-store" } });
     }
     const eligible = !isPaidWorkspace(ws) && !ws.suspendedAt;
+    const offerPromise = getLaunchOfferState(ws.id);
     const [state, trade, launchState, bfcm, weekTrial] = await Promise.all([
-      getLaunchOfferState(ws.id),
+      offerPromise,
       workspaceTrade(ws.id),
       AUTOPILOT_ON_SALE && eligible ? getAutopilotLaunchState(ws.id) : Promise.resolve(null),
       getBfcmState(ws),
-      eligible && offerCouponId(LAUNCH_QUARTER) ? getWeekTrialState(ws).catch(() => null) : Promise.resolve(null),
+      eligible && offerCouponId(LAUNCH_QUARTER)
+        ? offerPromise.then((s) => (s.open ? getWeekTrialState(ws, undefined, { offerOpen: true }) : { open: false, declined: false })).catch(() => null)
+        : Promise.resolve(null),
     ]);
     // Trade workspaces (roofers) lead with Growth Autopilot when it can be bought (src/lib/ads/roofer-offer.ts).
     // Paused (AUTOPILOT_ON_SALE false): both Autopilot flags stay false, so every trade gets the Ad Department offer.

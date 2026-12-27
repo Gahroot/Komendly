@@ -40,7 +40,7 @@ export function watchHuman(env: HumanWatchEnv, onHuman: (signal: HumanSignal) =>
   const stop = () => {
     done = true;
     for (const t of HUMAN_EVENTS) env.win.removeEventListener(t, onInput, { capture: true });
-    env.clearInterval(timer);
+    if (timer !== undefined) env.clearInterval(timer);
   };
   const fire = (s: HumanSignal) => {
     if (done) return;
@@ -52,15 +52,17 @@ export function watchHuman(env: HumanWatchEnv, onHuman: (signal: HumanSignal) =>
     fire("input");
   }
   for (const t of HUMAN_EVENTS) env.win.addEventListener(t, onInput, opts);
-  const timer = env.setInterval(() => {
-    const t = env.now();
-    // A long gap (sleeping laptop, throttled background tab) is not time spent looking at the page.
-    const dt = Math.min(Math.max(0, t - last), POLL_MS * 4);
-    last = t;
-    if (!visible() || !env.doc.hasFocus()) return;
-    visibleMs += dt;
-    if (visibleMs >= dwellMs) fire("dwell");
-  }, POLL_MS);
+  const timer = Number.isFinite(dwellMs)
+    ? env.setInterval(() => {
+        const t = env.now();
+        // A long gap (sleeping laptop, throttled background tab) is not time spent looking at the page.
+        const dt = Math.min(Math.max(0, t - last), POLL_MS * 4);
+        last = t;
+        if (!visible() || !env.doc.hasFocus()) return;
+        visibleMs += dt;
+        if (visibleMs >= dwellMs) fire("dwell");
+      }, POLL_MS)
+    : undefined;
   return () => {
     if (!done) stop();
   };

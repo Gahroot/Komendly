@@ -1,7 +1,7 @@
 // Server-only: starts every Ads Stripe Checkout. Two doors: /api/ads-billing/checkout (signed in) and /api/ads/save/checkout
 // (the signed save link of one pack: the $97 first month or its free week, nothing else).
-import type { User } from "@prisma/client";
-import { NextRequest, NextResponse } from "next/server";
+import type { AdsWorkspace, User } from "@prisma/client";
+import { after, NextRequest, NextResponse } from "next/server";
 import { checkoutTextKind, komendlyCheckoutText } from "@/lib/checkout-branding";
 import { z } from "zod";
 import { annualPriceIdFor, AUTOPILOT_FULL_MESSAGE, AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, canBuyUnlimitedWeek, EDITOR_PASS, editorPassForSale, UNLIMITED_WEEK, getOffer, getPlan, isPlanForSale, LAUNCH_QUARTER, offerCouponId, getTopup, priceIdFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, unlockPackCouponId } from "@/lib/ads/billing-config";
@@ -56,10 +56,18 @@ const Body = z.preprocess(
 );
 
 /** `saveToken`: opened from the no-sign-in save page, so Stripe comes back there (the pack page would ask for a password). */
-export async function adsCheckout(request: NextRequest, user: User, body: unknown, saveToken?: string): Promise<NextResponse> {
+export async function adsCheckout(
+  request: NextRequest,
+  user: User,
+  body: unknown,
+  saveToken?: string,
+  preflight?: { shopifyChecked?: boolean; homeWorkspace?: AdsWorkspace },
+): Promise<NextResponse> {
   try {
-    const shopifyBilled = await refuseIfShopifyBilled({ userId: user.id });
-    if (shopifyBilled) return shopifyBilled;
+    if (!preflight?.shopifyChecked) {
+      const shopifyBilled = await refuseIfShopifyBilled({ userId: user.id });
+      if (shopifyBilled) return shopifyBilled;
+    }
     const stripe = getAdsStripe();
     if (!stripe) return NextResponse.json({ error: "Billing is not configured yet.", code: "billing_not_configured" }, { status: 503 });
     const parsed = Body.safeParse(body);
@@ -96,7 +104,7 @@ export async function adsCheckout(request: NextRequest, user: User, body: unknow
     const priceId = bfcmAnnual ? process.env[bfcmAnnual.priceEnv] || null : annual ? (plan ? annualPriceIdFor(plan) : null) : item ? priceIdFor(item) : null;
     if (!item || !priceId) return NextResponse.json({ error: "That option isn't available.", code: "unknown_price" }, { status: 400 });
 
-    const ws = await getHomeWorkspace(user);
+    const ws = preflight?.homeWorkspace ?? (await getHomeWorkspace(user));
     if (ws.suspendedAt) return NextResponse.json({ error: "This workspace is suspended.", code: "suspended" }, { status: 403 });
     // Unlimited week: an add-on for active paid plans only (and only while it is for sale).
     if (kind === "topup" && key === UNLIMITED_WEEK.key && !canBuyUnlimitedWeek(ws)) {
@@ -123,11 +131,13 @@ export async function adsCheckout(request: NextRequest, user: User, body: unknow
     if (autopilotLaunch && !(await getAutopilotLaunchState(ws.id)).open) {
       return NextResponse.json({ error: "This first-month offer isn't available on this account.", code: "offer_expired" }, { status: 410 });
     }
-    if (kind === "offer" && !autopilotLaunch && !(await getLaunchOfferState(ws.id)).open) {
-      return NextResponse.json({ error: "This launch offer has expired.", code: "offer_expired" }, { status: 410 });
+    let launchOfferOpen: boolean | undefined;
+    if (kind === "offer" && !autopilotLaunch) {
+      launchOfferOpen = (await getLaunchOfferState(ws.id)).open;
+      if (!launchOfferOpen) return NextResponse.json({ error: "This launch offer has expired.", code: "offer_expired" }, { status: 410 });
     }
     const weekTrial = Boolean(parsed.data.weekTrial);
-    if (weekTrial && (kind !== "offer" || key !== LAUNCH_QUARTER.key || !(await getWeekTrialState(ws)).open)) {
+    if (weekTrial && (kind !== "offer" || key !== LAUNCH_QUARTER.key || !(await getWeekTrialState(ws, undefined, { offerOpen: launchOfferOpen })).open)) {
       return NextResponse.json({ error: "The free week isn't available on this account.", code: "offer_expired" }, { status: 410 });
     }
     if (studioLaunch && !isStudioLaunchOfferOpen(ws.studioOfferReadyAt, new Date())) {
@@ -191,7 +201,13 @@ export async function adsCheckout(request: NextRequest, user: User, body: unknow
     });
     const trade = await workspaceTrade(ws.id);
     await trackAdsEvent("checkout_started", { workspaceId: ws.id, userId: user.id, props: { kind: weekTrial ? "week_trial" : kind, key, sessionId: session.id, ...(trade ? { trade } : {}), ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key, app: "studio", amountCents: item.priceCents, currency: "USD" } : {}), ...(annual ? { interval: "year" } : {}), ...(bfcm ? { promo: BFCM_PROMO } : {}), ...(placement ? { placement } : {}), ...(unlockCredit ? { coupon: "unlock_pack_credit" } : {}) } });
-    void recordOfferConversions("checkout_started", request.cookies.get(VISITOR_COOKIE)?.value, { workspaceId: ws.id, key });
+    const rawVisitorId = request.cookies.get(VISITOR_COOKIE)?.value;
+    const offerTask = () => recordOfferConversions("checkout_started", rawVisitorId, { workspaceId: ws.id, key });
+    try {
+      after(offerTask);
+    } catch {
+      void offerTask();
+    }
     if (studioLaunch) await trackAdsEvent("studio_checkout_started", { workspaceId: ws.id, userId: user.id, props: { offer: STUDIO_LAUNCH_OFFER.key, plan: key, amountCents: item.priceCents } });
     const downsell = placement === "downsell" || placement === "unlock_pack";
     if (kind === "offer" || studioLaunch || (placement && !downsell)) await trackAdsEvent("upsell_accepted", { workspaceId: ws.id, userId: user.id, props: { kind, key, ...(placement ? { placement } : {}) } });

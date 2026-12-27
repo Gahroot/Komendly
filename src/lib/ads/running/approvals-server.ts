@@ -51,11 +51,16 @@ export async function loadPendingProposals(workspaceId: string, now: Date = new 
 
 /** Asks waiting for this owner, with each ad's picture. */
 export async function loadApprovals(ws: Pick<AdsWorkspace, "id">, role: string, now: Date = new Date()): Promise<ApprovalsView> {
-  const pending = await loadPendingProposals(ws.id, now);
+  const since = now.getTime() - PROPOSAL_TTL_DAYS * DAY;
   const [allAsks, allAnswers] = await Promise.all([
     prisma.adsEvent.findMany({ where: { name: PROPOSAL_EVENT, workspaceId: ws.id }, orderBy: { createdAt: "desc" }, select: { createdAt: true, props: true }, take: 500 }),
     prisma.adsEvent.findMany({ where: { name: PROPOSAL_DECIDED_EVENT, workspaceId: ws.id }, orderBy: { createdAt: "desc" }, select: { createdAt: true, props: true }, take: 1000 }),
   ]);
+  const pending = pendingProposals(
+    allAsks.filter((r) => r.createdAt.getTime() >= since),
+    allAnswers.filter((r) => r.createdAt.getTime() >= since),
+    now,
+  );
   const paused = approvedPauses(allAsks, allAnswers).slice(0, 10);
   const adIds = [...new Set([...pending.map((p) => p.props.adId), ...paused.map((p) => p.props.adId)].filter((x): x is string => !!x))];
   const ads = adIds.length ? await prisma.ad.findMany({ where: { id: { in: adIds }, workspaceId: ws.id }, select: { id: true, assets: { select: { id: true, ratio: true, mime: true } } } }) : [];
@@ -149,6 +154,15 @@ export const proposalsKilled = async (): Promise<boolean> => (await prisma.adsFe
 
 /** Workspaces with at least one ad Komendly published. */
 export async function workspacesWithPublishedAds(): Promise<string[]> {
+  if (typeof prisma.$queryRaw === "function") {
+    const rows = await prisma.$queryRaw<{ workspaceId: string }[]>`
+      SELECT DISTINCT a."workspaceId"
+      FROM "MetaPublish" mp
+      JOIN "Ad" a ON a.id = mp."adId"
+      WHERE mp.status = 'published' AND mp."metaAdId" IS NOT NULL
+    `;
+    return rows.map((r) => r.workspaceId);
+  }
   const rows = await prisma.metaPublish.findMany({ where: { status: "published", metaAdId: { not: null } }, select: { ad: { select: { workspaceId: true } } }, orderBy: { createdAt: "desc" }, take: 5000 });
   return [...new Set(rows.map((r) => r.ad.workspaceId))];
 }
