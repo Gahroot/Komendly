@@ -16,8 +16,9 @@ image:
   alt: "Illustration of roofing ads examples with roof photo cards, a magnifying glass, a patched shingle and new tiles."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "roofing ads examples"
 secondary_keywords:
   - "roofing facebook ad examples"
