@@ -49,16 +49,19 @@ ENV EZMOTION_CLI_DIST=/usr/local/lib/node_modules/@prestyj/cli/dist
 
 
 WORKDIR /app
+RUN mkdir -p /app/engine /data /ms-playwright && chown app:app /app /app/engine /data /ms-playwright
 # The engine imports ../src/lib/ads/contracts.ts and generates Prisma from ../prisma/schema.prisma.
-COPY prisma/schema.prisma prisma/schema.prisma
-COPY engine/package.json engine/package-lock.json engine/
-COPY engine/scripts/prisma-generate.mjs engine/scripts/prisma-generate.mjs
+COPY --chown=app:app prisma/schema.prisma prisma/schema.prisma
+COPY --chown=app:app engine/package.json engine/package-lock.json engine/
+COPY --chown=app:app engine/scripts/prisma-generate.mjs engine/scripts/prisma-generate.mjs
 
 WORKDIR /app/engine
 # devDependencies kept: the engine runs TS via tsx and the container test uses vitest.
-RUN npm ci --include=dev && npm cache clean --force
-# Playwright Chromium (same version as engine's playwright) + its system deps.
-RUN npx playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
+# Install as app user so node_modules and /ms-playwright never need a duplicating chown -R layer.
+RUN su -s /bin/sh app -c "HOME=/home/app npm ci --include=dev && HOME=/home/app npm cache clean --force"
+# Playwright Chromium system deps (root) + browser binary (app user).
+RUN ./node_modules/.bin/playwright install-deps chromium && rm -rf /var/lib/apt/lists/* \
+    && su -s /bin/sh app -c "HOME=/home/app ./node_modules/.bin/playwright install chromium"
 WORKDIR /app
 COPY src/lib/ads/contracts.ts src/lib/ads/contracts.ts
 COPY src/lib/follow-up/preview.ts src/lib/follow-up/preview.ts
@@ -183,13 +186,11 @@ COPY src/lib/ads/subsuccess/ src/lib/ads/subsuccess/
 COPY public/brand/ public/brand/
 
 WORKDIR /app/engine
-COPY engine/ ./
+COPY --chown=app:app engine/ ./
 # Shared files under /app/src (contracts, meta core) resolve packages from the engine's node_modules.
 RUN ln -s /app/engine/node_modules /app/node_modules
-RUN mkdir -p /data \
-    && SHELL_BIN=$(find /ms-playwright -type f \( -name headless_shell -o -name chrome-headless-shell \) | head -n1) \
+RUN SHELL_BIN=$(find /ms-playwright -type f \( -name headless_shell -o -name chrome-headless-shell \) | head -n1) \
     && test -n "$SHELL_BIN" && ln -s "$SHELL_BIN" /opt/headless-shell && /opt/headless-shell --version \
-    && chown -R app:app /app /data /ms-playwright \
     && mkdir -p /opt/capped-bin && ln -s /app/engine/scripts/ffmpeg-capped.sh /opt/capped-bin/ffmpeg
 
 USER app

@@ -28,6 +28,13 @@ Komendly contains multiple TypeScript workspaces in one repository. Verify every
   - `npm run typecheck --prefix packages/komendly-cli`
   - `npm run build --prefix packages/komendly-cli`
   - `npm test --prefix packages/komendly-cli`
+- **Chrome extension** (`packages/komendly-extension/`):
+  - `npm run typecheck --prefix packages/komendly-extension`
+  - `npm run build --prefix packages/komendly-extension`
+  - `npm test --prefix packages/komendly-extension`
+- **Zapier app** (`packages/komendly-zapier/`):
+  - `npm test --prefix packages/komendly-zapier`
+  - `npm run validate --prefix packages/komendly-zapier`
 
 ## Codegen & Derived Bundle Invariants
 

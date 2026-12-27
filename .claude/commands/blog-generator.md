@@ -1,96 +1,64 @@
-# MDX Blog Generator for Komendly
+# Komendly Blog Post Generator
 
-Research and create a new SEO-optimized MDX blog post for Komendly (AI video testimonial generator SaaS at komendly.com). use subagents and tools in parallel. Follow this workflow:
+Create or refresh a blog post that follows the repository's live blog content contract ([`docs/blog-contract.md`](../../docs/blog-contract.md)) and matches the automated `blog-engine/` pipeline.
 
-## STEP 1 - RESEARCH & DISCOVERY
+> Note: Automated drafting, claim checking, PR creation, and merging are owned by `blog-engine/` (see `blog-engine/README.md`). Use this command only when manually drafting or reviewing a post against the same contract.
 
-- Spawn up to 10 subagents in parallel for comprehensive research & discovery.
-- Search Google for trending topics related to: "video testimonials", "customer reviews marketing", "AI avatars", "social proof", "video marketing 2025"
-- Find 3-5 recent articles (published in last 3 months) in this space
-- Identify gaps in competitor content that we can fill
-- Look for latest statistics, studies, or data about video testimonials and conversion rates
-- Check what's trending on Reddit r/marketing, r/entrepreneur, r/smallbusiness related to testimonials/reviews
+## 1. Ground facts before writing
 
-## STEP 2 - TOPIC SELECTION
+- Read `docs/blog-contract.md` for the exact YAML schema and rules.
+- Read `src/lib/ads/billing-config.ts` on `main` for current plans, pricing, and offers. Never invent prices, plan names, "unlimited" claims, customer counts, testimonials, ratings, or Komendly performance stats.
+- Verify every external statistic or competitor price against a current primary source URL and record `accessed: YYYY-MM-DD`.
 
-Based on research, choose ONE topic that is:
-- Currently trending or has search volume
-- Not heavily covered by competitors
-- Relevant to Komendly's target audience (small businesses, real estate agents, restaurants, SaaS companies)
-- Can be tied to recent news, trends, or data
+## 2. File path and Markdown safety
 
-## STEP 3 - CREATE THE BLOG POST
+- Save plain Markdown (GFM tables allowed) to `content/blog/<slug>.md` (no date prefix in the filename; `slug` must equal the filename without extension).
+- Keep the body MDX-safe: no raw HTML/JSX, no stray `<` or `{` outside code spans/blocks.
+- Do not add footnote definitions or manual CTA blocks to the body; the site renders the Sources list from `sources[]` and injects CTAs itself.
 
-Write a 1,500-2,000 word blog post ready for our MDX blog system. Keep it conversational and to the point. something people will actually read. no slop. no fluff. avoid common AI phrases.
+## 3. Required frontmatter (`docs/blog-contract.md`)
 
-### FRONTMATTER FORMAT:
 ```yaml
 ---
-title: "[SEO-optimized title with target keyword]"
-description: "[155 character meta description]"
-publishDate: "[current date in YYYY-MM-DD format]"
-author: "Komendly Team"
-tags: [relevant, tags, here]
-keywords: "[primary keyword, secondary keyword, related terms]"
-slug: "[url-friendly-slug]"
-featured: false
+title: "Clear title with primary keyword (<= 65 chars ideal)"
+slug: url-friendly-slug
+description: "120-160 char meta description with the primary keyword"
+date: YYYY-MM-DD               # real publish day (no backdating); unchanged on refreshes
+updated: YYYY-MM-DD            # last meaningful update
+author: Nolan Grout
+type: guide                    # guide | comparison | alternatives | question | listicle | glossary
+tags: ["tag one", "tag two"]
+published: false               # keep false until approved/merged
+status: draft                  # draft | approved
+primary_keyword: "primary keyword"
+secondary_keywords: ["secondary one", "secondary two"]
+answer: "40-70 word direct answer to the title question."
+key_takeaways: ["Short bullet", "Short bullet"]
+competitors: []                # populate for comparison / alternatives posts
+cta: ads                       # ads | motion
+faq:
+  - q: "Question people ask?"
+    a: "Short, self-contained answer.[^1]"
+sources:
+  - id: 1
+    title: "Primary source title"
+    publisher: "Publisher"
+    url: "https://..."
+    accessed: YYYY-MM-DD
+claims:
+  - text: "Specific factual claim from the post."
+    source: 1
 ---
 ```
 
-### CONTENT STRUCTURE:
-1. **Hook** (2-3 sentences addressing pain point)
-2. **Introduction** (150-200 words setting up the problem)
-3. **5-7 H2 sections** with actionable insights
-4. Include **real statistics** from your research (cite sources)
-5. Add comparison tables, bullet lists, numbered steps where relevant
-6. **FAQ section** (4-5 questions with schema-ready answers)
-7. Strong **conclusion** with clear CTA
+## 4. Structure & style
 
-### SEO REQUIREMENTS:
-- Target keyword in: title, first 100 words, 2+ H2s, conclusion, URL slug
-- Natural keyword density (1-2%)
-- Include LSI keywords from research
-- Internal links to: /pricing, /register, other relevant blog posts
-- External links to authoritative sources (2-3)
-- Alt text suggestions for any image placeholders
+- Cite sources inline with `[^n]` matching `sources[].id` across `body`, `answer`, `key_takeaways`, and `faq[].a`.
+- Direct, conversational, practical prose: short paragraphs, real examples, tables/steps where useful, zero filler.
+- Product scope covers Komendly Website2ads + Ozzy Studio (primary) and AI video testimonials (`/testimonials`, secondary).
+- Internal links: `/blog/<slug>`, `/pricing`, `/` (never hardcode `| Komendly` in titles; the root template appends it).
 
-### CONVERSION ELEMENTS:
-- **CTA after intro:** "Try Komendly →"
-- **Mid-article:** Include success metric or social proof
-- **End CTA:** Strong call to action with benefit statement
+## 5. Verify before finishing
 
-### WRITING STYLE:
-- Conversational but professional
-- Short paragraphs (2-3 sentences)
-- Use "you" to speak directly to reader
-- Include specific examples and scenarios
-- Data-driven where possible
-- Match Komendly's brand voice: direct, problem-solving, no fluff. avoid common ai phrases.
-
-## STEP 4 - FILE OUTPUT
-
-Save the blog post as: `/content/blog/YYYY-MM-DD-[slug].md`
-
-Use today's date and create a URL-friendly slug based on the title.
-
-## STEP 5 - POST-CREATION SUMMARY
-
-After creating the post, provide a summary with:
-- **Target keyword** and estimated search volume/difficulty
-- **3 key sources** you referenced with URLs
-- **Suggested social media posts:**
-  - LinkedIn post (professional angle)
-  - Twitter/X post (punchy, benefit-focused)
-  - Short description for Pinterest/Instagram
-- **Recommended internal linking opportunities** (which existing pages to link from)
-- **Related blog topics** to create next
-
-## IMPORTANT NOTES
-
-- Always research CURRENT trends and data (within last 3 months)
-- Generate completely unique content each time this command runs
-- Ensure all statistics are properly cited
-- Create content that provides genuine value, not just SEO fluff
-- Focus on solving real problems for Komendly's target customers
-
-Generate the blog post now based on the latest trends and research.
+- Validate against `blog-engine/` checks (`npm test --prefix blog-engine` if modifying contract code or fixtures).
+- Confirm `slug` matches the filename, `date`/`updated` follow the no-backdating rule, every `[^n]` maps to a `sources[].id`, and no raw HTML/JSX appears outside code fences.
