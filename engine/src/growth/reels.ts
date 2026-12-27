@@ -111,19 +111,22 @@ async function dataUri(url: string, fetchFn: typeof fetch): Promise<string | und
 
 /** Render the silent captioned MP4 (Ozzy art + the trade's sample-ad poster fetched from the public site). */
 export async function renderReel(s: ReelScript, signal?: AbortSignal, fetchFn: typeof fetch = fetch): Promise<Buffer> {
-  const art: Record<string, string | undefined> = {};
-  for (const name of new Set(s.scenes.map((x) => x.art).filter((a): a is string => Boolean(a && a !== "poster")))) art[name] = await dataUri(`${SITE}/brand/${name}`, fetchFn);
+  const artNames = [...new Set(s.scenes.map((x) => x.art).filter((a): a is string => Boolean(a && a !== "poster")))];
   const poster = REEL_TRADES.find((t) => t.slug === s.trade)?.poster;
-  if (poster) art.poster = await dataUri(`${SITE}/studio-examples/${poster}.jpg`, fetchFn);
+  const [artEntries, posterUri] = await Promise.all([
+    Promise.all(artNames.map(async (name) => [name, await dataUri(`${SITE}/brand/${name}`, fetchFn)] as const)),
+    poster ? dataUri(`${SITE}/studio-examples/${poster}.jpg`, fetchFn) : Promise.resolve(undefined),
+  ]);
+  const art: Record<string, string | undefined> = Object.fromEntries(artEntries);
+  if (poster) art.poster = posterUri;
   const frames = reelFrames(s, art);
   const dir = await mkdtemp(path.join(tmpdir(), "reel-"));
   try {
-    const files: string[] = [];
-    for (const [i, f] of frames.entries()) {
+    const files = await Promise.all(frames.map(async (f, i) => {
       const p = path.join(dir, `s${i}.png`);
       await writeFile(p, await sharp(Buffer.from(f.svg)).png().toBuffer());
-      files.push(p);
-    }
+      return p;
+    }));
     const out = path.join(dir, "out.mp4");
     await runFfmpeg(reelVideoArgs(files, frames.map((f) => f.seconds), out), signal);
     return await readFile(out);

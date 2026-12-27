@@ -327,11 +327,15 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   const onShutdown = () => turnAbort.abort("shutdown");
   ctx.signal.addEventListener("abort", onShutdown, { once: true });
   const timer = setTimeout(() => turnAbort.abort("timeout"), studioTurnTimeoutMs());
+  let cancelPollBusy = false;
   const cancelPoll = setInterval(() => {
+    if (cancelPollBusy) return;
+    cancelPollBusy = true;
     db.studioMessage.findUnique({ where: { id: assistantMessageId }, select: { status: true } })
       // "error" while running = the sweep closed it at the deadline (stuck.ts): stop at once, the reply is already written.
       .then((m) => { if (m?.status === "cancelled") turnAbort.abort("cancelled"); else if (m?.status === "error") turnAbort.abort("closed"); })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => { cancelPollBusy = false; });
   }, 2_000);
   const tick = setInterval(() => mapper.tick(), 150);
   const creds = ctx.provider.agentCredentials;
@@ -364,8 +368,14 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     }
     tm.phase("brief");
     // 2. Uploads (this message's attachments + every earlier one in the session, plus any steered into an earlier try of this reply) and the brand.
-    const msgs = (await db.studioMessage.findMany({ where: { sessionId, role: "user", status: { not: "queued" } }, select: { attachments: true, createdAt: true } }))
-      .filter((m) => m.createdAt <= userMsg.createdAt || steerForOf(m.attachments) === assistantMessageId);
+    // Single query feeds attachment ids, conversation text (said), and priorUserTurns count.
+    const allUserMsgs = await db.studioMessage.findMany({
+      where: { sessionId, role: "user", status: { not: "queued" } },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, content: true, attachments: true, createdAt: true },
+    });
+    const priorUserTurns = Math.max(0, allUserMsgs.length - 1);
+    const msgs = allUserMsgs.filter((m) => m.createdAt <= userMsg.createdAt || steerForOf(m.attachments) === assistantMessageId);
     const ids = [...new Set(msgs.flatMap((m) => attachmentIds(m.attachments)))];
     const referenceIds = new Set(msgs.flatMap((m) => (Array.isArray(m.attachments) ? m.attachments.flatMap((a: unknown) => (isReferenceAttachment(a) ? [a.uploadId] : [])) : [])));
     const uploads = await db.studioUpload.findMany({
@@ -373,25 +383,32 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     const names = cleanUploadNames(uploads.map((u) => u.filename));
-    const briefUploads: BriefUpload[] = [];
+    const briefUploads: BriefUpload[] = new Array(uploads.length);
+    const clipInfo: ClipUpload[] = new Array(uploads.length);
     const thisMsg = new Set(attachmentIds(userMsg.attachments));
-    const attached: BriefUpload[] = [];
-    for (const [i, u] of uploads.entries()) {
-      const file = names[i] ?? `file-${i + 1}`;
-      await writeFile(join(project, "uploads", file), await storage.get(u.key));
-      const b: BriefUpload = { file, kind: kindOf(u.mime), durationSec: u.durationSec, width: u.width, height: u.height, ...(referenceIds.has(u.id) ? { reference: true } : {}) };
-      briefUploads.push(b);
-      if (thisMsg.has(u.id)) attached.push(b);
-    }
-    // Sound on each uploaded video: a clip with a voice is a talking clip (testimonial ads, below).
-    const clipInfo: ClipUpload[] = [];
-    for (const b of briefUploads) clipInfo.push({ ...b, hasAudio: b.kind === "video" ? ((await probeMedia(join(project, "uploads", b.file)).catch(() => null))?.hasAudio ?? null) : null });
+    // Fetch, write, and probe uploaded media with bounded concurrency while keeping original order.
+    let nextUploadIdx = 0;
+    const uploadWorker = async () => {
+      for (;;) {
+        const i = nextUploadIdx++;
+        const u = uploads[i];
+        if (!u) break;
+        const file = names[i] ?? `file-${i + 1}`;
+        const dest = join(project, "uploads", file);
+        await writeFile(dest, await storage.get(u.key));
+        const b: BriefUpload = { file, kind: kindOf(u.mime), durationSec: u.durationSec, width: u.width, height: u.height, ...(referenceIds.has(u.id) ? { reference: true } : {}) };
+        briefUploads[i] = b;
+        // Sound on each uploaded video: a clip with a voice is a talking clip (testimonial ads, below).
+        clipInfo[i] = { ...b, hasAudio: b.kind === "video" ? ((await probeMedia(dest).catch(() => null))?.hasAudio ?? null) : null };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, uploads.length) }, uploadWorker));
+    const attached = uploads.flatMap((u, i) => (thisMsg.has(u.id) ? [briefUploads[i]!] : []));
     // A launch video is about the site they launched: never mix in another brand from the workspace (agencies keep many).
     const launchUrl = parsed.data.launch?.url ?? (/\bon (https?:\/\/\S+)/.exec(await readFile(join(project, "launch.md"), "utf8").catch(() => ""))?.[1] ?? null);
-    // The whole conversation so far (the first message holds the brief; later ones are answers and changes).
-    const said = (await db.studioMessage.findMany({ where: { sessionId, role: "user", status: { not: "queued" } }, orderBy: { createdAt: "asc" }, select: { id: true, content: true, attachments: true, createdAt: true } }))
-      // ...and what they added while an earlier try of this same reply ran (a restart must not forget it).
-      .filter((m) => m.content.trim() && (m.createdAt <= userMsg.createdAt || steerForOf(m.attachments) === assistantMessageId));
+    // The whole conversation so far (the first message holds the brief; later ones are answers and changes),
+    // including anything steered into an earlier try of this same reply.
+    const said = msgs.filter((m) => m.content.trim());
     const convo = said.map((m) => m.content.trim());
     const film = editTurn ? null : sourceFilm(convo[0] ?? userMsg.content, briefUploads, launchUrl);
     const forClient = Boolean(film) || convo.some(isForSomeoneElse);
@@ -642,8 +659,6 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       previewInFlight = next.catch(() => undefined);
       return next;
     };
-    // How many user turns came before this one (0 = first message of the session): Ozzy only asks the user in turn 0.
-    const priorUserTurns = Math.max(0, (await db.studioMessage.count({ where: { sessionId, role: "user", status: { not: "queued" } } })) - 1);
     // Live preview: publish the playable composition as soon as it exists (and again when it changes, throttled).
     let restoredComp: string | null = null;
     const live = livePublisher({ storage, workspaceId: session.workspaceId, sessionId, messageId: assistantMessageId, project, findComposition: async () => restoredComp ?? changedComposition(project, turnStart), emit: (row) => ev.write([row]), now: Date.now });

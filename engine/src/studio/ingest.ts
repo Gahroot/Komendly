@@ -182,12 +182,13 @@ async function prepare(f: Fetched, dir: string, signal: AbortSignal) {
   const bytes = (await stat(f.file)).size;
   if (bytes === 0 || bytes > STUDIO_INGEST_LIMITS.maxBytes) return null;
   if (f.mime.startsWith("image/")) {
-    const m = await sharp(f.file, { animated: false }).metadata().catch(() => null);
+    const src = sharp(f.file, { animated: false });
+    const m = await src.clone().metadata().catch(() => null);
     if (!m?.width || !m.height) return null;
     // GIF/other image types become a PNG still so every tool can read them.
     if (!["image/png", "image/jpeg", "image/webp"].includes(f.mime)) {
       const png = join(dir, "still.png");
-      await sharp(f.file, { animated: false }).png().toFile(png);
+      await src.clone().png().toFile(png);
       return { file: png, mime: "image/png", ext: "png", width: m.width, height: m.height, durationSec: null, poster: png };
     }
     return { file: f.file, mime: f.mime, ext: EXT_BY_MIME[f.mime] ?? "jpg", width: m.width, height: m.height, durationSec: null, poster: f.file };
@@ -245,14 +246,15 @@ export async function studioIngestJob(ctx: JobContext): Promise<unknown> {
       // The name tells Ozzy when he only has a still of a video ad.
       const filename = via === "thumbnail" ? `reference-video-thumbnail.${prepared.ext}` : `reference.${prepared.ext}`;
       const key = studioKeys.upload(ws.id, uploadId, filename);
-      await storage.put(key, await readFile(prepared.file), prepared.mime);
+      const fileBuf = await readFile(prepared.file);
+      await storage.put(key, fileBuf, prepared.mime);
       let posterKey: string | null = null;
       if (prepared.poster) {
         posterKey = posterKeyFor(key);
-        const buf = prepared.mime.startsWith("image/") ? await sharp(prepared.poster).resize({ width: 1080, withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer() : await readFile(prepared.poster);
+        const buf = prepared.mime.startsWith("image/") ? await sharp(prepared.poster === prepared.file ? fileBuf : prepared.poster).resize({ width: 1080, withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer() : await readFile(prepared.poster);
         await storage.put(posterKey, buf, "image/jpeg");
       }
-      const bytes = (await stat(prepared.file)).size;
+      const bytes = fileBuf.length;
       await db.studioUpload.update({ where: { id: uploadId }, data: { key, filename, mime: prepared.mime, bytes, durationSec: prepared.durationSec, width: prepared.width, height: prepared.height, posterKey, status: "ready" } });
       log("info", "studio ingest ok", { uploadId, via, mime: prepared.mime, bytes, durationSec: prepared.durationSec });
     } finally {

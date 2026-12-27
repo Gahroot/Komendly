@@ -24,12 +24,23 @@ export async function monitorTick(d: MonitorDeps): Promise<{ alerts: number }> {
     alerts += 1;
   };
   const errors: string[] = [];
-  for (const sys of GROWTH_SYSTEMS) {
+  const sysRows = await Promise.all(GROWTH_SYSTEMS.map(async (sys) => {
+    const id = systemHeartbeatId(sys.key);
     try {
-      const id = systemHeartbeatId(sys.key);
-      const row = await d.db.engineHeartbeat.findUnique({ where: { id } });
+      const [row, enabled] = await Promise.all([
+        d.db.engineHeartbeat.findUnique({ where: { id } }),
+        systemEnabled(d.db, sys.key),
+      ]);
+      return { sys, id, row, enabled, error: null as string | null };
+    } catch (e) {
+      return { sys, id, row: null, enabled: false, error: errMsg(e) };
+    }
+  }));
+  for (const { sys, id, row, enabled, error } of sysRows) {
+    if (error) { errors.push(`${sys.key}: ${error}`); continue; }
+    try {
       const beat = row ? parseBeat(row.meta) : null;
-      const { decision } = decideSystemAlert(sys, await systemEnabled(d.db, sys.key), beat, now);
+      const { decision } = decideSystemAlert(sys, enabled, beat, now);
       if (decision.action === "none" || !row) continue;
       // Store state first (send failures retry never spam: alertedAt set means "handled").
       const alerting = decision.action === "alert";
@@ -40,11 +51,15 @@ export async function monitorTick(d: MonitorDeps): Promise<{ alerts: number }> {
       errors.push(`${sys.key}: ${errMsg(e)}`);
     }
   }
-  const prev = parseMonitorBeat((await d.db.engineHeartbeat.findUnique({ where: { id: MONITOR_HEARTBEAT_ID } }).catch(() => null))?.meta);
+  const [prevRow, pbResult] = await Promise.all([
+    d.db.engineHeartbeat.findUnique({ where: { id: MONITOR_HEARTBEAT_ID } }).catch(() => null),
+    d.db.engineHeartbeat.findUnique({ where: { id: "provider:codex" } }).then((row) => ({ ok: true as const, row }), (e) => ({ ok: false as const, error: errMsg(e) })),
+  ]);
+  const prev = parseMonitorBeat(prevRow?.meta);
   let codex = { codexAlertedAt: prev.codexAlertedAt, codexAlertReason: prev.codexAlertReason };
   try {
-    const pb = await d.db.engineHeartbeat.findUnique({ where: { id: "provider:codex" } });
-    const dec = decideProviderAlert(providerProblem(pb, now), prev.codexAlertedAt);
+    if (!pbResult.ok) throw new Error(pbResult.error);
+    const dec = decideProviderAlert(providerProblem(pbResult.row, now), prev.codexAlertedAt);
     if (dec.action === "alert") codex = { codexAlertedAt: now.toISOString(), codexAlertReason: dec.reason };
     if (dec.action === "recover") codex = { codexAlertedAt: null, codexAlertReason: null };
     await notify("Codex provider (engine AI)", dec.action === "recover" ? { action: "recover", reason: prev.codexAlertReason ?? "" } : dec);

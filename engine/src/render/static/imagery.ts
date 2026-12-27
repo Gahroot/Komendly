@@ -1,11 +1,11 @@
 // Real site imagery: analysis (sharp), face-safe crop maths, low-res rules and which
 // image-led templates a brand's assets can support. Pure helpers are exported for tests.
 import { readFile } from "node:fs/promises";
-import sharp from "sharp";
+import sharp, { type Channels, type Sharp } from "sharp";
 import { IMAGE_TEMPLATE_IDS, type ImageTemplateId } from "./layout";
 import type { BrandKit } from "./types";
 
-const SRGB_LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
+export const SRGB_LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
   const c = v / 255;
   return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 });
@@ -32,6 +32,7 @@ export interface ImageMeta {
   /** Mostly flat colour: useless as a photo. */
   flat: boolean;
   sourceUrl: string;
+  textStats?: TextStats;
 }
 
 /** Source pixels below this on the frame's long edge are not stretched full-bleed. */
@@ -183,24 +184,34 @@ export function placeStyle(img: ImageMeta, frameW: number, frameH: number, faceZ
 
 const MIME: Record<string, string> = { jpeg: "image/jpeg", jpg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", avif: "image/avif", svg: "image/svg+xml" };
 
+export interface LoadImageMetaOptions {
+  /** Encode the embedding data URI (default true). Callers that only need geometry/focal/textStats pass false. */
+  includeUri?: boolean;
+  /** Compute min-alpha transparency (default true). Callers that do not use alpha/flat pass false. */
+  includeAlpha?: boolean;
+}
+
 /** Read + analyse a real asset. Large images are downscaled for embedding (max 2400px). */
-export async function loadImageMeta(a: BrandAsset & { faceBox?: Box }): Promise<ImageMeta | null> {
+export async function loadImageMeta(a: BrandAsset & { faceBox?: Box }, opts: LoadImageMetaOptions = {}): Promise<ImageMeta | null> {
   try {
     const fileBuf = await readFile(a.path);
-    const meta = await sharp(fileBuf, { failOn: "none" }).rotate().metadata();
+    const src = sharp(fileBuf, { failOn: "none" });
+    const meta = await src.clone().rotate().metadata();
     const width = meta.autoOrient?.width ?? meta.width ?? a.width;
     const height = meta.autoOrient?.height ?? meta.height ?? a.height;
     if (!width || !height) return null;
 
+    const includeUri = opts.includeUri !== false;
+    const includeAlpha = opts.includeAlpha !== false;
     const big = Math.max(width, height) > 2400;
     const needsRotate = Boolean(meta.orientation && meta.orientation > 1);
     const canReuseOriginal = !big && !needsRotate && Boolean(meta.format && MIME[meta.format]);
 
-    const alphaPromise = meta.hasAlpha
-      ? sharp(fileBuf, { failOn: "none" }).ensureAlpha().extractChannel(3).stats().then((s) => (s.channels[0]?.min ?? 255) < 250)
+    const alphaPromise = includeAlpha && meta.hasAlpha
+      ? src.clone().ensureAlpha().extractChannel(3).stats().then((s) => (s.channels[0]?.min ?? 255) < 250)
       : Promise.resolve(false);
-    const thumbPromise = sharp(fileBuf, { failOn: "none" }).rotate().resize(48, 48, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const textPromise = textStatsFromInput(fileBuf);
+    const thumbPromise = src.clone().rotate().resize(48, 48, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const textPromise = textStatsFromSharp(src.clone());
 
     const [alpha, { data, info }, stats] = await Promise.all([alphaPromise, thumbPromise, textPromise]);
 
@@ -225,15 +236,19 @@ export async function loadImageMeta(a: BrandAsset & { faceBox?: Box }): Promise<
     const texty = looksTexty({ width, height, sourceUrl: a.sourceUrl, key: a.key }, stats);
     const flat = stats.top2 >= 0.88 || (stats.strong < 0.003 && stats.flat >= 0.9 && stats.top2 >= 0.6);
     const focal = wsum > 0 ? { x: wx / wsum, y: wy / wsum } : { x: 0.5, y: 0.5 };
-    const buf = canReuseOriginal
-      ? fileBuf
-      : big
-        ? await sharp(fileBuf, { failOn: "none" }).rotate().resize(2400, 2400, { fit: "inside" }).toFormat(alpha ? "png" : "jpeg", { quality: 90 }).toBuffer()
-        : await sharp(fileBuf, { failOn: "none" }).rotate().toBuffer();
-    const fmt = big ? (alpha ? "png" : "jpeg") : (meta.format ?? "png");
+    let uri = "";
+    if (includeUri) {
+      const buf = canReuseOriginal
+        ? fileBuf
+        : big
+          ? await src.clone().rotate().resize(2400, 2400, { fit: "inside" }).toFormat(alpha ? "png" : "jpeg", { quality: 90 }).toBuffer()
+          : await src.clone().rotate().toBuffer();
+      const fmt = big ? (alpha ? "png" : "jpeg") : (meta.format ?? "png");
+      uri = `data:${MIME[fmt] ?? "image/png"};base64,${buf.toString("base64")}`;
+    }
     return {
-      key: a.key, path: a.path, uri: `data:${MIME[fmt] ?? "image/png"};base64,${buf.toString("base64")}`,
-      kind: a.kind, width, height, hasFace: a.hasFace, faceBox: a.faceBox ?? null, alpha, focal, luminance: lsum / n, sourceUrl: a.sourceUrl, texty, flat,
+      key: a.key, path: a.path, uri,
+      kind: a.kind, width, height, hasFace: a.hasFace, faceBox: a.faceBox ?? null, alpha, focal, luminance: lsum / n, sourceUrl: a.sourceUrl, texty, flat, textStats: stats,
     };
   } catch {
     return null;
@@ -242,8 +257,8 @@ export async function loadImageMeta(a: BrandAsset & { faceBox?: Box }): Promise<
 
 export interface TextStats { strong: number; flat: number; top2: number }
 
-async function textStatsFromInput(input: string | Buffer): Promise<TextStats> {
-  const { data, info } = await sharp(input, { failOn: "none" }).resize(320, 320, { fit: "inside" }).greyscale().raw().toBuffer({ resolveWithObject: true });
+async function textStatsFromSharp(inst: Sharp): Promise<TextStats> {
+  const { data, info } = await inst.resize(320, 320, { fit: "inside" }).greyscale().raw().toBuffer({ resolveWithObject: true });
   const w = info.width, h = info.height;
   let strong = 0, flat = 0;
   const hist = new Int32Array(16);
@@ -270,7 +285,7 @@ async function textStatsFromInput(input: string | Buffer): Promise<TextStats> {
 
 /** Edge/flatness stats at 320px: strong = share of sharp horizontal steps, flat = near-zero steps, top2 = share of the 2 biggest grey buckets. */
 export async function imageTextStats(path: string): Promise<TextStats> {
-  return textStatsFromInput(path);
+  return textStatsFromSharp(sharp(path, { failOn: "none" }));
 }
 
 /**
@@ -351,21 +366,17 @@ export function imageLayoutsFor(brand: BrandKit): string[] {
 /** Trim flat page margins (screenshots/products) so the content fills the frame. Faces are never touched. */
 export async function trimmedDataUri(path: string): Promise<string | null> {
   try {
-    const trimmed = await sharp(path, { failOn: "none" }).rotate().flatten({ background: "#ffffff" }).trim({ threshold: 18 }).png().toBuffer();
-    const box = await detailBox(trimmed);
-    const { data, info } = await sharp(trimmed).extract(box).jpeg({ quality: 90 }).toBuffer({ resolveWithObject: true });
-    return info.width >= 200 && info.height >= 120 ? `data:image/jpeg;base64,${data.toString("base64")}` : null;
+    const { data, info } = await sharp(path, { failOn: "none" }).rotate().flatten({ background: "#ffffff" }).trim({ threshold: 18 }).raw().toBuffer({ resolveWithObject: true });
+    const raw = { width: info.width, height: info.height, channels: info.channels as Channels };
+    const box = await detailBoxFromRaw(data, raw);
+    const out = await sharp(data, { raw }).extract(box).jpeg({ quality: 90 }).toBuffer({ resolveWithObject: true });
+    return out.info.width >= 200 && out.info.height >= 120 ? `data:image/jpeg;base64,${out.data.toString("base64")}` : null;
   } catch {
     return null;
   }
 }
 
-/** Saliency crop: rows/cols holding the central 92% of edge energy (drops gradient/flat margins), padded 4%. */
-export async function detailBox(buf: Buffer): Promise<{ left: number; top: number; width: number; height: number }> {
-  const meta = await sharp(buf).metadata();
-  const W = meta.width ?? 1, Hh = meta.height ?? 1;
-  const { data, info } = await sharp(buf).resize(200, 200, { fit: "inside" }).greyscale().raw().toBuffer({ resolveWithObject: true });
-  const w = info.width, h = info.height;
+function detailBoxFromGrey(data: Buffer, w: number, h: number, W: number, Hh: number): { left: number; top: number; width: number; height: number } {
   const col = new Float64Array(w), row = new Float64Array(h);
   for (let y = 1; y < h; y++) for (let x = 1; x < w; x++) {
     const v = data[y * w + x] ?? 0;
@@ -389,6 +400,20 @@ export async function detailBox(buf: Buffer): Promise<{ left: number; top: numbe
   // Keep at least half of each side so the crop never becomes a sliver.
   if (right - left < W * 0.5 || bottom - top < Hh * 0.4) return { left: 0, top: 0, width: W, height: Hh };
   return { left, top, width: right - left, height: bottom - top };
+}
+
+async function detailBoxFromRaw(data: Buffer, raw: { width: number; height: number; channels: Channels }): Promise<{ left: number; top: number; width: number; height: number }> {
+  const grey = await sharp(data, { raw }).resize(200, 200, { fit: "inside" }).greyscale().raw().toBuffer({ resolveWithObject: true });
+  return detailBoxFromGrey(grey.data, grey.info.width, grey.info.height, raw.width, raw.height);
+}
+
+/** Saliency crop: rows/cols holding the central 92% of edge energy (drops gradient/flat margins), padded 4%. */
+export async function detailBox(buf: Buffer): Promise<{ left: number; top: number; width: number; height: number }> {
+  const src = sharp(buf);
+  const meta = await src.clone().metadata();
+  const W = meta.width ?? 1, Hh = meta.height ?? 1;
+  const { data, info } = await src.clone().resize(200, 200, { fit: "inside" }).greyscale().raw().toBuffer({ resolveWithObject: true });
+  return detailBoxFromGrey(data, info.width, info.height, W, Hh);
 }
 
 /** Row band [top, bottom) of a tall image to show at `aspect` (w/h): most detailed window, top-biased, snapped to whitespace rows. */
@@ -420,25 +445,42 @@ export function pickRegion(rowEnergy: Float64Array, widthPx: number, aspect: num
   return [top, Math.max(top + 1, bottom)];
 }
 
-/** Clean region crop for strips: tall screenshots cut to a band at `aspect`; others unchanged (null). */
-export async function regionDataUri(path: string, aspect: number): Promise<{ uri: string; aspect: number } | null> {
+/** Clean region crops for multiple strip aspects, decoding the image and computing row edge energy once. */
+export async function regionDataUris(path: string, aspects: number[]): Promise<Array<{ uri: string; aspect: number }>> {
   try {
-    const base = sharp(path, { failOn: "none" }).rotate().flatten({ background: "#ffffff" });
-    const m = await base.clone().png().toBuffer({ resolveWithObject: true });
-    const W = m.info.width, Hh = m.info.height;
-    if (W / Hh >= aspect * 0.9) return null;
-    const { data, info } = await sharp(m.data).greyscale().raw().toBuffer({ resolveWithObject: true });
-    const rows = new Float64Array(info.height);
-    for (let y = 0; y < info.height; y++) {
+    if (!aspects.length) return [];
+    const { data, info } = await sharp(path, { failOn: "none" }).rotate().flatten({ background: "#ffffff" }).raw().toBuffer({ resolveWithObject: true });
+    const W = info.width, Hh = info.height, ch = info.channels as Channels;
+    const needed = aspects.filter((aspect) => W / Hh < aspect * 0.9);
+    if (!needed.length) return [];
+    const rows = new Float64Array(Hh);
+    const lumaAt = (idx: number) => ch === 1
+      ? (data[idx] ?? 0)
+      : Math.round(0.299 * (data[idx] ?? 0) + 0.587 * (data[idx + 1] ?? 0) + 0.114 * (data[idx + 2] ?? 0));
+    for (let y = 0; y < Hh; y++) {
       let e = 0;
-      for (let x = 1; x < info.width; x++) e += Math.abs((data[y * info.width + x] ?? 0) - (data[y * info.width + x - 1] ?? 0));
+      const base = y * W * ch;
+      let prev = lumaAt(base);
+      for (let x = 1; x < W; x++) {
+        const cur = lumaAt(base + x * ch);
+        e += Math.abs(cur - prev);
+        prev = cur;
+      }
       rows[y] = e;
     }
-    const [top, bottom] = pickRegion(rows, W, aspect);
-    const out = await sharp(m.data).extract({ left: 0, top, width: W, height: bottom - top }).jpeg({ quality: 90 }).toBuffer();
-    // Real aspect after whitespace snapping (the page sizes the frame from it, so no distortion).
-    return { uri: `data:image/jpeg;base64,${out.toString("base64")}`, aspect: Math.round((W / (bottom - top)) * 1000) / 1000 };
+    const raw = { width: W, height: Hh, channels: ch };
+    return await Promise.all(needed.map(async (aspect) => {
+      const [top, bottom] = pickRegion(rows, W, aspect);
+      const out = await sharp(data, { raw }).extract({ left: 0, top, width: W, height: bottom - top }).jpeg({ quality: 90 }).toBuffer();
+      // Real aspect after whitespace snapping (the page sizes the frame from it, so no distortion).
+      return { uri: `data:image/jpeg;base64,${out.toString("base64")}`, aspect: Math.round((W / (bottom - top)) * 1000) / 1000 };
+    }));
   } catch {
-    return null;
+    return [];
   }
+}
+
+/** Clean region crop for strips: tall screenshots cut to a band at `aspect`; others unchanged (null). */
+export async function regionDataUri(path: string, aspect: number): Promise<{ uri: string; aspect: number } | null> {
+  return (await regionDataUris(path, [aspect]))[0] ?? null;
 }

@@ -1,7 +1,7 @@
 // studio_capture job (launch videos): record real footage of the user's public site (SSRF-guarded), store each clip,
 // screenshot and the logo as ready StudioUploads on the session, then queue the launch studio_turn.
 // Friendly failure: the chat says the site couldn't be opened and suggests the CLI for private/local apps.
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import {
@@ -61,35 +61,42 @@ export async function studioCaptureJob(ctx: JobContext): Promise<unknown> {
     if (!rec || rec.clips.length === 0) return await failCapture(ctx, sessionId, assistantMessageId);
 
     // Store: clips (video), page screenshots and the logo (images), each a ready upload on this session.
-    const footage: StudioLaunchInfo["footage"] = [];
-    const ids: string[] = [];
     const items = [
       ...rec.clips.map((c) => ({ file: c.file, filename: c.filename, shows: c.shows, mime: "video/mp4", seconds: c.seconds, width: c.width, height: c.height })),
       ...rec.shots.map((s) => ({ file: s.file, filename: s.filename, shows: s.shows, mime: "image/jpeg", seconds: null, width: null, height: null })),
       ...(rec.logo ? [{ file: rec.logo, filename: "site-logo.png", shows: "the logo as it appears on the site (cropped from the header)", mime: "image/png", seconds: null, width: null, height: null }] : []),
     ];
-    for (const it of items) {
-      const body = await readFile(it.file);
-      const up = await db.studioUpload.create({ data: { workspaceId: session.workspaceId, userId: session.userId, sessionId, key: `pending-capture-${ctx.job.id}-${it.filename}`, filename: it.filename, mime: it.mime, bytes: body.length, status: "pending" } });
-      const key = studioKeys.upload(session.workspaceId, up.id, it.filename);
-      await storage.put(key, body, it.mime);
-      let posterKey: string | null = null;
-      let width = it.width, height = it.height;
-      if (it.mime.startsWith("image/")) {
-        const m = await sharp(body).metadata().catch(() => null);
-        width = m?.width ?? null;
-        height = m?.height ?? null;
-      } else {
-        const jpg = join(dir, `${up.id}-poster.jpg`);
-        if (await posterFrame(it.file, jpg, it.seconds, ctx.signal)) {
-          posterKey = posterKeyFor(key);
-          await storage.put(posterKey, await readFile(jpg), "image/jpeg");
+    const footage: StudioLaunchInfo["footage"] = new Array(items.length);
+    const ids: string[] = new Array(items.length);
+    let nextIdx = 0;
+    const worker = async () => {
+      for (;;) {
+        const i = nextIdx++;
+        const it = items[i];
+        if (!it) return;
+        const body = await readFile(it.file);
+        const up = await db.studioUpload.create({ data: { workspaceId: session.workspaceId, userId: session.userId, sessionId, key: `pending-capture-${ctx.job.id}-${it.filename}`, filename: it.filename, mime: it.mime, bytes: body.length, status: "pending" } });
+        const key = studioKeys.upload(session.workspaceId, up.id, it.filename);
+        await storage.put(key, body, it.mime);
+        let posterKey: string | null = null;
+        let width = it.width, height = it.height;
+        if (it.mime.startsWith("image/")) {
+          const m = await sharp(body).metadata().catch(() => null);
+          width = m?.width ?? null;
+          height = m?.height ?? null;
+        } else {
+          const jpg = join(dir, `${up.id}-poster.jpg`);
+          if (await posterFrame(it.file, jpg, it.seconds, ctx.signal)) {
+            posterKey = posterKeyFor(key);
+            await storage.put(posterKey, await readFile(jpg), "image/jpeg");
+          }
         }
+        await db.studioUpload.update({ where: { id: up.id }, data: { key, bytes: body.length, durationSec: it.seconds, width, height, posterKey, status: "ready" } });
+        ids[i] = up.id;
+        footage[i] = { filename: it.filename, shows: it.shows };
       }
-      await db.studioUpload.update({ where: { id: up.id }, data: { key, bytes: (await stat(it.file)).size, durationSec: it.seconds, width, height, posterKey, status: "ready" } });
-      ids.push(up.id);
-      footage.push({ filename: it.filename, shows: it.shows });
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
     log("info", "studio capture ok", { url, clips: rec.clips.length, shots: rec.shots.length, logo: Boolean(rec.logo), pages: rec.pages.length });
     await ev([{ type: "tool", data: { label: `Recorded ${rec.clips.length} clip${rec.clips.length === 1 ? "" : "s"} of your product` } }]);
 
