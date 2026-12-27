@@ -102,7 +102,7 @@ export function filenameFromDisposition(header: string | null): string | undefin
  * GET an authenticated download route and save it into `outDir`. Redirects (302 to a presigned URL) are followed
  * manually WITHOUT the bearer key, so the key never leaves for the storage host.
  */
-export async function downloadTo(api: Api, path: string, outDir: string, fallbackName: string): Promise<{ path: string; bytes: number }> {
+export async function downloadTo(api: Api, path: string, outDir: string, fallbackName: string, targetName?: string): Promise<{ path: string; bytes: number }> {
   let res = await api.raw(path, { redirect: "manual", signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
   if (res.status >= 300 && res.status < 400) {
     const location = res.headers.get("location");
@@ -120,7 +120,7 @@ export async function downloadTo(api: Api, path: string, outDir: string, fallbac
   } else if (!res.ok) {
     throw await api.errorFrom(res);
   }
-  const name = filenameFromDisposition(res.headers.get("content-disposition")) ?? fallbackName;
+  const name = targetName ?? filenameFromDisposition(res.headers.get("content-disposition")) ?? fallbackName;
   await mkdir(outDir, { recursive: true });
   const target = join(outDir, name);
   if (!res.body) throw new ApiError("The download was empty.", res.status, "empty");

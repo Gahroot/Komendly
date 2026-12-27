@@ -82,6 +82,7 @@ export function dropSources(post, dropIds) {
     ...post,
     body: strip(post.body),
     answer: strip(post.answer),
+    key_takeaways: Array.isArray(post.key_takeaways) ? post.key_takeaways.map(strip) : post.key_takeaways,
     faq: (post.faq || []).map((f) => ({ ...f, a: strip(f.a) })),
     sources: (post.sources || []).filter((s) => !drop.has(String(s.id))),
     claims: (post.claims || []).map((c) => (drop.has(String(c.source)) ? { ...c, source: '' } : c))

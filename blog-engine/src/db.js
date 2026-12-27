@@ -36,7 +36,8 @@ export const MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS source_cache (url TEXT PRIMARY KEY, text TEXT NOT NULL, fetched_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS codex_state (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS post_audits (id SERIAL PRIMARY KEY, slug TEXT NOT NULL, ok BOOLEAN NOT NULL, detail TEXT, pr_number INT, checked_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
-  `CREATE TABLE IF NOT EXISTS indexnow_pings (id SERIAL PRIMARY KEY, url TEXT NOT NULL, status INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`
+  `CREATE TABLE IF NOT EXISTS indexnow_pings (id SERIAL PRIMARY KEY, url TEXT NOT NULL, status INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  `CREATE INDEX IF NOT EXISTS job_runs_job_started ON job_runs (job, started_at DESC)`
 ];
 
 export async function migrate(db) {

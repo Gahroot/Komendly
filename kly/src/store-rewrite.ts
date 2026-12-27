@@ -73,8 +73,15 @@ export async function rewriteStoreCopy(db: Db, provider: AIProvider | null, now:
   const stamp = now.toISOString().slice(5, 10).replace("-", "");
   const fresh = acceptRewrite(r.out.variants, keys, stamp);
   if (fresh.length < 2) return null; // keep the old copy and let the governor stop + alert rather than run on one untested line
-  await Promise.all(fresh.map((f) => db.klyArm.create({ data: { dimension: "body", key: f.key, content: f.content as Prisma.InputJsonValue, origin: "ai", rationale: `Auto-rewrite: ${reason}`.slice(0, 300) } })));
-  if (live.length) await db.klyArm.updateMany({ where: { id: { in: live.map((a) => a.id) } }, data: { status: "retired", retiredAt: now } });
+  if (typeof db.$transaction === "function") {
+    await db.$transaction(async (tx) => {
+      await Promise.all(fresh.map((f) => tx.klyArm.create({ data: { dimension: "body", key: f.key, content: f.content as Prisma.InputJsonValue, origin: "ai", rationale: `Auto-rewrite: ${reason}`.slice(0, 300) } })));
+      if (live.length) await tx.klyArm.updateMany({ where: { id: { in: live.map((a) => a.id) } }, data: { status: "retired", retiredAt: now } });
+    });
+  } else {
+    await Promise.all(fresh.map((f) => db.klyArm.create({ data: { dimension: "body", key: f.key, content: f.content as Prisma.InputJsonValue, origin: "ai", rationale: `Auto-rewrite: ${reason}`.slice(0, 300) } })));
+    if (live.length) await db.klyArm.updateMany({ where: { id: { in: live.map((a) => a.id) } }, data: { status: "retired", retiredAt: now } });
+  }
   const summary = `Rewrote the online-store email (${reason}): retired ${live.map((a) => a.key).join(", ") || "nothing"}; new ${fresh.map((f) => f.key).join(", ")}. Sending continues; the 2,000-email count restarts.`;
   await decide(db, "arm_new", summary, { mark: REWRITE_MARK, retired: live.map((a) => a.key), created: fresh.map((f) => f.key) });
   return summary;

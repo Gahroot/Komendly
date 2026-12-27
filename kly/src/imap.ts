@@ -53,18 +53,26 @@ export async function applyInbound(d: InboundDeps, mailbox: MailboxEnv | null, m
   const sendId = send?.id ?? (await db.outboundSend.findFirst({ where: { leadId: lead.id, kind: "sequence" }, orderBy: { sentAt: "desc" }, select: { id: true } }))?.id;
   if (c.kind === "bounce") {
     await suppress(db, lead.email, "email", "bounce");
-    if (sendId) await db.outboundSend.update({ where: { id: sendId }, data: { bounced: true } });
+    const newlyBounced = sendId
+      ? (await db.outboundSend.updateMany({ where: { id: sendId, bounced: false }, data: { bounced: true } })).count > 0
+      : true;
     await db.outboundLead.update({ where: { id: lead.id }, data: { status: "bounced" } });
-    await db.outboundMailbox.update({ where: { id: mailboxId }, data: { bouncedTotal: { increment: 1 } } });
-    await bumpDaily(db, now, { bounces: 1 });
+    if (newlyBounced) {
+      await db.outboundMailbox.update({ where: { id: mailboxId }, data: { bouncedTotal: { increment: 1 } } });
+      await bumpDaily(db, now, { bounces: 1 });
+    }
     return "bounce";
   }
   if (c.kind === "complaint") {
     await suppress(db, lead.domain, "domain", "complaint");
-    if (sendId) await db.outboundSend.update({ where: { id: sendId }, data: { complained: true } });
+    const newlyComplained = sendId
+      ? (await db.outboundSend.updateMany({ where: { id: sendId, complained: false }, data: { complained: true } })).count > 0
+      : true;
     await db.outboundLead.update({ where: { id: lead.id }, data: { status: "complained" } });
-    await db.outboundMailbox.update({ where: { id: mailboxId }, data: { complainedTotal: { increment: 1 } } });
-    await bumpDaily(db, now, { complaints: 1 });
+    if (newlyComplained) {
+      await db.outboundMailbox.update({ where: { id: mailboxId }, data: { complainedTotal: { increment: 1 } } });
+      await bumpDaily(db, now, { complaints: 1 });
+    }
     return "complaint";
   }
   return handleReply({ ...d, mailbox }, { lead, sendId, mailboxId, c, inboundMessageId });
@@ -92,7 +100,7 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
   let maxUid = row.imapLastUid;
   let seen = 0;
   let connected = false;
-  const fetched: Array<{ raw: string }> = [];
+  const fetched: Array<{ uid: number; raw: string }> = [];
   try {
     await client.connect();
     connected = true;
@@ -102,11 +110,11 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
       const plan = pollPlan(row, status ? (status.uidNext ?? null) : null);
       maxUid = plan.baseline;
       if (plan.fetchFrom !== null) {
-        for await (const msg of client.fetch(`${plan.fetchFrom}:*`, { uid: true, source: true }, { uid: true })) {
+        for await (const msg of client.fetch(`${plan.fetchFrom}:*`, { uid: true, source: { maxLength: 262_144 } }, { uid: true })) {
           if (msg.uid <= row.imapLastUid) continue;
           maxUid = Math.max(maxUid, msg.uid);
           seen++;
-          fetched.push({ raw: msg.source?.toString("utf8") ?? "" });
+          fetched.push({ uid: msg.uid, raw: msg.source?.toString("utf8") ?? "" });
         }
       }
     } finally {
@@ -116,14 +124,16 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
     if (connected) await client.logout().catch(() => client.close());
     else client.close();
   }
+  fetched.sort((a, b) => a.uid - b.uid);
   const warmupSecret = d.warmupSecret ?? warmupSecretOf();
-  for (const { raw } of fetched) {
+  for (const { uid, raw } of fetched) {
     const mid = messageIdOf(raw);
     if (isWarmupMessageId(mid, warmupSecret)) {
       actions.push("warmup");
-      continue;
+    } else {
+      actions.push(await applyInbound(d, m, row.id, classifyInbound(raw.slice(0, 200_000)), mid));
     }
-    actions.push(await applyInbound(d, m, row.id, classifyInbound(raw.slice(0, 200_000)), mid));
+    await db.outboundMailbox.update({ where: { id: row.id }, data: { imapLastUid: uid } });
   }
   await db.outboundMailbox.update({ where: { id: row.id }, data: { imapLastUid: maxUid, lastPolledAt: new Date() } });
   return { seen, actions };

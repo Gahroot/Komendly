@@ -70,8 +70,13 @@ async function smtpSession(host: string, steps: (send: (line: string) => Promise
     waiter = null;
     w({ code: Number(got[got.length - 1]!.slice(0, 3)), text: got.map((l) => l.slice(4)).join(" ") });
   };
+  const MAX_BUF_BYTES = 64 * 1024;
   sock.on("data", (d: string) => {
     buf += d;
+    if (buf.length > MAX_BUF_BYTES) {
+      sock.destroy(new Error("smtp reply too large"));
+      return;
+    }
     let k: number;
     while ((k = buf.indexOf("\n")) >= 0) {
       lines.push(buf.slice(0, k).replace(/\r$/, ""));
@@ -103,8 +108,12 @@ async function smtpSession(host: string, steps: (send: (line: string) => Promise
       const closeTimer = setTimeout(() => sock.destroy(), 2_000);
       closeTimer.unref();
       sock.once("close", () => clearTimeout(closeTimer));
-      sock.write("QUIT\r\n");
-      sock.end();
+      try {
+        sock.write("QUIT\r\n");
+        sock.end();
+      } catch {
+        sock.destroy();
+      }
     }
   }
 }
@@ -118,12 +127,37 @@ export interface CheckOptions {
   skip?: (provider: string) => boolean;
 }
 
+const MX_CACHE_TTL_MS = 10 * 60_000;
+const MX_CACHE_MAX = 2_000;
+const MX_DNS_TIMEOUT_MS = 10_000;
+const verifyMxCache = new Map<string, { mx: Array<{ exchange: string; priority: number }>; expiresAt: number }>();
+
+async function cachedResolveMx(domain: string): Promise<Array<{ exchange: string; priority: number }>> {
+  const now = Date.now();
+  const hit = verifyMxCache.get(domain);
+  if (hit && hit.expiresAt > now) return hit.mx;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const mx = await Promise.race([
+    dns.resolveMx(domain),
+    new Promise<Array<{ exchange: string; priority: number }>>((_, rej) => {
+      timer = setTimeout(() => rej(new Error("mx timeout")), MX_DNS_TIMEOUT_MS);
+      timer.unref?.();
+    }),
+  ]).finally(() => { if (timer) clearTimeout(timer); });
+  if (verifyMxCache.size >= MX_CACHE_MAX) {
+    const oldest = verifyMxCache.keys().next().value;
+    if (oldest !== undefined) verifyMxCache.delete(oldest);
+  }
+  verifyMxCache.set(domain, { mx, expiresAt: now + MX_CACHE_TTL_MS });
+  return mx;
+}
+
 /** Check one address. "blocked" = the server refused us (our IP), not the address: treat as unknown and back off. */
 export async function checkEmail(email: string, o: CheckOptions = {}): Promise<{ result: EmailCheck | "retry" | "blocked" | "skipped"; detail: string; provider?: string }> {
   const domain = email.split("@")[1]?.toLowerCase() ?? "";
   if (!domain) return { result: "invalid", detail: "no domain" };
-  const mx = await (o.resolveMx ?? dns.resolveMx)(domain).catch(() => []);
-  const host = mx.sort((a, b) => a.priority - b.priority)[0]?.exchange;
+  const mx = await (o.resolveMx ? o.resolveMx(domain) : cachedResolveMx(domain)).catch(() => []);
+  const host = [...mx].sort((a, b) => a.priority - b.priority)[0]?.exchange;
   if (!host) return { result: "invalid", detail: "no MX" };
   const provider = mxProvider(host);
   if (o.skip?.(provider)) return { result: "skipped", detail: `${provider} refuses checks from our IP`, provider };

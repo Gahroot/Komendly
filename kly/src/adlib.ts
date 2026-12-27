@@ -151,10 +151,24 @@ export async function adlibSignalsFor(db: NonNullable<Parameters<LeadSource["fin
   const ds = [...new Set(domains.filter(Boolean))];
   if (!ds.length) return out;
   try {
-    const evs = await db.adsEvent.findMany({ where: { name: LEAD_SIGNAL_EVENT, OR: ds.map((d) => ({ props: { path: ["domain"], equals: d } })) }, orderBy: { createdAt: "asc" }, select: { props: true } });
-    for (const e of evs) {
-      const p = e.props as { domain?: string; signals?: unknown } | null;
-      if (p?.domain) out.set(p.domain, signalsOf({ signals: p.signals }));
+    const dbAny = db as { $queryRaw?: <T>(q: TemplateStringsArray, ...vals: unknown[]) => Promise<T> };
+    if (typeof dbAny.$queryRaw === "function") {
+      const evs = await dbAny.$queryRaw<Array<{ domain: string | null; signals: unknown }>>`
+        SELECT props->>'domain' AS domain, props->'signals' AS signals
+        FROM "AdsEvent"
+        WHERE name = ${LEAD_SIGNAL_EVENT}
+          AND props->>'domain' = ANY(${ds}::text[])
+        ORDER BY "createdAt" ASC
+      `;
+      for (const e of evs) {
+        if (e.domain) out.set(e.domain, signalsOf({ signals: e.signals }));
+      }
+    } else {
+      const evs = await db.adsEvent.findMany({ where: { name: LEAD_SIGNAL_EVENT, OR: ds.map((d) => ({ props: { path: ["domain"], equals: d } })) }, orderBy: { createdAt: "asc" }, select: { props: true } });
+      for (const e of evs) {
+        const p = e.props as { domain?: string; signals?: unknown } | null;
+        if (p?.domain) out.set(p.domain, signalsOf({ signals: p.signals }));
+      }
     }
   } catch { /* signals are optional */ }
   return out;

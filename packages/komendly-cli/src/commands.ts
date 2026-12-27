@@ -1,4 +1,4 @@
-import { rm, rename } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
 import type { Readable } from "node:stream";
@@ -217,8 +217,7 @@ async function followTurn(ctx: Ctx, api: Api, sessionId: string): Promise<void> 
   if (out !== undefined && result.video) {
     // --out ending in a video extension is the file to write; otherwise a folder.
     const asFile = /\.(mp4|mov|webm)$/i.test(out);
-    const saved = await downloadTo(api, `/api/studio/media?render=${encodeURIComponent(result.video.render_id)}&kind=video&download=1`, asFile ? dirname(out) : out, `ozzy-${result.video.render_id}.mp4`);
-    if (asFile && basename(saved.path) !== basename(out)) await rename(saved.path, out);
+    const saved = await downloadTo(api, `/api/studio/media?render=${encodeURIComponent(result.video.render_id)}&kind=video&download=1`, asFile ? dirname(out) : out, `ozzy-${result.video.render_id}.mp4`, asFile ? basename(out) : undefined);
     result.files = [asFile ? out : saved.path];
   }
   const lines = [
@@ -398,10 +397,12 @@ async function download(ctx: Ctx): Promise<void> {
 }
 
 async function mcp(ctx: Ctx): Promise<void> {
-  const api = await apiFor(ctx);
   const cfg = await loadConfig({ env: ctx.deps.env, home: ctx.deps.home ?? homedir(), keyFlag: flagString(ctx.args, "key"), baseUrlFlag: flagString(ctx.args, "base-url") });
-  ctx.log(`[komendly mcp] bridging stdio to ${api.baseUrl}/api/mcp`);
-  await runMcpBridge({ baseUrl: api.baseUrl, apiKey: cfg.apiKey ?? "", fetch: ctx.deps.fetch, input: ctx.deps.stdin, write: (line) => ctx.deps.stdout(`${line}\n`), log: ctx.log });
+  if (!cfg.apiKey) {
+    throw new ApiError(`No API key yet. Create one at ${cfg.baseUrl}/dashboard/api, then run \`komendly login\` or set KOMENDLY_API_KEY.`, 401, "no_key");
+  }
+  ctx.log(`[komendly mcp] bridging stdio to ${cfg.baseUrl}/api/mcp`);
+  await runMcpBridge({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, fetch: ctx.deps.fetch, input: ctx.deps.stdin, write: (line) => ctx.deps.stdout(`${line}\n`), log: ctx.log });
 }
 
 const HANDLERS: Record<string, (ctx: Ctx) => Promise<void>> = { autopilot, login, whoami, video, remix, launch, say, sessions, session, upload, pack, runs, run: runCmd, download, mcp };
