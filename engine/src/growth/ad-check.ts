@@ -144,12 +144,17 @@ export function startAdCheckLoop(opts: { db: Db; provider: AIProvider; worker: s
   let busy = false;
   let outputs = 0;
   let lastError: string | null = null;
+  let lastReapAt = 0;
   const tick = async () => {
     if (busy || stopped) return;
     busy = true;
     try {
       if (!(await systemEnabled(opts.db, "ad_check"))) return;
-      await reapScanJobs(opts.db);
+      const now = Date.now();
+      if (now - lastReapAt >= 60_000) {
+        await reapScanJobs(opts.db);
+        lastReapAt = now;
+      }
       await requeueFailed(opts.db);
       outputs += await processScanJobs(opts.db, opts.provider, opts.worker);
       lastError = null;

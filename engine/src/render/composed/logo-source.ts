@@ -44,8 +44,8 @@ export async function wordmark(name: string, font: string | undefined, targetW: 
   const size = 96;
   const w = Math.max(200, Math.round(name.length * size * 0.62));
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${Math.round(size * 1.3)}"><text x="0" y="${size}" font-family="${esc(font ?? "")}, Helvetica, Arial, sans-serif" font-weight="700" font-size="${size}" fill="${colour}">${esc(name)}</text></svg>`;
-  const png = await sharp(Buffer.from(svg)).trim().png().toBuffer();
-  return sharp(png).resize({ width: targetW }).png().toBuffer();
+  const { data, info } = await sharp(Buffer.from(svg)).trim().raw().toBuffer({ resolveWithObject: true });
+  return sharp(data, { raw: info }).resize({ width: targetW }).png().toBuffer();
 }
 
 /** Real logo trimmed, or null when it is a favicon / too small to show crisply. Vector files always qualify. */

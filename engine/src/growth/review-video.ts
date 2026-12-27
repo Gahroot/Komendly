@@ -127,12 +127,11 @@ export async function reviewQuoteJob(ctx: JobContext): Promise<{ key: string }> 
 }
 
 async function renderMp4(dir: string, name: string, scenes: Scene[], opts: { width?: number; crf?: number }, signal?: AbortSignal): Promise<string> {
-  const files: string[] = [];
-  for (const [i, s] of scenes.entries()) {
+  const files = await Promise.all(scenes.map(async (s, i) => {
     const f = path.join(dir, `${name}-s${i}.png`);
     await writeFile(f, await sharp(Buffer.from(s.svg)).png().toBuffer());
-    files.push(f);
-  }
+    return f;
+  }));
   const out = path.join(dir, `${name}.mp4`);
   await runFfmpeg(quoteVideoArgs(files, scenes.map((s) => s.seconds), out, opts), signal);
   return out;
@@ -146,10 +145,14 @@ async function reviewToolJob(ctx: JobContext, p: ReviewQuotePayload): Promise<{ 
   const keys = reviewToolKeys(p.giftId);
   const dir = await mkdtemp(path.join(tmpdir(), "review-tool-"));
   try {
-    const clean = await renderMp4(dir, "clean", buildScenes(p), {}, ctx.signal);
-    const preview = await renderMp4(dir, "preview", buildScenes(p, { mark: true }), { width: PREVIEW_WIDTH, crf: 30 }, ctx.signal);
-    await ctx.storage.put(keys.clean, await readFile(clean), "video/mp4");
-    await ctx.storage.put(keys.preview, await readFile(preview), "video/mp4");
+    const [clean, preview] = await Promise.all([
+      renderMp4(dir, "clean", buildScenes(p), {}, ctx.signal),
+      renderMp4(dir, "preview", buildScenes(p, { mark: true }), { width: PREVIEW_WIDTH, crf: 30 }, ctx.signal),
+    ]);
+    await Promise.all([
+      readFile(clean).then((buf) => ctx.storage.put(keys.clean, buf, "video/mp4")),
+      readFile(preview).then((buf) => ctx.storage.put(keys.preview, buf, "video/mp4")),
+    ]);
     return { key: keys.clean, previewKey: keys.preview };
   } finally {
     await rm(dir, { recursive: true, force: true });

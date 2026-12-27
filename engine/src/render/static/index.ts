@@ -15,7 +15,7 @@ import { PLATE_TEMPLATE_ID, extractNumber, isImageTemplateId, matchTemplate, req
 import { ensurePlateContrast, preparePlate, type PlateRender } from "./plate";
 import { ensureImageContrast, type ContrastReport } from "./contrast-check";
 import { chooseImages } from "./image-select";
-import { deviceGraphics, imageLayoutsFor, isForeignSample, isPageScreenshot, looksTexty, loadImageMeta, regionDataUri, trimmedDataUri, type ImageMeta, type PlaceHint } from "./imagery";
+import { deviceGraphics, imageLayoutsFor, isForeignSample, isPageScreenshot, looksTexty, loadImageMeta, regionDataUris, trimmedDataUri, type ImageMeta, type PlaceHint } from "./imagery";
 import { placeImages, type Placement } from "./place-page";
 import { sceneSubject, verifyScene } from "./scene-check";
 import { fieldOf, renderTemplateHtml, toBullets, type TemplateCtx, type Visual } from "./templates";
@@ -163,9 +163,7 @@ async function pickVisuals(spec: AdSpec, brand: BrandKit, load: (a: BrandKit["as
   const sceneAsset = wanted.find((a) => !a.hasFace && (a.kind === "photo" || a.kind === "illustration"));
   // Strips/device frames are wide (~1.6:1): tall screenshots get a clean region crop.
   const bandable = first && !first.hasFace && (first.kind === "screenshot" || first.kind === "product");
-  const bands = bandable
-    ? (await Promise.all([1.4, 2, 2.8].map((aspect) => regionDataUri(first.path, aspect)))).filter((b): b is { aspect: number; uri: string } => Boolean(b))
-    : [];
+  const bands = bandable ? await regionDataUris(first.path, [1.4, 2, 2.8]) : [];
   const trimmed = first && !first.hasFace && (first.kind === "screenshot" || first.kind === "product") ? await trimmedDataUri(first.path) : null;
   return {
     real: first ? { uri: trimmed ?? await dataUri(first.path), hasFace: first.hasFace, generated: false, fit: fitFor(first.kind), aspect: first.width && first.height ? first.width / first.height : undefined, bands: bands.length ? bands : undefined, kind: first.kind, place: await visualHint(first, trimmed !== null, load) } : null,

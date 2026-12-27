@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import sharp from "sharp";
 import { gsapPath } from "../modules/ezmotion/runtime";
-import { type BrandAsset, bakedText, imageTextStats, loadImageMeta, placeImage } from "../render/static/imagery";
+import { type BrandAsset, bakedText, loadImageMeta, placeImage } from "../render/static/imagery";
 import { wordsFiles } from "./photo-words";
 
 export type QaKind = "joint-edge" | "joint-drift" | "text-cut" | "text-edge" | "text-covered" | "decor-over-subject" | "scene-change" | "image-upscale" | "image-crop" | "motion-still" | "motion-low" | "sound-missing";
@@ -439,19 +439,28 @@ async function imageMeta(html: string, roots: string[]): Promise<Record<string, 
   // Brand pictures marked as graphics with words (./brand/photos/manifest.json); copies keep their file names.
   const marked = new Set<string>();
   for (const root of roots) for (const f of await wordsFiles(root).catch(() => new Set<string>())) marked.add(f);
-  for (const ref of [...refs].slice(0, 24)) {
-    const p = decodeURIComponent(new URL(ref, `${ORIGIN}/`).pathname);
-    for (const root of roots) {
-      const f = normalize(join(root, p));
-      if (!f.startsWith(root)) continue;
-      const m = await loadImageMeta({ key: p, path: f, kind: "photo", width: 0, height: 0, hasFace: false, sourceUrl: "" } as unknown as BrandAsset).catch(() => null);
-      if (m) {
-        const words = marked.has(p.split("/").pop() ?? "") || /(^|\/)(content\/|ad-\d+\.)/i.test(p) || bakedText(await imageTextStats(f).catch(() => null));
-        out[p] = { w: m.width, h: m.height, focal: m.focal, ...(words ? { words: true } : {}) };
-        break;
+  const list = [...refs].slice(0, 24);
+  let nextIdx = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(4, list.length) }, async () => {
+      for (;;) {
+        const i = nextIdx++;
+        const ref = list[i];
+        if (!ref) return;
+        const p = decodeURIComponent(new URL(ref, `${ORIGIN}/`).pathname);
+        for (const root of roots) {
+          const f = normalize(join(root, p));
+          if (!f.startsWith(root)) continue;
+          const m = await loadImageMeta({ key: p, path: f, kind: "photo", width: 0, height: 0, hasFace: false, sourceUrl: "" } as unknown as BrandAsset, { includeUri: false, includeAlpha: false }).catch(() => null);
+          if (m) {
+            const words = marked.has(p.split("/").pop() ?? "") || /(^|\/)(content\/|ad-\d+\.)/i.test(p) || bakedText(m.textStats ?? null);
+            out[p] = { w: m.width, h: m.height, focal: m.focal, ...(words ? { words: true } : {}) };
+            break;
+          }
+        }
       }
-    }
-  }
+    }),
+  );
   return out;
 }
 

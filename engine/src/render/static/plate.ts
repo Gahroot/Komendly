@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import sharp from "sharp";
 import { NEUTRAL_DARK, luminance, mix, normalizeHex, type Palette } from "./color";
 import type { Page } from "playwright";
-import { regionContrast, type ContrastReport, type Rect } from "./contrast-check";
+import { regionContrast, unionClip, type ContrastReport, type Rect } from "./contrast-check";
 
 export const PLATE_ZONES = ["top", "bottom", "left"] as const;
 export type PlateZone = (typeof PLATE_ZONES)[number];
@@ -212,20 +212,27 @@ export interface PlateInput { path: string; width?: number; height?: number; pla
 /** Sample the zone of the plate as it will appear in the frame, then choose the text treatment. */
 export async function preparePlate(a: PlateInput, frame: { width: number; height: number }, i: { palette: Palette; hasBody: boolean }): Promise<PlateRender> {
   const buf = await readFile(a.path);
-  const meta = await sharp(buf).metadata();
+  const src = sharp(buf);
+  const meta = await src.metadata();
   const pw = meta.width ?? a.width ?? frame.width, ph = meta.height ?? a.height ?? frame.height;
   let pm = a.plate ?? null;
   if (!pm) {
-    const g = await sharp(buf).resize(64, 80, { fit: "fill" }).greyscale().raw().toBuffer();
+    const g = await src.clone().resize(64, 80, { fit: "fill" }).greyscale().raw().toBuffer();
     pm = detectZone(g, 64, 80, i.hasBody).meta;
   }
   const zr = zoneRect({ width: pw, height: ph }, frame, pm);
   const pos = coverPosition(pm.zone);
-  // The plate as the browser will show it (cover, anchored at the zone side), cropped to the zone.
-  const framed = await sharp(buf).removeAlpha().resize(frame.width, frame.height, { fit: "cover", position: pm.zone === "bottom" ? "south" : pm.zone === "top" ? "north" : "west" }).raw().toBuffer({ resolveWithObject: true });
+  // Sample only the text zone rect from the framed image (single sharp source pipeline, far smaller raw buffer).
+  const framed = await src
+    .clone()
+    .removeAlpha()
+    .resize(frame.width, frame.height, { fit: "cover", position: pm.zone === "bottom" ? "south" : pm.zone === "top" ? "north" : "west" })
+    .extract({ left: zr.x, top: zr.y, width: Math.max(1, zr.width), height: Math.max(1, zr.height) })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
   const px: Rgb[] = [];
   const { data, info } = framed;
-  for (let y = zr.y; y < zr.y + zr.height; y += 4) for (let x = zr.x; x < zr.x + zr.width; x += 4) {
+  for (let y = 0; y < info.height; y += 4) for (let x = 0; x < info.width; x += 4) {
     const k = (y * info.width + x) * info.channels;
     px.push([data[k] ?? 0, data[k + 1] ?? 0, data[k + 2] ?? 0]);
   }
@@ -243,6 +250,7 @@ export async function preparePlate(a: PlateInput, frame: { width: number; height
 export async function ensurePlateContrast(page: Page, width: number, height: number, zone: PlateZone, start: number): Promise<ContrastReport | null> {
   const targets = (await page.evaluate(`[...document.querySelectorAll("[data-contrast]")].map((e) => { const r = e.getBoundingClientRect(); return { key: e.dataset.key || "text", x: r.x, y: r.y, width: r.width, height: r.height, color: e.dataset.contrast, min: Number(e.dataset.cmin || 4.5) }; })`)) as Array<Rect & { key: string; color: string; min: number }>;
   if (!targets.length) return null;
+  const clip = unionClip(targets, width, height);
   // Solid part of the scrim reaches 56px past the text block's far edge.
   const far = zone === "bottom" ? height - Math.min(...targets.map((t) => t.y)) : zone === "top" ? Math.max(...targets.map((t) => t.y + t.height)) : Math.max(...targets.map((t) => t.x + t.width));
   const dim = zone === "left" ? width : height;
@@ -250,13 +258,13 @@ export async function ensurePlateContrast(page: Page, width: number, height: num
   let s = Math.max(0, start);
   for (;;) {
     await page.evaluate(`(() => { const a = document.querySelector(".ad"); a.style.setProperty("--s", "${s.toFixed(2)}"); a.style.setProperty("--tz", "${tz.toFixed(1)}%"); document.body.classList.add("measuring"); })()`);
-    const png = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width, height }, animations: "disabled" });
+    const png = await page.screenshot({ type: "png", clip, animations: "disabled" });
     await page.evaluate(`document.body.classList.remove("measuring")`);
     const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
     const contrast: Record<string, number> = {};
     let ok = true;
     for (const t of targets) {
-      const c = regionContrast(data, info.width, info.height, info.channels, t, t.color);
+      const c = regionContrast(data, info.width, info.height, info.channels, { x: t.x - clip.x, y: t.y - clip.y, width: t.width, height: t.height }, t.color);
       contrast[t.key] = Math.round(c * 100) / 100;
       if (c < t.min) ok = false;
     }

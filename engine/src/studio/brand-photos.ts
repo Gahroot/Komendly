@@ -2,7 +2,7 @@
 // into a project as ./brand/photos/ so videos show their real products, place and people.
 import { mkdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { type BrandAsset, type Box, bakedText, imageTextStats, loadImageMeta } from "../render/static/imagery";
+import { type BrandAsset, type Box, bakedText, loadImageMeta } from "../render/static/imagery";
 import type { Storage } from "../storage/s3";
 
 export interface StoredAsset {
@@ -157,9 +157,9 @@ export async function installBrandPhotos(o: {
         const file = photoFileName(a, i);
         await writeFile(join(dir, file), buf);
         // Real size + saliency focal point (same analysis as Ad Pack imagery); falls back to the stored size, centred.
-        const meta = await loadImageMeta({ key: a.key, sourceUrl: a.sourceUrl, kind: a.kind, width: a.width, height: a.height, hasFace: a.hasFace, path: join(dir, file), ...(a.faceBox ? { faceBox: a.faceBox } : {}) } as BrandAsset & { faceBox?: Box }).catch(() => null);
+        const meta = await loadImageMeta({ key: a.key, sourceUrl: a.sourceUrl, kind: a.kind, width: a.width, height: a.height, hasFace: a.hasFace, path: join(dir, file), ...(a.faceBox ? { faceBox: a.faceBox } : {}) } as BrandAsset & { faceBox?: Box }, { includeUri: false, includeAlpha: false }).catch(() => null);
         const m = manifestEntry({ file, kind: a.kind, width: meta?.width ?? a.width, height: meta?.height ?? a.height, hasFace: a.hasFace, faceBox: a.faceBox ?? null, focal: meta?.focal ?? { x: 0.5, y: 0.5 }, ...(a.alt ? { alt: a.alt } : {}) });
-        const words = bakedText(await imageTextStats(join(dir, file)).catch(() => null));
+        const words = bakedText(meta?.textStats ?? null);
         manifest[i] = words ? { ...m, words: true } : m;
         return { file, kind: a.kind, width: m.width, height: m.height, objectPosition: m.objectPosition, hasFace: a.hasFace, ...(a.alt ? { alt: a.alt } : {}), ...(words ? { words: true } : {}) };
       } catch (e) {

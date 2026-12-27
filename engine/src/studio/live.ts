@@ -201,17 +201,23 @@ export function livePublisher(o: LivePublisherOptions) {
       runtime = { key, size: js.length };
     }
     manifest.files[LIVE_RUNTIME_REL] = { key: runtime.key, type: "text/javascript; charset=utf-8", size: runtime.size };
-    for (const f of files) {
-      const type = liveContentType(f.rel);
-      const fsig = `${f.size}:${f.mtimeMs}`;
-      const prev = uploaded.get(f.rel);
-      if (f.rel !== entry && prev?.sig === fsig) { manifest.files[f.rel] = { key: prev.key, type, size: f.size }; continue; }
-      const key = studioKeys.liveFile(o.workspaceId, o.sessionId, version, f.rel);
-      const body = f.rel === entry ? Buffer.from(injectRuntime(await readFile(f.abs, "utf8"), entry)) : await readFile(f.abs);
-      await o.storage.put(key, body, type);
-      if (f.rel !== entry) uploaded.set(f.rel, { sig: fsig, key });
-      manifest.files[f.rel] = { key, type, size: body.length };
-    }
+    let nextIdx = 0;
+    const uploadWorker = async () => {
+      for (;;) {
+        const f = files[nextIdx++];
+        if (!f) return;
+        const type = liveContentType(f.rel);
+        const fsig = `${f.size}:${f.mtimeMs}`;
+        const prev = uploaded.get(f.rel);
+        if (f.rel !== entry && prev?.sig === fsig) { manifest.files[f.rel] = { key: prev.key, type, size: f.size }; continue; }
+        const key = studioKeys.liveFile(o.workspaceId, o.sessionId, version, f.rel);
+        const body = f.rel === entry ? Buffer.from(injectRuntime(await readFile(f.abs, "utf8"), entry)) : await readFile(f.abs);
+        await o.storage.put(key, body, type);
+        if (f.rel !== entry) uploaded.set(f.rel, { sig: fsig, key });
+        manifest.files[f.rel] = { key, type, size: body.length };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, files.length) }, uploadWorker));
     if (!manifest.files[entry]) return;
     await o.storage.put(studioKeys.liveManifest(o.workspaceId, o.sessionId, version), Buffer.from(JSON.stringify(manifest)), "application/json");
     lastSig = sig;
