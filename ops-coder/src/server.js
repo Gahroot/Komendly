@@ -8,7 +8,8 @@ import { createCodexAuth } from './codex-auth.js';
 export function createServer({ pool, worker, env = process.env }) {
   return http.createServer(async (req, res) => {
     const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
-    const p = new URL(req.url, 'http://x').pathname;
+    let p;
+    try { p = new URL(req.url || '/', 'http://x').pathname; } catch { return send(400, { error: 'bad_request' }); }
     if (p === '/api/health') return send(200, { ok: true });
     if (p === '/api/status') {
       const cfg = loadConfig(env);

@@ -5,11 +5,23 @@ import path from 'node:path';
 import { cleanEnv, run, runAs, scrub, tail } from './exec.js';
 import { isTestPath } from './guard.js';
 
-export const SERVICE_DIRS = ['engine', 'kly', 'blog-engine', 'packages/komendly-cli'];
+export const SERVICE_DIRS = ['engine', 'kly', 'blog-engine', 'packages/komendly-cli', 'packages/komendly-extension', 'packages/komendly-zapier'];
 
-/** COPY'd shared paths from a service Dockerfile ("COPY src/lib/x.ts src/lib/x.ts" / "COPY src/lib/dir/ ..."). */
+const SHARED_PREFIXES = ['src/', 'engine/src/', 'docs/ops/', 'public/brand/'];
+
+/** COPY'd shared paths from a service Dockerfile (handles multi-source COPY lines and --flags). */
 export function sharedPaths(dockerfile) {
-  return String(dockerfile || '').split('\n').map((l) => l.match(/^COPY\s+(src\/\S+)\s+/)).filter(Boolean).map((m) => m[1]);
+  const out = [];
+  for (const raw of String(dockerfile || '').split('\n')) {
+    const line = raw.trim();
+    if (!line.startsWith('COPY ')) continue;
+    const tokens = line.slice(5).trim().split(/\s+/).filter((t) => t && !t.startsWith('--'));
+    if (tokens.length < 2) continue;
+    for (const src of tokens.slice(0, -1)) {
+      if (SHARED_PREFIXES.some((p) => src.startsWith(p))) out.push(src);
+    }
+  }
+  return out;
 }
 
 /**

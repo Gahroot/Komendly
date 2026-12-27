@@ -123,9 +123,11 @@ export async function handleReply(d: ReplyDeps, x: { lead: Lead; sendId: string 
     await markInboundAuto(db, inboundReplyProps(c, { mailbox: d.mailbox?.address ?? null, leadId: lead.id, inboundMessageId: x.inboundMessageId, now }).emailId, "ai: auto_reply");
     return "auto_reply ignored";
   }
-  // Any human reply ends the sequence.
-  if (x.sendId) await db.outboundSend.update({ where: { id: x.sendId }, data: { replied: true, replySnippet: c.snippet.slice(0, 500) } });
-  await db.outboundMailbox.update({ where: { id: x.mailboxId }, data: { repliedTotal: { increment: 1 } } });
+  // Any human reply ends the sequence (guard counter increment so retries never double-count).
+  const newlyReplied = x.sendId
+    ? (await db.outboundSend.updateMany({ where: { id: x.sendId, replied: false }, data: { replied: true, replySnippet: c.snippet.slice(0, 500) } })).count > 0
+    : true;
+  if (newlyReplied) await db.outboundMailbox.update({ where: { id: x.mailboxId }, data: { repliedTotal: { increment: 1 } } });
   if (action === "suppress") {
     await suppress(db, lead.email, "email", intent === "unsubscribe" ? "reply_stop" : "not_interested");
     if (c.fromAddress && emailDomain(c.fromAddress) === lead.domain) await suppress(db, lead.domain, "domain", "reply_stop");

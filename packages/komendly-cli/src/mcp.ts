@@ -64,6 +64,7 @@ export async function readSse(body: ReadableStream<Uint8Array>, onData: (data: s
       buf += decoder.decode(value, { stream: true });
       let nl: number;
       while ((nl = buf.search(/\r\n|\n|\r/)) !== -1) {
+        if (buf[nl] === "\r" && nl === buf.length - 1) break;
         const line = buf.slice(0, nl);
         buf = buf.slice(buf[nl] === "\r" && buf[nl + 1] === "\n" ? nl + 2 : nl + 1);
         flushLine(line);

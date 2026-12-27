@@ -640,7 +640,7 @@ async function processCandidate(
   const q = deps.qualify ? await deps.qualify(p, found.homeHtml).catch((e: unknown) => (log("warn", "kly: qualify failed", { domain, error: errMsg(e) }), null)) : null;
   if (deps.qualify && !q) { skip("qualify_failed"); taken.delete(domain); return; }
   // Signals never rescue an unqualified lead: the minimum is checked on the raw qualifier score.
-  const signals = [...(p.signals ?? []), ...(unusedSeasonal(p.signals, req.niche))];
+  const signals = [...(p.signals ?? []), ...(unusedSeasonal(p.signals, req.niche, deps.now?.() ?? new Date()))];
   const unqualified = q !== null && q.score < (deps.minScore ?? 0);
   if (unqualified) skip("unqualified");
   const lead = await db.outboundLead.create({
@@ -670,9 +670,9 @@ async function processCandidate(
   if (lead && !unqualified) st.created.push(lead.id);
 }
 
-function unusedSeasonal(have: readonly LeadSignal[] | undefined, niche: string): LeadSignal[] {
+function unusedSeasonal(have: readonly LeadSignal[] | undefined, niche: string, now: Date): LeadSignal[] {
   if (have?.some((s) => s.kind === "seasonal")) return [];
-  const s = seasonalSignal(niche, new Date());
+  const s = seasonalSignal(niche, now);
   return s ? [s] : [];
 }
 

@@ -46,12 +46,13 @@ function gitAuthEnv(env) {
   };
 }
 
-export async function git(cwd, args, env = process.env, { auth = false } = {}) {
+export async function git(cwd, args, env = process.env, { auth = false, timeoutMs = 5 * 60_000 } = {}) {
   try {
     const { stdout } = await run('git', args, {
       cwd,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(auth ? gitAuthEnv(env) : {}) },
-      maxBuffer: 20 * 1024 * 1024
+      maxBuffer: 20 * 1024 * 1024,
+      timeout: timeoutMs
     });
     return stdout.trim();
   } catch (e) {

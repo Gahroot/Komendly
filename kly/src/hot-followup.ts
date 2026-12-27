@@ -347,7 +347,17 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
   const [counts, lastIds, domainRows, gates] = ids.length
     ? await Promise.all([
         db.outboundSend.groupBy({ by: ["mailboxId"], where: today, _count: { _all: true } }),
-        db.outboundSend.findMany({ where: today, orderBy: { sentAt: "desc" }, distinct: ["mailboxId"], select: { id: true, mailboxId: true } }),
+        typeof (db as { $queryRaw?: unknown }).$queryRaw === "function"
+          ? db.$queryRaw<Array<{ id: string; mailboxId: string }>>`
+              SELECT DISTINCT ON ("mailboxId") id, "mailboxId"
+              FROM "OutboundSend"
+              WHERE "mailboxId" = ANY(${ids}::text[])
+                AND "dryRun" = false
+                AND kind = ANY(${[...CAPPED_KINDS]}::text[])
+                AND "sentAt" >= ${dayStart}
+              ORDER BY "mailboxId", "sentAt" DESC
+            `
+          : db.outboundSend.findMany({ where: today, orderBy: { sentAt: "desc" }, distinct: ["mailboxId"], select: { id: true, mailboxId: true } }),
         db.outboundDomain.findMany({ where: { domain: { in: domains } } }),
         d.warmup ? warmupGates(db, d.warmup, sameDomain, now) : Promise.resolve(new Map()),
       ])

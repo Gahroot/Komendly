@@ -209,9 +209,21 @@ export async function writeDryRun(db: Db, provider: AIProvider | null, cfg: Outb
 export type Transport = (m: { from: string; to: string; subject: string; text: string; html?: string | null; messageId: string; headers: Record<string, string> }) => Promise<void>;
 
 export function smtpTransport(m: MailboxEnv): Transport {
-  const t = nodemailer.createTransport({ host: m.smtpHost, port: m.smtpPort, secure: m.smtpPort === 465, auth: { user: m.user, pass: m.appPassword } });
   return async (mail) => {
-    await t.sendMail({ from: mail.from, to: mail.to, subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}), messageId: mail.messageId, headers: mail.headers });
+    const t = nodemailer.createTransport({
+      host: m.smtpHost,
+      port: m.smtpPort,
+      secure: m.smtpPort === 465,
+      auth: { user: m.user, pass: m.appPassword },
+      connectionTimeout: 20_000,
+      greetingTimeout: 20_000,
+      socketTimeout: 60_000,
+    });
+    try {
+      await t.sendMail({ from: mail.from, to: mail.to, subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}), messageId: mail.messageId, headers: mail.headers });
+    } finally {
+      t.close();
+    }
   };
 }
 
@@ -283,7 +295,19 @@ export async function senderTick(deps: SenderDeps): Promise<Array<{ mailbox: str
   const left = Math.min(MAX_SENDS_PER_TICK, deps.dailyVolume - totalToday);
   if (left <= 0) return [...out, { mailbox: "*", result: "daily_volume" }];
 
-  const lastIds = boxes.map((b) => b.row.lastSentAt).some(Boolean) ? await db.outboundSend.findMany({ where: { mailboxId: { in: ids }, dryRun: false, kind: { in: CAPPED_KINDS }, sentAt: { gte: dayStart } }, orderBy: { sentAt: "desc" }, distinct: ["mailboxId"], select: { id: true, mailboxId: true } }) : [];
+  const lastIds = boxes.map((b) => b.row.lastSentAt).some(Boolean)
+    ? typeof (db as { $queryRaw?: unknown }).$queryRaw === "function"
+      ? await db.$queryRaw<Array<{ id: string; mailboxId: string }>>`
+          SELECT DISTINCT ON ("mailboxId") id, "mailboxId"
+          FROM "OutboundSend"
+          WHERE "mailboxId" = ANY(${ids}::text[])
+            AND "dryRun" = false
+            AND kind = ANY(${[...CAPPED_KINDS]}::text[])
+            AND "sentAt" >= ${dayStart}
+          ORDER BY "mailboxId", "sentAt" DESC
+        `
+      : await db.outboundSend.findMany({ where: { mailboxId: { in: ids }, dryRun: false, kind: { in: CAPPED_KINDS }, sentAt: { gte: dayStart } }, orderBy: { sentAt: "desc" }, distinct: ["mailboxId"], select: { id: true, mailboxId: true } })
+    : [];
   const lastSendId = new Map(lastIds.map((s) => [s.mailboxId, s.id]));
   const gates = deps.warmup ? await warmupGates(db, deps.warmup, boxes, now) : new Map();
   const cands: RotationCandidate[] = [];
@@ -323,7 +347,7 @@ async function mailboxHealth(db: Db, b: StoredMailbox, now: Date): Promise<strin
   const m = b;
   // Warm-up spam pauses are lifted by warmup.ts on a clean placement rate, not by the bounce cool-down.
   if (row.paused && row.pausedReason?.startsWith("auto:") && !row.pausedReason.startsWith(WARMUP_PAUSE_PREFIX)) {
-    const lastPause = await db.klyDecision.findFirst({ where: { kind: "pause", summary: { contains: m.address } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    const lastPause = await db.klyDecision.findFirst({ where: { kind: "pause", data: { path: ["mailbox"], equals: m.address } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
     if (autoResumeDue(row.pausedReason, lastPause?.createdAt ?? null, now)) {
       await db.outboundMailbox.update({ where: { id: row.id }, data: { paused: false, pausedReason: null } });
       await db.klyDecision.create({ data: { kind: "resume", summary: `Resumed ${m.address} after its cool-down (it was paused for: ${row.pausedReason.slice(6)}).`, data: { mailbox: m.address } } });
@@ -335,7 +359,7 @@ async function mailboxHealth(db: Db, b: StoredMailbox, now: Date): Promise<strin
   if (row.paused) return null;
   const recent = await db.outboundSend.findMany({ where: { mailboxId: row.id, dryRun: false, kind: { in: CAPPED_KINDS } }, orderBy: { sentAt: "desc" }, take: HEALTH_WINDOW, select: { id: true, bounced: true, complained: true, sentAt: true } });
   // Sends from before a resume don't count again, or the same old bounces would re-pause it at once.
-  const lastResume = await db.klyDecision.findFirst({ where: { kind: "resume", summary: { contains: m.address } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  const lastResume = await db.klyDecision.findFirst({ where: { kind: "resume", data: { path: ["mailbox"], equals: m.address } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
   const pause = autoPauseReason(lastResume ? recent.filter((s) => s.sentAt > lastResume.createdAt) : recent);
   if (!pause) return null;
   await db.outboundMailbox.update({ where: { id: row.id }, data: { paused: true, pausedReason: `auto: ${pause}` } });

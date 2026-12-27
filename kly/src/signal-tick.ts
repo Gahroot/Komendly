@@ -19,7 +19,7 @@ export const SITE_PER_RUN = 8;
 export const INTENT_EVERY_MS = 6 * 3_600_000;
 export const RESCAN_DAYS = 60;
 export const SCAN_EVENT = "signal_scan";
-export interface SignalRuntime { siteAt: number; intentAt: number }
+export interface SignalRuntime { siteAt: number; intentAt: number; siteFetch?: SiteFetch; intentFetch?: IntentFetch }
 
 const on = (v: string | undefined) => v === "1" || v === "true";
 
@@ -41,11 +41,19 @@ export async function siteSignalScan(db: Db, fetch: SiteFetch, now: Date, limit 
   const places = await db.klyPlace.findMany({ where: { source: "overture", usedAt: null }, orderBy: [{ confidence: "desc" }, { id: "asc" }], take: 400 });
   const domains = [...new Set(places.map((p) => p.domain).filter((d): d is string => Boolean(d)))];
   if (!domains.length) return { scanned: 0, hits: 0 };
-  const scannedRows = await db.adsEvent.findMany({
-    where: { name: SCAN_EVENT, createdAt: { gte: since }, OR: domains.map((domain) => ({ props: { path: ["domain"], equals: domain } })) },
-    select: { props: true },
-  });
-  const seen = new Set(scannedRows.map((e) => (e.props as { domain?: string } | null)?.domain ?? ""));
+  const scannedRows = typeof (db as { $queryRaw?: unknown }).$queryRaw === "function"
+    ? await db.$queryRaw<Array<{ domain: string | null }>>`
+        SELECT props->>'domain' AS domain
+        FROM "AdsEvent"
+        WHERE name = ${SCAN_EVENT}
+          AND "createdAt" >= ${since}
+          AND props->>'domain' = ANY(${domains}::text[])
+      `
+    : (await db.adsEvent.findMany({
+        where: { name: SCAN_EVENT, createdAt: { gte: since }, OR: domains.map((domain) => ({ props: { path: ["domain"], equals: domain } })) },
+        select: { props: true },
+      })).map((e) => ({ domain: (e.props as { domain?: string } | null)?.domain ?? null }));
+  const seen = new Set(scannedRows.map((e) => e.domain ?? ""));
   const todo: typeof places = [];
   for (const p of places) {
     if (!p.domain || seen.has(p.domain)) continue;
@@ -74,8 +82,16 @@ export async function intentScan(db: Db, fetch: IntentFetch, now: Date): Promise
   const { posts, errors } = await collectPosts(fetch);
   const ops = toOpportunities(posts, now);
   if (!ops.length) return { scanned: posts.length, added: 0, errors: errors.length };
-  const have = await db.adsEvent.findMany({ where: { name: INTENT_EVENT, OR: ops.map((o) => ({ props: { path: ["id"], equals: o.id } })) }, select: { props: true } });
-  const known = new Set(have.map((e) => (e.props as { id?: string } | null)?.id));
+  const opIds = ops.map((o) => o.id);
+  const have = typeof (db as { $queryRaw?: unknown }).$queryRaw === "function"
+    ? await db.$queryRaw<Array<{ id: string | null }>>`
+        SELECT props->>'id' AS id
+        FROM "AdsEvent"
+        WHERE name = ${INTENT_EVENT}
+          AND props->>'id' = ANY(${opIds}::text[])
+      `
+    : (await db.adsEvent.findMany({ where: { name: INTENT_EVENT, OR: ops.map((o) => ({ props: { path: ["id"], equals: o.id } })) }, select: { props: true } })).map((e) => ({ id: (e.props as { id?: string } | null)?.id ?? null }));
+  const known = new Set(have.map((e) => e.id).filter((id): id is string => Boolean(id)));
   const fresh = ops.filter((o) => !known.has(o.id)).slice(0, 50);
   if (fresh.length) {
     await db.adsEvent.createMany({ data: fresh.map((o) => ({ name: INTENT_EVENT, props: intentEventProps(o) as Prisma.InputJsonValue })) });
@@ -88,11 +104,13 @@ export async function signalTick(d: SignalTickDeps): Promise<{ site: { scanned: 
   const t = d.now.getTime();
   if (on(d.env.KLY_SIGNALS_ENABLED) && t - d.rt.siteAt >= SITE_EVERY_MS) {
     d.rt.siteAt = t;
-    out.site = await siteSignalScan(d.db, d.fetch ?? politeFetch(), d.now).catch((e) => { log("warn", "kly site signals failed", { error: String(e) }); return null; });
+    const siteFetch = d.fetch ?? (d.rt.siteFetch ??= politeFetch());
+    out.site = await siteSignalScan(d.db, siteFetch, d.now).catch((e) => { log("warn", "kly site signals failed", { error: String(e) }); return null; });
   }
   if (on(d.env.KLY_INTENT_ENABLED) && t - d.rt.intentAt >= INTENT_EVERY_MS) {
     d.rt.intentAt = t;
-    out.intent = await intentScan(d.db, d.intentFetch ?? politeFetch({ gapMs: 2000 }), d.now).catch((e) => { log("warn", "kly intent scan failed", { error: String(e) }); return null; });
+    const intentFetch = d.intentFetch ?? (d.rt.intentFetch ??= politeFetch({ gapMs: 2000 }));
+    out.intent = await intentScan(d.db, intentFetch, d.now).catch((e) => { log("warn", "kly intent scan failed", { error: String(e) }); return null; });
   }
   return out;
 }
