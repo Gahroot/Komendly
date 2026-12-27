@@ -12,8 +12,8 @@ export const metadata = { title: { absolute: "Save your ads" }, robots: { index:
 export const dynamic = "force-dynamic";
 
 /** One pack's downloads without signing in. People land here when they leave Facebook's built-in browser to save their ads. */
-export default async function SaveAdsPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ checkout?: string }> }) {
-  const [{ token }, { checkout }] = await Promise.all([params, searchParams]);
+export default async function SaveAdsPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ checkout?: string; offer?: string }> }) {
+  const [{ token }, { checkout, offer: ask }] = await Promise.all([params, searchParams]);
   const page = await loadSavePage(token);
   const signIn = <Button asChild variant="outline" size="lg" className="h-12 w-full text-base sm:w-auto"><Link href="/ads/login?next=%2Fads%2Fapp">Sign in to Komendly</Link></Button>;
   if (!page || page.ads.length === 0) {
@@ -56,7 +56,7 @@ export default async function SaveAdsPage({ params, searchParams }: { params: Pr
             </li>
           ))}
         </ul>
-        {page.offer && checkout !== "success" && <SavePageOffer token={token} {...page.offer} declined={page.offer.declined || checkout === "canceled"} />}
+        {page.offer && checkout !== "success" && <SavePageOffer token={token} {...page.offer} declined={page.offer.declined || checkout === "canceled" || ask === "week"} />}
         {page.offerRunId && !page.offer && checkout !== "success" && (
           <section aria-labelledby="run-them" className="mt-10 max-w-xl space-y-4 rounded-2xl border border-primary bg-primary/5 p-5 sm:p-6">
             <h2 id="run-them" className="text-xl font-semibold tracking-tight">{RUN_THEM_TITLE}</h2>

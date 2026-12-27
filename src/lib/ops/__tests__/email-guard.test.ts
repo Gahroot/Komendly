@@ -41,6 +41,7 @@ const CLASSIFIED: Record<string, { kind: Kind; why: string }> = {
   "src/lib/ads/payment-alert.ts": { kind: "internal", why: "payment alert to the owner" },
   "src/lib/notifications.ts": { kind: "transactional", why: "testimonial video-ready notices to the account holder" },
   "src/lib/ads/week-trial-server.ts": { kind: "transactional", why: "billing notices for a free week the owner started: its terms at the start, and one reminder before the first charge" },
+  "src/lib/ads/week-trial-nudge.ts": { kind: "marketing", why: "one reminder to someone who left the free-week card page: unsubscribe link + header, email_unsubscribed checked" },
   "src/lib/ads/verify.ts": { kind: "transactional", why: "email verification code the user asked for" },
   "src/lib/ads/partner-admin.ts": { kind: "transactional", why: "partner onboarding to the partner who applied" },
   "src/lib/ads/password-reset-server.ts": { kind: "transactional", why: "password-reset link, only to the account holder who asked for it (rate limited per email and IP; same answer for unknown emails)" },
