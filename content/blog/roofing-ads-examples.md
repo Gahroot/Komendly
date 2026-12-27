@@ -64,7 +64,7 @@ sources:
     url: "https://business-auth.facebook.com/business/resources/video-advertising"
     accessed: 2026-12-27
 claims:
-  - text: "Meta's creative tips call for clear images, a focus on the service and short, clear text."
+  - text: "Meta's creative tips call for high-resolution images, a focus on the service and clear text."
     source: 1
   - text: "The FTC says ads must tell the truth and have proof for their claims before they run."
     source: 2
@@ -88,7 +88,7 @@ These are original ad concepts to adapt. They are not live ads or claims of past
 
 Start with a roof you work on and a job you want to book. Make the service clear before you add badges, stars or a long list of skills.
 
-Meta's creative tips call for clear images, a focus on the service and short, clear text.[^1] For a roofer, I suggest a close view of the work plus a plain offer.
+Meta's creative tips call for high-resolution images, a focus on the service and clear text.[^1] For a roofer, I suggest a close view of the work plus a plain offer.
 
 Use my **Roof Proof Check** before you approve a draft:
 
