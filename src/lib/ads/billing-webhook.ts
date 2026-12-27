@@ -39,7 +39,7 @@ async function trackOncePer(name: "purchased" | "renewed", key: "checkoutSession
   const id = data.props[key];
   if (typeof id !== "string") return;
   const seen = await prisma.adsEvent.findFirst({ where: { name, workspaceId: data.workspaceId, props: { path: [key], equals: id } }, select: { id: true } });
-  if (!seen) await trackAdsEvent(name, data);
+  if (!seen) await trackAdsEvent(name, { ...data, id: `${name}:${key}:${id}` });
 }
 
 /**
@@ -198,7 +198,7 @@ export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
     await import("@/lib/owner-growth/report-server").then((m) => m.queueRenewalReport(ws.id, inv.id!)).catch((e) => console.error("[ads-billing] renewal report not queued", inv.id, e instanceof Error ? e.message : e));
   }
   const already = await prisma.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: ws.id } });
-  if (!already) await trackAdsEvent("paid_converted", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, ...(offer ? { offer: offer.key } : {}), invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
+  if (!already) await trackAdsEvent("paid_converted", { id: `paid_converted:${ws.id}`, workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, ...(offer ? { offer: offer.key } : {}), invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
   else if (inv.billing_reason === "subscription_cycle") await trackOncePer("renewed", "invoiceId", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
   // A free week that turned into a customer: its checkout was $0, so the first real payment is the "purchased" (payments list, Meta Purchase).
   if (!already && inv.amount_paid > 0 && inv.billing_reason === "subscription_cycle" && isWeekTrialMeta(sub.metadata)) {

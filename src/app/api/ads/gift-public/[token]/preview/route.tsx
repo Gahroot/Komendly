@@ -36,7 +36,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   const domain = new URL(gift.recipientUrl).hostname.replace(/^www\./, "");
   const name = cleanBusinessName(gift.recipientName ?? domain).slice(0, 48);
   const nameSize = name.length > 30 ? 56 : name.length > 18 ? 68 : 80;
-  const [fraunces, ozzy] = await Promise.all([(font ??= readFile(path.join(process.cwd(), "src", "lib", "og", "fonts", "fraunces-500.ttf"))), ozzyDataUrl("creator-focused")]);
+  const [fraunces, ozzy] = await Promise.all([
+    (font ??= readFile(path.join(process.cwd(), "src", "lib", "og", "fonts", "fraunces-500.ttf")).catch((e) => {
+      font = null;
+      throw e;
+    })),
+    ozzyDataUrl("creator-focused"),
+  ]);
   const img = new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", position: "relative", background: "linear-gradient(180deg,#0c0820 0%,#1d0f42 50%,#3a1a4a 78%,#b8513d 100%)", fontFamily: "Fraunces" }}>

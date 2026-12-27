@@ -1,5 +1,5 @@
 import { recordOfferConversions, VISITOR_COOKIE } from "@/lib/offer-intel/server";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { passwordSchema } from "@/lib/ads/password-rules";
 import { createSession, createUser, getUserByEmail, setSessionCookie } from "@/lib/auth";
@@ -49,7 +49,12 @@ export async function POST(request: NextRequest) {
     // Before any account, email or pixel event exists.
     if (await botDetected(request, "signup")) throw new AdsHttpError(403, "bot_check", BOT_BLOCKED_MESSAGE);
     if (await getUserByEmail(parsed.data.email)) throw new AdsHttpError(409, "email_taken", "An account with this email already exists. Sign in instead.");
-    const user = await createUser({ name: parsed.data.name, email: parsed.data.email, password: parsed.data.password });
+    const user = await createUser({ name: parsed.data.name, email: parsed.data.email, password: parsed.data.password }).catch((error: unknown) => {
+      if ((error as { code?: string } | null)?.code === "P2002") {
+        throw new AdsHttpError(409, "email_taken", "An account with this email already exists. Sign in instead.");
+      }
+      throw error;
+    });
     const workspace = await getHomeWorkspace(user);
     // Attribution: which blog post / campaign first brought this user (set by middleware from UTM params).
     // lastTouch (kmd_lt) is the latest attributed visit, e.g. a blog CTA click after an organic first visit; its UTM fills
@@ -59,34 +64,46 @@ export async function POST(request: NextRequest) {
     // Kly (cold outbound): link the lead whose claim link set kmd_kly. Never throws.
     const klyLead = await linkKlyLeadAtSignup(request.cookies.get(KLY_COOKIE)?.value, { userId: user.id, workspaceId: workspace.id });
     // Their gifted ad is waiting in the new account (claims the outbound gift, copies the ad). Never throws.
-    if (klyLead) await claimOutboundGift(workspace.id, user.id, "signed_up");
-    // Same inbox we emailed (they clicked our link from it): already proven, so skip the confirmation step.
-    const preVerified = klyLead ? await prisma.outboundLead.findUnique({ where: { id: klyLead }, select: { email: true } }).then((l) => sameInbox(l?.email, user.email)).catch(() => false) : false;
-    if (preVerified) await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+    const [, preVerified] = await Promise.all([
+      klyLead ? claimOutboundGift(workspace.id, user.id, "signed_up") : Promise.resolve(),
+      // Same inbox we emailed (they clicked our link from it): already proven, so skip the confirmation step.
+      klyLead ? prisma.outboundLead.findUnique({ where: { id: klyLead }, select: { email: true } }).then((l) => sameInbox(l?.email, user.email)).catch(() => false) : Promise.resolve(false),
+    ]);
     // Trade landing page (/free-ads/roofers sets kmd_trade): count roofer sign-ups and payers separately.
     const trade = normalizeTrade(request.cookies.get(TRADE_COOKIE)?.value);
-    if (trade) await tagWorkspaceTrade(workspace.id, trade, { userId: user.id, via: "signup" });
     // Soft qualification (never blocks): is this a real business? Stored on the event so the scoreboard can split them.
     const rawTrade = request.cookies.get(TRADE_COOKIE)?.value;
     const tradePicked = Boolean(trade) || rawTrade === OTHER_TRADE;
     const signals = businessSignals({ email: user.email, website: safeDecode(request.cookies.get(SITE_COOKIE)?.value), tradePicked });
-    void recordOfferConversions("signed_up", request.cookies.get(VISITOR_COOKIE)?.value, { workspaceId: workspace.id });
-    await trackAdsEvent("signed_up", { workspaceId: workspace.id, userId: user.id, props: { firstTouch, lastTouch, ...(trade ? { trade } : {}), ...(rawTrade === OTHER_TRADE ? { trade_other: true } : {}), ...signals, ...(klyLead ? { klyLead } : {}), anonId: request.cookies.get(ANON_ID_COOKIE)?.value, exp: parseAssignments(request.cookies.get(EXP_COOKIE)?.value) } });
-    await recordReferralAtSignup({
-      code: request.cookies.get(REFERRAL_COOKIE)?.value ?? parsed.data.ref,
-      giftId: request.cookies.get(GIFT_COOKIE)?.value ?? null,
-      user,
-      workspace,
-      fp: fingerprintFrom(request),
-    });
-    // Free review-video tool (/tools/review-video-ad set kmd_rv): the video joins this workspace. Never throws.
-    await claimToolVideoAtSignup(request.cookies.get(REVIEW_TOOL_COOKIE)?.value, workspace.id);
-    // Ozzy Studio invite (/studio/invite/<token>): the friend gets 2 free videos. Never fails sign-up.
+    const visitorId = request.cookies.get(VISITOR_COOKIE)?.value;
+    const offerTask = () => recordOfferConversions("signed_up", visitorId, { workspaceId: workspace.id });
+    try {
+      after(offerTask);
+    } catch {
+      void offerTask();
+    }
+    const fp = fingerprintFrom(request);
     const studioInvite = request.cookies.get(STUDIO_INVITE_COOKIE)?.value;
-    if (studioInvite) await claimStudioInviteAtSignup({ token: studioInvite, user, workspace, fp: fingerprintFrom(request), friendIsNew: true });
-    // Giveaway (/giveaway form set kmd_gw): this sign-up is the entry. Idempotent, never throws.
-    await claimGiveawayEntryFromCookie(user, workspace, (n) => request.cookies.get(n)?.value, "signup");
-    await setSessionCookie(await createSession(user.id));
+    const [, , , , , , sessionToken] = await Promise.all([
+      preVerified ? prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } }) : Promise.resolve(),
+      trade ? tagWorkspaceTrade(workspace.id, trade, { userId: user.id, via: "signup" }) : Promise.resolve(),
+      trackAdsEvent("signed_up", { workspaceId: workspace.id, userId: user.id, props: { firstTouch, lastTouch, ...(trade ? { trade } : {}), ...(rawTrade === OTHER_TRADE ? { trade_other: true } : {}), ...signals, ...(klyLead ? { klyLead } : {}), anonId: request.cookies.get(ANON_ID_COOKIE)?.value, exp: parseAssignments(request.cookies.get(EXP_COOKIE)?.value) } }),
+      recordReferralAtSignup({
+        code: request.cookies.get(REFERRAL_COOKIE)?.value ?? parsed.data.ref,
+        giftId: request.cookies.get(GIFT_COOKIE)?.value ?? null,
+        user,
+        workspace,
+        fp,
+      }),
+      // Free review-video tool (/tools/review-video-ad set kmd_rv): the video joins this workspace. Never throws.
+      claimToolVideoAtSignup(request.cookies.get(REVIEW_TOOL_COOKIE)?.value, workspace.id),
+      // Ozzy Studio invite (/studio/invite/<token>): the friend gets 2 free videos. Never fails sign-up.
+      studioInvite ? claimStudioInviteAtSignup({ token: studioInvite, user, workspace, fp, friendIsNew: true }) : Promise.resolve(),
+      createSession(user.id),
+      // Giveaway (/giveaway form set kmd_gw): this sign-up is the entry. Idempotent, never throws.
+      claimGiveawayEntryFromCookie(user, workspace, (n) => request.cookies.get(n)?.value, "signup"),
+    ]);
+    await setSessionCookie(sessionToken);
     if (!preVerified) await sendVerificationEmail(user, request.nextUrl.origin).catch((error) => console.error("[ads] verification email failed", error));
     return NextResponse.json({ ok: true }, { status: 201 });
   } catch (error) {

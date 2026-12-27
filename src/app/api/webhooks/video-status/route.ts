@@ -61,11 +61,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const rawBody = await request.text();
-    const body: VideoStatusWebhookPayload = JSON.parse(rawBody);
 
-    log.debug({ videoId: body.videoId, status: body.status }, "Parsed webhook payload");
-
-    // Verify webhook signature if secret is configured
+    // Verify webhook signature before parsing untrusted payload
     const webhookSecret = process.env.VIDEO_WEBHOOK_SECRET;
     const signature = request.headers.get("x-webhook-signature");
 
@@ -73,16 +70,17 @@ export async function POST(request: NextRequest) {
       log.error("VIDEO_WEBHOOK_SECRET not set: rejecting webhook (fail closed)");
       return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
     }
-    {
-      if (!verifyWebhookSignature(rawBody, signature, webhookSecret)) {
-        log.warn({ videoId: body.videoId }, "Invalid webhook signature");
-        return NextResponse.json(
-          { error: "Invalid signature" },
-          { status: 401 }
-        );
-      }
-      log.debug("Webhook signature verified");
+    if (!verifyWebhookSignature(rawBody, signature, webhookSecret)) {
+      log.warn("Invalid webhook signature");
+      return NextResponse.json(
+        { error: "Invalid signature" },
+        { status: 401 }
+      );
     }
+    log.debug("Webhook signature verified");
+
+    const body: VideoStatusWebhookPayload = JSON.parse(rawBody);
+    log.debug({ videoId: body.videoId, status: body.status }, "Parsed webhook payload");
 
     // Validate required fields
     if (!body.videoId || !body.status) {

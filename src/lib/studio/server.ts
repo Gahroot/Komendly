@@ -147,21 +147,24 @@ export function parseCursor(raw: string | null | undefined): bigint {
 
 /** Everything the chat needs to render a session: messages, renders, uploads, replayable events and the account. */
 export async function loadStudioThread(session: StudioSession, workspace: AdsWorkspace) {
-  const [messages, renders, uploads] = await Promise.all([
+  const [messages, renders, uploads, last, account] = await Promise.all([
     prisma.studioMessage.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "asc" }, take: 500 }),
     prisma.studioRender.findMany({ where: { sessionId: session.id }, orderBy: { version: "asc" } }),
     prisma.studioUpload.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "asc" } }),
+    prisma.studioEvent.findFirst({ where: { sessionId: session.id }, orderBy: { id: "desc" }, select: { id: true, createdAt: true } }),
+    studioAccountFor(workspace),
   ]);
   // A turn can deliver several labelled videos (A/B, ratios): the labels live on the message's attachments.
   const labels = new Map(messages.flatMap((m) => renderAttachments(m.attachments).flatMap((a) => (a.label ? [[a.renderId, a.label] as const] : []))));
   const active = messages.filter((m) => m.role === "assistant" && (m.status === "queued" || m.status === "streaming")).map((m) => m.id);
   // Finished messages: replay structure (steps, previews, questions, renders) but not text. Active ones: everything.
-  const events = await prisma.studioEvent.findMany({
+  // Fetch the newest 3,000 matching events and reverse so long sessions never drop the latest turns on reload.
+  const recentEvents = await prisma.studioEvent.findMany({
     where: { sessionId: session.id, OR: [{ type: { not: "text_delta" } }, { messageId: { in: active } }] },
-    orderBy: { id: "asc" },
+    orderBy: { id: "desc" },
     take: 3000,
   });
-  const last = await prisma.studioEvent.findFirst({ where: { sessionId: session.id }, orderBy: { id: "desc" }, select: { id: true, createdAt: true } });
+  const events = recentEvents.reverse();
   return {
     session: sessionSummary(session),
     messages: messages.map(messageView),
@@ -170,6 +173,6 @@ export async function loadStudioThread(session: StudioSession, workspace: AdsWor
     events: events.map(eventView),
     lastEventId: last ? last.id.toString() : "0",
     lastEventAt: last ? last.createdAt.toISOString() : null,
-    account: await studioAccountFor(workspace),
+    account,
   };
 }
