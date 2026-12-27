@@ -34,10 +34,13 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const page = parseInt(searchParams.get("page") || "1", 10);
-    const pageSize = parseInt(searchParams.get("pageSize") || "12", 10);
+    const rawPage = Number.parseInt(searchParams.get("page") || "1", 10);
+    const rawPageSize = Number.parseInt(searchParams.get("pageSize") || "12", 10);
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+    const pageSize = Number.isFinite(rawPageSize) ? Math.min(100, Math.max(1, rawPageSize)) : 12;
     const search = searchParams.get("search") || "";
-    const sortOrder = (searchParams.get("sortOrder") || "desc") as "asc" | "desc";
+    const sortOrder: "asc" | "desc" = searchParams.get("sortOrder") === "asc" ? "asc" : "desc";
+    const fetchLimit = page * pageSize;
 
     // Build search filter for GeneratedVideo
     const generatedSearchFilter = search
@@ -67,6 +70,8 @@ export async function GET(request: NextRequest) {
           status: "completed",
           ...generatedSearchFilter,
         },
+        orderBy: { createdAt: sortOrder },
+        take: fetchLimit,
         include: {
           review: {
             select: {
@@ -84,6 +89,8 @@ export async function GET(request: NextRequest) {
           status: "completed",
           ...falSearchFilter,
         },
+        orderBy: { createdAt: sortOrder },
+        take: fetchLimit,
         include: {
           review: {
             select: {

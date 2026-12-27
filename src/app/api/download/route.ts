@@ -17,14 +17,17 @@ export async function GET(request: NextRequest) {
     const url = await assertPublicHttpsUrl(fileUrl, async (h) => (await lookup(h, { all: true })).map((a) => a.address)).catch(() => null);
     if (!url) return NextResponse.json({ error: "Invalid URL" }, { status: 400 });
     const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60_000) });
-    if (!response.ok) return NextResponse.json({ error: "Failed to fetch file" }, { status: response.status >= 300 && response.status < 400 ? 502 : response.status });
-    const blob = await response.blob();
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return NextResponse.json({ error: "Failed to fetch file" }, { status: response.status >= 300 && response.status < 400 ? 502 : response.status });
+    }
     const headers = new Headers();
     headers.set("Content-Disposition", `attachment; filename="${filename}"`);
     headers.set("Content-Type", response.headers.get("Content-Type") || "video/mp4");
-    headers.set("Content-Length", blob.size.toString());
+    const contentLength = response.headers.get("Content-Length");
+    if (contentLength) headers.set("Content-Length", contentLength);
     headers.set("X-Content-Type-Options", "nosniff");
-    return new NextResponse(blob, { status: 200, headers });
+    return new NextResponse(response.body, { status: 200, headers });
   } catch (error) {
     console.error("Download proxy error:", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "Failed to download file" }, { status: 500 });

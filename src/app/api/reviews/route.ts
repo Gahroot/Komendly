@@ -108,25 +108,28 @@ export async function GET(request: NextRequest) {
 
     // Get query params
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get('limit') || '50', 10);
-    const offset = parseInt(searchParams.get('offset') || '0', 10);
+    const rawLimit = Number.parseInt(searchParams.get('limit') || '50', 10);
+    const rawOffset = Number.parseInt(searchParams.get('offset') || '0', 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 50;
+    const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
 
-    // Fetch reviews
-    const reviews = await prisma.review.findMany({
-      where: { userId: session.user.id },
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-      skip: offset,
-      include: {
-        _count: {
-          select: { generatedVideos: true },
+    // Fetch reviews and total count in parallel
+    const [reviews, total] = await Promise.all([
+      prisma.review.findMany({
+        where: { userId: session.user.id },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip: offset,
+        include: {
+          _count: {
+            select: { generatedVideos: true },
+          },
         },
-      },
-    });
-
-    const total = await prisma.review.count({
-      where: { userId: session.user.id },
-    });
+      }),
+      prisma.review.count({
+        where: { userId: session.user.id },
+      }),
+    ]);
 
     return NextResponse.json({
       reviews: reviews.map(review => ({

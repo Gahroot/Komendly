@@ -144,12 +144,23 @@ export type AdsEventName =
   | "edit_changed"
   | "edit_unlock_clicked";
 
-/** Fire-and-forget funnel event. Never throws. */
+/** Fire-and-forget funnel event. Never throws. Optional `id` claims the row atomically before side effects (Meta CAPI / founder alerts). */
 export async function trackAdsEvent(
   name: AdsEventName,
-  data: { workspaceId?: string; userId?: string; runId?: string; props?: Record<string, unknown> } = {},
+  data: { id?: string; workspaceId?: string; userId?: string; runId?: string; props?: Record<string, unknown> } = {},
 ): Promise<void> {
   try {
+    if (data.id) {
+      await prisma.adsEvent.create({
+        data: { id: data.id, name, workspaceId: data.workspaceId, userId: data.userId, runId: data.runId, props: (data.props ?? {}) as object },
+      });
+      const meta = await forwardAdsEventToMeta(name, data);
+      if (meta) {
+        await prisma.adsEvent.update({ where: { id: data.id }, data: { props: { ...(data.props ?? {}), meta } as object } }).catch(() => undefined);
+      }
+      await founderAlert(name, data);
+      return;
+    }
     // Meta CAPI for funnel steps (fire-and-forget, never throws); adds the attribution it used to props.
     const meta = await forwardAdsEventToMeta(name, data);
     const props = meta ? { ...(data.props ?? {}), meta } : data.props;

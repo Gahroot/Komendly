@@ -30,23 +30,51 @@ export async function GET(request: NextRequest, { params }: Ctx) {
   const signal = request.signal;
   const encoder = new TextEncoder();
 
+  let cancelled = false;
+  let wake: (() => void) | null = null;
+  const onAbort = () => {
+    cancelled = true;
+    wake?.();
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+
   const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      cancelled = true;
+      wake?.();
+    },
     async start(controller) {
       const send = (s: string) => {
+        if (cancelled) return;
         try {
           controller.enqueue(encoder.encode(s));
         } catch {
-          /* closed */
+          cancelled = true;
         }
       };
+      const sleep = (ms: number) =>
+        new Promise<void>((resolve) => {
+          if (cancelled || signal.aborted) return resolve();
+          const timer = setTimeout(() => {
+            wake = null;
+            resolve();
+          }, ms);
+          wake = () => {
+            clearTimeout(timer);
+            wake = null;
+            resolve();
+          };
+        });
       const started = Date.now();
       let lastBeat = started;
       let lastStatus = 0;
+      let finished = false;
+      let emptyPolls = 0;
       send("retry: 1500\n\n");
       try {
-        while (!signal.aborted && Date.now() - started < MAX_MS) {
+        while (!cancelled && !signal.aborted && Date.now() - started < MAX_MS) {
           const rows = await prisma.studioEvent.findMany({ where: { sessionId, id: { gt: cursor } }, orderBy: { id: "asc" }, take: 200 });
-          let finished = false;
+          if (cancelled || signal.aborted) break;
           // The turn's end carries the finished message (answer, cards, suggestions), so the chat shows it the moment
           // the turn ends instead of after a thread refetch. The engine writes the message before its done/error event.
           const ends = rows.filter((r) => (r.type === "done" || r.type === "error") && r.messageId).map((r) => r.messageId!);
@@ -66,27 +94,36 @@ export async function GET(request: NextRequest, { params }: Ctx) {
             break;
           }
           const now = Date.now();
-          if (rows.length === 0 && now - lastStatus > STATUS_EVERY_MS) {
-            lastStatus = now;
-            const s = await prisma.studioSession.findUnique({ where: { id: sessionId }, select: { status: true } });
-            if (!s || (s.status !== "queued" && s.status !== "working")) {
-              // Re-check once for events written just before the status flip.
-              const tail = await prisma.studioEvent.count({ where: { sessionId, id: { gt: cursor } } });
-              if (tail === 0) {
-                send(sseEvent(null, { type: "idle", status: s?.status ?? "idle" }, "end"));
-                break;
+          if (rows.length === 0) {
+            emptyPolls++;
+            if (now - lastStatus > STATUS_EVERY_MS) {
+              lastStatus = now;
+              const s = await prisma.studioSession.findUnique({ where: { id: sessionId }, select: { status: true } });
+              if (!s || (s.status !== "queued" && s.status !== "working")) {
+                // Re-check once for events written just before the status flip.
+                const tail = await prisma.studioEvent.count({ where: { sessionId, id: { gt: cursor } } });
+                if (tail === 0) {
+                  send(sseEvent(null, { type: "idle", status: s?.status ?? "idle" }, "end"));
+                  break;
+                }
               }
             }
+          } else {
+            emptyPolls = 0;
           }
           if (now - lastBeat > HEARTBEAT_MS) {
             lastBeat = now;
             send(sseComment("ping"));
           }
-          if (rows.length === 0) await new Promise((r) => setTimeout(r, POLL_MS));
+          if (rows.length === 0) {
+            const delayMs = emptyPolls >= 8 ? 1000 : emptyPolls >= 4 ? 500 : POLL_MS;
+            await sleep(delayMs);
+          }
         }
       } catch (error) {
         console.error("[studio] stream failed", error);
       } finally {
+        signal.removeEventListener("abort", onAbort);
         try {
           controller.close();
         } catch {

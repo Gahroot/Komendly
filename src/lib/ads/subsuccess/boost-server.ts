@@ -44,9 +44,25 @@ export async function executeBoost(req: { id: string; props: unknown }, now: Dat
 
 /** Remove the unused remainder of every expired boost that has no `expire:<id>` row yet. */
 export async function sweepExpiredBoosts(now = new Date()): Promise<{ ledgerId: string; expired: number }[]> {
-  const due = await prisma.creditLedger.findMany({ where: { reason: "offer_bonus", stripeRef: { startsWith: BOOST_REF_PREFIX }, expiresAt: { lte: now } }, select: { id: true }, take: 500 });
+  const prefixLike = `${BOOST_REF_PREFIX}%`;
+  const due = typeof prisma.$queryRaw === "function"
+    ? await prisma.$queryRaw<{ id: string }[]>`
+        SELECT c.id
+        FROM "CreditLedger" c
+        WHERE c.reason = 'offer_bonus'
+          AND c."stripeRef" LIKE ${prefixLike}
+          AND c."expiresAt" <= ${now}
+          AND NOT EXISTS (
+            SELECT 1 FROM "CreditLedger" e WHERE e."stripeRef" = 'expire:' || c.id
+          )
+        ORDER BY c."expiresAt" ASC
+        LIMIT 500
+      `
+    : await prisma.creditLedger.findMany({ where: { reason: "offer_bonus", stripeRef: { startsWith: BOOST_REF_PREFIX }, expiresAt: { lte: now } }, orderBy: { expiresAt: "asc" }, select: { id: true }, take: 500 });
   if (!due.length) return [];
-  const done = new Set((await prisma.creditLedger.findMany({ where: { stripeRef: { in: due.map((d) => `expire:${d.id}`) } }, select: { stripeRef: true } })).map((r) => r.stripeRef));
+  const done = typeof prisma.$queryRaw === "function"
+    ? new Set<string>()
+    : new Set((await prisma.creditLedger.findMany({ where: { stripeRef: { in: due.map((d) => `expire:${d.id}`) } }, select: { stripeRef: true } })).map((r) => r.stripeRef));
   const out: { ledgerId: string; expired: number }[] = [];
   for (const d of due) {
     if (done.has(`expire:${d.id}`)) continue;
