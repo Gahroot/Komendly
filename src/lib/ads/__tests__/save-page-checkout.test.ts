@@ -34,7 +34,12 @@ describe("save page checkout", () => {
   it("sells only the first-month offer, whatever the page sends", async () => {
     const t = token();
     expect((await post({ token: t, kind: "topup", key: "anything" })).status).toBe(200);
-    expect(checkout.mock.calls[0]!.slice(1)).toEqual([expect.objectContaining({ id: "u1" }), { kind: "offer", key: "launch_department", placement: "save_page" }, t]);
+    expect(checkout.mock.calls[0]!.slice(1)).toEqual([
+      expect.objectContaining({ id: "u1" }),
+      { kind: "offer", key: "launch_department", placement: "save_page" },
+      t,
+      { shopifyChecked: true, homeWorkspace: expect.objectContaining({ id: "w1" }) },
+    ]);
     await post({ token: t, weekTrial: true });
     expect(checkout.mock.calls[1]![2]).toMatchObject({ weekTrial: true });
   });

@@ -124,17 +124,26 @@ describe("after checkout", () => {
     expect(send.mock.calls[0]![0].text).toContain("your card is charged $97");
   });
   it("reminds once before the charge, and never someone who cancelled", async () => {
-    db.adsEvent.findMany.mockResolvedValue([{ workspaceId: "w1", userId: "u1", props: { subscriptionId: "sub_1" } }]);
+    let remindedRows: Array<{ workspaceId: string }> = [];
+    db.adsEvent.findMany.mockImplementation(async (q: { where: { name: string } }) =>
+      q.where.name === "week_trial_reminded"
+        ? remindedRows
+        : [{ workspaceId: "w1", userId: "u1", props: { subscriptionId: "sub_1" } }],
+    );
     stripe.subscriptions.retrieve.mockResolvedValue({ status: "trialing", trial_end: (NOW.getTime() + 2 * DAY) / 1000, cancel_at_period_end: true });
     expect(await sendWeekTrialReminders(NOW)).toEqual({ sent: 0, failed: 0 });
     stripe.subscriptions.retrieve.mockResolvedValue({ status: "trialing", trial_end: (NOW.getTime() + 2 * DAY) / 1000, cancel_at_period_end: false, cancel_at: null });
     expect(await sendWeekTrialReminders(NOW)).toEqual({ sent: 1, failed: 0 });
     expect(send.mock.calls[0]![0].subject).toBe("Your free week ends Monday, December 28");
-    events({ week_trial_reminded: { id: "e" } });
+    remindedRows = [{ workspaceId: "w1" }];
     expect((await sendWeekTrialReminders(NOW)).sent).toBe(0);
   });
   it("a failed reminder is not marked as sent (next hour tries again)", async () => {
-    db.adsEvent.findMany.mockResolvedValue([{ workspaceId: "w1", userId: "u1", props: { subscriptionId: "sub_1" } }]);
+    db.adsEvent.findMany.mockImplementation(async (q: { where: { name: string } }) =>
+      q.where.name === "week_trial_reminded"
+        ? []
+        : [{ workspaceId: "w1", userId: "u1", props: { subscriptionId: "sub_1" } }],
+    );
     stripe.subscriptions.retrieve.mockResolvedValue({ status: "trialing", trial_end: (NOW.getTime() + 2 * DAY) / 1000 });
     send.mockRejectedValue(new Error("smtp"));
     expect(await sendWeekTrialReminders(NOW)).toEqual({ sent: 0, failed: 1 });

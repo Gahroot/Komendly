@@ -31,11 +31,15 @@ export async function getLaunchOfferReadyAt(workspaceId: string): Promise<Date |
 }
 
 export async function getLaunchOfferState(workspaceId: string, now: Date = new Date()): Promise<LaunchOfferState> {
-  const readyAt = await getLaunchOfferReadyAt(workspaceId);
+  const [readyAt, extUntil, giveawayUntil] = await Promise.all([
+    getLaunchOfferReadyAt(workspaceId),
+    getOfferExtensionUntil(workspaceId),
+    getGiveawayOfferUntil(workspaceId, now),
+  ]);
   const base = { open: isLaunchOfferOpen(readyAt, now, LAUNCH_QUARTER), expiresAt: launchOfferExpiresAt(readyAt, LAUNCH_QUARTER) };
-  const extended = withOfferExtension(base, await getOfferExtensionUntil(workspaceId), now);
+  const extended = withOfferExtension(base, extUntil, now);
   // Giveaway runner-up offer: every entrant who wasn't drawn can buy the same $97 first month from the draw until the deadline.
-  return withOfferExtension(extended, await getGiveawayOfferUntil(workspaceId, now), now);
+  return withOfferExtension(extended, giveawayUntil, now);
 }
 
 /** Giveaway runner-up window for this workspace (src/lib/ads/giveaway-config.ts); null outside it or when not entered / drawn. */

@@ -41,12 +41,14 @@ export default async function AdsAppPage({ searchParams }: { searchParams: Promi
   const paid = isPaidWorkspace(ws);
   // New account, free pack unused: the page leads with the website box and the free pack (nav "Try free" lands here).
   const freePack = runCount === 0 && !ws.trialUsedAt && !paid ? freeTrialAdsFor(await isReferredWorkspace(ws.id)) : null;
-  // One "do this next" card for someone with a finished pack (not behind the sys_simplicity flag). Never blocks the page.
-  const nextStep = runCount > 0 ? await loadCustomerState(ws).then(homeNextStep).catch(() => null) : null;
-  // Returning customer: their latest saved website is already in the box (a new person's box stays empty for the free pack).
-  const lastBrand = runCount > 0 && !freePack
-    ? await prisma.brandProfile.findFirst({ where: { workspaceId: ws.id, runs: { some: { kind: { notIn: ["gift", "nurture"] } } } }, orderBy: { updatedAt: "desc" }, select: { domain: true, name: true } }).catch(() => null)
-    : null;
+  const [nextStep, lastBrand] = await Promise.all([
+    // One "do this next" card for someone with a finished pack (not behind the sys_simplicity flag). Never blocks the page.
+    runCount > 0 ? loadCustomerState(ws).then(homeNextStep).catch(() => null) : Promise.resolve(null),
+    // Returning customer: their latest saved website is already in the box (a new person's box stays empty for the free pack).
+    runCount > 0 && !freePack
+      ? prisma.brandProfile.findFirst({ where: { workspaceId: ws.id, runs: { some: { kind: { notIn: ["gift", "nurture"] } } } }, orderBy: { updatedAt: "desc" }, select: { domain: true, name: true } }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
   const sections = homeSections({ runCount, paid, member: department.member, hasBridge: Boolean(bridge), autopilotOnSale: AUTOPILOT_ON_SALE });
   return (
     <div className="min-h-screen bg-background text-foreground">

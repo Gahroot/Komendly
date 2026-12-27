@@ -15,9 +15,11 @@ const DAY = 86_400_000;
  * open: this workspace may start a free week now ($97 window still open, never subscribed, never had one, test not full, not switched off).
  * declined: they already said no to the $97, so the free week is the ask (before that, the $97 always comes first).
  */
-export async function getWeekTrialState(ws: { id: string; stripeSubscriptionId: string | null }, now = new Date()): Promise<{ open: boolean; declined: boolean }> {
+export async function getWeekTrialState(ws: { id: string; stripeSubscriptionId: string | null }, now = new Date(), opts?: { offerOpen?: boolean }): Promise<{ open: boolean; declined: boolean }> {
   const shut = { open: false, declined: false };
-  if (ws.stripeSubscriptionId || !(await getLaunchOfferState(ws.id, now)).open) return shut;
+  if (ws.stripeSubscriptionId) return shut;
+  const offerOpen = opts?.offerOpen ?? (await getLaunchOfferState(ws.id, now)).open;
+  if (!offerOpen) return shut;
   const [flag, used, started, declined] = await Promise.all([
     prisma.adsFeatureFlag.findUnique({ where: { key: WEEK_TRIAL_FLAG }, select: { enabled: true } }),
     prisma.adsEvent.findFirst({ where: { workspaceId: ws.id, name: { in: ["week_trial_started", "paid_converted"] } }, select: { id: true } }),
@@ -62,15 +64,23 @@ export async function sendWeekTrialReminders(now = new Date(), stripe: Stripe | 
   const out = { sent: 0, failed: 0 };
   if (!stripe) return out;
   const rows = await prisma.adsEvent.findMany({ where: { name: "week_trial_started", createdAt: { gte: new Date(now.getTime() - WEEK_TRIAL_DAYS * DAY), lte: new Date(now.getTime() - (WEEK_TRIAL_DAYS - WEEK_TRIAL_REMIND_DAYS) * DAY) } }, select: { workspaceId: true, userId: true, props: true } });
+  const wsIds = [...new Set(rows.flatMap((r) => (r.workspaceId ? [r.workspaceId] : [])))];
+  if (!wsIds.length) return out;
+  const remindedRows = typeof prisma.adsEvent.findMany === "function"
+    ? await prisma.adsEvent.findMany({ where: { name: "week_trial_reminded", workspaceId: { in: wsIds } }, select: { workspaceId: true } })
+    : [];
+  const reminded = new Set(remindedRows.map((x) => x.workspaceId).filter((x): x is string => Boolean(x)));
   for (const r of rows) {
     const sub = (r.props as { subscriptionId?: unknown } | null)?.subscriptionId;
     if (!r.workspaceId || !r.userId || typeof sub !== "string") continue;
     try {
-      if (await prisma.adsEvent.findFirst({ where: { name: "week_trial_reminded", workspaceId: r.workspaceId }, select: { id: true } })) continue;
+      if (reminded.has(r.workspaceId)) continue;
+      if (typeof prisma.adsEvent.findMany !== "function" && (await prisma.adsEvent.findFirst({ where: { name: "week_trial_reminded", workspaceId: r.workspaceId }, select: { id: true } }))) continue;
       const live = await stripe.subscriptions.retrieve(sub);
       if (live.status !== "trialing" || !live.trial_end || live.cancel_at_period_end || live.cancel_at) continue;
       await mail(r.userId, weekTrialReminderMail(new Date(live.trial_end * 1000)));
       await trackAdsEvent("week_trial_reminded", { workspaceId: r.workspaceId, userId: r.userId, props: { subscriptionId: sub } });
+      reminded.add(r.workspaceId);
       out.sent++;
     } catch (e) {
       out.failed++;

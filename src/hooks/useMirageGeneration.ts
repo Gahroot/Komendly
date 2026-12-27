@@ -43,6 +43,8 @@ const POLL_INTERVAL = 5000; // 5 seconds
 export function useMirageGeneration() {
   const [state, setState] = useState<MirageGenerationState>(INITIAL_STATE);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const pollInFlightRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastParamsRef = useRef<GenerateParams | null>(null);
 
@@ -52,12 +54,23 @@ export function useMirageGeneration() {
       clearInterval(pollingRef.current);
       pollingRef.current = null;
     }
+    if (pollAbortRef.current) {
+      pollAbortRef.current.abort();
+      pollAbortRef.current = null;
+    }
+    pollInFlightRef.current = false;
   }, []);
 
   // Poll for status updates
   const pollStatus = useCallback(async (videoId: string) => {
+    if (pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
     try {
-      const response = await fetch(`/api/mirage/status?videoId=${videoId}`);
+      const response = await fetch(`/api/mirage/status?videoId=${videoId}`, {
+        signal: controller.signal,
+      });
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -65,6 +78,7 @@ export function useMirageGeneration() {
       }
 
       const data = await response.json();
+      if (controller.signal.aborted) return;
 
       setState(prev => ({
         ...prev,
@@ -83,8 +97,14 @@ export function useMirageGeneration() {
         stopPolling();
       }
     } catch (err) {
+      if (controller.signal.aborted) return;
       console.error("Polling error:", err);
       // Don't stop polling on transient errors
+    } finally {
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+        pollInFlightRef.current = false;
+      }
     }
   }, [stopPolling]);
 
@@ -93,11 +113,11 @@ export function useMirageGeneration() {
     stopPolling();
 
     // Initial poll
-    pollStatus(videoId);
+    void pollStatus(videoId);
 
     // Start interval
     pollingRef.current = setInterval(() => {
-      pollStatus(videoId);
+      void pollStatus(videoId);
     }, POLL_INTERVAL);
   }, [pollStatus, stopPolling]);
 

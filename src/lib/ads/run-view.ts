@@ -81,28 +81,34 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
   // instead of showing an empty pack; the engine's 10-min sweep does the same, whichever comes first queues it once.
   const queued = new Set(await queueRestore({ workspaceId: run.workspaceId, runId: run.id, ads: listed, source: "run_view" }));
   const visible = queued.size ? listed.map((a) => (queued.has(a.id) ? { ...a, status: "planned" as const } : a)) : listed;
-  const restoring = visible.some((a) => !["ready", "failed", "failed_qc"].includes(a.status)) ? await restoringAdIds(run.id) : new Set<string>();
-  for (const id of queued) restoring.add(id);
+  const bonusEnabled = trialBonusEnabled();
+  const settled = ["completed", "partial"].includes(run.status);
   const hasBonusRows = visible.some((a) => parseBonus(a.visualBrief));
-  const unlocked = hasBonusRows || run.isTrial ? await isBonusUnlockedById(run.workspaceId) : false;
-  const freeAds = run.isTrial && !unlocked ? freeTrialAdsFor(await isReferredWorkspace(run.workspaceId)) : null;
+  const needRestoring = visible.some((a) => !["ready", "failed", "failed_qc"].includes(a.status));
+  const needUnlocked = hasBonusRows || run.isTrial;
+  const needBonusCheck = bonusEnabled && run.isTrial && settled;
+
+  const [restoring, unlocked, referred, bonusReadyLogged, bridge, studioWs, retriesUsed] = await Promise.all([
+    needRestoring ? restoringAdIds(run.id) : Promise.resolve(new Set<string>()),
+    needUnlocked ? isBonusUnlockedById(run.workspaceId) : Promise.resolve(false),
+    run.isTrial ? isReferredWorkspace(run.workspaceId) : Promise.resolve(false),
+    needBonusCheck ? prisma.adsEvent.findFirst({ where: { runId: run.id, name: "bonus_ready" }, select: { id: true } }).then(Boolean) : Promise.resolve(true),
+    studioBridgeEnabled(),
+    prisma.adsWorkspace.findUnique({ where: { id: run.workspaceId }, select: { studioFreeVideos: true, parentWorkspaceId: true } }).then((w) => (w ? withHome(prisma, w) : null)),
+    extractRetriesUsed(run.id),
+  ]);
+  for (const id of queued) restoring.add(id);
+  const freeAds = run.isTrial && !unlocked ? freeTrialAdsFor(referred) : null;
   const packLocked = freeAds === null ? new Set<string>() : trialLockedAdIds(run, visible, unlocked, freeAds);
   const picks = pickAdIds(visible.map((a) => ({ id: a.id, index: a.index, kind: a.kind, status: a.status, qcReport: a.qcReport, qcAttempts: a.qcAttempts, bonus: Boolean(parseBonus(a.visualBrief)), locked: packLocked.has(a.id), assetCount: a.assets.filter((x) => x.ratio !== PREVIEW_RATIO).length })));
   const ads = visible.map((a) => adView(a, unlocked, packLocked.has(a.id), restoring.has(a.id) && a.status !== "ready", picks.has(a.id)));
   // Free files swept after the 35-day limit (same condition the engine's cleanup uses): no ready ad has a file and nothing is being re-created.
   const expired = packExpired({ status: run.status, ads: visible.map((a) => ({ status: a.status, assetCount: a.assets.length })), restoring: restoring.size, since: run.completedAt ?? run.createdAt, now: new Date() });
-  const bonusEnabled = trialBonusEnabled();
-  const settled = ["completed", "partial"].includes(run.status);
-  const bonusReadyLogged =
-    bonusEnabled && run.isTrial && settled
-      ? Boolean(await prisma.adsEvent.findFirst({ where: { runId: run.id, name: "bonus_ready" }, select: { id: true } }))
-      : true;
   const pendingBonusAds = visible.filter((a) => parseBonus(a.visualBrief) && !["ready", "failed", "failed_qc"].includes(a.status)).length;
   const extraction = parseExtraction(run.extraction);
   const corrections = CorrectionsSchema.safeParse(run.corrections ?? {});
   const firstAdAt = await backfillFirstAd(run, ads);
   const logoKey = effectiveLogoKey(run.brandProfile?.logoKey, extraction?.logoKey);
-  const [bridge, studioWs] = await Promise.all([studioBridgeEnabled(), prisma.adsWorkspace.findUnique({ where: { id: run.workspaceId }, select: { studioFreeVideos: true, parentWorkspaceId: true } }).then((w) => (w ? withHome(prisma, w) : null))]);
   return {
     id: run.id,
     url: run.url,
@@ -125,7 +131,7 @@ export async function loadRunView(runId: string): Promise<RunView | null> {
     // Customer copy only: the raw engine text (job prefix, HTTP codes, "reaped") stays in the DB.
     error: run.error || run.status === "failed" || run.status === "canceled" ? describeRunError(run.error).message : null,
     errorKind: run.error || run.status === "failed" ? describeRunError(run.error).kind : null,
-    retriesLeft: Math.max(0, MAX_EXTRACT_RETRIES - (await extractRetriesUsed(run.id))),
+    retriesLeft: Math.max(0, MAX_EXTRACT_RETRIES - retriesUsed),
     creditsReserved: run.creditsReserved,
     ads,
     serverNow: new Date().toISOString(),

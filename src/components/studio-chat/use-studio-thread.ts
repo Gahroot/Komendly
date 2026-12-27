@@ -104,15 +104,24 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
     flushHandle.current = { raf: requestAnimationFrame(flush), timer: setTimeout(flush, 100) };
   }, [flush]);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const refresh = useCallback(async (): Promise<void> => {
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (!mountedRef.current) return;
       if (sendingRef.current > 0) {
         refreshAfterSend.current = true;
         return;
       }
       const gen = localGen.current;
       const r = await api<ThreadData>(`/api/studio/sessions/${sessionId}`);
-      if (!r.ok) return;
+      if (!mountedRef.current || !r.ok) return;
       // Something changed locally while it was in flight (a send, a stop): this snapshot is older. Fetch again.
       if (gen !== localGen.current || sendingRef.current > 0) continue;
       flush();
@@ -138,7 +147,7 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
   }, [flush]);
 
   const connect = useCallback(() => {
-    if (es.current) return;
+    if (es.current || !mountedRef.current) return;
     const source = new EventSource(`/api/studio/sessions/${sessionId}/stream?after=${encodeURIComponent(lastEventId.current)}`);
     es.current = source;
     source.onopen = () => {
@@ -161,7 +170,7 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
           close();
           void refresh().finally(() => {
             resyncing.current = false;
-            setStreamGen((g) => g + 1);
+            if (mountedRef.current) setStreamGen((g) => g + 1);
           });
         }
         return;
@@ -193,8 +202,12 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
       close();
       // The stream can end before our own send lands (session still idle): re-sync, then the tail effect reconnects if needed.
       void refresh().then(() => {
+        if (!mountedRef.current) return;
         if (endTimer.current) clearTimeout(endTimer.current);
-        endTimer.current = setTimeout(() => { endTimer.current = null; setStreamGen((g) => g + 1); }, 400);
+        endTimer.current = setTimeout(() => {
+          endTimer.current = null;
+          if (mountedRef.current) setStreamGen((g) => g + 1);
+        }, 400);
       });
     });
     source.onerror = () => {
@@ -246,7 +259,9 @@ export function useStudioThread(initial: ThreadData, opts: { onLine?: (line: str
       if (retry.current) clearTimeout(retry.current);
       retry.current = null;
       attempts.current = 0;
-      void refresh().then(() => setStreamGen((g) => g + 1));
+      void refresh().then(() => {
+        if (mountedRef.current) setStreamGen((g) => g + 1);
+      });
     };
     window.addEventListener("online", onVisible);
     document.addEventListener("visibilitychange", onVisible);
