@@ -46,7 +46,7 @@ export async function aiGatewayTick(db: Db, provider: AIProvider, env: NodeJS.Pr
       const verdict = admit({ claimedLastHour: n - 1, maxHour: maxPerHour(env), codexPct: pct, pausePct: pausePct(env) });
       if (!verdict.ok) { await writeResult(db, { id: req.id, ok: false, text: "", json: null, error: verdict.error, ms: 0 }); continue; }
       try {
-        const r = await provider.text({ system: req.system, prompt: req.prompt, ...(req.schema ? { jsonSchema: req.schema } : {}) });
+        const r = await provider.text({ system: req.system, prompt: req.prompt, ...(req.schema ? { jsonSchema: req.schema } : {}), signal: AbortSignal.timeout(120_000) });
         let json = r.json;
         if (req.schema && json === undefined) { try { json = JSON.parse(r.text.slice(r.text.indexOf("{"), r.text.lastIndexOf("}") + 1)); } catch { json = null; } }
         await writeResult(db, { id: req.id, ok: true, text: r.text, json: json ?? null, error: null, ms: Date.now() - t0, costMicros: r.usage.costMicros, inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens, purpose: req.purpose, requester: req.requester });
@@ -66,10 +66,17 @@ export function startAiGatewayLoop(opts: { db: Db; env?: NodeJS.ProcessEnv }, ev
   // Codex subscription only, regardless of AI_PROVIDER / TEXT_BRAIN: never a pay-per-token key.
   const provider = createProvider("codex", { ...env, TEXT_BRAIN: "codex" }, { db: opts.db, by: "engine" });
   let running = false;
+  let disabledUntil = 0;
   const tick = () => {
-    if (running) return;
+    if (running || Date.now() < disabledUntil) return;
     running = true;
-    aiGatewayTick(opts.db, provider, env)
+    (async () => {
+      if (!(await systemEnabled(opts.db, GATEWAY_SYSTEM))) {
+        disabledUntil = Date.now() + 30_000;
+        return;
+      }
+      await aiGatewayTick(opts.db, provider, env);
+    })()
       .catch((e) => log("warn", "ai gateway tick failed", { error: errMsg(e) }))
       .finally(() => { running = false; });
   };

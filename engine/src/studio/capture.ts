@@ -47,13 +47,17 @@ export async function studioCaptureJob(ctx: JobContext): Promise<unknown> {
       const ff = await ffmpegPath();
       if (!ff) throw new Error("ffmpeg missing");
       const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(STUDIO_CAPTURE_LIMITS.totalMs)]);
-      const browser = await ctx.shared.renderBrowser();
-      let lastStep = "";
-      rec = await recordSite({
-        browser, url, ...(paths ? { paths } : {}), aspect, outDir: dir, ffmpeg: ff, signal, guard: guardRoute,
-        onStep: (label) => { if (label !== lastStep) { lastStep = label; void ev([{ type: "tool", data: { label } }]); } },
-        log: (msg, data) => log("warn", msg, data),
-      });
+      const runCapture = (browser: Awaited<ReturnType<typeof ctx.shared.renderBrowser>>) => {
+        let lastStep = "";
+        return recordSite({
+          browser, url, ...(paths ? { paths } : {}), aspect, outDir: dir, ffmpeg: ff, signal, guard: guardRoute,
+          onStep: (label) => { if (label !== lastStep) { lastStep = label; void ev([{ type: "tool", data: { label } }]); } },
+          log: (msg, data) => log("warn", msg, data),
+        });
+      };
+      rec = ctx.shared.withRenderBrowser
+        ? await ctx.shared.withRenderBrowser(runCapture, signal)
+        : await runCapture(await ctx.shared.renderBrowser());
     } catch (e) {
       if (ctx.signal.aborted) throw e;
       log("warn", "studio capture failed", { url, error: errMsg(e) });

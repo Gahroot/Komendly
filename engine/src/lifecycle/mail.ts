@@ -26,7 +26,17 @@ export function smtpConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export function createSmtpSender(env: NodeJS.ProcessEnv = process.env): SendMail {
   const port = Number(env.SMTP_PORT || 587);
-  const transporter = nodemailer.createTransport({ host: env.SMTP_HOST, port, secure: port === 465, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } });
+  const transporter = nodemailer.createTransport({
+    host: env.SMTP_HOST,
+    port,
+    secure: port === 465,
+    pool: true,
+    maxConnections: 3,
+    connectionTimeout: 20_000,
+    greetingTimeout: 20_000,
+    socketTimeout: 60_000,
+    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+  });
   const from = env.SMTP_FROM || env.SMTP_USER;
   const defaultReplyTo = env.SMTP_REPLY_TO || undefined;
   return async (m) => {

@@ -214,13 +214,17 @@ export async function runMotionAgent(input: MotionRenderInput, ratios: Ratio[], 
     log += res.stderr;
   }
   await writeFile(join(root, "agent.log"), log).catch(() => undefined);
-  // Refresh tokens rotate: if the child refreshed, keep its pair.
-  if (creds && leased) {
+  const adoptAuth = async () => {
+    if (!creds || !leased) return;
     try {
       const after = (JSON.parse(await readFile(join(home, ".ezcoder", "auth.json"), "utf8")) as { openai?: typeof leased }).openai;
-      if (after?.refreshToken && after.refreshToken !== leased.refreshToken) await creds.adopt(after);
+      if (after?.refreshToken && after.refreshToken !== leased.refreshToken) {
+        await creds.adopt(after);
+        leased = after;
+      }
     } catch { /* unchanged */ }
-  }
+  };
+  await adoptAuth();
   const files: Partial<Record<Ratio, string>> = {};
   const renderErrors: string[] = [];
   const usedDirs: string[] = [];
@@ -261,8 +265,12 @@ export async function runMotionAgent(input: MotionRenderInput, ratios: Ratio[], 
       fixTurns = 1;
       await writeFile(join(project, "brand", "review.txt"), `${freezeReview(rep.freezes)}\n`);
       await writeFile(join(root, "brief-freeze.txt"), `${briefOf(true)} Edit the existing ./${ratioDir(lead)}/index.html in place; keep what works.`);
-      res = await spawnAgent(join(root, "brief-freeze.txt"));
-      log += res.stderr;
+      try {
+        res = await spawnAgent(join(root, "brief-freeze.txt"));
+        log += res.stderr;
+      } finally {
+        await adoptAuth();
+      }
       await writeFile(join(root, "agent.log"), log).catch(() => undefined);
       const before = files[lead];
       await renderRatio(lead, dir);

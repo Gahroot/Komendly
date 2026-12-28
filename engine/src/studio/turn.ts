@@ -351,6 +351,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   const renderAtts: StudioRenderAttachment[] = [];
   const musicCredits: string[] = [];
   let liveTimer: ReturnType<typeof setInterval> | undefined;
+  let adoptBackFn: (() => Promise<void>) | null = null;
+  let recordUsageFn: (() => Promise<{ costMicros: number; inputTokens: number; outputTokens: number }>) | null = null;
+  let usageRecorded = false;
   try {
     // 1. Restore the project and the agent session.
     tm.phase("restore");
@@ -613,8 +616,18 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       if (!creds || !leased) return;
       try {
         const after = (JSON.parse(await readFile(join(home, ".ezcoder", "auth.json"), "utf8")) as { openai?: typeof leased }).openai;
-        if (after?.refreshToken && after.refreshToken !== leased.refreshToken) await creds.adopt(after);
+        if (after?.refreshToken && after.refreshToken !== leased.refreshToken) {
+          await creds.adopt(after);
+          leased = after;
+        }
       } catch { /* unchanged */ }
+    };
+    adoptBackFn = adoptBack;
+    recordUsageFn = async () => {
+      const u = await agentUsage(home, brain === "mimo" ? process.env.STUDIO_MIMO_MODEL || MIMO_DEFAULT_MODEL : model).catch(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0 }));
+      ctx.usage.push({ costMicros: u.costMicros, inputTokens: u.inputTokens, outputTokens: u.outputTokens, latencyMs: Date.now() - started });
+      usageRecorded = true;
+      return u;
     };
     const resumeSnapshot = resume ? await readFile(resume).catch(() => null) : null;
 
@@ -881,6 +894,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     if (!result.ok && !result.asked && brain === "codex" && mimo && remainingBuild() > 0 && !turnAbort.signal.aborted && isCodexLimitError(result.error)) {
       log("warn", "studio turn: Codex limit, retrying on MiMo", { sessionId, error: (result.error ?? "").slice(0, 200) });
       await adoptBack();
+      leased = null;
       if (resume && resumeSnapshot) await writeFile(resume, resumeSnapshot);
       await useMimo();
       result = await runAgent(promptFile, resume, Math.max(1, remainingBuild()));
@@ -1083,8 +1097,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     if (!turnAbort.signal.aborted && !result.asked) await live.flush();
     await scanPreviews().catch(() => undefined);
     await adoptBack();
-    const usage = await agentUsage(home, brain === "mimo" ? process.env.STUDIO_MIMO_MODEL || MIMO_DEFAULT_MODEL : model).catch(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0 }));
-    ctx.usage.push({ costMicros: usage.costMicros, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, latencyMs: Date.now() - started });
+    const usage = recordUsageFn ? await recordUsageFn() : { costMicros: 0, inputTokens: 0, outputTokens: 0 };
+    const totalTurnCostMicros = ctx.usage.reduce((sum, u) => sum + (u.costMicros || 0), 0);
 
     const reason = turnAbort.signal.aborted ? String(turnAbort.signal.reason) : null;
     if (reason === "shutdown") {
@@ -1204,7 +1218,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       for (const m of made) {
         if (turnAbort.signal.aborted) break;
         try {
-          const r = await deliver(ctx, { sessionId, assistantMessageId, workspaceId: session.workspaceId, source: m.source, root: m.dir, costMicros: delivered ? 0 : usage.costMicros, signal: turnAbort.signal, ev: ev.write, mapper, tm, label: m.d.label, declaredRatio: m.d.ratio, chargeSeconds });
+          const r = await deliver(ctx, { sessionId, assistantMessageId, workspaceId: session.workspaceId, source: m.source, root: m.dir, costMicros: delivered ? 0 : totalTurnCostMicros, signal: turnAbort.signal, ev: ev.write, mapper, tm, label: m.d.label, declaredRatio: m.d.ratio, chargeSeconds });
           delivered ??= r;
           renderAtts.push({ renderId: r.renderId, label: m.d.label });
         } catch (e) {
@@ -1239,7 +1253,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
       }
       renderFailed = !source && Boolean(comp);
       if (source) {
-        delivered = await deliver(ctx, { sessionId, assistantMessageId, workspaceId: session.workspaceId, source, root, costMicros: usage.costMicros, signal: turnAbort.signal, ev: ev.write, mapper, tm });
+        delivered = await deliver(ctx, { sessionId, assistantMessageId, workspaceId: session.workspaceId, source, root, costMicros: totalTurnCostMicros, signal: turnAbort.signal, ev: ev.write, mapper, tm });
         renderAtts.push({ renderId: delivered.renderId });
       }
     }
@@ -1325,6 +1339,8 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
     clearInterval(tick);
     clearInterval(liveTimer);
     ctx.signal.removeEventListener("abort", onShutdown);
+    if (adoptBackFn) await adoptBackFn().catch(() => undefined);
+    if (!usageRecorded && recordUsageFn) await recordUsageFn().catch(() => undefined);
     if (!process.env.STUDIO_KEEP_WORKDIR) {
       await rm(root, { recursive: true, force: true }).catch(() => undefined);
       await rmdir(dirname(root)).catch(() => undefined); // only when no other turn of this session is using it
@@ -1367,17 +1383,32 @@ async function deliver(ctx: JobContext, o: { sessionId: string; assistantMessage
     const version = priorRenders + 1 + attempt;
     const key = studioKeys.render(o.workspaceId, o.sessionId, version);
     const posterKey = studioKeys.poster(o.workspaceId, o.sessionId, version);
-    await storage.put(key, await readFile(out), "video/mp4");
     const jpg = join(o.root, `poster-${attempt}.jpg`);
-    const hasPoster = await posterFrame(out, jpg, final?.durationSec ?? seconds, o.signal);
-    if (hasPoster) await storage.put(posterKey, await readFile(jpg), "image/jpeg");
+    const [, hasPoster] = await Promise.all([
+      readFile(out).then((buf) => storage.put(key, buf, "video/mp4")),
+      posterFrame(out, jpg, final?.durationSec ?? seconds, o.signal).then(async (ok) => {
+        if (ok) await storage.put(posterKey, await readFile(jpg), "image/jpeg");
+        return ok;
+      }),
+    ]);
+    const uploadedKeys = hasPoster ? [key, posterKey] : [key];
     o.tm?.phase("charge");
-    const r = await chargeAndRecord(db, {
-      sessionId: o.sessionId, messageId: o.assistantMessageId, workspaceId: o.workspaceId,
-      key: () => key, posterKey: () => (hasPoster ? posterKey : null),
-      ratio, seconds: final?.durationSec ?? seconds, ...(chargeSeconds !== undefined ? { chargeSeconds } : {}), width: info.width, height: info.height, costMicros: o.costMicros,
-    }, watermark, ctx.now());
-    if (!r.ok) { watermark = true; continue; }
+    let r: Awaited<ReturnType<typeof chargeAndRecord>>;
+    try {
+      r = await chargeAndRecord(db, {
+        sessionId: o.sessionId, messageId: o.assistantMessageId, workspaceId: o.workspaceId,
+        key: () => key, posterKey: () => (hasPoster ? posterKey : null),
+        ratio, seconds: final?.durationSec ?? seconds, ...(chargeSeconds !== undefined ? { chargeSeconds } : {}), width: info.width, height: info.height, costMicros: o.costMicros,
+      }, watermark, ctx.now());
+    } catch (e) {
+      await storage.deleteRunObjects(uploadedKeys).catch(() => undefined);
+      throw e;
+    }
+    if (!r.ok) {
+      await storage.deleteRunObjects(uploadedKeys).catch(() => undefined);
+      watermark = true;
+      continue;
+    }
     if (r.version !== version) log("warn", "studio render version moved", { expected: version, got: r.version });
     o.ev([
       { type: "render", data: { renderId: r.renderId, version: r.version, ratio, seconds: Math.round((final?.durationSec ?? seconds) * 10) / 10, watermarked: watermark, free: r.decision.free || r.decision.useFreeVideo || session.freeVideo === true || r.decision.insufficient, ...(hasPoster ? { posterKey } : {}), ...(o.label ? { label: o.label } : {}) } },

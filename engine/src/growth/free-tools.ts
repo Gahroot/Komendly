@@ -42,7 +42,7 @@ export async function runToolJob(provider: AIProvider, job: ClaimedToolJob): Pro
   const { system, prompt } = aiToolPrompt(job.tool, input);
   const usage: UsageMeter[] = [];
   // Shared contract may resolve the root zod copy locally (same package in the image): validate via the engine type.
-  return structured(provider, AI_TOOL_OUTPUT[job.tool] as unknown as ZodType, { system, prompt, reasoning: "low" }, usage);
+  return structured(provider, AI_TOOL_OUTPUT[job.tool] as unknown as ZodType, { system, prompt, reasoning: "low", signal: AbortSignal.timeout(120_000) }, usage);
 }
 
 export async function processToolJobs(db: Db, provider: AIProvider, worker: string, limit = 4): Promise<number> {
@@ -76,12 +76,16 @@ export function startFreeToolsLoop(opts: { db: Db; worker: string; env?: NodeJS.
   let provider: AIProvider | null = null;
   let stopped = false;
   let busy = false;
+  let disabledUntil = 0;
   let lastError: string | null = null;
   const tick = async () => {
-    if (busy || stopped) return;
+    if (busy || stopped || Date.now() < disabledUntil) return;
     busy = true;
     try {
-      if (!(await systemEnabled(opts.db, "free_tools"))) return;
+      if (!(await systemEnabled(opts.db, "free_tools"))) {
+        disabledUntil = Date.now() + 30_000;
+        return;
+      }
       provider ??= createProvider("codex", { ...env, CODEX_TEXT_MODEL: env.FREE_TOOLS_MODEL || "gpt-6-luna", TEXT_BRAIN: "codex" }, { db: opts.db, by: "engine" });
       await reapToolJobs(opts.db);
       await processToolJobs(opts.db, provider, opts.worker);

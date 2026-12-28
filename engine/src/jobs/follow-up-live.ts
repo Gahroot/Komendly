@@ -41,8 +41,9 @@ const defaultClient = (env: Env) => async (shop: string) => shopifyClient(shop, 
 
 export function smtpSend(env: Env): SendFn {
   const url = env.FOLLOW_UP_SMTP_URL;
-  const transport = url ? nodemailer.createTransport(url)
-    : env.SMTP_HOST ? nodemailer.createTransport({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 587), secure: Number(env.SMTP_PORT) === 465, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } }) : null;
+  const timeouts = { pool: true, maxConnections: 2, connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: 60_000 };
+  const transport = url ? nodemailer.createTransport(url, timeouts)
+    : env.SMTP_HOST ? nodemailer.createTransport({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 587), secure: Number(env.SMTP_PORT) === 465, ...timeouts, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } }) : null;
   return async (m) => {
     if (!transport) return { status: "definitely_not_sent", retryAt: Date.now() + 15 * 60_000 };
     try {

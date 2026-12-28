@@ -233,7 +233,7 @@ export interface ProbeInfo {
 export async function probe(file: string, signal?: AbortSignal): Promise<ProbeInfo | null> {
   const fp = await ffprobePath();
   if (!fp) return null;
-  const r = await run(fp, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt,width,height:format=duration", "-of", "json", file], { signal });
+  const r = await run(fp, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt,width,height:format=duration", "-of", "json", file], { signal, timeoutMs: 30_000 });
   if (r.code !== 0) return null;
   const j = JSON.parse(r.stdout) as { streams?: Array<{ codec_name: string; pix_fmt: string; width: number; height: number }>; format?: { duration?: string } };
   const s = j.streams?.[0];
@@ -248,14 +248,14 @@ export async function finalizeMp4(input: string, output: string, maxBytes: numbe
   const size = (await stat(input)).size;
   const copyOk = info?.codec === "h264" && info.pixFmt === "yuv420p" && size < maxBytes;
   const v = copyOk ? ["-c:v", "copy"] : ["-c:v", "libx264", "-preset", "medium", "-crf", size < maxBytes ? "20" : "26", "-pix_fmt", "yuv420p", "-profile:v", "high"];
-  const r = await run(ff, ["-y", "-v", "error", "-i", input, ...v, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", output], { signal });
+  const r = await run(ff, ["-y", "-v", "error", "-i", input, ...v, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", output], { signal, timeoutMs: 5 * 60_000 });
   return r.code === 0 ? { ok: true, reencoded: !copyOk } : { ok: false, reencoded: !copyOk, error: r.stderr.slice(-500) };
 }
 
 export async function extractFrame(video: string, atSec: number, out: string, signal?: AbortSignal): Promise<boolean> {
   const ff = await ffmpegPath();
   if (!ff) return false;
-  const r = await run(ff, ["-y", "-v", "error", "-ss", String(atSec), "-i", video, "-frames:v", "1", "-q:v", "2", out], { signal });
+  const r = await run(ff, ["-y", "-v", "error", "-ss", String(atSec), "-i", video, "-frames:v", "1", "-q:v", "2", out], { signal, timeoutMs: 30_000 });
   return r.code === 0;
 }
 
@@ -266,7 +266,7 @@ export interface FlashReport {
 
 /** EZ Motion's WCAG 2.3.1 flash screen (vendored flash-check.mjs). */
 export async function flashCheck(video: string, signal?: AbortSignal): Promise<FlashReport> {
-  const r = await run(process.execPath, [join(VENDOR_DIR, "bin", "flash-check.mjs"), video], { signal });
+  const r = await run(process.execPath, [join(VENDOR_DIR, "bin", "flash-check.mjs"), video], { signal, timeoutMs: 3 * 60_000 });
   const line = r.stdout.trim().split("\n").pop() ?? "";
   try {
     const raw = JSON.parse(line) as { ok?: boolean };
@@ -296,6 +296,6 @@ export async function muxAudio(video: string, music: string, sfx: string, output
   const ff = await ffmpegPath();
   if (!ff) return { ok: false, error: "ffmpeg missing" };
   const filter = "[1:a]volume=0.85[m];[2:a]volume=1.0[s];[m][s]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.8:level=false[a]";
-  const r = await run(ff, ["-y", "-v", "error", "-i", video, "-i", music, "-i", sfx, "-filter_complex", filter, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", "-movflags", "+faststart", output], { signal });
+  const r = await run(ff, ["-y", "-v", "error", "-i", video, "-i", music, "-i", sfx, "-filter_complex", filter, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", "-movflags", "+faststart", output], { signal, timeoutMs: 3 * 60_000 });
   return r.code === 0 ? { ok: true } : { ok: false, error: r.stderr.slice(-500) };
 }

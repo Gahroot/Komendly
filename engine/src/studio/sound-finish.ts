@@ -14,7 +14,7 @@ export async function finishExport(
   salt: string,
   signal: AbortSignal,
 ) {
-  const info = await probeMedia(video);
+  const info = await probeMedia(video, signal);
   const durationSec = info?.durationSec;
   if (!durationSec || !info.hasVideo || durationSec > 180 || signal.aborted)
     return null;

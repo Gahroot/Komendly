@@ -312,9 +312,10 @@ async function renderAd(ctx: JobContext): Promise<unknown> {
           const code = (e as { code?: unknown }).code;
           if (code !== "text_overflow" || fit >= 2) throw e;
           cur = await shortenCopy(ctx, cur, e instanceof Error ? e.message : "text overflow");
+          const vbNow = ((await db.ad.findUnique({ where: { id: ad.id }, select: { visualBrief: true } }))?.visualBrief as Record<string, unknown> | null) ?? {};
           await db.ad.update({
             where: { id: ad.id },
-            data: { headline: cur.headline, body: cur.body ?? null, cta: cur.cta ?? null, visualBrief: { ...cur.visual, spec: cur } as unknown as Prisma.InputJsonValue },
+            data: { headline: cur.headline, body: cur.body ?? null, cta: cur.cta ?? null, visualBrief: { ...vbNow, ...cur.visual, spec: cur } as unknown as Prisma.InputJsonValue },
           });
         }
       }

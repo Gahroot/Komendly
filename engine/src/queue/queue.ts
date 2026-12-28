@@ -125,13 +125,15 @@ export function jittered(delayMs: number, random: () => number = Math.random): n
 }
 
 /** Put a job back without spending an attempt (e.g. provider not configured, shutdown). */
-export async function releaseJob(db: Db, id: string, delayMs: number, note?: string): Promise<void> {
+export async function releaseJob(db: Db, id: string, delayMs: number, note?: string, costMicros = 0): Promise<void> {
   delayMs = jittered(delayMs);
+  const cost = Math.max(0, Math.round(costMicros));
   await db.$executeRaw`
     UPDATE "AdJob" SET status = 'queued', attempts = GREATEST(attempts - 1, 0), "lockedBy" = NULL, "lockedAt" = NULL,
       -- An immediate hand-back (cap overshoot, shutdown) keeps the job's place in line: the claim ages jobs by runAt, and
       -- resetting it sent a Studio turn that had waited an hour behind every newer one (12 Dec).
       "runAt" = CASE WHEN ${delayMs}::int <= 0 THEN LEAST("runAt", now()) ELSE now() + (${delayMs}::int * interval '1 millisecond') END,
+      "costMicros" = "costMicros" + ${cost}::int,
       "lastError" = COALESCE(${note ?? null}, "lastError")
     WHERE id = ${id}`;
 }

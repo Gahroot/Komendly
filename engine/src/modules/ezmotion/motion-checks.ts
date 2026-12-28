@@ -73,7 +73,7 @@ export async function analyzeMotion(file: string, beats: number[], opts: { signa
     const ff = await ffmpegPath();
     const fp = await ffprobePath();
     if (!ff || !fp) return none;
-    const p = await run(fp, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { signal: opts.signal });
+    const p = await run(fp, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { signal: opts.signal, timeoutMs: 30_000 });
     const duration = Number(p.stdout.trim()) || 0;
     const fz = await run(ff, ["-hide_banner", "-nostats", "-i", file, "-map", "0:v", "-vf", "freezedetect=n=0.003:d=0.4", "-f", "null", "-"], { signal: opts.signal, timeoutMs: 3 * 60_000 });
     const sc = await run(ff, ["-hide_banner", "-nostats", "-i", file, "-map", "0:v", "-vf", "select='gt(scene,0.12)',showinfo", "-f", "null", "-"], { signal: opts.signal, timeoutMs: 3 * 60_000 });
