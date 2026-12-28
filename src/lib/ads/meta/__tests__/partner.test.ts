@@ -62,15 +62,26 @@ describe("admin-only forWorkspace", () => {
   it("callback re-checks admin for a partner state and stores nothing for non-admins", async () => {
     const state = `${PARTNER_STATE_PREFIX}abc`;
     db.metaOAuthState.findUnique.mockResolvedValue({ state, workspaceId: "w2", userId: "u1", mode: "graph", codeVerifier: "v", expiresAt: new Date(Date.now() + 60_000) });
+    db.metaOAuthState.deleteMany.mockResolvedValue({ count: 1 });
     db.user.findUnique.mockResolvedValue({ isAdmin: false });
     const config = { appId: "1", appSecret: "s", redirectUri: "https://x/cb", graphVersion: "v25.0" };
     await expect(finishMetaConnect({ config, state, code: "c", userId: "u1" })).rejects.toMatchObject({ status: 403 });
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(db.metaConnection.upsert).not.toHaveBeenCalled();
   });
+  it("callback rejects another user's state without deleting it and rejects lost concurrent races", async () => {
+    const state = "st_victim";
+    db.metaOAuthState.findUnique.mockResolvedValue({ state, workspaceId: "w2", userId: "victim", mode: "graph", codeVerifier: "v", expiresAt: new Date(Date.now() + 60_000) });
+    const config = { appId: "1", appSecret: "s", redirectUri: "https://x/cb", graphVersion: "v25.0" };
+    await expect(finishMetaConnect({ config, state, code: "c", userId: "attacker" })).rejects.toMatchObject({ status: 400 });
+    expect(db.metaOAuthState.deleteMany).not.toHaveBeenCalled();
+    db.metaOAuthState.deleteMany.mockResolvedValue({ count: 0 });
+    await expect(finishMetaConnect({ config, state, code: "c", userId: "victim" })).rejects.toMatchObject({ status: 400 });
+  });
   it("admin partner callback stores viaPartner on the target, renews other partner rows and enables Meta for it", async () => {
     const state = `${PARTNER_STATE_PREFIX}abc`;
     db.metaOAuthState.findUnique.mockResolvedValue({ state, workspaceId: "w2", userId: "a1", mode: "graph", codeVerifier: "v", expiresAt: new Date(Date.now() + 60_000) });
+    db.metaOAuthState.deleteMany.mockResolvedValue({ count: 1 });
     db.user.findUnique.mockResolvedValue({ isAdmin: true });
     fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ access_token: "LONG", expires_in: 5_184_000 }), { status: 200 }));
     const config = { appId: "1", appSecret: "s", redirectUri: "https://x/cb", graphVersion: "v25.0" };

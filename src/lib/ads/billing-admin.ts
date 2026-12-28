@@ -14,6 +14,7 @@ export async function issueAdsRefund(input: {
   reason?: string;
   viaStripe: boolean;
   chargeId?: string;
+  idempotencyKey?: string;
 }): Promise<RefundResult> {
   const ws = await prisma.adsWorkspace.findUnique({ where: { id: input.workspaceId } });
   if (!ws) return { ok: false, error: "Workspace not found" };
@@ -30,14 +31,15 @@ export async function issueAdsRefund(input: {
     if (!chargeId) return { ok: false, error: "No refundable charge found for that amount." };
     const refund = await stripe.refunds.create(
       { charge: chargeId, amount: input.amountCents, metadata: { product: "ads", workspaceId: ws.id, actorId: input.actorId } },
-      { idempotencyKey: `ads-refund:${chargeId}:${input.amountCents}:${input.actorId}:${randomUUID()}` },
+      { idempotencyKey: input.idempotencyKey ?? `ads-refund:${chargeId}:${input.amountCents}:${input.actorId}:${randomUUID()}` },
     );
     stripeRefundId = refund.id;
   }
-  const row = await prisma.adsRefund.create({
-    data: { workspaceId: ws.id, stripeRefundId, amountCents: input.viaStripe ? input.amountCents : 0, credits: input.credits, reason: input.reason, actorId: input.actorId },
-  });
+  const createData = { workspaceId: ws.id, stripeRefundId, amountCents: input.viaStripe ? input.amountCents : 0, credits: input.credits, reason: input.reason, actorId: input.actorId };
+  const row = stripeRefundId
+    ? await prisma.adsRefund.upsert({ where: { stripeRefundId }, create: createData, update: {} })
+    : await prisma.adsRefund.create({ data: createData });
   const res = input.credits > 0 ? await refundCredits(ws.id, row.id, input.credits, input.actorId) : { delta: 0 };
-  if (-res.delta !== input.credits) await prisma.adsRefund.update({ where: { id: row.id }, data: { credits: -res.delta } });
+  if (-res.delta !== row.credits) await prisma.adsRefund.update({ where: { id: row.id }, data: { credits: -res.delta } });
   return { ok: true, refundId: row.id, stripeRefundId, creditsClawedBack: -res.delta };
 }

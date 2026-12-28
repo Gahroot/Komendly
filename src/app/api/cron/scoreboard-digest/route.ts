@@ -10,13 +10,13 @@ import { signEmailToken } from "@/lib/ads/lifecycle/tokens";
 import { PROOF_CHECKIN } from "@/lib/ads/lifecycle/proof-checkin";
 import { proofDigestLines } from "@/lib/ads/proof-loop";
 import { loadPendingProof, loadProofStats } from "@/lib/ads/proof-loop-server";
+import { isAuthorizedCron } from "@/lib/ops/security/cron-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!isAuthorizedCron(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const to = process.env.ADS_ALERT_EMAIL;
   if (!to) return NextResponse.json({ skipped: "ADS_ALERT_EMAIL unset" });
   const now = new Date();

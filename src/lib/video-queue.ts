@@ -227,12 +227,12 @@ class VideoQueueManager {
   /**
    * Mark a job as failed
    */
-  failJob(jobId: string, error: string): VideoJob | undefined {
+  failJob(jobId: string, error: string, terminal = false): VideoJob | undefined {
     const job = this.jobs.get(jobId);
     if (!job) return undefined;
 
     // Check if we should retry
-    if (job.retryCount < job.maxRetries) {
+    if (!terminal && job.retryCount < job.maxRetries) {
       return this.updateJob(jobId, {
         status: "pending", // Back to pending for retry
         retryCount: job.retryCount + 1,

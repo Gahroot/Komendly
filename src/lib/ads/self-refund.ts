@@ -59,7 +59,7 @@ export async function runSelfRefund(ws: AdsWorkspace, user: Pick<User, "id" | "e
   // Claw back what that invoice granted (plan credits + launch bonus), clamped at 0 by refundCredits.
   const granted = await prisma.creditLedger.aggregate({ where: { workspaceId: ws.id, stripeRef: { in: [pre.invoiceId, `offer_bonus:${pre.invoiceId}`] }, delta: { gt: 0 } }, _sum: { delta: true } });
   const amountCents = charge.amount - charge.amount_refunded;
-  const res = await issueAdsRefund({ workspaceId: ws.id, actorId: user.id, amountCents, credits: granted._sum.delta ?? 0, reason: `self_refund${reason ? `: ${reason}` : ""}`, viaStripe: true, chargeId: charge.id });
+  const res = await issueAdsRefund({ workspaceId: ws.id, actorId: user.id, amountCents, credits: granted._sum.delta ?? 0, reason: `self_refund${reason ? `: ${reason}` : ""}`, viaStripe: true, chargeId: charge.id, idempotencyKey: `self_refund:${ws.id}:${pre.invoiceId}` });
   if (!res.ok) return { ok: false, error: "The refund didn't go through. Please try again in a minute." };
   // Ozzy's team stops at once (the charge.refunded webhook does the same, idempotently).
   await stopTeamFor(ws.id, { status: "stopped", reason: "refund", summary: "Your payment was refunded, so the team paused your ads." }).catch((e) => console.error("[ads/team] stop after self-refund failed", e));

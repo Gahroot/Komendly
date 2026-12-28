@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
 import { env } from "@/lib/env";
-import { videoQueue, type JobStatus } from "@/lib/video-queue";
+import { videoQueue, type JobPriority, type JobStatus } from "@/lib/video-queue";
 import {
   pollQueueStatus,
   getQueueResult,
@@ -83,14 +84,16 @@ async function syncWithFalAi(jobId: string): Promise<void> {
           const duration = (job.metadata?.duration as Duration) || "5";
           videoQueue.completeJob(job.id, {
             url: result.video.url,
-            duration: DURATION_OPTIONS[duration].seconds,
+            duration: (DURATION_OPTIONS[duration] ?? DURATION_OPTIONS["5"]).seconds,
             contentType: result.video.content_type,
           });
+        } else {
+          videoQueue.failJob(job.id, "Video generation completed but no video URL returned", true);
         }
         break;
       }
       case "FAILED":
-        videoQueue.failJob(job.id, falStatus.error || "Video generation failed");
+        videoQueue.failJob(job.id, falStatus.error || "Video generation failed", true);
         break;
       case "IN_PROGRESS":
         // Estimate progress (50-85% for video generation)
@@ -116,6 +119,10 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ jobId: string }> }
 ) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 });
+  }
   const { jobId } = await params;
 
   // Check Accept header for SSE vs JSON
@@ -124,7 +131,7 @@ export async function GET(
 
   const job = videoQueue.getJob(jobId);
 
-  if (!job) {
+  if (!job || (job.userId !== user.id && !user.isAdmin)) {
     if (wantsSSE) {
       const errorData = JSON.stringify({
         stage: "error" as GenerationStage,
@@ -356,11 +363,15 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ jobId: string }> }
 ) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 });
+  }
   const { jobId } = await params;
 
   const job = videoQueue.getJob(jobId);
 
-  if (!job) {
+  if (!job || (job.userId !== user.id && !user.isAdmin)) {
     return NextResponse.json(
       { success: false, error: "Job not found" },
       { status: 404 }
@@ -398,12 +409,16 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ jobId: string }> }
 ) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 });
+  }
   const { jobId } = await params;
   const body = await request.json().catch(() => ({}));
 
   const job = videoQueue.getJob(jobId);
 
-  if (!job) {
+  if (!job || (job.userId !== user.id && !user.isAdmin)) {
     return NextResponse.json(
       { success: false, error: "Job not found" },
       { status: 404 }
@@ -436,6 +451,10 @@ export async function POST(
 
   // Handle priority change
   if (body.priority) {
+    const validPriorities = new Set<JobPriority>(["low", "normal", "high"]);
+    if (!validPriorities.has(body.priority)) {
+      return NextResponse.json({ success: false, error: "Invalid priority" }, { status: 400 });
+    }
     const updatedJob = videoQueue.setPriority(jobId, body.priority);
 
     return NextResponse.json({

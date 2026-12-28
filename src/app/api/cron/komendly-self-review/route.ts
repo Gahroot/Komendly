@@ -4,14 +4,14 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { recordSystemRun } from "@/lib/growth/systems";
 import { SELF_REVIEW_FLAG, runSelfReview } from "@/lib/ops/self/review-server";
+import { isAuthorizedCron } from "@/lib/ops/security/cron-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!isAuthorizedCron(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const flag = await prisma.adsFeatureFlag.findUnique({ where: { key: SELF_REVIEW_FLAG } });
   if (!flag?.enabled) return NextResponse.json({ skipped: `flag ${SELF_REVIEW_FLAG} is off` });
   const now = new Date();

@@ -184,7 +184,7 @@ export async function expireIncludedCredits(workspaceId: string, renewalKey: str
       });
       if (!grant) return 0;
       const usage = await tx.creditLedger.aggregate({
-        where: { workspaceId: homeId, createdAt: { gt: grant.createdAt }, reason: { in: ["reserve", "release"] } },
+        where: { workspaceId: homeId, createdAt: { gt: grant.createdAt }, reason: { in: ["reserve", "release", "studio_charge"] } },
         _sum: { delta: true },
       });
       return -computeExpiringIncluded(grant.delta, usage._sum.delta ?? 0, balance);

@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { buildTestimonialPrompt } from "@/lib/prompts";
 import {
   submitVideoGeneration,
+  ASPECT_RATIO_CONFIG,
+  DURATION_OPTIONS,
   type AspectRatio,
   type Duration,
 } from "@/lib/fal/video-generator";
@@ -56,6 +59,10 @@ export async function POST(request: NextRequest) {
   logRequest(log, { method, url, userAgent, ip, requestId });
 
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
     const body: GenerateRequestBody = await request.json();
 
     log.debug(
@@ -98,6 +105,15 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
+    if (body.aspectRatio !== undefined && !Object.prototype.hasOwnProperty.call(ASPECT_RATIO_CONFIG, body.aspectRatio)) {
+      return NextResponse.json({ error: "Invalid aspectRatio" }, { status: 400 });
+    }
+    if (body.duration !== undefined && !Object.prototype.hasOwnProperty.call(DURATION_OPTIONS, body.duration)) {
+      return NextResponse.json({ error: "Invalid duration" }, { status: 400 });
+    }
+    const validPriorities = new Set<JobPriority>(["low", "normal", "high"]);
+    const priority: JobPriority = body.priority && validPriorities.has(body.priority) ? body.priority : "normal";
+
     // Check for API key
     if (!env.FAL_API_KEY) {
       log.error("FAL_API_KEY is not configured");
@@ -118,11 +134,11 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
-    // Create a job in the queue
+    // Create a job in the queue bound to the authenticated user
     const job = videoQueue.createJob({
-      userId: body.userId || "anonymous",
+      userId: user.id,
       reviewId: body.reviewId || `review_${Date.now()}`,
-      priority: body.priority || "normal",
+      priority,
       metadata: {
         reviewText: body.reviewText,
         reviewerName: body.reviewerName,
@@ -200,9 +216,9 @@ export async function POST(request: NextRequest) {
 
       return response;
     } catch (submitError) {
-      // If submission fails, mark job as failed
+      // If submission fails, mark job definitively failed (no retry worker dequeues pending jobs)
       const errorMessage = submitError instanceof Error ? submitError.message : "Failed to submit";
-      videoQueue.failJob(job.id, errorMessage);
+      videoQueue.failJob(job.id, errorMessage, true);
 
       logError(log, submitError, "Failed to submit video generation", {
         jobId: job.id,
@@ -258,6 +274,10 @@ export async function POST(request: NextRequest) {
  * Get queue statistics
  */
 export async function GET() {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
   const stats = videoQueue.getQueueStats();
 
   return NextResponse.json({

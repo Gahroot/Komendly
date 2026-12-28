@@ -10,14 +10,14 @@ import { buildRevenueDigest, REVENUE_DIGEST_EVENT, REVENUE_DIGEST_FLAG } from "@
 import { experimentLine, loadRevenueDashboard } from "@/lib/revenue/queries";
 import { needsYou, type Opportunity } from "@/lib/growth/ecosystem";
 import registryJson from "../../../../../docs/revenue/registry.json";
+import { isAuthorizedCron } from "@/lib/ops/security/cron-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const DEFAULT_TO = "nolan@prestyj.com";
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!isAuthorizedCron(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const flag = await prisma.adsFeatureFlag.findUnique({ where: { key: REVENUE_DIGEST_FLAG } });
   if (!flag?.enabled) return NextResponse.json({ skipped: `flag ${REVENUE_DIGEST_FLAG} is off` });
   if (await digestAbsorbed(prisma, "revenue_digest")) return NextResponse.json({ skipped: "absorbed by the executive brief (sys_exec_brief is on)" });

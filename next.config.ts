@@ -77,7 +77,7 @@ const nextConfig: NextConfig = {
       },
       {
         // Public marketing pages only: never cache API, account or admin responses
-        source: "/((?!api|ads|admin|dashboard|checkout|oauth|\\.well-known|login|register|ozzy-lab|verify-email|test-video|r/|g/|u/|m/|gift/|ad-check/|free-audit|approve/|api/hub/|partners/apply|studio|shopify|s/|lp/|_next).+)",
+        source: "/((?!api|ads|admin|dashboard|checkout|oauth|\\.well-known|login|register|ozzy-lab|verify-email|test-video|r/|g/|u/|m/|gift/|ad-check/|free-audit|free-ads/from/|makeover/takedown|approve/|api/hub/|partners/apply|studio|shopify|s/|lp/|_next).+)",
         headers: [
           {
             key: "Cache-Control",
@@ -93,6 +93,15 @@ const nextConfig: NextConfig = {
       {
         // The Ads home is personalised (session + A/B variant): never shared-cache it
         source: "/",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
+      {
+        // Session-reading referral landing and query-driven takedown pages: never shared-cache them
+        source: "/free-ads/from/:code",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
+      {
+        source: "/makeover/takedown",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
       {

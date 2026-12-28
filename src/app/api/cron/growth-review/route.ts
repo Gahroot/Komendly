@@ -10,6 +10,7 @@ import { weekStart } from "@/lib/ads/funnel";
 import { buildWeeklyReport, decideCourse, GROWTH_REVIEW_EVENT, GROWTH_REVIEW_FLAG, needsYou, summarizeRegistry, type Opportunity } from "@/lib/growth/ecosystem";
 import { loadEcosystemLive } from "@/lib/growth/ecosystem-queries";
 import registryJson from "../../../../../docs/growth-ecosystem/registry.json";
+import { isAuthorizedCron } from "@/lib/ops/security/cron-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,8 +18,7 @@ export const dynamic = "force-dynamic";
 const DEFAULT_TO = "nolan@prestyj.com";
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!isAuthorizedCron(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const flag = await prisma.adsFeatureFlag.findUnique({ where: { key: GROWTH_REVIEW_FLAG } });
   if (!flag?.enabled) return NextResponse.json({ skipped: "flag growth_weekly_review is off" });
   const now = new Date();

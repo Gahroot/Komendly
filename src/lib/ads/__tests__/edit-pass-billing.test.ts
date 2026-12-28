@@ -32,7 +32,25 @@ vi.mock("@/lib/prisma", () => {
       findMany: async (q: { where: { note: { in: string[] }; createdAt: { gte: Date } } }) => h.rows.filter((r) => r.note && q.where.note.in.includes(r.note) && r.createdAt >= q.where.createdAt.gte).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
     },
     adsEvent: { findFirst: async (q: { where: { name: string; props?: { path: string[]; equals: unknown } } }) => h.events.find((e) => e.name === q.where.name && (!q.where.props || e.props[q.where.props.path[0]!] === q.where.props.equals)) ?? null, create: async (a: { data: { name: string; props: Record<string, unknown> } }) => { h.events.push(a.data); return {}; } },
-    adsRefund: { findFirst: async () => null, upsert: async (a: { create: Record<string, unknown> }) => { h.refunds.push(a.create); return {}; } },
+    adsRefund: {
+      findFirst: async (q?: { where?: { stripeRefundId?: string | { in: string[] } } }) => {
+        const w = q?.where?.stripeRefundId;
+        if (!w) return h.refunds[0] ?? null;
+        if (typeof w === "string") return h.refunds.find((r) => r.stripeRefundId === w) ?? null;
+        return h.refunds.find((r) => typeof r.stripeRefundId === "string" && w.in.includes(r.stripeRefundId)) ?? null;
+      },
+      findMany: async (q?: { where?: { stripeRefundId?: { in: string[] } } }) => {
+        const ids = q?.where?.stripeRefundId?.in;
+        if (!ids) return [...h.refunds];
+        return h.refunds.filter((r) => typeof r.stripeRefundId === "string" && ids.includes(r.stripeRefundId));
+      },
+      upsert: async (a: { where: { stripeRefundId: string }; create: Record<string, unknown> }) => {
+        const existing = h.refunds.find((r) => r.stripeRefundId === a.where.stripeRefundId);
+        if (existing) return existing;
+        h.refunds.push(a.create);
+        return a.create;
+      },
+    },
   };
   return { prisma };
 });
