@@ -63,6 +63,7 @@ export async function withRetry(fn, { tries = 3, baseMs = 30_000, sleep = (ms) =
 
 export function createScheduler({ db, jobs, ctx = {}, now = () => new Date(), retry = {}, onFailure = async () => {}, log = console, maxCatchUpHours = 24 * 8 }) {
   const running = new Set();
+  const active = new Set();
   let timer = null;
 
   // A slot is due if it never ran, or its latest run was deferred (Codex unavailable) over an hour ago.
@@ -77,38 +78,43 @@ export function createScheduler({ db, jobs, ctx = {}, now = () => new Date(), re
     if (running.has(name)) return { skipped: 'locked' };
     running.add(name);
     let id;
-    try {
-      const ins = await db.query("INSERT INTO job_runs (job, slot, status, attempts) VALUES ($1,$2,'running',0) RETURNING id", [name, slot]);
-      id = ins.rows[0].id;
-      const { result, attempts } = await withRetry((attempt) => jobs[name].run({ ...ctx, db, attempt, slot, log }), {
-        ...retry,
-        onAttempt: (a) => db.query('UPDATE job_runs SET attempts = $2 WHERE id = $1', [id, a])
-      });
-      const status = result && result.skipped ? 'skipped' : 'ok';
-      await db.query('UPDATE job_runs SET status = $2, finished_at = now(), result = $3, attempts = $4 WHERE id = $1', [id, status, JSON.stringify(result ?? null), attempts]);
-      log.log(`[job] ${name} ${status}`);
-      return { status, result };
-    } catch (e) {
-      if (e && e.defer) { // Codex temporarily unavailable: not a failure; the slot is retried in an hour (no alert)
-        const result = { deferred: String(e.message).slice(0, 500) };
-        if (id) await db.query("UPDATE job_runs SET status = 'deferred', finished_at = $3, result = $2 WHERE id = $1", [id, JSON.stringify(result), now()]);
-        log.log(`[job] ${name} deferred: ${result.deferred}`);
-        return { status: 'deferred', result };
+    const work = (async () => {
+      try {
+        const ins = await db.query("INSERT INTO job_runs (job, slot, status, attempts) VALUES ($1,$2,'running',0) RETURNING id", [name, slot]);
+        id = ins.rows[0].id;
+        const { result, attempts } = await withRetry((attempt) => jobs[name].run({ ...ctx, db, attempt, slot, log }), {
+          ...retry,
+          onAttempt: (a) => db.query('UPDATE job_runs SET attempts = $2 WHERE id = $1', [id, a])
+        });
+        const status = result && result.skipped ? 'skipped' : 'ok';
+        await db.query('UPDATE job_runs SET status = $2, finished_at = now(), result = $3, attempts = $4 WHERE id = $1', [id, status, JSON.stringify(result ?? null), attempts]);
+        log.log(`[job] ${name} ${status}`);
+        return { status, result };
+      } catch (e) {
+        if (e && e.defer) { // Codex temporarily unavailable: not a failure; the slot is retried in an hour (no alert)
+          const result = { deferred: String(e.message).slice(0, 500) };
+          if (id) await db.query("UPDATE job_runs SET status = 'deferred', finished_at = $3, result = $2 WHERE id = $1", [id, JSON.stringify(result), now()]);
+          log.log(`[job] ${name} deferred: ${result.deferred}`);
+          return { status: 'deferred', result };
+        }
+        if (e && e.budget) { // over the AI budget mid-run: a skip, not a failure (no alert, no retry)
+          const result = { skipped: 'budget', reason: 'budget', detail: e.message };
+          if (id) await db.query("UPDATE job_runs SET status = 'skipped', finished_at = now(), result = $2 WHERE id = $1", [id, JSON.stringify(result)]);
+          log.log(`[job] ${name} skipped (budget)`);
+          return { status: 'skipped', result };
+        }
+        const msg = String((e && e.message) || e).slice(0, 4000);
+        if (id) await db.query("UPDATE job_runs SET status = 'failed', finished_at = now(), error = $2 WHERE id = $1", [id, msg]);
+        log.error(`[job] ${name} failed: ${msg}`);
+        try { await onFailure(name, msg); } catch (ae) { log.error('[alert] failed', ae.message); }
+        return { status: 'failed', error: msg };
+      } finally {
+        running.delete(name);
       }
-      if (e && e.budget) { // over the AI budget mid-run: a skip, not a failure (no alert, no retry)
-        const result = { skipped: 'budget', reason: 'budget', detail: e.message };
-        if (id) await db.query("UPDATE job_runs SET status = 'skipped', finished_at = now(), result = $2 WHERE id = $1", [id, JSON.stringify(result)]);
-        log.log(`[job] ${name} skipped (budget)`);
-        return { status: 'skipped', result };
-      }
-      const msg = String((e && e.message) || e).slice(0, 4000);
-      if (id) await db.query("UPDATE job_runs SET status = 'failed', finished_at = now(), error = $2 WHERE id = $1", [id, msg]);
-      log.error(`[job] ${name} failed: ${msg}`);
-      try { await onFailure(name, msg); } catch (ae) { log.error('[alert] failed', ae.message); }
-      return { status: 'failed', error: msg };
-    } finally {
-      running.delete(name);
-    }
+    })();
+    active.add(work);
+    work.finally(() => active.delete(work));
+    return work;
   }
 
   async function tick() {
@@ -125,11 +131,14 @@ export function createScheduler({ db, jobs, ctx = {}, now = () => new Date(), re
     return out;
   }
 
+  const drain = () => Promise.allSettled([...active]);
+
   return {
     jobs,
     has: (name) => Object.hasOwn(jobs, name),
     runJob,
     tick,
+    drain,
     trigger(name) {
       if (running.has(name)) return false;
       runJob(name, now()).catch((e) => log.error(e));
@@ -147,7 +156,13 @@ export function createScheduler({ db, jobs, ctx = {}, now = () => new Date(), re
       timer = setInterval(loop, intervalMs);
       loop(); // catch up any missed slot right away
     },
-    stop() { if (timer) clearInterval(timer); },
+    stop() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      return drain();
+    },
     async status() {
       const { rows } = await db.query(
         `SELECT DISTINCT ON (job) job, slot, status, attempts, started_at, finished_at, error FROM job_runs ORDER BY job, started_at DESC`

@@ -31,13 +31,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const server = createServer({ pool, worker, env }).listen(Number(env.PORT) || 8080, () => console.log(`[ops-coder] listening on ${env.PORT || 8080}, dry=${loadConfig(env).dry}`));
   let bootTimer = null;
   let pollTimer = null;
+  let activeTick = null;
+  let stopping = false;
   if (String(env.SCHEDULER || '').toLowerCase() !== 'off') {
     const every = loadConfig(env).pollMs;
-    const loop = () => worker.tick().catch((e) => console.error('[ops-coder] tick', e.message));
+    const loop = () => {
+      if (stopping || activeTick) return;
+      activeTick = Promise.resolve(worker.tick())
+        .catch((e) => console.error('[ops-coder] tick', e.message))
+        .finally(() => { activeTick = null; });
+    };
     bootTimer = setTimeout(loop, 5_000);
     pollTimer = setInterval(loop, every);
   }
-  let stopping = false;
   const stop = () => {
     if (stopping) return;
     stopping = true;
@@ -47,10 +53,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const force = setTimeout(() => process.exit(1), 10_000);
     force.unref();
     server.close(() => {
-      Promise.resolve(pool.end()).catch(() => {}).finally(() => {
-        clearTimeout(force);
-        process.exit(0);
-      });
+      Promise.resolve(activeTick)
+        .catch(() => {})
+        .then(() => pool.end())
+        .catch(() => {})
+        .finally(() => {
+          clearTimeout(force);
+          process.exit(0);
+        });
     });
   };
   process.on('SIGTERM', stop);

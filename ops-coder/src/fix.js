@@ -58,7 +58,7 @@ export async function fixTask(task, deps) {
     const srcChanged = paths.some((p) => !isTestPath(p));
     if (srcChanged) {
       await repo.applyOnly(patchFile, testPaths);
-      const r = await checks(planChecks(testPaths, areas).filter((s) => !s.tscFiles), { cfg, repoDir: repo.dir });
+      const r = await checks(planChecks(testPaths, areasFor(testPaths, '')).filter((s) => !s.tscFiles), { cfg, repoDir: repo.dir });
       repro = r.ok ? 'WARNING: the new test also passes without the fix' : 'the new test fails without the fix (bug reproduced)';
       await repo.applyAll(patchFile);
     }
@@ -72,16 +72,21 @@ export async function fixTask(task, deps) {
   if (cfg.dry) {
     return { status: 'shipped', dry: true, note: `[DRY RUN: OPS_CODER_DRY=1, nothing committed or pushed] Would commit "${commitMessage(task)}" to main.\n\n${report}\n\nPatch:\n${tail(diff.patch, 3500)}` };
   }
-  return shipLive(task, { ...deps, report, areas });
+  return shipLive(task, { ...deps, report, areas, steps });
 }
 
-async function shipLive(task, { cfg, repo, report, areas, log = console, deploy = {}, progress = async () => {} }) {
+async function shipLive(task, { cfg, repo, report, areas, steps = [], log = console, deploy = {}, progress = async () => {}, checks = runChecks }) {
   const webOnly = areas.every((a) => a === 'web');
   const baseline = webOnly ? await (deploy.probe || (() => probePages(cfg)))() : null;
   let sha = await repo.commit(commitMessage(task));
   let pushed = await repo.push();
   if (!pushed.ok && pushed.behind) {
     if (!(await repo.rebase())) return { status: 'needs_human', note: `main moved and the fix no longer applies cleanly; nothing pushed.\n\n${report}` };
+    if (steps.length) {
+      const rebased = await checks(steps, { cfg, repoDir: repo.dir });
+      report = `${report}\n\nAfter rebase:\n${summarise(rebased.results)}`;
+      if (!rebased.ok) return { status: 'failed', note: `Tests failed after rebasing onto main; nothing pushed.\n\n${report}` };
+    }
     pushed = await repo.push();
   }
   if (!pushed.ok) return { status: 'failed', note: `push failed (${pushed.error}); nothing shipped.\n\n${report}` };

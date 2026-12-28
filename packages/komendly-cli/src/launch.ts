@@ -186,7 +186,7 @@ export async function recordLocal(o: { url: string; aspect: LaunchAspect; log: (
     const context = await browser.newContext({ viewport: vp, deviceScaleFactor: 2, colorScheme: "light", recordVideo: { dir, size: vp }, ...(o.aspect === "9:16" ? { isMobile: true, hasTouch: false } : {}) });
     await context.addInitScript(CURSOR_INIT);
     // One page per clip: Playwright writes each page's video when it closes.
-    const clip = async (url: string, name: string, shows: string, act: (page: PwPage, f: Facts) => Promise<void>): Promise<Facts | null> => {
+    const clip = async (url: string, name: string, shows: string, act: (page: PwPage, f: Facts, isStopped: () => boolean) => Promise<void>): Promise<Facts | null> => {
       const page = await context.newPage();
       let facts: Facts | null = null;
       try {
@@ -195,16 +195,25 @@ export async function recordLocal(o: { url: string; aspect: LaunchAspect; log: (
         await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => undefined);
         facts = (await page.evaluate(FACTS_JS)) as Facts;
         let clipTimer: ReturnType<typeof setTimeout> | undefined;
+        let stopped = false;
+        let timedOut = false;
+        const actPromise = act(page, facts, () => stopped);
         try {
           await Promise.race([
-            act(page, facts),
+            actPromise,
             new Promise<void>((resolve) => {
-              clipTimer = setTimeout(resolve, LAUNCH_LIMITS.maxClipMs);
+              clipTimer = setTimeout(() => {
+                timedOut = true;
+                stopped = true;
+                resolve();
+              }, LAUNCH_LIMITS.maxClipMs);
               clipTimer.unref?.();
             }),
           ]);
         } finally {
+          stopped = true;
           if (clipTimer) clearTimeout(clipTimer);
+          if (timedOut) actPromise.catch(() => undefined);
         }
         const shot = join(dir, `page-${name}-${tag}.jpg`);
         await page.evaluate("window.scrollTo(0, 0)");
@@ -226,17 +235,22 @@ export async function recordLocal(o: { url: string; aspect: LaunchAspect; log: (
     };
     o.log(`Recording ${o.url}…`);
     const cur = { x: vp.width * 0.72, y: vp.height * 0.8 };
-    const home = await clip(o.url, "home", "the homepage: hero with the cursor on the main call to action, then a smooth scroll down", async (page, f) => {
+    const home = await clip(o.url, "home", "the homepage: hero with the cursor on the main call to action, then a smooth scroll down", async (page, f, isStopped) => {
       await page.mouse.move(cur.x, cur.y);
       await wait(1200);
+      if (isStopped()) return;
       if (f.cta) {
         await glide(page, cur, f.cta, 1300);
+        if (isStopped()) return;
         await wait(1400);
+        if (isStopped()) return;
       }
       const max = Math.max(0, f.scrollHeight - vp.height);
       for (let i = 1; i <= 3 && max > 0; i++) {
+        if (isStopped()) return;
         const y = Math.min(max, Math.round(i * vp.height * 0.9));
         await Promise.all([page.evaluate(scrollTo(y, 1600)), glide(page, cur, { x: vp.width * (i % 2 ? 0.62 : 0.4), y: vp.height * 0.5 }, 1500)]);
+        if (isStopped()) return;
         await wait(600);
         if (y >= max) break;
       }
@@ -246,11 +260,14 @@ export async function recordLocal(o: { url: string; aspect: LaunchAspect; log: (
       const path = new URL(url).pathname;
       o.log(`Recording ${path}…`);
       const slug = path.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "page";
-      await clip(url, slug, `the ${path} page`, async (page, f) => {
+      await clip(url, slug, `the ${path} page`, async (page, f, isStopped) => {
         await wait(1000);
+        if (isStopped()) return;
         const max = Math.max(0, f.scrollHeight - vp.height);
         for (let i = 1; i <= 2 && max > 0; i++) {
+          if (isStopped()) return;
           await page.evaluate(scrollTo(Math.min(max, Math.round(i * vp.height * 0.75)), 1700));
+          if (isStopped()) return;
           await wait(700);
         }
       }).catch(() => null);

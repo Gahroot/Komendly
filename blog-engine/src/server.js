@@ -12,6 +12,22 @@ const port = Number(process.env.PORT) || 8080;
 server.listen(port, () => console.log(`blog-engine listening on ${port}`));
 if (process.env.SCHEDULER !== 'off') await scheduler.start();
 
-const shutdown = () => { scheduler.stop(); server.close(() => db.end().then(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
+let stopping = false;
+const shutdown = () => {
+  if (stopping) return;
+  stopping = true;
+  const force = setTimeout(() => process.exit(0), 8000);
+  force.unref();
+  const drained = Promise.resolve(scheduler.stop()).catch(() => {});
+  server.close(() => {
+    drained
+      .then(() => db.end())
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(force);
+        process.exit(0);
+      });
+  });
+};
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

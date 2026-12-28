@@ -519,8 +519,14 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   await step(state, "mailbox upkeep", async () => {
     const token = env.MAILDOSO_API_TOKEN?.trim();
     if (token && now.getTime() - state.mail.lastMaildosoAt >= MAILDOSO_SYNC_EVERY_MS) {
-      state.mail.lastMaildosoAt = now.getTime();
-      log("info", "kly maildoso sync", await syncMaildoso(db, { token, tokenKey: env.ADS_TOKEN_KEY, now }));
+      try {
+        const res = await syncMaildoso(db, { token, tokenKey: env.ADS_TOKEN_KEY, now });
+        state.mail.lastMaildosoAt = now.getTime();
+        log("info", "kly maildoso sync", res);
+      } catch (e) {
+        state.mail.lastMaildosoAt = now.getTime() - MAILDOSO_SYNC_EVERY_MS + 15 * 60_000;
+        throw e;
+      }
     }
     const changed = await domainHealthTick(db, [...new Set(boxes.map((b) => b.domain))], now);
     if (changed.length) log("info", "kly domain health", { changed });
