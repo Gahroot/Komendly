@@ -88,26 +88,34 @@ export async function bonusJob(ctx: JobContext): Promise<unknown> {
 /** Stories frame for a 4:5/1:1 ad: the ad scaled inside the 9:16 safe zone over a blurred, dimmed copy of itself. */
 export async function storyFrame(src: Buffer, width = 1080, height = 1920): Promise<Buffer> {
   const fgW = Math.round(width * 0.85);
-  const [{ data: fg, info: fgInfo }, bg] = await Promise.all([
-    sharp(src).resize({ width: fgW }).png().toBuffer({ resolveWithObject: true }),
-    sharp(src).resize(width, height, { fit: "cover" }).blur(40).modulate({ brightness: 0.55 }).png().toBuffer(),
+  const base = sharp(src);
+  const [fg, bg] = await Promise.all([
+    base.clone().resize({ width: fgW }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
+    base.clone().resize(width, height, { fit: "cover" }).blur(40).modulate({ brightness: 0.55 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
   ]);
-  const fgH = fgInfo.height || fgW;
+  const fgH = fg.info.height || fgW;
   // Reels/Stories UI covers the top 14% and bottom 20%: keep the ad between them.
   const top = Math.max(Math.round(height * 0.14), Math.round((height * 0.94 - fgH) / 2));
-  return sharp(bg).composite([{ input: fg, left: Math.round((width - fgW) / 2), top }]).png().toBuffer();
+  return sharp(bg.data, { raw: { width: bg.info.width, height: bg.info.height, channels: bg.info.channels } })
+    .composite([{ input: fg.data, raw: { width: fg.info.width, height: fg.info.height, channels: fg.info.channels }, left: Math.round((width - fgW) / 2), top }])
+    .png()
+    .toBuffer();
 }
 
 /** Locked preview: ~540px wide JPEG, top 40% sharp, lower 60% heavily blurred. */
 export async function lockedPreview(src: Buffer, width = PREVIEW_WIDTH): Promise<{ jpg: Buffer; width: number; height: number }> {
-  const { data: small, info: smallInfo } = await sharp(src).resize({ width }).png().toBuffer({ resolveWithObject: true });
-  const h = smallInfo.height || width;
+  const small = await sharp(src).resize({ width }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const h = small.info.height || width;
   const keep = Math.round(h * 0.4);
+  const smallImg = sharp(small.data, { raw: { width: small.info.width, height: h, channels: small.info.channels } });
   const [top, blurred] = await Promise.all([
-    sharp(small).extract({ left: 0, top: 0, width, height: Math.max(1, keep) }).png().toBuffer(),
-    sharp(small).blur(24).png().toBuffer(),
+    smallImg.clone().extract({ left: 0, top: 0, width: small.info.width, height: Math.max(1, keep) }).raw().toBuffer({ resolveWithObject: true }),
+    smallImg.clone().blur(24).raw().toBuffer({ resolveWithObject: true }),
   ]);
-  const jpg = await sharp(blurred).composite([{ input: top, left: 0, top: 0 }]).jpeg({ quality: 80 }).toBuffer();
+  const jpg = await sharp(blurred.data, { raw: { width: blurred.info.width, height: blurred.info.height, channels: blurred.info.channels } })
+    .composite([{ input: top.data, raw: { width: top.info.width, height: top.info.height, channels: top.info.channels }, left: 0, top: 0 }])
+    .jpeg({ quality: 80 })
+    .toBuffer();
   return { jpg, width, height: h };
 }
 

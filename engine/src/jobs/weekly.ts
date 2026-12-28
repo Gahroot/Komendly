@@ -182,12 +182,26 @@ export async function weeklyScheduleTick(deps: WeeklyDeps): Promise<WeeklyStart[
     orderBy: { id: "asc" },
     select: { id: true, ownerId: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true, autopilot: { select: { enabled: true, focus: true, dayOfWeek: true, hour: true, timezone: true, includeVideo: true } } },
   });
+  const wsIds = wss.map((w) => w.id);
+  const doneByWs = new Map<string, string[]>();
+  if (wsIds.length && typeof deps.db.adsEvent.findMany === "function") {
+    const evs = await deps.db.adsEvent.findMany({ where: { name: WEEKLY_STARTED, workspaceId: { in: wsIds } }, select: { workspaceId: true, props: true } });
+    for (const e of evs) {
+      if (!e.workspaceId) continue;
+      const w = (e.props as Record<string, unknown> | null)?.week;
+      if (typeof w !== "string") continue;
+      const arr = doneByWs.get(e.workspaceId);
+      if (arr) arr.push(w);
+      else doneByWs.set(e.workspaceId, [w]);
+    }
+  }
   const out: WeeklyStart[] = [];
   for (const ws of wss) {
     if (out.filter((r) => r.created).length >= MAX_PER_TICK) break;
     const ap = autopilotSettings(ws.autopilot);
+    const wsWeeks = doneByWs.has(ws.id) || typeof deps.db.adsEvent.findMany === "function" ? doneByWs.get(ws.id) ?? [] : await weeksDone(deps.db, ws.id);
     // Time zone: Autopilot setting, else US Eastern.
-    const d = weeklyDropDecision({ now, tz: ap.timezone, enabled: ap.enabled, subscribed: isAdDepartment(ws), weeksDone: await weeksDone(deps.db, ws.id), dayOfWeek: ap.dayOfWeek, hour: ap.hour });
+    const d = weeklyDropDecision({ now, tz: ap.timezone, enabled: ap.enabled, subscribed: isAdDepartment(ws), weeksDone: wsWeeks, dayOfWeek: ap.dayOfWeek, hour: ap.hour });
     if (!d.due && d.reason === "already_this_week") {
       // This week's drop failed with 0 ready ads: one automatic retry, or the owner's "Try again".
       const r = await retryWeeklyRun(deps.db, ws, d.week, now).catch((e: unknown) => {
@@ -268,19 +282,34 @@ export async function weeklyEmailTick(deps: WeeklyDeps): Promise<WeeklyEmailResu
     take: 100,
     select: { id: true, userId: true, workspaceId: true, brandProfileId: true, createdAt: true, completedAt: true, user: { select: { email: true, name: true } } },
   });
+  const runIds = runs.map((r) => r.id);
+  const userIds = [...new Set(runs.map((r) => r.userId))];
+  const [sentEvents, unsubEvents, startedEvents] = runIds.length && typeof deps.db.adsEvent.findMany === "function"
+    ? await Promise.all([
+        deps.db.adsEvent.findMany({ where: { name: "email_sent", runId: { in: runIds }, props: { path: ["kind"], equals: WEEKLY_EMAIL_KIND } }, select: { runId: true } }),
+        deps.db.adsEvent.findMany({ where: { name: "email_unsubscribed", userId: { in: userIds } }, select: { userId: true } }),
+        deps.db.adsEvent.findMany({ where: { name: WEEKLY_STARTED, runId: { in: runIds } }, select: { runId: true, props: true } }),
+      ])
+    : [[], [], []];
+  const sentRunIds = new Set(sentEvents.map((e) => e.runId).filter((id): id is string => Boolean(id)));
+  const unsubUserIds = new Set(unsubEvents.map((e) => e.userId).filter((id): id is string => Boolean(id)));
+  const startedByRun = new Map<string, Record<string, unknown>>();
+  for (const e of startedEvents) {
+    if (e.runId && !startedByRun.has(e.runId)) startedByRun.set(e.runId, (e.props as Record<string, unknown> | null) ?? {});
+  }
+  const hasBatch = typeof deps.db.adsEvent.findMany === "function";
   const out: WeeklyEmailResult[] = [];
   for (const r of runs) {
     if (out.length >= MAX_PER_TICK) break;
-    const sent = await deps.db.adsEvent.findFirst({ where: { name: "email_sent", runId: r.id, props: { path: ["kind"], equals: WEEKLY_EMAIL_KIND } }, select: { id: true } });
+    const sent = hasBatch ? sentRunIds.has(r.id) : Boolean(await deps.db.adsEvent.findFirst({ where: { name: "email_sent", runId: r.id, props: { path: ["kind"], equals: WEEKLY_EMAIL_KIND } }, select: { id: true } }));
     if (sent) continue;
-    const unsub = await deps.db.adsEvent.findFirst({ where: { name: "email_unsubscribed", userId: r.userId }, select: { id: true } });
+    const unsub = hasBatch ? unsubUserIds.has(r.userId) : Boolean(await deps.db.adsEvent.findFirst({ where: { name: "email_unsubscribed", userId: r.userId }, select: { id: true } }));
     if (unsub || isTestEmail(r.user.email, env.LIFECYCLE_EXCLUDE)) continue;
     const ready = await deps.db.ad.count({ where: { runId: r.id, status: "ready" } });
     if (ready === 0) continue;
     const best = await bestAd(deps.db, r.id, now);
     // Only mention what was delivered: the focus this run used, the video only if this week's one is finished.
-    const started = await deps.db.adsEvent.findFirst({ where: { name: WEEKLY_STARTED, runId: r.id }, select: { props: true } });
-    const sp = (started?.props as Record<string, unknown> | null) ?? {};
+    const sp = hasBatch ? startedByRun.get(r.id) ?? {} : (((await deps.db.adsEvent.findFirst({ where: { name: WEEKLY_STARTED, runId: r.id }, select: { props: true } }))?.props as Record<string, unknown> | null) ?? {});
     const week = typeof sp.week === "string" ? sp.week : null;
     const videoReady = week ? (await deps.db.studioRender.count({ where: { workspaceId: r.workspaceId, session: { autopilotWeek: week } } })) > 0 : false;
     // The weekly video is still being made: hold the email (up to VIDEO_WAIT_MS after the ads) so it can mention both.
