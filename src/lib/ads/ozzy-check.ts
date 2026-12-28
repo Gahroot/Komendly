@@ -119,3 +119,34 @@ function moreSteps(a: CheckAnswers, kind: CheckKind): PlanStep[] {
 /** The preview link's key: letters and digits only (it is looked up as part of a flag name). */
 export const isPreviewKey = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{12,40}$/.test(v);
 export const isCheckId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{20,40}$/.test(v);
+
+// ---- The fix we sell for the problem the check just showed (Hormozi, $100M Leads: "if we can solve that new problem with our core
+// offer, we've got a winner"). Same offer and price as everywhere else ($97 first month, then $197): asked first, card on the spot.
+// A no gets the free week (card needed). The free ads are the small second choice, not the headline ($100M Money Models: Decoy Offers).
+export const CHECK_PAY_PATH = "/ads/pay-check";
+/** The first-month price stays open this long after the check, for someone who hasn't made their free ads yet (server-enforced). */
+export const CHECK_OFFER_HOURS = 72;
+export const CHECK_PLACEMENT = "ad_check";
+export const checkPayHref = (website: string): string => `${CHECK_PAY_PATH}?url=${encodeURIComponent(website)}`;
+export const isCheckPayNext = (next: string): boolean => next.startsWith(`${CHECK_PAY_PATH}?`) || next === CHECK_PAY_PATH;
+
+const FIX_TITLE: Record<CheckKind, string> = {
+  none: "You need ads. Ozzy makes them and runs them.",
+  unsure: "You need to know what's working. Ozzy keeps track for you.",
+  zero: "Your ads need a fresh start. Ozzy does the work.",
+  high: "That number needs work every week. Ozzy does it for you.",
+  mid: "You need more ads like your best one. Ozzy makes them.",
+  good: "Even your best ad gets old. Ozzy has the next one ready.",
+};
+/** The problem they just saw, turned into what Ozzy does about it. `compare` uses their own numbers only: no result is promised. */
+export function checkFix(a: CheckAnswers, firstMonthUsd: number): { title: string; compare: string } {
+  const kind = checkKind(a);
+  const each = a.customers ? a.spend / a.customers : 0;
+  const compare = each > firstMonthUsd ? `Last month you paid about ${about(each)} for one customer. Ozzy's first month is ${usd(firstMonthUsd)}.` : `One typical job pays you about ${usd(a.job)}. Ozzy's first month is ${usd(firstMonthUsd)}.`;
+  return { title: FIX_TITLE[kind], compare };
+}
+export const CHECK_FIX_LINES = [
+  "He makes you fresh ads every week, from your own website and photos.",
+  "He sets them up in your own Facebook ad account. Nothing runs until you say OK.",
+  "He tells you which ads to keep and which to stop, in plain words.",
+] as const;

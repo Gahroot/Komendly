@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 import { BOT_PROTECTED } from "@/lib/bot-check/paths";
-import { CUSTOMER_OPTIONS, CheckAnswers, JOB_OPTIONS, SPEND_OPTIONS, WHO, checkKind, checkResult, isPreviewKey } from "../ozzy-check";
+import { checkoutReturnUrls } from "../plan-checkout";
+import { CHECK_FIX_LINES, checkFix, CUSTOMER_OPTIONS, CheckAnswers, JOB_OPTIONS, SPEND_OPTIONS, WHO, checkKind, checkResult, isPreviewKey } from "../ozzy-check";
 import { planEmail, safeExtras } from "../ozzy-check-server";
 
 const base: CheckAnswers = { what: "Outdoor lighting in Birmingham", job: 5000, spend: 1000, who: "me", customers: 2, bug: "Too many price shoppers" };
@@ -56,3 +57,16 @@ describe("the emailed plan", () => {
 
 it("the email form is on BotID's list, or every person would look like a bot", () => expect(BOT_PROTECTED.map((p) => p.path)).toContain("/api/check-my-ads/plan"));
 it("preview keys can't reach other flags", () => { expect(isPreviewKey("abcdef123456")).toBe(true); expect(isPreviewKey("x:sys_ozzy")).toBe(false); });
+
+describe("the fix we sell at the end", () => {
+  it("compares the price with their own numbers, and promises nothing", () => {
+    expect(checkFix(base, 97).compare).toBe("Last month you paid about $500 for one customer. Ozzy's first month is $97.");
+    expect(checkFix({ ...base, spend: 0 }, 97).compare).toBe("One typical job pays you about $5,000. Ozzy's first month is $97.");
+    for (const s of SPEND_OPTIONS) for (const c of CUSTOMER_OPTIONS) expect(JSON.stringify([checkFix({ ...base, spend: s.value, customers: c.value }, 97), CHECK_FIX_LINES])).not.toMatch(/NaN|undefined|guarantee|promise|unlimited|one click/i);
+  });
+  it("paying goes straight to making their ads; backing out returns to the page with the free week", () => {
+    const u = checkoutReturnUrls({ base: "https://x.co", kind: "offer", key: "launch_department", offerPlan: "ad_department", checkSite: "https://a.com/" });
+    expect(u.success_url).toContain("/ads/start?url=https%3A%2F%2Fa.com%2F&goal=leads&checkout=success");
+    expect(u.cancel_url).toBe("https://x.co/ads/pay-check?url=https%3A%2F%2Fa.com%2F&stopped=1");
+  });
+});

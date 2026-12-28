@@ -7,6 +7,7 @@ export type FunnelEvent =
   | "ad_check_step" // Ozzy's ad check: a question answered (params: step)
   | "ad_check_result" // Ozzy's ad check: the answer shown (params: kind)
   | "ad_check_lead" // Ozzy's ad check: email given for the plan
+  | "ad_check_offer" // Ozzy's ad check: what they picked at the end (params: choice pay | free)
   | "url_focus" // first focus of the URL field
   | "url_submit" // valid URL submitted (signed in or not)
   | "url_invalid" // submit blocked by validation

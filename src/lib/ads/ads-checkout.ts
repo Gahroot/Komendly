@@ -26,6 +26,8 @@ import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 import { weekTrialEnds, WEEK_TRIAL_DAYS, WEEK_TRIAL_META, weekTrialTerms } from "@/lib/ads/week-trial";
 import { getWeekTrialState } from "@/lib/ads/week-trial-server";
 import { BOT_BLOCKED_MESSAGE, botDetected } from "@/lib/bot-check/server";
+import { CHECK_PLACEMENT } from "@/lib/ads/ozzy-check";
+import { normalizePageUrl } from "@/lib/ads/url-submit";
 
 /** Shown when a stale page asks for Growth Autopilot while it is not for sale. */
 const AUTOPILOT_NOT_FOR_SALE_MESSAGE = "That plan isn't available right now. Ozzy Ad Department is: see the pricing page.";
@@ -50,6 +52,8 @@ const Body = z.preprocess(
     returnAdId: z.string().max(40).optional(),
     /** Studio paywall: the chat to come back to (must be this workspace's session). */
     returnStudioId: z.string().max(40).optional(),
+    /** Ozzy's ad check: the website to make ads from right after paying (checked again by /ads/start). */
+    returnSite: z.string().max(300).optional(),
     /** Black Friday to Cyber Monday: the $9 unlock with bonus credits, or a BFCM annual price. Server-checked deadline. */
     promo: z.literal(BFCM_PROMO).optional(),
   }),
@@ -197,7 +201,7 @@ export async function adsCheckout(
       ...(saveToken ? {} : savedCardOptions()),
       ...(launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : unlockCredit && couponId ? { discounts: [{ coupon: couponId }] } : {}),
       ...(freeMonth || weekTrial ? { payment_method_collection: freeMonthCheckoutParams().payment_method_collection } : {}),
-      ...(saveToken ? { success_url: `${appUrl()}/ads/save/${saveToken}?checkout=success`, cancel_url: `${appUrl()}/ads/save/${saveToken}?checkout=canceled` } : checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn, studioReturn, packReturn })),
+      ...(saveToken ? { success_url: `${appUrl()}/ads/save/${saveToken}?checkout=success`, cancel_url: `${appUrl()}/ads/save/${saveToken}?checkout=canceled` } : checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn, studioReturn, packReturn, checkSite: kind === "offer" && placement === CHECK_PLACEMENT ? normalizePageUrl(parsed.data.returnSite ?? "") : null })),
     });
     const trade = await workspaceTrade(ws.id);
     const downsell = placement === "downsell" || placement === "unlock_pack";

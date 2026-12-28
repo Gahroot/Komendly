@@ -12,6 +12,7 @@ import { track } from "@/lib/analytics/track";
 import { ADS_HOME, adsAuthHref, adsSafeNext, friendlyAuthError, validateAuthForm, type AuthFormErrors } from "@/lib/ads/auth-flow";
 import { PASSWORD_HINT, passwordProblem } from "@/lib/ads/password-rules";
 import { safeAppNext } from "@/lib/hub/safe-next";
+import { isCheckPayNext } from "@/lib/ads/ozzy-check";
 import { pendingRunDomain } from "@/lib/ads/url-submit";
 import { loadDraft } from "@/lib/testimonial-draft";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
@@ -37,6 +38,8 @@ export function OzzyAuth({ mode, ads = false, referrerName, freeStatic = FREE_TR
   const askName = isSignup && !ads;
   // Came from a "paste your website" form (e.g. the /free-ads Meta landing): ask only for what delivers the ads.
   const site = isSignup && !giftFor && !referrerName ? pendingRunDomain(next) : null;
+  // Said yes to Ozzy at the end of his ad check: this is the step before paying, so no "free, no card" words here.
+  const paying = isSignup && ads && isCheckPayNext(next);
   const hasError = Boolean(errors.name || errors.email || errors.password || errors.form);
 
   async function submit(e: React.FormEvent) {
@@ -70,7 +73,9 @@ export function OzzyAuth({ mode, ads = false, referrerName, freeStatic = FREE_TR
   const hubQuery = rawNext || fallback ? `?next=${encodeURIComponent(next)}` : "";
   const other = ads ? adsAuthHref(isSignup ? "login" : "signup", { next: carried, ref }) : isSignup ? `/login${hubQuery}` : `/register${hubQuery}`;
   const title = isSignup
-    ? site
+    ? paying
+      ? "First, your account"
+      : site
       ? "Where should we send your free ads?"
       : giftFor
       ? `Your free ads for ${giftFor}`
@@ -81,7 +86,9 @@ export function OzzyAuth({ mode, ads = false, referrerName, freeStatic = FREE_TR
       : "Create your free account"
     : "Welcome back";
   const description = isSignup
-    ? site
+    ? paying
+      ? "Pick a password so you can get back to your ads. Payment is the next step."
+      : site
       ? `${freeStatic} free ads for ${site}. We'll email you when they're ready. No card needed.`
       : giftFor
       ? `${freeStatic} more free ads from your website. Your gifted ads are already waiting inside. No card needed.`
@@ -143,7 +150,7 @@ export function OzzyAuth({ mode, ads = false, referrerName, freeStatic = FREE_TR
         {errors.form ? <p role="alert" className="text-sm text-[oklch(0.86_0.1_25)]">{errors.form}</p> : null}
         <button type="submit" disabled={busy} className="spellbar__cta inline-flex h-12 w-full items-center justify-center rounded-2xl text-base font-semibold disabled:opacity-70">
           {busy ? <Loader2 aria-hidden className="mr-2 size-5 animate-spin" /> : null}
-          {isSignup ? (site ? "Make my free ads" : "Create my free account") : "Sign in"}
+          {isSignup ? (site ? "Make my free ads" : paying ? "Continue to payment" : "Create my free account") : "Sign in"}
         </button>
         <p className="text-center text-sm text-muted-foreground">
           {isSignup ? "Already have an account? " : "New here? "}

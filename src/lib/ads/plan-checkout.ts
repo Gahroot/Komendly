@@ -1,5 +1,6 @@
 // Pricing-page "Choose <plan>" -> billing page that opens Stripe for that plan (no second plan pick), plus the pieces
 // every ads Checkout shares (return URLs, saved-card options, launch-offer terms, the billing launch-offer slot). Pure.
+import { checkPayHref } from "./ozzy-check";
 import { AUTOPILOT_LAUNCH, AUTOPILOT_ON_SALE, EDITOR_PASS, getPlan, isPlanForSale, LAUNCH_QUARTER, offerFirstPaymentCents, UNLOCK_PACK, type AdsLaunchOffer } from "./billing-config";
 import { EDIT_PASS_DAYS } from "./edit-contract";
 import { checkoutTerms } from "./public-offer";
@@ -28,11 +29,13 @@ export function signedOutBillingRedirect(plan: string | undefined, yearly: boole
  * everything else (Ad Department too) on billing. Cancel: the $9 unlock and the editor pass go back to the pack/ad they came
  * from; everything else to billing with `declined=<key>` so it can show the open offer.
  */
-export function checkoutReturnUrls(i: { base: string; kind: string; key: string; offerPlan?: string | null; unlockRunId?: string | null; freeMonth?: boolean; editReturn?: { runId: string; adId?: string | null } | null; studioReturn?: string | null; packReturn?: string | null }): { success_url: string; cancel_url: string } {
+export function checkoutReturnUrls(i: { base: string; kind: string; key: string; offerPlan?: string | null; unlockRunId?: string | null; freeMonth?: boolean; editReturn?: { runId: string; adId?: string | null } | null; studioReturn?: string | null; packReturn?: string | null; checkSite?: string | null }): { success_url: string; cancel_url: string } {
   // Paid at the Studio paywall: back to the same chat (its typed request is restored there), not to billing.
   if (i.studioReturn) return { success_url: `${i.base}/studio/${encodeURIComponent(i.studioReturn)}?checkout=success&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${i.base}/studio/${encodeURIComponent(i.studioReturn)}?checkout=canceled` };
   // "Want Ozzy to run these?" on a pack: back to that pack, where the next step is Ozzy setting these very ads up.
   if (i.packReturn && (i.offerPlan ?? i.key) === "ad_department") return { success_url: `${i.base}/ads/runs/${i.packReturn}?checkout=success&bought=ad_department&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${i.base}/ads/runs/${i.packReturn}?checkout=canceled&declined=ad_department` };
+  // Bought from Ozzy's ad check: straight to making their ads. Backed out: the same page, which then offers the free week.
+  if (i.checkSite) return { success_url: `${i.base}/ads/start?url=${encodeURIComponent(i.checkSite)}&goal=leads&checkout=success&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${i.base}${checkPayHref(i.checkSite)}&stopped=1` };
   const unlock = i.kind === "topup" && i.key === UNLOCK_PACK.key;
   // Editor pass: back to the run page the buyer came from (the ad they were editing), else billing.
   const editPass = i.kind === "topup" && i.key === EDITOR_PASS.key;

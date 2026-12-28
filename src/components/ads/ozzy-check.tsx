@@ -2,15 +2,16 @@
 // The visitor's side of Ozzy's ad check: start, six questions (one per screen, one press each), a short "reading" moment, the
 // answer, then the full plan for an email. The answer is worked out here from the taps, so a slow or missing AI never blocks it.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { OzzyLazy, type OzzyExpression, type OzzyForm, type OzzyMotion } from "@/components/ozzy";
 import { ProofCard } from "@/components/proof/proof-card";
 import { emailProblem } from "@/lib/ads/auth-flow";
+import { LAUNCH_QUARTER_GUARANTEE } from "@/lib/ads/billing-config";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
-import { CUSTOMER_OPTIONS, JOB_OPTIONS, SPEND_OPTIONS, TEXT_MAX, WHO_OPTIONS, checkResult, type CheckAnswers, type CheckExtras, type CheckKind } from "@/lib/ads/ozzy-check";
+import { adDepartmentOffer } from "@/lib/ads/offer-value";
+import { CHECK_FIX_LINES, CUSTOMER_OPTIONS, JOB_OPTIONS, SPEND_OPTIONS, TEXT_MAX, WHO_OPTIONS, checkFix, checkPayHref, checkResult, type CheckAnswers, type CheckExtras, type CheckKind } from "@/lib/ads/ozzy-check";
 import { OZZY_SPEND_LINE } from "@/lib/ads/ozzy-offer";
-import { PUBLIC_OFFER } from "@/lib/ads/public-offer";
 import { normalizePageUrl, PAGE_URL_PROBLEM, startHref } from "@/lib/ads/url-submit";
 import { track } from "@/lib/analytics/track";
 import "./ozzy-check.css";
@@ -145,7 +146,8 @@ export function OzzyCheck({ title, previewKey }: { title: string; previewKey?: s
           {screen === "plan" && complete ? (
             <>
               <h1 ref={heading} tabIndex={-1} className="check__q font-display mt-4">Your ad plan</h1>
-              <p className="check__hint">We’re emailing you a copy too.</p>
+              <p className="check__hint">Do it yourself, or hand it to Ozzy. We’re emailing you a copy too.</p>
+              <a href="#fix" className="spellbar__cta check__cta mt-6">Have Ozzy do it for me</a>
               <ol className="check__steps mt-9">
                 {[complete.fix, ...complete.more].map((s, i) => (
                   <li key={s.title}><span className="check__num font-display" aria-hidden>{i + 1}</span><div><h2 className="font-display text-2xl font-medium">{s.title}</h2><p className="mt-1.5 text-lg leading-relaxed text-foreground/90">{s.text}</p></div></li>
@@ -157,12 +159,7 @@ export function OzzyCheck({ title, previewKey }: { title: string; previewKey?: s
                   <ul className="mt-3 divide-y divide-border border-y border-border">{extras.ideas.map((t) => <li key={t} className="py-3.5 text-lg">{t}</li>)}</ul>
                 </section>
               ) : null}
-              <section className="check__panel mt-10" aria-labelledby="free-title">
-                <h2 id="free-title" className="font-display text-balance text-3xl font-medium sm:text-4xl">Want Ozzy to make the ads?</h2>
-                <p className="check__hint">{FREE_TRIAL_ADS} free ads made from your website, with your logo, colors and photos. No card.</p>
-                <a href={normalizePageUrl(website) ? startHref(normalizePageUrl(website)!, "leads", false) : "/ads/signup"} className="spellbar__cta check__cta mt-6 w-full sm:w-auto">Make my {FREE_TRIAL_ADS} free ads</a>
-                <p className="mt-5 text-pretty text-base text-muted-foreground">Like them? Ozzy can be your whole ad department for {PUBLIC_OFFER.diyFirstMonth} the first month if you start within {PUBLIC_OFFER.launchWindowHours} hours of your free ads, then {PUBLIC_OFFER.diyPrice} a month. He makes fresh ads every week, sets them up in your own ad account, and nothing runs until you say OK. {OZZY_SPEND_LINE}</p>
-              </section>
+              <FixOffer answers={draft as CheckAnswers} website={website} setWebsite={setWebsite} />
               <ProofCard who="max" placement="ad_check_plan" className="mt-10 w-full text-left" />
             </>
           ) : null}
@@ -170,6 +167,41 @@ export function OzzyCheck({ title, previewKey }: { title: string; previewKey?: s
       </main>
       {screen === "start" || screen === "result" || screen === "plan" ? <footer className="pb-8 text-center text-sm text-muted-foreground"><a href="/privacy" className="inline-flex min-h-11 items-center px-3 underline underline-offset-4">Privacy</a><a href="/terms" className="inline-flex min-h-11 items-center px-3 underline underline-offset-4">Terms</a></footer> : null}
     </div>
+  );
+}
+
+/** The offer that answers the problem they just saw: $97 with a card first, the free ads as the small second choice. */
+function FixOffer({ answers, website, setWebsite }: { answers: CheckAnswers; website: string; setWebsite: (v: string) => void }) {
+  const [site, setSite] = useState(website);
+  const [error, setError] = useState(false);
+  const [hadSite] = useState(() => Boolean(normalizePageUrl(website)));
+  const plan = adDepartmentOffer(true);
+  const fix = checkFix(answers, plan.todayCents / 100);
+  const open = (href: (url: string) => string, choice: "pay" | "free") => {
+    const url = normalizePageUrl(site);
+    if (!url) { setError(true); return; }
+    setWebsite(url);
+    track("ad_check_offer", { choice });
+    window.location.assign(href(url));
+  };
+  return (
+    <section id="fix" className="check__panel mt-10 scroll-mt-6" aria-labelledby="fix-offer">
+      <h2 id="fix-offer" className="font-display text-balance text-3xl font-medium sm:text-4xl">{fix.title}</h2>
+      <p className="check__hint">{fix.compare}</p>
+      <ul className="mx-auto mt-6 max-w-[520px] space-y-3 text-left text-lg">{CHECK_FIX_LINES.map((l) => <li key={l} className="flex items-start gap-3"><Check aria-hidden className="mt-1 size-5 shrink-0 text-[var(--studio-gold)]" />{l}</li>)}</ul>
+      <p className="mt-7"><span className="font-display text-5xl font-medium text-[var(--studio-gold)]">${plan.todayCents / 100}</span> <span className="text-lg">your first month</span></p>
+      <p className="mt-1 text-base text-muted-foreground">Then ${plan.thenCents / 100} a month. Cancel anytime online.</p>
+      {hadSite ? null : (
+        <div className="mx-auto mt-6 max-w-[520px] text-left">
+          <label htmlFor="fix-site" className="block text-base font-semibold">Your website <span className="font-normal text-muted-foreground">(Ozzy makes your ads from it)</span></label>
+          <input id="fix-site" type="text" autoComplete="url" inputMode="url" autoCapitalize="none" spellCheck={false} className="check__field check__field--line mt-1.5" value={site} onChange={(e) => { setSite(e.target.value); setError(false); }} aria-invalid={error || undefined} aria-describedby={error ? "fix-error" : undefined} />
+          {error ? <p id="fix-error" role="alert" className="mt-2 text-base">{site.trim() ? PAGE_URL_PROBLEM : "Add your website so Ozzy can make your ads."}</p> : null}
+        </div>
+      )}
+      <button type="button" onClick={() => open((url) => `/ads/signup?next=${encodeURIComponent(checkPayHref(url))}`, "pay")} className="spellbar__cta check__cta mt-6 w-full max-w-[520px]">Yes, fix my ads for ${plan.todayCents / 100}</button>
+      <p className="mx-auto mt-4 max-w-[520px] text-pretty text-sm text-muted-foreground">{LAUNCH_QUARTER_GUARANTEE} {OZZY_SPEND_LINE}</p>
+      <button type="button" onClick={() => open((url) => startHref(url, "leads", false), "free")} className="check__back">Not yet. Make me {FREE_TRIAL_ADS} free ads first</button>
+    </section>
   );
 }
 

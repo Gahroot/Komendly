@@ -5,7 +5,7 @@ import { appBaseUrl, sendAdsMail } from "./mailer";
 import { esc } from "./lifecycle/template";
 import { DEFAULT_POSTAL_ADDRESS } from "./outbound/copy";
 import {
-  BIG_SPENDER_USD, CUSTOMER_OPTIONS, CheckAnswers, OZZY_CHECK_EVENTS, OZZY_CHECK_FLAG, OZZY_CHECK_PREVIEW_PREFIX, SPEND_OPTIONS, WHO_OPTIONS, checkResult, isCheckId, isPreviewKey,
+  BIG_SPENDER_USD, CHECK_OFFER_HOURS, CUSTOMER_OPTIONS, CheckAnswers, OZZY_CHECK_EVENTS, OZZY_CHECK_FLAG, OZZY_CHECK_PREVIEW_PREFIX, SPEND_OPTIONS, WHO_OPTIONS, checkResult, isCheckId, isPreviewKey,
   usd, type CheckExtras,
 } from "./ozzy-check";
 
@@ -97,4 +97,19 @@ export async function saveCheckLead(check: { id: string; answers: CheckAnswers; 
     jobs.push(sendAdsMail({ to: NOTIFY, subject: `${check.preview ? "[TEST] " : ""}Ad check: spends ${label(SPEND_OPTIONS, a.spend)} a month on ads`, text: lines.join("\n"), html: lines.map((l) => `<p>${esc(l)}</p>`).join("") }));
   }
   for (const r of await Promise.allSettled(jobs)) if (r.status === "rejected") console.error("[ozzy-check] saved, but an email failed", r.reason);
+}
+
+/**
+ * Someone who finished the check can buy the first month before making free ads: opens the normal offer window (offer_extended)
+ * until CHECK_OFFER_HOURS after the check. Once per workspace, never for anyone who already paid or started a free week.
+ */
+export async function openCheckOffer(workspace: { id: string; stripeSubscriptionId: string | null }, checkId: string, now = new Date()): Promise<void> {
+  if (workspace.stripeSubscriptionId) return;
+  const [check, blocked] = await Promise.all([
+    prisma.adsEvent.findUnique({ where: { id: checkId }, select: { name: true, createdAt: true } }),
+    prisma.adsEvent.findFirst({ where: { workspaceId: workspace.id, OR: [{ name: { in: ["purchased", "paid_converted", "week_trial_started"] } }, { name: "offer_extended", props: { path: ["by"], equals: "ozzy_check" } }] }, select: { id: true } }),
+  ]);
+  if (check?.name !== OZZY_CHECK_EVENTS.done || blocked) return;
+  const until = new Date(check.createdAt.getTime() + CHECK_OFFER_HOURS * 3_600_000);
+  if (until > now) await prisma.adsEvent.create({ data: { name: "offer_extended", workspaceId: workspace.id, props: { until: until.toISOString(), by: "ozzy_check", checkId } } });
 }
