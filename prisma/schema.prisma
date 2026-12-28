@@ -572,6 +572,7 @@ model BrandProfile {
   runs      AdRun[]
 
   @@unique([workspaceId, domain])
+  @@index([domain])
 }
 
 enum AdRunStatus {
@@ -634,6 +635,7 @@ model AdRun {
 
   @@index([workspaceId, createdAt])
   @@index([status])
+  @@index([brandProfileId, createdAt])
 }
 
 enum AwarenessLevel {
@@ -685,8 +687,9 @@ model Ad {
   assets    AdAsset[]
   publishes MetaPublish[]
 
-  @@index([runId])
+  @@index([runId, status])
   @@index([workspaceId, createdAt])
+  @@index([workspaceId, status, updatedAt])
 }
 
 model AdAsset {
@@ -741,7 +744,8 @@ model AdJob {
   run AdRun? @relation(fields: [runId], references: [id], onDelete: Cascade)
 
   @@index([status, priority, runAt])
-  @@index([runId])
+  @@index([runId, status, type])
+  @@index([adId])
   @@index([type, status])
 }
 
@@ -776,6 +780,8 @@ model CreditLedger {
   workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, createdAt])
+  @@index([reason, expiresAt])
+  @@index([runId, reason])
 }
 
 // One free trial per domain / device / IP / email.
@@ -838,7 +844,8 @@ model AdsEvent {
   createdAt   DateTime @default(now())
 
   @@index([name, createdAt])
-  @@index([workspaceId])
+  @@index([workspaceId, name, createdAt])
+  @@index([userId, name, createdAt])
 }
 
 // Engine/provider health (e.g. Codex login expired) surfaced in admin.
@@ -892,6 +899,8 @@ model MetaPublish {
 
   @@index([adId])
   @@index([jobId])
+  @@index([status, metaAdId])
+  @@index([metaAdId])
 }
 
 // Server-side OAuth state + PKCE verifier for connecting Meta (short-lived, single use).
@@ -994,6 +1003,7 @@ model AdsGift {
   @@index([senderWorkspaceId, createdAt])
   @@index([recipientDomainHash])
   @@index([status])
+  @@index([claimedWorkspaceId])
 }
 
 /// Partner program (web designers, freelancers, agencies): 30% of referred payments for 12 months.
@@ -1092,6 +1102,7 @@ model StudioSession {
   @@unique([workspaceId, autopilotWeek])
   @@index([workspaceId, lastActivityAt])
   @@index([userId])
+  @@index([status, lastActivityAt])
 }
 
 /// A chat message. Assistant messages stream: the engine appends StudioEvent rows and writes the final content when done.
@@ -1110,6 +1121,7 @@ model StudioMessage {
   session StudioSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
+  @@index([status, role, createdAt])
 }
 
 /// Append-only stream of what Ozzy is doing (text deltas, tool steps, previews). The web SSE route tails it by id.
@@ -1124,6 +1136,7 @@ model StudioEvent {
   session StudioSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, id])
+  @@index([messageId, type])
 }
 
 /// User footage / images uploaded straight to S3 (presigned PUT), probed by the engine.
@@ -1175,6 +1188,7 @@ model StudioRender {
 
   @@index([sessionId, version])
   @@index([workspaceId, createdAt])
+  @@index([messageId])
 }
 
 /// "Give 2 free Studio videos": invite link /studio/invite/<token>. Friend gets 2 free videos at sign-up; sender +1 free video.
@@ -1350,6 +1364,8 @@ model OutboundLead {
   @@index([runId])
   @@index([workspaceId])
   @@index([niche, city])
+  @@index([email])
+  @@index([voiceStatus])
 }
 
 model OutboundSend {
@@ -1375,6 +1391,7 @@ model OutboundSend {
 
   @@index([mailboxId, sentAt])
   @@index([leadId])
+  @@index([dryRun, kind, sentAt])
 }
 
 /// Never email these again: value = lowercased email or registrable domain.
@@ -1969,6 +1986,8 @@ model GrowthOpportunity {
   @@index([workspaceId, receivedAt])
   @@index([workspaceId, contactEmail])
   @@index([mergedIntoId])
+  @@index([source, sourceObjectId])
+  @@index([source, occurredAt])
 }
 
 /// One unified owner report per workspace + period (weekly, or the period a renewal closed). The unique key makes
@@ -2168,6 +2187,8 @@ model MetaLead {
   workspace AdsWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, receivedAt])
+  @@index([receivedAt])
+  @@index([deletedAt])
 }
 
 // Google Ads publishing (paid + AdsFeatureFlag google_publish). Spend is on the customer's own Google account.

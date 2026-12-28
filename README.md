@@ -65,11 +65,9 @@ Komendly takes your text reviews and transforms them into engaging video testimo
 # Install dependencies
 npm install
 
-# Set up your environment variables (see below)
-cp .env.example .env.local
-
-# Run database migrations
-npx prisma migrate dev
+# Create .env.local with the variables below (no .env.example is committed)
+# Generate Prisma client (see CLAUDE.md before changing prisma/schema.prisma; there is no prisma/migrations)
+npx prisma generate
 
 # Start the dev server
 npm run dev
@@ -84,9 +82,7 @@ You'll need these in your `.env.local`:
 ```bash
 # Database
 DATABASE_URL="postgresql://..."
-
-# Auth
-SESSION_SECRET="generate-a-random-string"
+POSTGRES_URL_NON_POOLING="postgresql://..."
 
 # Stripe
 STRIPE_SECRET_KEY="sk_..."

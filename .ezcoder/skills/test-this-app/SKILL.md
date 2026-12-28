@@ -6,7 +6,7 @@ description: How to test Ozzy Studio / Komendly changes: engine tests in a clean
 
 ## Engine (Studio, ad packs)
 - The working tree usually holds other people's edits. Test and deploy from the clean worktree `/tmp/kmd-dep` (on `origin/main`; leave its `.railwayignore` unstaged).
-- Copy only your own files in, `ln -s /Users/groot/Komendly/engine/node_modules engine/node_modules`, run `PLAYWRIGHT_BROWSERS_PATH=/Users/groot/.ezcoder/goals/ozzy-studio-buf/pw npm test` in `engine/`, then remove the symlink. Expect ~1119 passed, 43 skipped (~90 s).
+- Copy only your own files in, `ln -s <repo>/engine/node_modules engine/node_modules`, run `PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" npm test` in `engine/`, then remove the symlink. Expect ~1119 passed, 43 skipped (~90 s).
 - Before deploying, check for running `studio_turn` jobs (prod DB, AdJob status running): a deploy restarts them (they come back with a "starting again" note, and a turn cut off twice is closed). Railway drains for 60 s so a clean shutdown hands turns back.
 - Deploy: `railway up --service engine --detach` (retry on `BadRecordMac` upload errors) from `/tmp/kmd-dep` (project 745c47e6-629f-47fd-8509-3ad974cc5a2c). Then `railway deployment list --service engine` until SUCCESS and check `railway logs --service engine` for "engine started" and no esbuild errors.
 - Web: push to `main` (Vercel). Web tests: `npx vitest run <path>`.
