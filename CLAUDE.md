@@ -40,7 +40,7 @@ Paid SaaS on one Next.js app + one Postgres DB: **testimonials** (reviews → AI
 - **The VEO REFERENCE_2_VIDEO prompt must not describe appearance.** The reference image sets the look (`src/lib/fal-lipsync/veo3.ts`).
 
 ## Workflows
-- **No workspaces.** Each of root, `engine/`, `kly/`, `blog-engine/` and `packages/komendly-cli/` has its own lockfile and `npm install`.
+- **No workspaces.** Each of root, `engine/`, `kly/`, `blog-engine/`, `ops-coder/`, and `packages/komendly-{cli,extension,zapier}/` has its own lockfile and `npm install`.
 - **After a schema change:** run `node scripts/prisma-generate.mjs` in both `engine/` and `kly/` (postinstall also runs it). It regenerates each client from the root schema with the Debian binary target.
 - **Tests:**
   - Web: `npm test` (or `npx vitest run`) and `npm run typecheck`. Picks up `src/**/__tests__/**/*.test.ts`, loads `.env.local`, and may hit real services.
