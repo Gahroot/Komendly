@@ -1,11 +1,12 @@
 "use client";
 // Meta ads audit form (/tools/meta-ads-audit, also reached from /tools/meta-ad-check): queue the Ad Library scan, poll,
 // then show the score, benchmark comparison and 3-5 fixes on the page. Replacement ads need the free pack sign-up.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { FREEBIE_LIMITS, freebieMessage } from "@/lib/growth/freebies";
 import { AUDIT_STALE_DAYS, type MetaAdsAudit } from "@/lib/growth/meta-ads-audit";
 import { FreebieError, FreebieHandoff, btn, field } from "./freebie-ui";
+import { useAbortablePoll } from "./use-poll";
 
 const SLUG = "meta-ads-audit";
 const POLL_MS = 3000;
@@ -17,23 +18,26 @@ export function MetaAdsAuditTool({ trades }: { trades: Array<{ slug: string; lab
   const [phase, setPhase] = useState<"idle" | "working" | "done" | "error">("idle");
   const [error, setError] = useState<{ message: string; limited?: boolean }>({ message: "" });
   const [audit, setAudit] = useState<MetaAdsAudit | null>(null);
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  const { start, sleep } = useAbortablePoll();
 
   async function run(e: React.FormEvent) {
     e.preventDefault();
+    const signal = start();
     setPhase("working");
     setAudit(null);
-    const fail = (message: string, limited?: boolean) => { if (alive.current) { setError({ message, limited }); setPhase("error"); } };
-    const r = await fetch("/api/meta-ads-audit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) }).catch(() => null);
+    const fail = (message: string, limited?: boolean) => { if (!signal.aborted) { setError({ message, limited }); setPhase("error"); } };
+    const r = await fetch("/api/meta-ads-audit", { method: "POST", signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) }).catch(() => null);
+    if (signal.aborted) return;
     const j = (await r?.json().catch(() => null)) as { token?: string; error?: string; limited?: boolean } | null;
+    if (signal.aborted) return;
     if (!r?.ok || !j?.token) return fail(j?.error ?? "Something went wrong. Please try again.", j?.limited);
     const q = trade ? `?trade=${encodeURIComponent(trade)}` : "";
     const started = Date.now();
-    while (alive.current && Date.now() - started < MAX_WAIT_MS) {
-      await new Promise((res) => setTimeout(res, POLL_MS));
-      const p = (await fetch(`/api/meta-ads-audit/${j.token}${q}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null)) as
+    while (!signal.aborted && Date.now() - started < MAX_WAIT_MS) {
+      if (!(await sleep(POLL_MS, signal))) return;
+      const p = (await fetch(`/api/meta-ads-audit/${j.token}${q}`, { cache: "no-store", signal }).then((x) => x.json()).catch(() => null)) as
         | { status?: string; ok?: boolean; error?: string; audit?: MetaAdsAudit } | null;
+      if (signal.aborted) return;
       if (p?.status !== "done") continue;
       if (!p.ok || !p.audit) return fail(p.error ?? freebieMessage(SLUG, "unavailable"));
       setAudit(p.audit);

@@ -266,25 +266,59 @@ export function buildWinbackRows(inp: {
     const cur = pick.get(id);
     if (!cur || rank(c) > rank(cur)) pick.set(id, c);
   }
+  const eventsByUser = new Map<string, Ev[]>();
+  const eventsByWs = new Map<string, Ev[]>();
+  for (const e of inp.events) {
+    if (e.userId) {
+      let arr = eventsByUser.get(e.userId);
+      if (!arr) { arr = []; eventsByUser.set(e.userId, arr); }
+      arr.push(e);
+    }
+    if (e.workspaceId) {
+      let arr = eventsByWs.get(e.workspaceId);
+      if (!arr) { arr = []; eventsByWs.set(e.workspaceId, arr); }
+      arr.push(e);
+    }
+  }
+  const packsByUser = new Map<string, Array<{ userId: string; createdAt: Date }>>();
+  for (const p of inp.packs) {
+    let arr = packsByUser.get(p.userId);
+    if (!arr) { arr = []; packsByUser.set(p.userId, arr); }
+    arr.push(p);
+  }
   const out: WinbackRow[] = [];
   for (const c of pick.values()) {
     const user = userBy.get(c.userId);
     if (!user) continue;
-    const mine = inp.events.filter((e) => e.userId === c.userId || (c.workspaceId && e.workspaceId === c.workspaceId));
-    const after = (t: Date) => t.getTime() > c.at.getTime();
-    const own = (n: string) => mine.filter((e) => e.name === n && e.userId === c.userId);
+    const ownEvents = eventsByUser.get(c.userId) ?? [];
+    const wsEvents = c.workspaceId ? eventsByWs.get(c.workspaceId) ?? [] : [];
+    const seenEv = new Set<Ev>(ownEvents);
+    const mine: Ev[] = [...ownEvents];
+    for (const e of wsEvents) if (!seenEv.has(e)) mine.push(e);
+    const cTime = c.at.getTime();
+    let unsubscribed = false;
+    let replied = false;
+    let lastOtherEmailAt: Date | null = null;
+    for (const e of ownEvents) {
+      if (e.name === "email_unsubscribed") unsubscribed = true;
+      else if (e.name === "email_replied") replied = true;
+      else if ((e.name === "email_sent" || e.name === "recovery_email_sent") && (!lastOtherEmailAt || e.createdAt > lastOtherEmailAt)) {
+        lastOtherEmailAt = e.createdAt;
+      }
+    }
     const ws = c.workspaceId ? wsBy.get(c.workspaceId) : undefined;
     const status = c.billing === "ads" ? ws?.subscriptionStatus ?? null : user.subscriptionStatus;
     let resolved: boolean;
     let ended = false;
     if (c.kind === "failed") {
       resolved = c.resolved || recovered.has(c.key) || (status != null && ACTIVE.includes(status));
-      ended = mine.some((e) => e.name === "churned" && after(e.createdAt)) || status === "canceled";
+      ended = status === "canceled" || mine.some((e) => e.name === "churned" && e.createdAt.getTime() > cTime);
     } else {
-      resolved = recovered.has(c.key) || (status != null && ACTIVE.includes(status) && mine.some((e) => ["purchased", "paid_converted", "renewed"].includes(e.name) && after(e.createdAt)))
-        || mine.some((e) => (e.name === "purchased" || e.name === "paid_converted") && after(e.createdAt))
-        || inp.packs.some((p) => p.userId === c.userId && after(p.createdAt))
-        || (c.billing === "testimonials" && status === "active");
+      const statusActive = status != null && ACTIVE.includes(status);
+      resolved = recovered.has(c.key)
+        || (c.billing === "testimonials" && status === "active")
+        || mine.some((e) => e.createdAt.getTime() > cTime && (e.name === "purchased" || e.name === "paid_converted" || (statusActive && e.name === "renewed")))
+        || (packsByUser.get(c.userId)?.some((p) => p.createdAt.getTime() > cTime) ?? false);
     }
     out.push({
       c,
@@ -293,12 +327,12 @@ export function buildWinbackRows(inp: {
       state: {
         c,
         testUser: isTestEmail(user.email),
-        unsubscribed: own("email_unsubscribed").length > 0,
-        replied: own("email_replied").length > 0,
+        unsubscribed,
+        replied,
         resolved,
         ended,
         sent: sentBy.get(c.key) ?? [],
-        lastOtherEmailAt: [...own("email_sent"), ...own("recovery_email_sent")].reduce<Date | null>((m, e) => (!m || e.createdAt > m ? e.createdAt : m), null),
+        lastOtherEmailAt,
       },
     });
   }

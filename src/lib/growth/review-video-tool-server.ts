@@ -34,13 +34,18 @@ export async function fetchPublicHtml(url: string): Promise<{ url: string; html:
     if (!u) return null;
     const res = await fetch(u, { redirect: "manual", signal: AbortSignal.timeout(PAGE_TIMEOUT_MS), headers: { "User-Agent": "Mozilla/5.0 (compatible; KomendlyBot/1.0; +https://www.komendly.com)", Accept: "text/html,application/xhtml+xml" } }).catch(() => null);
     if (!res) return null;
+    const cancelBody = () => { void res.body?.cancel().catch(() => undefined); };
     const loc = res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && loc) {
+      cancelBody();
       // http redirects are upgraded: the guard only allows https.
       current = new URL(loc, current).toString().replace(/^http:/i, "https:");
       continue;
     }
-    if (res.status >= 400 || !/html|text/i.test(res.headers.get("content-type") ?? "") || Number(res.headers.get("content-length") ?? 0) > PAGE_MAX_BYTES) return null;
+    if (res.status >= 400 || !/html|text/i.test(res.headers.get("content-type") ?? "") || Number(res.headers.get("content-length") ?? 0) > PAGE_MAX_BYTES) {
+      cancelBody();
+      return null;
+    }
     try {
       const chunks: Uint8Array[] = [];
       let total = 0;
@@ -51,6 +56,7 @@ export async function fetchPublicHtml(url: string): Promise<{ url: string; html:
       }
       return { url: current, html: Buffer.concat(chunks).toString("utf8") };
     } catch {
+      cancelBody();
       return null;
     }
   }

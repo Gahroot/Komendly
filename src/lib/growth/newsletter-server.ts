@@ -48,6 +48,57 @@ export async function unsubscribeNewsletter(subId: string, via: "link" | "one_cl
 
 export type NewsletterRun = { status: "off" | "no_secret" | "blocked" | "sent"; sent?: number; reason?: string };
 
+async function loadDueNewsletterSubs(week: string): Promise<Array<{ subId: string; email: string; userId: string | null }>> {
+  if (typeof prisma.$queryRaw === "function") {
+    return prisma.$queryRaw<Array<{ subId: string; email: string; userId: string | null }>>`
+      WITH unsub AS (
+        SELECT lower(trim(COALESCE(props->>'email', ''))) AS email, MAX("createdAt") AS at
+        FROM "AdsEvent"
+        WHERE name = ${NEWSLETTER_EVENTS.unsubscribed}
+          AND trim(COALESCE(props->>'email', '')) <> ''
+        GROUP BY 1
+      ),
+      conf AS (
+        SELECT props->>'subId' AS "subId", MIN("createdAt") AS at
+        FROM "AdsEvent"
+        WHERE name = ${NEWSLETTER_EVENTS.confirmed}
+          AND jsonb_typeof(props->'subId') = 'string'
+        GROUP BY 1
+      ),
+      sent_week AS (
+        SELECT DISTINCT
+          COALESCE(props->>'subId', '') AS "subId",
+          lower(trim(COALESCE(props->>'email', ''))) AS email
+        FROM "AdsEvent"
+        WHERE name = ${NEWSLETTER_EVENTS.sent}
+          AND props->>'issue' = ${week}
+      ),
+      active AS (
+        SELECT DISTINCT ON (lower(trim(COALESCE(s.props->>'email', ''))))
+          s.id AS "subId",
+          lower(trim(COALESCE(s.props->>'email', ''))) AS email,
+          s."userId" AS "userId"
+        FROM "AdsEvent" s
+        JOIN conf c ON c."subId" = s.id
+        LEFT JOIN unsub u ON u.email = lower(trim(COALESCE(s.props->>'email', '')))
+        WHERE s.name = ${NEWSLETTER_EVENTS.subscribed}
+          AND trim(COALESCE(s.props->>'email', '')) <> ''
+          AND (u.at IS NULL OR u.at < s."createdAt")
+        ORDER BY lower(trim(COALESCE(s.props->>'email', ''))), c.at DESC, s."createdAt" DESC
+      )
+      SELECT a."subId", a.email, a."userId"
+      FROM active a
+      WHERE NOT EXISTS (
+        SELECT 1 FROM sent_week w
+        WHERE w."subId" = a."subId" OR (w.email <> '' AND w.email = a.email)
+      )
+      LIMIT ${NEWSLETTER_MAX_PER_RUN}
+    `;
+  }
+  const events = await prisma.adsEvent.findMany({ where: { name: { in: [...NEWSLETTER_EVENT_NAMES] } }, select: { id: true, name: true, createdAt: true, userId: true, props: true }, orderBy: { createdAt: "asc" } });
+  return activeNewsletterSubs(events).filter((s) => !s.issuesDone.has(week)).slice(0, NEWSLETTER_MAX_PER_RUN);
+}
+
 /** Weekly send (cron Thu 14:00 UTC). Idempotent per subscriber per ISO week; fails closed when checkIssue rejects the issue. */
 export async function runNewsletter(now = new Date()): Promise<NewsletterRun> {
   if (!(await newsletterEnabled())) return { status: "off" };
@@ -60,22 +111,33 @@ export async function runNewsletter(now = new Date()): Promise<NewsletterRun> {
       await recordSystemRun(prisma, NEWSLETTER_SYSTEM, { ok: false, error: `issue blocked: ${problem}` }, now);
       return { status: "blocked", reason: problem };
     }
-    const events = await prisma.adsEvent.findMany({ where: { name: { in: [...NEWSLETTER_EVENT_NAMES] } }, select: { id: true, name: true, createdAt: true, userId: true, props: true }, orderBy: { createdAt: "asc" }, take: 50_000 });
     const week = isoWeek(now);
-    const due = activeNewsletterSubs(events).filter((s) => !s.issuesDone.has(week)).slice(0, NEWSLETTER_MAX_PER_RUN);
+    const due = await loadDueNewsletterSubs(week);
     const base = appBaseUrl("https://www.komendly.com");
+    const sec = secret();
     let sent = 0;
-    for (const s of due) {
-      await prisma.adsEvent.create({ data: { name: NEWSLETTER_EVENTS.sent, userId: s.userId, props: { system: NEWSLETTER_SYSTEM, subId: s.subId, email: s.email, issue: week } } });
-      const unsub = newsletterUnsubscribeUrl(base, s.subId, secret());
-      const mail = buildIssueEmail({ issue, unsubscribeUrl: unsub, postalAddress: process.env.OUTBOUND_POSTAL_ADDRESS });
-      try {
-        await sendAdsMail({ to: s.email, subject: mail.subject, text: mail.text, html: renderLifecycleHtml(mail.input), headers: unsubscribeHeaders(unsub) });
-        sent++;
-      } catch (e) {
-        console.warn("[newsletter] send failed", s.email, e instanceof Error ? e.message : e);
+    let idx = 0;
+    const worker = async () => {
+      while (idx < due.length) {
+        const s = due[idx++]!;
+        const claimId = `newsletter:${s.subId}:${week}`;
+        try {
+          await prisma.adsEvent.create({ data: { id: claimId, name: NEWSLETTER_EVENTS.sent, userId: s.userId, props: { system: NEWSLETTER_SYSTEM, subId: s.subId, email: s.email, issue: week } } });
+        } catch (e) {
+          if ((e as { code?: string })?.code === "P2002") continue;
+          throw e;
+        }
+        const unsub = newsletterUnsubscribeUrl(base, s.subId, sec);
+        const mail = buildIssueEmail({ issue, unsubscribeUrl: unsub, postalAddress: process.env.OUTBOUND_POSTAL_ADDRESS });
+        try {
+          await sendAdsMail({ to: s.email, subject: mail.subject, text: mail.text, html: renderLifecycleHtml(mail.input), headers: unsubscribeHeaders(unsub) });
+          sent++;
+        } catch (e) {
+          console.warn("[newsletter] send failed", s.email, e instanceof Error ? e.message : e);
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(5, due.length) }, worker));
     await recordSystemRun(prisma, NEWSLETTER_SYSTEM, { ok: true, outputs: sent }, now);
     return { status: "sent", sent };
   } catch (e) {

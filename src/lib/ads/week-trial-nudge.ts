@@ -10,7 +10,7 @@ import { renderLifecycleHtml, renderLifecycleText, unsubscribeHeaders } from "./
 import { signEmailToken } from "./lifecycle/tokens";
 import { appBaseUrl, sendAdsMail } from "./mailer";
 import { saveLinkPath } from "./save-link-server";
-import { WEEK_TRIAL_BUTTON, WEEK_TRIAL_FIRST, WEEK_TRIAL_REMIND_DAYS, WEEK_TRIAL_THEN } from "./week-trial";
+import { WEEK_TRIAL_BUTTON, WEEK_TRIAL_CAP, WEEK_TRIAL_FIRST, WEEK_TRIAL_FLAG, WEEK_TRIAL_REMIND_DAYS, WEEK_TRIAL_THEN } from "./week-trial";
 import { getWeekTrialState } from "./week-trial-server";
 
 const H = 3_600_000;
@@ -39,11 +39,18 @@ export async function sendWeekTrialNudges(now = new Date()): Promise<{ sent: num
   const out = { sent: 0, failed: 0 };
   const secret = process.env.LIFECYCLE_EMAIL_SECRET ?? "";
   if (!secret || !(await systemEnabled(prisma, RECOVERY_SYSTEM))) return out;
+  // Pre-check global free-week gate once instead of repeating per candidate workspace.
+  const [flag, startedCount] = await Promise.all([
+    prisma.adsFeatureFlag.findUnique({ where: { key: WEEK_TRIAL_FLAG }, select: { enabled: true } }),
+    typeof prisma.adsEvent.count === "function" ? prisma.adsEvent.count({ where: { name: "week_trial_started" } }) : Promise.resolve(0),
+  ]);
+  if (flag?.enabled === false || startedCount >= WEEK_TRIAL_CAP) return out;
   const starts = await prisma.adsEvent.findMany({
     where: { name: "checkout_started", props: { path: ["kind"], equals: "week_trial" }, createdAt: { gte: new Date(now.getTime() - UNTIL_MS), lte: new Date(now.getTime() - AFTER_MS) } },
     orderBy: { createdAt: "desc" },
     select: { id: true, workspaceId: true },
   });
+  const quietSince = new Date(now.getTime() - QUIET_MS);
   const seen = new Set<string>();
   for (const s of starts) {
     if (!s.workspaceId || seen.has(s.workspaceId)) continue;
@@ -52,7 +59,15 @@ export async function sendWeekTrialNudges(now = new Date()): Promise<{ sent: num
     try {
       const ws = await prisma.adsWorkspace.findUnique({ where: { id: s.workspaceId }, select: { id: true, ownerId: true, suspendedAt: true, stripeSubscriptionId: true } });
       if (!ws || ws.suspendedAt || !(await getWeekTrialState(ws, now)).open) continue;
-      const mine = await prisma.adsEvent.findMany({ where: { OR: [{ userId: ws.ownerId }, { workspaceId: ws.id }], name: { in: [...STOP, ...MAILS] } }, select: { id: true, name: true, createdAt: true } });
+      const mine = await prisma.adsEvent.findMany({
+        where: {
+          AND: [
+            { OR: [{ userId: ws.ownerId }, { workspaceId: ws.id }] },
+            { OR: [{ name: { in: STOP } }, { id: claimId }, { name: { in: MAILS }, createdAt: { gte: quietSince } }] },
+          ],
+        },
+        select: { id: true, name: true, createdAt: true },
+      });
       // Unsubscribed, replied, paid or already reminded: no email. Another email just went out: next hour.
       if (mine.some((e) => STOP.includes(e.name) || e.id === claimId || (MAILS.includes(e.name) && now.getTime() - e.createdAt.getTime() < QUIET_MS))) continue;
       const [user, run] = await Promise.all([
