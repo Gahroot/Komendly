@@ -16,8 +16,9 @@ image:
   alt: "Abstract illustration of floating ad cards, video frames and gold stars representing mobile detailing facebook ads"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "mobile detailing facebook ads"
 secondary_keywords:
   - "car detailing ad examples"
