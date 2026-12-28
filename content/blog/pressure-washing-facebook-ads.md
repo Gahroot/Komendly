@@ -16,8 +16,9 @@ image:
   alt: "Illustration of pressure washing Facebook ads beside a house, with cards showing a driveway, outside wall and wooden deck."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "pressure washing facebook ads"
 secondary_keywords:
   - "pressure washing ad examples"
