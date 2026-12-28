@@ -39,8 +39,11 @@ export async function cleanupJob(ctx: JobContext): Promise<unknown> {
   const kept = keptAdWhere(ledgerPaid, planPaid);
   const paid = [...new Set([...ledgerPaid, ...planPaid])];
   if (kept) await db.adAsset.updateMany({ where: { expiresAt: { not: null }, ad: kept }, data: { expiresAt: null } });
+  const skippedIds = new Set<string>();
   for (let round = 0; round < 20; round++) {
-    const rows = await db.adAsset.findMany({ where: expiredUnpaidWhere(ctx.now(), ledgerPaid, planPaid), select: { id: true, storageKey: true }, take: 500 });
+    const baseWhere = expiredUnpaidWhere(ctx.now(), ledgerPaid, planPaid);
+    const where = skippedIds.size ? { ...baseWhere, id: { notIn: [...skippedIds] } } : baseWhere;
+    const rows = await db.adAsset.findMany({ where, orderBy: { id: "asc" }, select: { id: true, storageKey: true }, take: 500 });
     if (rows.length === 0) break;
     const keys = rows.map((r) => r.storageKey).filter((k) => !isBrandKey(k));
     const failedKeys = new Set<string>();
@@ -52,11 +55,18 @@ export async function cleanupJob(ctx: JobContext): Promise<unknown> {
         await storage.deleteRunObjects(keys);
       }
     }
-    const deletableIds = rows.filter((r) => !isBrandKey(r.storageKey) && !failedKeys.has(r.storageKey)).map((r) => r.id);
+    const deletableIds: string[] = [];
+    const brandIds: string[] = [];
+    for (const r of rows) {
+      if (isBrandKey(r.storageKey)) brandIds.push(r.id);
+      else if (failedKeys.has(r.storageKey)) skippedIds.add(r.id);
+      else deletableIds.push(r.id);
+    }
     if (deletableIds.length) await db.adAsset.deleteMany({ where: { id: { in: deletableIds } } });
     // Brand-key rows are never deleted: just clear their TTL.
-    await db.adAsset.updateMany({ where: { id: { in: rows.filter((r) => isBrandKey(r.storageKey)).map((r) => r.id) } }, data: { expiresAt: null } });
+    if (brandIds.length) await db.adAsset.updateMany({ where: { id: { in: brandIds } }, data: { expiresAt: null } });
     deleted += deletableIds.length;
+    if (deletableIds.length === 0 && brandIds.length === 0) break;
   }
   // Delivery guarantee watchdog: restores swept paid packs (was restorePaidAssets), re-queues lost renders, flags
   // stuck/dead work and undelivered purchases, emails the owner (delivery-watch.ts).

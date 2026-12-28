@@ -19,7 +19,7 @@ export interface MediaInfo {
 export async function probeMedia(file: string, signal?: AbortSignal): Promise<MediaInfo | null> {
   const fp = await ffprobePath();
   if (!fp) return null;
-  const r = await run(fp, ["-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt,width,height:format=duration", "-of", "json", file], { signal });
+  const r = await run(fp, ["-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt,width,height:format=duration", "-of", "json", file], { signal, timeoutMs: 30_000 });
   if (r.code !== 0) return null;
   const j = JSON.parse(r.stdout) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; width?: number; height?: number }>; format?: { duration?: string } };
   const v = j.streams?.find((s) => s.codec_type === "video");
@@ -41,7 +41,7 @@ export async function posterFrame(video: string, out: string, durationSec: numbe
   if (!ff) return false;
   const d = durationSec ?? 1;
   for (const t of [Math.min(0.5, d / 4), d * 0.2, d * 0.5, 0]) {
-    const r = await run(ff, ["-y", "-v", "error", "-ss", t.toFixed(2), "-i", video, "-frames:v", "1", "-vf", "scale='min(1080,iw)':-2", "-q:v", "3", out], { signal });
+    const r = await run(ff, ["-y", "-v", "error", "-ss", t.toFixed(2), "-i", video, "-frames:v", "1", "-vf", "scale='min(1080,iw)':-2", "-q:v", "3", out], { signal, timeoutMs: 30_000 });
     if (r.code !== 0) continue;
     const st = await sharp(out).stats().catch(() => null);
     const mean = st ? st.channels.slice(0, 3).reduce((a, c) => a + c.mean, 0) / 3 : 0;

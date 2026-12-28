@@ -74,20 +74,22 @@ export async function planAds(db: Db, workspaceId: string): Promise<PlanAd[]> {
 async function mobileCheck(ctx: JobContext, url: string): Promise<{ loadMs: number; ok: boolean; shot: Buffer } | null> {
   try {
     await assertPublicUrl(url);
-    const browser = await ctx.shared.renderBrowser();
-    const bctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: MOBILE_UA, serviceWorkers: "block", acceptDownloads: false });
-    try {
-      await bctx.route("**/*", guardRoute);
-      const page = await bctx.newPage();
-      const t0 = Date.now();
-      const ok = await page.goto(url, { waitUntil: "load", timeout: 25_000 }).then(() => true, () => false);
-      const loadMs = Date.now() - t0;
-      await page.waitForTimeout(800);
-      const shot = await page.screenshot({ type: "jpeg", quality: 60 });
-      return { loadMs, ok, shot };
-    } finally {
-      await bctx.close().catch(() => undefined);
-    }
+    const run = async (browser: Awaited<ReturnType<typeof ctx.shared.renderBrowser>>) => {
+      const bctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: MOBILE_UA, serviceWorkers: "block", acceptDownloads: false });
+      try {
+        await bctx.route("**/*", guardRoute);
+        const page = await bctx.newPage();
+        const t0 = Date.now();
+        const ok = await page.goto(url, { waitUntil: "load", timeout: 25_000 }).then(() => true, () => false);
+        const loadMs = Date.now() - t0;
+        await page.waitForTimeout(800);
+        const shot = await page.screenshot({ type: "jpeg", quality: 60 });
+        return { loadMs, ok, shot };
+      } finally {
+        await bctx.close().catch(() => undefined);
+      }
+    };
+    return ctx.shared.withRenderBrowser ? await ctx.shared.withRenderBrowser(run, ctx.signal) : await run(await ctx.shared.renderBrowser());
   } catch (e) {
     log("warn", "bonus mobile check failed", { error: e instanceof Error ? e.message.slice(0, 200) : String(e) });
     return null;

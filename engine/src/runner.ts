@@ -195,13 +195,19 @@ export class Runner {
     this.shared = {
       renderBrowser: () => {
         this.browserUsedAt = Date.now();
-        this.browser ??= d.launchBrowser().then((b) => {
-          b.on("disconnected", () => {
-            this.browser = null;
+        if (!this.browser) {
+          const p = d.launchBrowser().then((b) => {
+            b.on("disconnected", () => {
+              if (this.browser === p) this.browser = null;
+            });
+            this.ensureBrowserReaper();
+            return b;
           });
-          this.ensureBrowserReaper();
-          return b;
-        });
+          p.catch(() => {
+            if (this.browser === p) this.browser = null;
+          });
+          this.browser = p;
+        }
         return this.browser;
       },
       withRenderBrowser: async (fn, signal) =>
@@ -470,7 +476,7 @@ export class Runner {
           this.providerOk = false;
           this.providerMsg = msg;
         }
-        await releaseJob(this.d.db, job.id, e instanceof ProviderUnavailableError ? e.retryAfterMs : 0, msg).catch(() => undefined);
+        await releaseJob(this.d.db, job.id, e instanceof ProviderUnavailableError ? e.retryAfterMs : 0, msg, cost()).catch(() => undefined);
         log("warn", "job released", { id: job.id, type: job.type, reason: msg });
         return;
       }
@@ -481,7 +487,7 @@ export class Runner {
         await this.d.db.adJob
           .update({ where: { id: job.id }, data: { payload: { ...job.payload, resourceRetries: resource + 1 } as object } })
           .catch(() => undefined);
-        await releaseJob(this.d.db, job.id, 30_000 * 2 ** Math.min(resource, 4), `overloaded: ${msg}`).catch(() => undefined);
+        await releaseJob(this.d.db, job.id, 30_000 * 2 ** Math.min(resource, 4), `overloaded: ${msg}`, cost()).catch(() => undefined);
         log("warn", "job overload retry", { id: job.id, type: job.type, n: resource + 1, error: msg });
         return;
       }
@@ -491,7 +497,7 @@ export class Runner {
         await this.d.db.adJob
           .update({ where: { id: job.id }, data: { payload: { ...job.payload, transientRetries: transient + 1 } as object } })
           .catch(() => undefined);
-        await releaseJob(this.d.db, job.id, 5_000 * 2 ** transient, `transient: ${msg}`).catch(() => undefined);
+        await releaseJob(this.d.db, job.id, 5_000 * 2 ** transient, `transient: ${msg}`, cost()).catch(() => undefined);
         log("warn", "job transient retry", { id: job.id, type: job.type, n: transient + 1, error: msg });
         return;
       }

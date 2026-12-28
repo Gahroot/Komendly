@@ -138,8 +138,10 @@ export async function renderAgentAd(input: MotionRenderInput): Promise<MotionRen
   const ratios: Ratio[] = input.ratios.length ? [...new Set(input.ratios)] : ["9:16"];
   const seconds = Math.max(10, Math.min(20, input.maxSeconds || 15));
   let fallbackWhy: string;
+  let agentUsage: MotionRenderResult["usage"] = [];
   try {
     const run = await runMotionAgent(input, ratios, seconds);
+    agentUsage = [{ ...run.usage, latencyMs: run.ms }];
     if (run.ok) {
       const files: MotionRenderResult["files"] = [];
       let posterPath: string | undefined;
@@ -168,7 +170,7 @@ export async function renderAgentAd(input: MotionRenderInput): Promise<MotionRen
       // Every requested ratio must exist; a missing one is re-cut by the hype edit.
       const missing = ratios.filter((r) => !files.some((f) => f.ratio === r));
       if (files[0]?.ratio === ratios[0]) {
-        const usage: MotionRenderResult["usage"] = [{ ...run.usage, latencyMs: run.ms }];
+        const usage: MotionRenderResult["usage"] = [...agentUsage];
         if (missing.length) {
           const extra = await renderHypeAd({ ...input, ratios: missing, workDir: join(input.workDir, "hype-extra") });
           files.push(...extra.files);
@@ -183,7 +185,7 @@ export async function renderAgentAd(input: MotionRenderInput): Promise<MotionRen
     fallbackWhy = e instanceof Error ? e.message.slice(0, 300) : String(e);
   }
   const res = await renderHypeAd(input);
-  return { ...res, meta: { ...(res.meta ?? {}), agentFallback: fallbackWhy } };
+  return { ...res, usage: [...agentUsage, ...res.usage], meta: { ...(res.meta ?? {}), agentFallback: fallbackWhy } };
 }
 
 /** Up to `max` real site images for the montage: photos first (screenshots first for software brands), no faces. */
