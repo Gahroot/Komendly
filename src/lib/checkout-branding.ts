@@ -36,7 +36,7 @@ export function komendlyCheckoutText(kind: CheckoutTextKind = "plan", opts: { te
       : kind === "autopilot"
       ? `${AUTOPILOT_DISPLAY_NAME} (${AUTOPILOT_PLAN_NAME}). ${AUTOPILOT_PRICE_LOCK} ${AUTOPILOT_FOUNDING_LINE} Ad spend is paid by you directly to Meta and never goes over your monthly limit. ${ADS_GUARANTEE}`
       : kind === "department"
-      ? `Ozzy Ad Department: fresh ads every week, you post them yourself. ${PLAN_USAGE_NOTE} ${PLAN_TERMS} ${PLAN_PRICE_LOCK} ${ADS_GUARANTEE}`
+      ? `Ozzy Ad Department: fresh ads every week, set up in your own Facebook or Google ad account when you say OK. ${PLAN_USAGE_NOTE} ${PLAN_TERMS} ${PLAN_PRICE_LOCK} ${ADS_GUARANTEE}`
       : kind === "editor_pass"
       ? "Komendly ad editor pass: edit the words, colours, style and photo of any of your ads for 30 days. One payment, no subscription, nothing renews. Your ads stay yours to keep."
       : kind === "pack"

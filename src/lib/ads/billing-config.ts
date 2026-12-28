@@ -174,7 +174,7 @@ export const ADS_PLANS: readonly AdsPlanTier[] = [
       "Fresh ads made from your website every week (and a short video), ready for you to post",
       "Ozzy Ad Coach tells you what's working, what to drop and makes more like the winners",
       "Edit any ad: change the words, colours, style and photo",
-      "You post them yourself: every size, with the text to paste",
+      "Say OK and Ozzy sets them up in your own ad account, or post them yourself",
       `Bonuses: website check-up, 30-day ad plan, hook & caption library, ${AD_DEPARTMENT_USAGE_MULTIPLE}x Starter usage for your own ads and videos`,
       ADS_GUARANTEE,
     ],
