@@ -1,11 +1,12 @@
 "use client";
 // Competitor ad teardown form (/tools/competitor-ad-teardown): queue a scan, poll until done, show the full teardown
 // on the page. The branded "3 better versions" need the free pack sign-up (the visitor's own website).
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { FREEBIE_LIMITS, freebieMessage } from "@/lib/growth/freebies";
 import { TEARDOWN_STALE_DAYS, type Teardown, type TeardownAi } from "@/lib/growth/ad-teardown";
 import { FreebieError, FreebieHandoff, btn, field } from "./freebie-ui";
+import { useAbortablePoll } from "./use-poll";
 
 const SLUG = "competitor-ad-teardown";
 const POLL_MS = 3000;
@@ -20,22 +21,25 @@ export function AdTeardownTool() {
   const [phase, setPhase] = useState<"idle" | "working" | "done" | "error">("idle");
   const [error, setError] = useState<{ message: string; limited?: boolean }>({ message: "" });
   const [done, setDone] = useState<Done | null>(null);
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  const { start, sleep } = useAbortablePoll();
 
   async function run(e: React.FormEvent) {
     e.preventDefault();
+    const signal = start();
     setPhase("working");
     setDone(null);
-    const fail = (message: string, limited?: boolean) => { if (alive.current) { setError({ message, limited }); setPhase("error"); } };
-    const r = await fetch("/api/ad-teardown", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ competitor, city }) }).catch(() => null);
+    const fail = (message: string, limited?: boolean) => { if (!signal.aborted) { setError({ message, limited }); setPhase("error"); } };
+    const r = await fetch("/api/ad-teardown", { method: "POST", signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ competitor, city }) }).catch(() => null);
+    if (signal.aborted) return;
     const j = (await r?.json().catch(() => null)) as { token?: string; error?: string; limited?: boolean } | null;
+    if (signal.aborted) return;
     if (!r?.ok || !j?.token) return fail(j?.error ?? "Something went wrong. Please try again.", j?.limited);
     const started = Date.now();
-    while (alive.current && Date.now() - started < MAX_WAIT_MS) {
-      await new Promise((res) => setTimeout(res, POLL_MS));
-      const p = (await fetch(`/api/ad-teardown/${j.token}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null)) as
+    while (!signal.aborted && Date.now() - started < MAX_WAIT_MS) {
+      if (!(await sleep(POLL_MS, signal))) return;
+      const p = (await fetch(`/api/ad-teardown/${j.token}`, { cache: "no-store", signal }).then((x) => x.json()).catch(() => null)) as
         | { status?: string; ok?: boolean; error?: string; teardown?: Teardown; ai?: TeardownAi | null } | null;
+      if (signal.aborted) return;
       if (p?.status !== "done") continue;
       if (!p.ok || !p.teardown) return fail(p.error ?? freebieMessage(SLUG, "unavailable"));
       setDone({ teardown: p.teardown, ai: p.ai ?? null });

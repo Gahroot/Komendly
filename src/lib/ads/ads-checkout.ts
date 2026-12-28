@@ -200,7 +200,14 @@ export async function adsCheckout(
       ...(saveToken ? { success_url: `${appUrl()}/ads/save/${saveToken}?checkout=success`, cancel_url: `${appUrl()}/ads/save/${saveToken}?checkout=canceled` } : checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn, studioReturn, packReturn })),
     });
     const trade = await workspaceTrade(ws.id);
-    await trackAdsEvent("checkout_started", { workspaceId: ws.id, userId: user.id, props: { kind: weekTrial ? "week_trial" : kind, key, sessionId: session.id, ...(trade ? { trade } : {}), ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key, app: "studio", amountCents: item.priceCents, currency: "USD" } : {}), ...(annual ? { interval: "year" } : {}), ...(bfcm ? { promo: BFCM_PROMO } : {}), ...(placement ? { placement } : {}), ...(unlockCredit ? { coupon: "unlock_pack_credit" } : {}) } });
+    const downsell = placement === "downsell" || placement === "unlock_pack";
+    const eventWrites: Array<Promise<unknown>> = [
+      trackAdsEvent("checkout_started", { workspaceId: ws.id, userId: user.id, props: { kind: weekTrial ? "week_trial" : kind, key, sessionId: session.id, ...(trade ? { trade } : {}), ...(studioLaunch ? { offer: STUDIO_LAUNCH_OFFER.key, app: "studio", amountCents: item.priceCents, currency: "USD" } : {}), ...(annual ? { interval: "year" } : {}), ...(bfcm ? { promo: BFCM_PROMO } : {}), ...(placement ? { placement } : {}), ...(unlockCredit ? { coupon: "unlock_pack_credit" } : {}) } }),
+    ];
+    if (studioLaunch) eventWrites.push(trackAdsEvent("studio_checkout_started", { workspaceId: ws.id, userId: user.id, props: { offer: STUDIO_LAUNCH_OFFER.key, plan: key, amountCents: item.priceCents } }));
+    if (kind === "offer" || studioLaunch || (placement && !downsell)) eventWrites.push(trackAdsEvent("upsell_accepted", { workspaceId: ws.id, userId: user.id, props: { kind, key, ...(placement ? { placement } : {}) } }));
+    if (downsell) eventWrites.push(trackAdsEvent("downsell_accepted", { workspaceId: ws.id, userId: user.id, props: { kind, key, ...(placement ? { placement } : {}) } }));
+    await Promise.all(eventWrites);
     const rawVisitorId = request.cookies.get(VISITOR_COOKIE)?.value;
     const offerTask = () => recordOfferConversions("checkout_started", rawVisitorId, { workspaceId: ws.id, key });
     try {
@@ -208,10 +215,6 @@ export async function adsCheckout(
     } catch {
       void offerTask();
     }
-    if (studioLaunch) await trackAdsEvent("studio_checkout_started", { workspaceId: ws.id, userId: user.id, props: { offer: STUDIO_LAUNCH_OFFER.key, plan: key, amountCents: item.priceCents } });
-    const downsell = placement === "downsell" || placement === "unlock_pack";
-    if (kind === "offer" || studioLaunch || (placement && !downsell)) await trackAdsEvent("upsell_accepted", { workspaceId: ws.id, userId: user.id, props: { kind, key, ...(placement ? { placement } : {}) } });
-    if (downsell) await trackAdsEvent("downsell_accepted", { workspaceId: ws.id, userId: user.id, props: { kind, key, ...(placement ? { placement } : {}) } });
     return NextResponse.json({ url: session.url });
   } catch (error) {
     return adsErrorResponse(error);

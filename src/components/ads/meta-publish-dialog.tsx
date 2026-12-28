@@ -45,6 +45,7 @@ export function MetaPublishDialog({ runId, draftBudget }: { runId: string; draft
     if (res.status === 404) { setHidden(true); return; }
     if (!res.ok) { setError("Couldn't load Meta publishing."); return; }
     const s = (await res.json()) as MetaStatus;
+    if (signal?.aborted) return;
     // Polls without ?accounts=1 must not wipe the accounts list we already have.
     setStatus((prev) => (s.access === "ok" && !withAccounts && prev?.access === "ok" && s.connected ? { ...s, accounts: prev.accounts } : s));
     if (s.access === "ok") {
@@ -112,8 +113,17 @@ export function MetaPublishDialog({ runId, draftBudget }: { runId: string; draft
   const pending = !!ok?.ads.some((a) => a.publishes.some((p) => p.status === "pending")) || !!ok?.campaigns.some((c) => c.activation === "activating");
   useEffect(() => {
     if (!open || !pending) return;
-    const t = setInterval(() => { load(false).catch(() => undefined); }, 4000);
-    return () => clearInterval(t);
+    const ac = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = async () => {
+      await load(false, ac.signal).catch(() => undefined);
+      if (!ac.signal.aborted) timer = setTimeout(() => { void tick(); }, 4000);
+    };
+    timer = setTimeout(() => { void tick(); }, 4000);
+    return () => {
+      ac.abort();
+      if (timer) clearTimeout(timer);
+    };
   }, [open, pending, load]);
 
   // Funnel analytics: which step people reach, and which account problems stop them.

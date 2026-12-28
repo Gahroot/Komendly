@@ -8,6 +8,7 @@ import { AI_TOOL_FIELDS, AI_TOOL_SECTIONS, CTA_GOALS, CTA_PLATFORMS, LINKEDIN_LI
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 import { MockupTool } from "./ad-mockup";
 import { AdCheckTool } from "./ad-check-tool";
+import { useAbortablePoll } from "./use-poll";
 
 const field = "w-full rounded-xl border border-border bg-white/5 px-4 py-3 text-base outline-none focus:border-[var(--studio-gold)]";
 const btn = "inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--studio-gold)] px-6 font-semibold text-[#2a0f10] transition hover:brightness-105 disabled:opacity-60";
@@ -30,21 +31,24 @@ function CopyLine({ text }: { text: string }) {
 
 function useAiJob(tool: FreeToolSlug) {
   const [state, setState] = useState<{ phase: "idle" | "working" | "done" | "error"; result?: unknown; error?: string }>({ phase: "idle" });
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  const { start, sleep } = useAbortablePoll();
   async function run(input: Record<string, string>) {
+    const signal = start();
     setState({ phase: "working" });
-    const r = await fetch("/api/free-tools", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tool, input }) }).catch(() => null);
+    const r = await fetch("/api/free-tools", { method: "POST", signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ tool, input }) }).catch(() => null);
+    if (signal.aborted) return;
     const j = (await r?.json().catch(() => null)) as { jobId?: string; error?: string } | null;
+    if (signal.aborted) return;
     if (!r?.ok || !j?.jobId) return setState({ phase: "error", error: j?.error ?? "Something went wrong. Please try again." });
     const started = Date.now();
-    while (alive.current && Date.now() - started < 120_000) {
-      await new Promise((res) => setTimeout(res, 2000));
-      const p = (await fetch(`/api/free-tools/job/${j.jobId}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null)) as { status?: string; result?: unknown; error?: string } | null;
+    while (!signal.aborted && Date.now() - started < 120_000) {
+      if (!(await sleep(2000, signal))) return;
+      const p = (await fetch(`/api/free-tools/job/${j.jobId}`, { cache: "no-store", signal }).then((x) => x.json()).catch(() => null)) as { status?: string; result?: unknown; error?: string } | null;
+      if (signal.aborted) return;
       if (p?.status === "done") return setState({ phase: "done", result: p.result });
       if (p?.status === "failed") return setState({ phase: "error", error: p.error ?? "Please try again." });
     }
-    if (alive.current) setState({ phase: "error", error: "Ozzy is busy right now. Please try again in a minute." });
+    if (!signal.aborted) setState({ phase: "error", error: "Ozzy is busy right now. Please try again in a minute." });
   }
   return { state, run };
 }
@@ -114,12 +118,29 @@ function GraderTool() {
 
 function SizeTool() {
   const [img, setImg] = useState<{ url: string; w: number; h: number; bytes: number } | null>(null);
+  const urlRef = useRef<string | null>(null);
   const result = img ? checkAdSize(img.w, img.h, img.bytes) : null;
+  useEffect(() => () => {
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+    }
+  }, []);
   function onFile(f: File | undefined) {
     if (!f) return;
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     const url = URL.createObjectURL(f);
+    urlRef.current = url;
     const el = new window.Image();
-    el.onload = () => { setImg({ url, w: el.naturalWidth, h: el.naturalHeight, bytes: f.size }); beacon("ad-size-guide"); };
+    el.onload = () => {
+      if (urlRef.current !== url) { URL.revokeObjectURL(url); return; }
+      setImg({ url, w: el.naturalWidth, h: el.naturalHeight, bytes: f.size });
+      beacon("ad-size-guide");
+    };
+    el.onerror = () => {
+      if (urlRef.current === url) urlRef.current = null;
+      URL.revokeObjectURL(url);
+    };
     el.src = url;
   }
   return (
