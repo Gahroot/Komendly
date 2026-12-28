@@ -156,7 +156,16 @@ async function cachedResolveMx(domain: string): Promise<Array<{ exchange: string
 export async function checkEmail(email: string, o: CheckOptions = {}): Promise<{ result: EmailCheck | "retry" | "blocked" | "skipped"; detail: string; provider?: string }> {
   const domain = email.split("@")[1]?.toLowerCase() ?? "";
   if (!domain) return { result: "invalid", detail: "no domain" };
-  const mx = await (o.resolveMx ? o.resolveMx(domain) : cachedResolveMx(domain)).catch(() => []);
+  let mxErr: unknown = null;
+  const mx = await (o.resolveMx ? o.resolveMx(domain) : cachedResolveMx(domain)).catch((e: unknown) => {
+    mxErr = e;
+    return [] as Array<{ exchange: string; priority: number }>;
+  });
+  if (mxErr) {
+    const code = (mxErr as { code?: string }).code;
+    if (code === "ENOTFOUND" || code === "ENODATA") return { result: "invalid", detail: "no MX" };
+    return { result: "retry", detail: errMsg(mxErr).slice(0, 200) };
+  }
   const host = [...mx].sort((a, b) => a.priority - b.priority)[0]?.exchange;
   if (!host) return { result: "invalid", detail: "no MX" };
   const provider = mxProvider(host);

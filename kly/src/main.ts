@@ -30,7 +30,15 @@ export function createAlert(env: NodeJS.ProcessEnv = process.env): AlertFn {
     return async (subject, text) => log("warn", "kly alert NOT emailed (set ADS_ALERT_EMAIL + SMTP_HOST/SMTP_USER/SMTP_PASS on kly)", { subject, text: text.slice(0, 2000) });
   }
   const port = Number(env.SMTP_PORT || 587);
-  const t = nodemailer.createTransport({ host: env.SMTP_HOST, port, secure: port === 465, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } });
+  const t = nodemailer.createTransport({
+    host: env.SMTP_HOST,
+    port,
+    secure: port === 465,
+    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+    connectionTimeout: 20_000,
+    greetingTimeout: 20_000,
+    socketTimeout: 60_000,
+  });
   return async (subject, text) => {
     await t.sendMail({ from: env.SMTP_FROM || env.SMTP_USER, to, subject, text });
   };

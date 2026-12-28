@@ -62,20 +62,68 @@ export async function addCost(db: Db, leadId: string | null, micros: number | bi
 /** Recomputed counters for today (idempotent; called each tick). */
 export async function upsertDaily(db: Db, now: Date): Promise<void> {
   const day = dayStart(now);
-  const since = { gte: day };
-  const [found, qualified, sent, clicks, replies, positive, signups, paid, calls, giftYes, voiceOptOuts] = await Promise.all([
-    db.outboundLead.count({ where: { createdAt: since } }),
-    db.outboundLead.count({ where: { createdAt: since, NOT: { error: "unqualified" } } }),
-    db.outboundSend.count({ where: { sentAt: since, dryRun: false, kind: "sequence" } }),
-    db.outboundLead.count({ where: { clickedAt: since } }),
-    db.outboundLead.count({ where: { repliedAt: since } }),
-    db.outboundLead.count({ where: { repliedAt: since, replyIntent: { in: ["interested", "question"] } } }),
-    db.outboundLead.count({ where: { signedUpAt: since } }),
-    db.outboundLead.count({ where: { paidAt: since } }),
-    db.outboundVoiceEvent.count({ where: { type: "call_started", at: since } }),
-    db.outboundVoiceEvent.count({ where: { type: "gift_yes", at: since } }),
-    db.outboundVoiceEvent.count({ where: { type: "opt_out", at: since } }),
-  ]);
+  let found: number, qualified: number, sent: number, clicks: number, replies: number, positive: number, signups: number, paid: number, calls: number, giftYes: number, voiceOptOuts: number;
+  if (typeof (db as { $queryRaw?: unknown }).$queryRaw === "function") {
+    type LeadRow = { found: number; qualified: number; clicks: number; replies: number; positive: number; signups: number; paid: number };
+    type SendRow = { sent: number };
+    type VoiceRow = { calls: number; gift_yes: number; voice_opt_outs: number };
+    const [leadRows, sendRows, voiceRows] = await Promise.all([
+      db.$queryRaw<LeadRow[]>`
+        SELECT
+          COUNT(*) FILTER (WHERE "createdAt" >= ${day})::int AS found,
+          COUNT(*) FILTER (WHERE "createdAt" >= ${day} AND error IS DISTINCT FROM 'unqualified')::int AS qualified,
+          COUNT(*) FILTER (WHERE "clickedAt" >= ${day})::int AS clicks,
+          COUNT(*) FILTER (WHERE "repliedAt" >= ${day})::int AS replies,
+          COUNT(*) FILTER (WHERE "repliedAt" >= ${day} AND "replyIntent" IN ('interested', 'question'))::int AS positive,
+          COUNT(*) FILTER (WHERE "signedUpAt" >= ${day})::int AS signups,
+          COUNT(*) FILTER (WHERE "paidAt" >= ${day})::int AS paid
+        FROM "OutboundLead"
+        WHERE "createdAt" >= ${day} OR "clickedAt" >= ${day} OR "repliedAt" >= ${day} OR "signedUpAt" >= ${day} OR "paidAt" >= ${day}
+      `,
+      db.$queryRaw<SendRow[]>`
+        SELECT COUNT(*)::int AS sent
+        FROM "OutboundSend"
+        WHERE "sentAt" >= ${day} AND "dryRun" = false AND kind = 'sequence'
+      `,
+      db.$queryRaw<VoiceRow[]>`
+        SELECT
+          COUNT(*) FILTER (WHERE type = 'call_started')::int AS calls,
+          COUNT(*) FILTER (WHERE type = 'gift_yes')::int AS gift_yes,
+          COUNT(*) FILTER (WHERE type = 'opt_out')::int AS voice_opt_outs
+        FROM "OutboundVoiceEvent"
+        WHERE at >= ${day} AND type IN ('call_started', 'gift_yes', 'opt_out')
+      `,
+    ]);
+    const lr = leadRows[0];
+    const sr = sendRows[0];
+    const vr = voiceRows[0];
+    found = Number(lr?.found ?? 0);
+    qualified = Number(lr?.qualified ?? 0);
+    clicks = Number(lr?.clicks ?? 0);
+    replies = Number(lr?.replies ?? 0);
+    positive = Number(lr?.positive ?? 0);
+    signups = Number(lr?.signups ?? 0);
+    paid = Number(lr?.paid ?? 0);
+    sent = Number(sr?.sent ?? 0);
+    calls = Number(vr?.calls ?? 0);
+    giftYes = Number(vr?.gift_yes ?? 0);
+    voiceOptOuts = Number(vr?.voice_opt_outs ?? 0);
+  } else {
+    const since = { gte: day };
+    [found, qualified, sent, clicks, replies, positive, signups, paid, calls, giftYes, voiceOptOuts] = await Promise.all([
+      db.outboundLead.count({ where: { createdAt: since } }),
+      db.outboundLead.count({ where: { createdAt: since, NOT: { error: "unqualified" } } }),
+      db.outboundSend.count({ where: { sentAt: since, dryRun: false, kind: "sequence" } }),
+      db.outboundLead.count({ where: { clickedAt: since } }),
+      db.outboundLead.count({ where: { repliedAt: since } }),
+      db.outboundLead.count({ where: { repliedAt: since, replyIntent: { in: ["interested", "question"] } } }),
+      db.outboundLead.count({ where: { signedUpAt: since } }),
+      db.outboundLead.count({ where: { paidAt: since } }),
+      db.outboundVoiceEvent.count({ where: { type: "call_started", at: since } }),
+      db.outboundVoiceEvent.count({ where: { type: "gift_yes", at: since } }),
+      db.outboundVoiceEvent.count({ where: { type: "opt_out", at: since } }),
+    ]);
+  }
   const v = { found, qualified, sent, clicks, replies, positive, signups, paid, calls, giftYes, voiceOptOuts };
   await db.klyDaily.upsert({ where: { day }, create: { day, ...v }, update: v });
 }

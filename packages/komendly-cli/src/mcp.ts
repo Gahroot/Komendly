@@ -139,18 +139,27 @@ export async function runMcpBridge(opts: BridgeOptions): Promise<void> {
       if (!ids.length) opts.log(`[komendly mcp] ${message}`);
       return;
     }
-    if (res.status === 202 || res.status === 204 || !res.body) return;
-    if (type.includes("text/event-stream")) {
-      await readSse(res.body, (data) => {
-        if (isInitialize(msg)) captureVersion(data);
-        emit(data);
-      });
+    if (res.status === 202 || res.status === 204 || !res.body) {
+      await res.body?.cancel().catch(() => undefined);
       return;
     }
-    const text = await res.text();
-    if (!text.trim()) return;
-    if (isInitialize(msg)) captureVersion(text);
-    emit(text);
+    try {
+      if (type.includes("text/event-stream")) {
+        await readSse(res.body, (data) => {
+          if (isInitialize(msg)) captureVersion(data);
+          emit(data);
+        });
+        return;
+      }
+      const text = await res.text();
+      if (!text.trim()) return;
+      if (isInitialize(msg)) captureVersion(text);
+      emit(text);
+    } catch (error) {
+      const text = `Stream interrupted while reading response from Komendly (${error instanceof Error ? error.message : "read error"}).`;
+      for (const id of ids) opts.write(errorLine(id, -32000, text));
+      if (!ids.length) opts.log(`[komendly mcp] ${text}`);
+    }
   };
 
   const captureVersion = (payload: string) => {

@@ -402,7 +402,8 @@ export async function sendVoiceGifts(d: VoiceDeps, cfg: OutboundEnv, now: Date):
       await (d.transport ?? smtpTransport)(m)({ from: `"${m.name}" <${m.address}>`, to, subject, text, messageId, headers: unsubscribeHeaders(unsubscribeUrl, m.address) });
     } catch (e) {
       await db.outboundSend.delete({ where: { id: rec.id } }).catch(() => undefined);
-      throw e;
+      log("warn", "kly voice gift email failed", { leadId: lead.id, error: errMsg(e) });
+      continue;
     }
     await db.outboundLead.update({ where: { id: lead.id }, data: { nextSendAt: null, voiceDeliveredAt: now, voiceDeliveredVia: "email" } });
     sent++;
@@ -432,11 +433,21 @@ export async function syncSuppressions(d: VoiceDeps, b: BridgeConfig, now: Date)
     take: 50,
   });
   let n = 0;
-  for (const l of leads) {
-    await bridgeCall(d, b, "POST", "/suppress", { phone: l.phone, email: l.email || null, external_id: l.id, reason: SUPPRESS_REASON[l.status] ?? "manual" });
-    await db.outboundLead.update({ where: { id: l.id }, data: { voiceSyncedAt: now } });
-    n++;
-  }
+  let idx = 0;
+  const worker = async () => {
+    while (idx < leads.length) {
+      const l = leads[idx++];
+      if (!l) continue;
+      try {
+        await bridgeCall(d, b, "POST", "/suppress", { phone: l.phone, email: l.email || null, external_id: l.id, reason: SUPPRESS_REASON[l.status] ?? "manual" });
+        await db.outboundLead.update({ where: { id: l.id }, data: { voiceSyncedAt: now } });
+        n++;
+      } catch (e) {
+        log("warn", "kly voice suppress sync failed", { leadId: l.id, error: errMsg(e) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, leads.length) }, worker));
   return n;
 }
 

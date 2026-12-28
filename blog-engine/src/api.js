@@ -39,8 +39,9 @@ export async function adminStatus({ db, scheduler, env = process.env, codexStatu
 
 export function createHandler({ db, scheduler = null, adminToken = process.env.ADMIN_TOKEN, env = process.env, log = console, codexStatus, githubStatus }) {
   return async function handle(req, res) {
-    const url = new URL(req.url, 'http://x');
     const send = (status, body) => { res.writeHead(status, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+    let url;
+    try { url = new URL(req.url || '/', 'http://x'); } catch { return send(400, { error: 'bad_request' }); }
     try {
       const p = url.pathname.replace(/\/+$/, '') || '/';
       if (p === '/api/health' && req.method === 'GET') return send(200, { ok: true });

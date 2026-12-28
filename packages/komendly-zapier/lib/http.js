@@ -36,8 +36,11 @@ const raiseFor = (response, z) => {
   if (response.status === 402 || code === 'locked' || code === 'trial_used' || code === 'insufficient_credits') {
     throw new z.errors.Error(`${msg || 'You need more credits for this.'} Upgrade or top up here: ${UPGRADE_URL}`, code, response.status);
   }
-  if (response.status === 429 && code === 'rate_limited') {
-    throw new z.errors.ThrottledError(msg || 'Too many requests. Wait a minute and try again.', 60);
+  if (response.status === 429 && (code === 'rate_limited' || code === 'http_429')) {
+    const rawRetry = typeof response.getHeader === 'function' ? response.getHeader('retry-after') : response.headers && response.headers['retry-after'];
+    const parsedRetry = Number(rawRetry);
+    const retryAfter = Number.isFinite(parsedRetry) && parsedRetry > 0 ? Math.ceil(parsedRetry) : 60;
+    throw new z.errors.ThrottledError(msg || 'Too many requests. Wait a minute and try again.', retryAfter);
   }
   throw new z.errors.Error(msg || `Komendly returned an error (HTTP ${response.status}). Please try again.`, code, response.status);
 };

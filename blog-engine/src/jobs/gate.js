@@ -42,15 +42,57 @@ export function pageText(html) {
   return [strip(title), ...metas.map(strip), strip(h.replace(/<head[\s\S]*?<\/head>/i, ''))].filter(Boolean).join('\n').slice(0, 8000);
 }
 
+const MAX_SOURCE_BYTES = 1_000_000;
+const TEXT_CONTENT_RE = /^(?:text\/(?:html|plain)|application\/xhtml\+xml)\b/i;
+
+async function readCappedSourceText(res, maxBytes = MAX_SOURCE_BYTES) {
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    return typeof res.text === 'function' ? (await res.text()).slice(0, maxBytes) : '';
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const room = maxBytes - total;
+      if (value.byteLength >= room) {
+        if (room > 0) chunks.push(value.subarray(0, room));
+        total += room;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString('utf8');
+}
+
 export async function fetchSourceText(url, fetchImpl = globalThis.fetch) {
   if (!isAcceptableUrl(url)) return null;
   try {
-    const res = await fetchImpl(url, { method: 'GET', redirect: 'follow', headers: { 'User-Agent': UA, Accept: 'text/html,*/*' }, signal: AbortSignal.timeout(20_000) });
-    if (res.status < 200 || res.status >= 400 || typeof res.text !== 'function') {
+    const signal = AbortSignal.timeout(20_000);
+    let current = url;
+    let res = null;
+    for (let hop = 0; hop <= 5; hop++) {
+      res = await fetchImpl(current, { method: 'GET', redirect: 'manual', headers: { 'User-Agent': UA, Accept: 'text/html,*/*' }, signal });
+      const loc = res.status >= 300 && res.status < 400 ? res.headers?.get?.('location') : null;
+      if (!loc) break;
+      res.body?.cancel?.().catch(() => {});
+      const next = new URL(loc, current).toString();
+      if (!isAcceptableUrl(next) || hop === 5) return null;
+      current = next;
+    }
+    const contentType = res.headers?.get?.('content-type') || '';
+    if (res.status < 200 || res.status >= 400 || (contentType && !TEXT_CONTENT_RE.test(contentType)) || (!res.body?.getReader && typeof res.text !== 'function')) {
       res.body?.cancel?.().catch(() => {});
       return null;
     }
-    const t = pageText(await res.text());
+    const t = pageText(await readCappedSourceText(res));
     return t.length >= 40 ? t : null;
   } catch { return null; }
 }
@@ -70,7 +112,9 @@ export async function cachedSourceText(db, url, fetchImpl = globalThis.fetch) {
 }
 
 export const claimKey = (claim, url) => createHash('sha256').update(`${claim}\n${url}`).digest('hex');
-const bodyKey = (post) => createHash('sha256').update(`body\n${post.answer || ''}\n${post.body || ''}`).digest('hex');
+const bodyKey = (post) => createHash('sha256')
+  .update(`body\n${post.title || ''}\n${post.answer || ''}\n${post.body || ''}\n${JSON.stringify(post.faq || [])}\n${(post.claims || []).map((c) => c.text || '').join('\n')}`)
+  .digest('hex');
 const cachedSupported = async (db, key) => Boolean(db) && (await db.query("SELECT 1 FROM claim_checks WHERE key = $1 AND verdict = 'supported' AND checked_at > now() - interval '30 days'", [key])).rows.length > 0;
 async function saveCheck(db, key, verdict, reason) {
   if (!db) return;
@@ -299,16 +343,19 @@ async function reviseInCheckout(dir, posts, g, texts, { env, deps, db, round, br
   const { reviseFromFeedback, finalizePost } = await import('./draft.js');
   const revise = deps.revise || reviseFromFeedback;
   const finalize = deps.finalize || finalizePost;
+  const [knowledge, competitors, knownList] = await Promise.all([deps.knowledge(env), deps.competitors(), deps.knownSlugs(env)]);
+  const knownSlugs = new Set(knownList);
   const changed = [];
   for (const rel of posts) {
     const slug = slugOf(rel);
     const file = path.join(dir, rel);
     const post = parsePost(texts[rel]);
+    knownSlugs.add(slug);
     const detail = (name) => (g.checks.find((c) => c.name === `${name} (${slug})` && !c.ok) || {}).detail || '';
     const next = await revise({ env, db, post, verdicts: g.verdicts.filter((v) => v.slug === slug), unlisted: g.unlisted,
       lint: [...detail('claims lint').split('; '), ...detail('validator').split('; ')].filter(Boolean),
-      dropped: detail('sources resolve').split(', ').filter(Boolean), completeImpl: deps.complete });
-    const fin = await finalize({ ...next, slug, date: post.date }, { fetchImpl: deps.fetch });
+      dropped: detail('sources resolve').split(', ').filter(Boolean), knowledge, completeImpl: deps.complete });
+    const fin = await finalize({ ...next, slug, date: post.date }, { fetchImpl: deps.fetch, knowledge, competitors, knownSlugs });
     const out = { ...fin.post, ...(post.image ? { image: post.image } : {}), slug, date: post.date, published: false, status: 'draft', approved_by: '' };
     const serialized = serializePost(out);
     await writeFile(file, serialized);
