@@ -6,14 +6,14 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { withHomes } from "@/lib/ads/client-workspaces";
 import { proposalsKilled, proposeForWorkspace, workspacesWithPublishedAds } from "@/lib/ads/running/approvals-server";
+import { isAuthorizedCron } from "@/lib/ops/security/cron-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!isAuthorizedCron(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (await proposalsKilled()) return NextResponse.json({ ok: true, skipped: "killed" });
   const now = new Date();
   const started = Date.now();

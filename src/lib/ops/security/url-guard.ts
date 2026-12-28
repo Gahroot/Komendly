@@ -9,6 +9,37 @@ const V4_BLOCKS: Array<[string, number]> = [
 ];
 const v4ToInt = (ip: string) => ip.split(".").reduce((a, o) => (a << 8) + Number(o), 0) >>> 0;
 
+function expandIPv6(ip: string): number[] | null {
+  const clean = ip.toLowerCase().split("%")[0]!;
+  const halves = clean.split("::");
+  if (halves.length > 2) return null;
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const parts = side.split(":");
+    const out: number[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!;
+      if (part.includes(".")) {
+        if (i !== parts.length - 1 || !net.isIPv4(part)) return null;
+        const octets = part.split(".").map(Number);
+        out.push((octets[0]! << 8) | octets[1]!, (octets[2]! << 8) | octets[3]!);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+        out.push(parseInt(part, 16));
+      }
+    }
+    return out;
+  };
+  const left = parseSide(halves[0]!);
+  if (!left) return null;
+  if (halves.length === 1) return left.length === 8 ? left : null;
+  const right = parseSide(halves[1]!);
+  if (!right) return null;
+  const missing = 8 - left.length - right.length;
+  if (missing < 1) return null;
+  return [...left, ...Array<number>(missing).fill(0), ...right];
+}
+
 export function isBlockedIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const n = v4ToInt(ip);
@@ -18,11 +49,24 @@ export function isBlockedIp(ip: string): boolean {
     });
   }
   if (net.isIPv6(ip)) {
-    const s = ip.toLowerCase();
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(s);
-    if (mapped?.[1]) return isBlockedIp(mapped[1]);
-    if (s === "::" || s === "::1") return true;
-    return /^f[cdef]/.test(s) || /^fe[89ab]/.test(s) || s.startsWith("64:ff9b:") || s.startsWith("2001:db8:");
+    const h = expandIPv6(ip);
+    if (!h) return true;
+    const leadZero = h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0;
+    if (leadZero && h[5] === 0xffff) {
+      const v4 = `${h[6]! >> 8}.${h[6]! & 0xff}.${h[7]! >> 8}.${h[7]! & 0xff}`;
+      return isBlockedIp(v4);
+    }
+    // ::/96 (covers ::, ::1, and deprecated IPv4-compatible addresses)
+    if (leadZero && h[5] === 0) return true;
+    // 2002::/16 (6to4 embeds IPv4), fc00::/7 (ULA), fe80::/10 (link-local), fec0::/10 (site-local), ff00::/8 (multicast)
+    if (h[0] === 0x2002) return true;
+    if ((h[0]! & 0xfe00) === 0xfc00) return true;
+    if ((h[0]! & 0xffc0) === 0xfe80 || (h[0]! & 0xffc0) === 0xfec0) return true;
+    if ((h[0]! & 0xff00) === 0xff00) return true;
+    // 64:ff9b::/96 and 64:ff9b:1::/48 (NAT64), 2001:db8::/32 (documentation)
+    if (h[0] === 0x0064 && h[1] === 0xff9b && ((h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0) || h[2] === 1)) return true;
+    if (h[0] === 0x2001 && h[1] === 0x0db8) return true;
+    return false;
   }
   return true;
 }

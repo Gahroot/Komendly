@@ -9,14 +9,14 @@ import { mirrorRecentMetaLeads, sendDueDigests, syncDueStripe } from "@/lib/owne
 import { sendWeekTrialReminders } from "@/lib/ads/week-trial-server";
 import { sendWeekTrialNudges } from "@/lib/ads/week-trial-nudge";
 import { sendPendingRenewalReports } from "@/lib/owner-growth/report-server";
+import { isAuthorizedCron } from "@/lib/ops/security/cron-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!isAuthorizedCron(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const now = new Date();
   const out: Record<string, unknown> = {};
   const step = async (name: string, fn: () => Promise<unknown>) => {

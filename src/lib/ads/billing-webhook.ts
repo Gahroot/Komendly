@@ -276,21 +276,59 @@ async function onChargeRefunded(ch: Stripe.Charge) {
   if (!ws) return;
   // Ozzy's team: a full refund of a subscription payment (Stripe dashboard, admin or self-refund) pauses the campaign now.
   if (ch.refunded && ch.metadata?.kind !== "topup") await stopTeamFor(ws.id, { status: "stopped", reason: "refund", summary: "Your payment was refunded, so the team paused your ads." });
-  const refundIds = (ch.refunds?.data ?? []).map((r) => r.id);
-  // A refunded editor pass stops working, whoever issued the refund (admin refunds return below, so this runs first; idempotent per refund).
-  if (ch.metadata?.kind === "topup" && ch.metadata.topup === EDITOR_PASS.key && ch.amount_refunded > 0) await voidEditorPass(ws.id, refundIds[0] ?? `${ch.id}:${ch.amount_refunded}`, ch.created ? new Date(ch.created * 1000) : undefined);
-  const known = await prisma.adsRefund.findFirst({ where: { stripeRefundId: { in: refundIds } } });
-  if (known) return; // issued from admin: credits already handled
-  const ref = refundIds[0] ?? `${ch.id}:${ch.amount_refunded}`;
+  const refunds = (ch.refunds?.data ?? []).filter((r): r is Stripe.Refund & { id: string } => Boolean(r?.id));
+  const refundIds = refunds.map((r) => r.id);
   const pack = ch.metadata?.kind === "topup" ? getTopup(ch.metadata.topup ?? "") : undefined;
-  const credits = pack && ch.amount > 0 ? Math.round((topupCreditsFor(pack, ch.metadata) * ch.amount_refunded) / ch.amount) : 0;
-  if (credits > 0) await refundCredits(ws.id, ref, credits);
-  if (pack?.key === UNLIMITED_WEEK.key && ch.amount_refunded > 0) await endUnlimitedWeek(ws.id, ref);
-  await prisma.adsRefund.upsert({
-    where: { stripeRefundId: ref },
-    create: { workspaceId: ws.id, stripeRefundId: ref, amountCents: ch.amount_refunded, credits, reason: "stripe_dashboard", actorId: "stripe" },
-    update: {},
+  const totalPackCredits = pack && ch.amount > 0 ? topupCreditsFor(pack, ch.metadata) : 0;
+
+  if (refundIds.length === 0) {
+    const ref = `${ch.id}:${ch.amount_refunded}`;
+    if (ch.metadata?.kind === "topup" && ch.metadata.topup === EDITOR_PASS.key && ch.amount_refunded > 0) {
+      await voidEditorPass(ws.id, ref, ch.created ? new Date(ch.created * 1000) : undefined);
+    }
+    const known = await prisma.adsRefund.findFirst({ where: { stripeRefundId: ref } });
+    if (known) return;
+    const credits = pack && ch.amount > 0 ? Math.round((totalPackCredits * ch.amount_refunded) / ch.amount) : 0;
+    if (credits > 0) await refundCredits(ws.id, ref, credits);
+    if (pack?.key === UNLIMITED_WEEK.key && ch.amount_refunded > 0) await endUnlimitedWeek(ws.id, ref);
+    await prisma.adsRefund.upsert({
+      where: { stripeRefundId: ref },
+      create: { workspaceId: ws.id, stripeRefundId: ref, amountCents: ch.amount_refunded, credits, reason: "stripe_dashboard", actorId: "stripe" },
+      update: {},
+    });
+    return;
+  }
+
+  const knownRows = await prisma.adsRefund.findMany({
+    where: { stripeRefundId: { in: refundIds } },
+    select: { stripeRefundId: true, amountCents: true, credits: true },
   });
+  const knownIds = new Set(knownRows.map((r) => r.stripeRefundId).filter((id): id is string => Boolean(id)));
+  let alreadyClawed = knownRows.reduce((sum, r) => sum + Math.max(0, r.credits), 0);
+  const knownAmount = knownRows.reduce((sum, r) => sum + Math.max(0, r.amountCents), 0);
+  const unprocessed = refunds.filter((r) => !knownIds.has(r.id));
+
+  // Keep editor-pass voiding idempotent per refund even if an admin refund row already exists.
+  if (ch.metadata?.kind === "topup" && ch.metadata.topup === EDITOR_PASS.key && ch.amount_refunded > 0) {
+    for (const r of refunds) await voidEditorPass(ws.id, r.id, ch.created ? new Date(ch.created * 1000) : undefined);
+  }
+  if (unprocessed.length === 0) return;
+
+  const fallbackRemaining = Math.max(0, ch.amount_refunded - knownAmount);
+  for (let i = 0; i < unprocessed.length; i++) {
+    const r = unprocessed[i]!;
+    const amountCents = typeof r.amount === "number" ? r.amount : i === 0 ? fallbackRemaining : 0;
+    const rawCredits = pack && ch.amount > 0 ? Math.round((totalPackCredits * amountCents) / ch.amount) : 0;
+    const credits = Math.min(Math.max(0, totalPackCredits - alreadyClawed), rawCredits);
+    alreadyClawed += credits;
+    if (credits > 0) await refundCredits(ws.id, r.id, credits);
+    if (pack?.key === UNLIMITED_WEEK.key && amountCents > 0) await endUnlimitedWeek(ws.id, r.id);
+    await prisma.adsRefund.upsert({
+      where: { stripeRefundId: r.id },
+      create: { workspaceId: ws.id, stripeRefundId: r.id, amountCents, credits, reason: "stripe_dashboard", actorId: "stripe" },
+      update: {},
+    });
+  }
 }
 
 /** Dispatch a verified Stripe event. Returns false if the event type is ignored. */

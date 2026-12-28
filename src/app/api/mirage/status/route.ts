@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { validateSession } from '@/lib/auth';
 import { cookies } from 'next/headers';
@@ -146,6 +147,16 @@ export async function GET(request: NextRequest) {
   }
 }
 
+function verifyMirageSignature(rawBody: string, signature: string | null, secret: string): boolean {
+  if (!signature || !secret) return false;
+  const hex = signature.replace(/^sha256=/i, '').trim();
+  if (!/^[0-9a-f]+$/i.test(hex)) return false;
+  const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
+  const gotBuf = Buffer.from(hex, 'hex');
+  const expBuf = Buffer.from(expected, 'hex');
+  return gotBuf.length === expBuf.length && timingSafeEqual(gotBuf, expBuf);
+}
+
 /**
  * POST /api/mirage/status
  *
@@ -153,12 +164,33 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const rawBody = await request.text();
+    const secret = process.env.MIRAGE_WEBHOOK_SECRET;
+    if (!secret) {
+      logger.error('MIRAGE_WEBHOOK_SECRET not set: rejecting Mirage webhook');
+      return NextResponse.json({ error: 'Webhook not configured' }, { status: 503 });
+    }
+    const sig = request.headers.get('x-mirage-signature') || request.headers.get('x-webhook-signature');
+    if (!verifyMirageSignature(rawBody, sig, secret)) {
+      return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== 'object') throw new Error('not an object');
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    }
     const { operationId, state, url, thumbnailUrl, duration, creditsUsed, error } = body;
 
-    if (!operationId) {
+    if (typeof operationId !== 'string' || !operationId) {
       return NextResponse.json({ error: 'operationId is required' }, { status: 400 });
     }
+
+    const safeUrl = (v: unknown): string | undefined => (typeof v === 'string' && /^https:\/\//i.test(v) ? v : undefined);
+    const safeNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 
     logger.info({ operationId, state }, 'Received Mirage webhook');
 
@@ -181,18 +213,18 @@ export async function POST(request: NextRequest) {
       'FAILED': 'failed',
     };
 
-    const status = statusMap[state?.toUpperCase()] || 'pending';
+    const status = (typeof state === 'string' ? statusMap[state.toUpperCase()] : undefined) || 'pending';
 
     // Update the video record
     await prisma.generatedVideo.update({
       where: { id: video.id },
       data: {
         status,
-        url: url || video.url,
-        thumbnailUrl: thumbnailUrl || video.thumbnailUrl,
-        duration: duration || video.duration,
-        creditsUsed: creditsUsed || video.creditsUsed,
-        errorMessage: error || video.errorMessage,
+        url: safeUrl(url) ?? video.url,
+        thumbnailUrl: safeUrl(thumbnailUrl) ?? video.thumbnailUrl,
+        duration: safeNum(duration) ?? video.duration,
+        creditsUsed: safeNum(creditsUsed) ?? video.creditsUsed,
+        errorMessage: typeof error === 'string' ? error.slice(0, 1000) : video.errorMessage,
         ...(status === 'completed' || status === 'failed' ? { completedAt: new Date() } : {}),
       },
     });

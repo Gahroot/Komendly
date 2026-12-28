@@ -4,13 +4,13 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { recordSystemRun } from "@/lib/growth/systems";
 import { SCORECARD_FLAG, runScorecard } from "@/lib/ops/self/scorecard-server";
+import { isAuthorizedCron } from "@/lib/ops/security/cron-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!isAuthorizedCron(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const flag = await prisma.adsFeatureFlag.findUnique({ where: { key: SCORECARD_FLAG } });
   if (!flag?.enabled) return NextResponse.json({ skipped: `flag ${SCORECARD_FLAG} is off` });
   const now = new Date();

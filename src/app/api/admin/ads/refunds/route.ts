@@ -11,6 +11,7 @@ const Body = z.object({
   reason: z.string().max(500).optional(),
   viaStripe: z.boolean(),
   chargeId: z.string().max(100).optional(),
+  idempotencyKey: z.string().max(120).optional(),
 });
 
 export async function POST(request: NextRequest) {

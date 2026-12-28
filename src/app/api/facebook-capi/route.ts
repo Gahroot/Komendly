@@ -6,7 +6,9 @@ export async function POST(request: NextRequest) {
   try {
     // Any cookie passes the middleware, so cap what an anonymous caller can push into Meta's purchase signal.
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-    if (!(await rateLimit(`capi:${ip}`, 10, 3600).catch(() => true))) return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+    const ipAllowed = await rateLimit(`capi:${ip}`, 10, 3600).catch(() => null);
+    if (ipAllowed === null) return NextResponse.json({ error: "service_unavailable" }, { status: 503 });
+    if (!ipAllowed) return NextResponse.json({ error: "rate_limited" }, { status: 429 });
     const body = await request.json();
     const { eventType, ...eventData } = body;
 
@@ -17,7 +19,9 @@ export async function POST(request: NextRequest) {
       const value = Number(eventData.value);
       if (typeof tx !== "string" || !/^cs_[A-Za-z0-9_]{8,200}$/.test(tx)) return NextResponse.json({ error: "invalid_transaction" }, { status: 400 });
       if (!Number.isFinite(value) || value < 0 || value > 2000) return NextResponse.json({ error: "invalid_value" }, { status: 400 });
-      if (!(await rateLimit(`capi:tx:${tx}`, 1, 30 * 86400).catch(() => true))) return NextResponse.json({ success: true, deduped: true });
+      const txAllowed = await rateLimit(`capi:tx:${tx}`, 1, 30 * 86400).catch(() => null);
+      if (txAllowed === null) return NextResponse.json({ error: "service_unavailable" }, { status: 503 });
+      if (!txAllowed) return NextResponse.json({ success: true, deduped: true });
     }
 
     // Get client IP and user agent from request headers

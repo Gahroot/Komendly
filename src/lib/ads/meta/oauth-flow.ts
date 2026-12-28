@@ -74,9 +74,15 @@ export async function startMetaConnect(o: { config: MetaAppConfig; mode: MetaPub
 
 /** Validates + consumes the state (single use, same user), exchanges the code and stores the encrypted token. */
 export async function finishMetaConnect(o: { config: MetaAppConfig; state: string; code: string; userId: string }): Promise<string> {
+  const checkedAt = new Date();
   const row = await prisma.metaOAuthState.findUnique({ where: { state: o.state } });
-  if (row) await prisma.metaOAuthState.delete({ where: { state: o.state } });
-  if (!row || row.userId !== o.userId || row.expiresAt < new Date()) {
+  if (!row || row.userId !== o.userId || row.expiresAt <= checkedAt) {
+    throw new AdsHttpError(400, "meta_bad_state", "This Meta sign-in link expired. Please try again.");
+  }
+  const consumed = await prisma.metaOAuthState.deleteMany({
+    where: { state: o.state, userId: o.userId, expiresAt: { gt: checkedAt } },
+  });
+  if (consumed.count !== 1) {
     throw new AdsHttpError(400, "meta_bad_state", "This Meta sign-in link expired. Please try again.");
   }
   if (isMetaLeadReviewWorkspace(row.workspaceId)) throw new AdsHttpError(404, "not_found", "Workspace not found.");

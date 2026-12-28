@@ -12,6 +12,7 @@ import { isBonusUnlockedById } from "@/lib/ads/bonus-unlock";
 import { remindStalePartnerApplications } from "@/lib/ads/partner-admin";
 import { AUTOPILOT_LAUNCH, UNLOCK_PACK, UNLOCK_PACK_COUPON_ENV } from "@/lib/ads/billing-config";
 import { alertMail, checkDb, checkOfferApi, checkPage, checkSitemap, checkStripeCoupon, checkStripePrice, EXPECTED_CENTS, newProblems, PAGE_SPECS, problemKey, type CheckResult, type DbFacts } from "@/lib/funnel-checks";
+import { isAuthorizedCron } from "@/lib/ops/security/cron-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -87,8 +88,7 @@ async function dbFacts(now: Date): Promise<DbFacts> {
 }
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!isAuthorizedCron(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (!(await systemEnabled(prisma, "funnel_monitor"))) return NextResponse.json({ skipped: "sys_funnel_monitor is off" });
   const now = new Date();
   const base = appBaseUrl(new URL(request.url).origin);

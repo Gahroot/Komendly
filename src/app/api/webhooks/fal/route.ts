@@ -138,20 +138,20 @@ export async function POST(request: NextRequest) {
           const duration = (job.metadata?.duration as Duration) || "5";
           videoQueue.completeJob(job.id, {
             url: payload.payload.video.url,
-            duration: DURATION_OPTIONS[duration].seconds,
+            duration: (DURATION_OPTIONS[duration] ?? DURATION_OPTIONS["5"]).seconds,
             contentType: payload.payload.video.content_type,
           });
           console.log(`Job ${job.id} completed with video: ${payload.payload.video.url}`);
         } else {
-          // Completed but no video - treat as error
-          videoQueue.failJob(job.id, "Video generation completed but no video URL returned");
+          // Completed but no video - treat as terminal error (no retry worker dequeues pending jobs)
+          videoQueue.failJob(job.id, "Video generation completed but no video URL returned", true);
           console.error(`Job ${job.id} completed but no video URL in payload`);
         }
         break;
 
       case "FAILED":
         const errorMessage = payload.error || "Video generation failed";
-        videoQueue.failJob(job.id, errorMessage);
+        videoQueue.failJob(job.id, errorMessage, true);
         console.error(`Job ${job.id} failed: ${errorMessage}`);
         break;
 
