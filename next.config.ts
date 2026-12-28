@@ -77,7 +77,7 @@ const nextConfig: NextConfig = {
       },
       {
         // Public marketing pages only: never cache API, account or admin responses
-        source: "/((?!api|ads|admin|dashboard|checkout|oauth|\\.well-known|login|register|ozzy-lab|verify-email|test-video|r/|g/|u/|m/|gift/|ad-check/|free-audit|free-ads/from/|makeover/takedown|approve/|api/hub/|partners/apply|studio|shopify|s/|lp/|_next).+)",
+        source: "/((?!api|ads|admin|dashboard|checkout|oauth|\\.well-known|login|register|ozzy-lab|verify-email|test-video|r/|g/|u/|m/|gift/|ad-check/|free-audit|check-my-ads|free-ads/from/|makeover/takedown|approve/|api/hub/|partners/apply|studio|shopify|s/|lp/|_next).+)",
         headers: [
           {
             key: "Cache-Control",

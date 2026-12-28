@@ -1,0 +1,43 @@
+/* Ozzy's ad check (/check-my-ads). Colours come from .studio (studio.css). --check-line: a button edge people can see (3:1). */
+.check { --check-line: color-mix(in oklab, var(--foreground) 45%, transparent); display: flex; min-height: 100svh; flex-direction: column; }
+.check__top { display: flex; height: 64px; align-items: center; justify-content: space-between; padding-inline: 20px; }
+.check__dots { display: flex; gap: 8px; }
+.check__dots i { height: 10px; width: 10px; border-radius: 999px; background: var(--foreground); opacity: .25; transition: width 260ms var(--ease-out), opacity 260ms var(--ease-out); }
+.check__dots i[data-now="true"] { width: 32px; opacity: 1; background: var(--studio-gold); }
+.check__dots i[data-done="true"] { opacity: .7; }
+.check__stage { flex: 1; width: 100%; max-width: 760px; margin-inline: auto; padding: 8px 20px 56px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.check__stage--question { justify-content: center; padding-bottom: 14vh; }
+.check__in { width: 100%; display: flex; flex-direction: column; align-items: center; animation: check-in 320ms var(--ease-out); }
+@keyframes check-in { from { opacity: 0; transform: translateY(14px); } }
+.check__title { font-size: clamp(2.6rem, 11.5vw, 5.4rem); line-height: 1.02; letter-spacing: -.025em; font-weight: 500; text-wrap: balance; }
+.check__q { font-size: clamp(2rem, 8.4vw, 3.3rem); line-height: 1.08; letter-spacing: -.02em; font-weight: 500; text-wrap: balance; outline: none; }
+.check__hint { margin-top: 10px; font-size: 1.125rem; line-height: 1.45; color: var(--muted-foreground); text-wrap: pretty; }
+.check__big { font-size: clamp(3rem, 14.5vw, 6rem); line-height: 1; letter-spacing: -.03em; font-weight: 500; color: var(--studio-gold); outline: none; text-wrap: balance; }
+.check__cta { min-height: 60px; padding-inline: 34px; border-radius: 18px; font-size: 1.25rem; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.check__cta:disabled { opacity: .75; }
+.check__options { margin-top: 28px; display: grid; width: 100%; max-width: 520px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.check__option { min-height: 62px; border-radius: 16px; border: 1.5px solid var(--check-line); background: var(--card); color: var(--card-foreground); font-size: 1.25rem; font-weight: 600; transition: border-color 140ms, transform 140ms var(--ease-out); }
+/* Phones keep :hover on the spot last tapped, which would look like a picked answer on the next question. */
+@media (hover: hover) { .check__option:hover { border-color: var(--studio-gold); background: var(--card); color: var(--card-foreground); } }
+.check__option:active { transform: scale(.98); }
+.check__option[aria-pressed="true"] { background: var(--studio-gold); color: var(--studio-gold-ink); border-color: var(--studio-gold); }
+.check__option:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.check__field { width: 100%; border-radius: 18px; border: 2px solid var(--studio-gold); background: var(--card); color: var(--card-foreground); padding: 16px 18px; font-size: 1.2rem; line-height: 1.4; text-align: left; }
+.check__field::placeholder { color: var(--muted-foreground); opacity: 1; }
+textarea.check__field { min-height: 112px; resize: none; }
+.check__field--line { border-width: 1.5px; border-color: var(--check-line); min-height: 58px; }
+.check__field--line:focus { border-color: var(--studio-gold); }
+.check__back { min-height: 44px; padding-inline: 16px; margin-top: 14px; color: var(--muted-foreground); font-size: 1rem; }
+.check__back:hover { color: var(--foreground); }
+.check :is(button, a, textarea, input):focus-visible { outline: 3px solid var(--foreground); outline-offset: 3px; }
+.check textarea.check__field:focus-visible { outline: none; box-shadow: 0 0 0 5px var(--accent); }
+.check__words { font-size: clamp(1.7rem, 6.6vw, 2.8rem); line-height: 1.25; letter-spacing: -.015em; font-weight: 500; text-wrap: balance; overflow-wrap: anywhere; }
+.check__words span { opacity: .4; border-radius: 8px; padding-inline: .1em; transition: opacity 200ms, background 200ms; }
+.check__words span[data-read="true"] { opacity: 1; }
+.check__words span[data-read="now"] { opacity: 1; background: var(--accent); color: var(--studio-gold); }
+.check__steps { width: 100%; text-align: left; display: grid; gap: 22px; }
+.check__steps li { display: grid; grid-template-columns: 44px 1fr; gap: 14px; }
+.check__num { font-size: 2.4rem; line-height: 1; color: var(--studio-gold); }
+.check__panel { width: 100%; border-radius: 24px; border: 1px solid var(--border); background: var(--card); color: var(--card-foreground); padding: 24px 20px; }
+@media (min-width: 640px) { .check__panel { padding: 32px; } .check__top { padding-inline: 32px; } }
+@media (prefers-reduced-motion: reduce) { .check__in { animation: none; } .check__option, .check__dots i, .check__words span { transition: none; } }

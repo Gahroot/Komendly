@@ -50,6 +50,8 @@ const publicPrefixes = [
   "/api/lp/",
   "/done-for-you",         // Nolan's done-for-you service (unlisted page) + its contact form below
   "/api/done-for-you",
+  "/check-my-ads",         // Ozzy's ad check: six questions, an answer, then the free ads (flag sys_ozzy_check; preview links before launch)
+  "/api/check-my-ads",
   "/giveaway",             // Giveaway page + Official Rules (entries go through the free-pack sign-up; src/lib/ads/giveaway-config.ts)
   "/api/auth/",
   "/api/stripe/webhooks",  // Stripe webhooks must be public

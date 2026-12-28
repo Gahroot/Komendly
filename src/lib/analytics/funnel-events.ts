@@ -4,6 +4,9 @@ export type FunnelEvent =
   | "landing_view" // homepage rendered
   | "demo_video_view" // /free-ads demo film scrolled into view (A/B free_ads_demo)
   | "demo_video_sound" // visitor turned the demo sound on
+  | "ad_check_step" // Ozzy's ad check: a question answered (params: step)
+  | "ad_check_result" // Ozzy's ad check: the answer shown (params: kind)
+  | "ad_check_lead" // Ozzy's ad check: email given for the plan
   | "url_focus" // first focus of the URL field
   | "url_submit" // valid URL submitted (signed in or not)
   | "url_invalid" // submit blocked by validation

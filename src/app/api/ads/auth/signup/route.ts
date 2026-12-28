@@ -23,6 +23,7 @@ import { ANON_ID_COOKIE, EXP_COOKIE, parseAssignments } from "@/lib/analytics/ex
 import { normalizeTrade, TRADE_COOKIE } from "@/lib/ads/trade";
 import { tagWorkspaceTrade } from "@/lib/ads/trade-server";
 import { businessSignals, OTHER_TRADE, SITE_COOKIE } from "@/lib/ads/lead-qualify";
+import { isCheckId, OZZY_CHECK_COOKIE } from "@/lib/ads/ozzy-check";
 import { claimGiveawayEntryFromCookie } from "@/lib/ads/giveaway-server";
 
 const BodySchema = z.object({
@@ -83,11 +84,12 @@ export async function POST(request: NextRequest) {
       void offerTask();
     }
     const fp = fingerprintFrom(request);
+    const checkId = request.cookies.get(OZZY_CHECK_COOKIE)?.value;
     const studioInvite = request.cookies.get(STUDIO_INVITE_COOKIE)?.value;
     const [, , , , , , sessionToken] = await Promise.all([
       preVerified ? prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } }) : Promise.resolve(),
       trade ? tagWorkspaceTrade(workspace.id, trade, { userId: user.id, via: "signup" }) : Promise.resolve(),
-      trackAdsEvent("signed_up", { workspaceId: workspace.id, userId: user.id, props: { firstTouch, lastTouch, ...(trade ? { trade } : {}), ...(rawTrade === OTHER_TRADE ? { trade_other: true } : {}), ...signals, ...(klyLead ? { klyLead } : {}), anonId: request.cookies.get(ANON_ID_COOKIE)?.value, exp: parseAssignments(request.cookies.get(EXP_COOKIE)?.value) } }),
+      trackAdsEvent("signed_up", { workspaceId: workspace.id, userId: user.id, props: { firstTouch, lastTouch, ...(trade ? { trade } : {}), ...(rawTrade === OTHER_TRADE ? { trade_other: true } : {}), ...signals, ...(klyLead ? { klyLead } : {}), ...(isCheckId(checkId) ? { ozzyCheck: checkId } : {}), anonId: request.cookies.get(ANON_ID_COOKIE)?.value, exp: parseAssignments(request.cookies.get(EXP_COOKIE)?.value) } }),
       recordReferralAtSignup({
         code: request.cookies.get(REFERRAL_COOKIE)?.value ?? parsed.data.ref,
         giftId: request.cookies.get(GIFT_COOKIE)?.value ?? null,

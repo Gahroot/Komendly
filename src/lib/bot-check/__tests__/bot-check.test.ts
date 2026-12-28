@@ -35,6 +35,6 @@ describe("botDetected", () => {
   it("every route that calls it is on the browser's protected list", () => {
     const shared = readFileSync("src/lib/ads/ads-checkout.ts", "utf8"); // both checkout routes run this
     expect(shared).toContain("await botDetected(request");
-    for (const { path } of BOT_PROTECTED) expect(readFileSync(`src/app${path}/route.ts`, "utf8"), path).toMatch(/await (botDetected|adsCheckout)\(request/);
+    for (const { path } of BOT_PROTECTED) expect(readFileSync(`src/app${path}/route.ts`, "utf8"), path).toMatch(/await (botDetected|adsCheckout)\(\s*request/);
   });
 });

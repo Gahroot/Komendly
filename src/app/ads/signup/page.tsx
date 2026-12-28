@@ -9,6 +9,8 @@ import { REFERRAL_COOKIE, REFERRED_TRIAL_STATIC, lookupReferralCode } from "@/li
 import { KLY_COOKIE, isKlyClaimToken } from "@/lib/kly/claim";
 import { cleanBusinessName } from "@/lib/ads/outbound/copy";
 import { prisma } from "@/lib/prisma";
+import { OZZY_CHECK_COOKIE } from "@/lib/ads/ozzy-check";
+import { checkLeadEmail } from "@/lib/ads/ozzy-check-server";
 import { FREE_TRIAL_ADS } from "@/lib/ads/bonus-access";
 
 // `absolute`: the root template would add " | Komendly".
@@ -29,10 +31,12 @@ export default async function AdsSignupPage({ searchParams }: { searchParams: Pr
     ? await prisma.outboundLead.findUnique({ where: { claimToken: klyToken }, select: { email: true, businessName: true, purgedAt: true, userId: true } }).catch(() => null)
     : null;
   const kly = lead && !lead.purgedAt && !lead.userId ? { email: lead.email, business: cleanBusinessName(lead.businessName) } : null;
+  // Finished Ozzy's ad check in this browser: don't ask for the same address twice.
+  const checkEmail = kly ? null : await checkLeadEmail(jar.get(OZZY_CHECK_COOKIE)?.value);
   return (
     <AuthShell>
       <Suspense fallback={<div className="min-h-[60vh]" />}>
-        <OzzyAuth mode="signup" ads referrerName={referrer?.name} freeStatic={referrer ? REFERRED_TRIAL_STATIC : FREE_TRIAL_ADS} defaultEmail={kly?.email} giftFor={kly?.business} />
+        <OzzyAuth mode="signup" ads referrerName={referrer?.name} freeStatic={referrer ? REFERRED_TRIAL_STATIC : FREE_TRIAL_ADS} defaultEmail={kly?.email ?? checkEmail ?? undefined} giftFor={kly?.business} />
       </Suspense>
     </AuthShell>
   );
