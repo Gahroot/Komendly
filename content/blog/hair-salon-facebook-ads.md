@@ -16,8 +16,9 @@ image:
   alt: "Illustration of hair salon Facebook ads planned with a hair photo card, salon tools, a clock and an appointment book"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "hair salon facebook ads"
 secondary_keywords:
   - "hair salon ad examples"
