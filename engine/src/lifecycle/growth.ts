@@ -64,19 +64,6 @@ export function referralEmailCopy(credits: number, expiresAt: Date): Pick<Lifecy
   };
 }
 
-async function recipient(db: Db, userId: string): Promise<{ email: string; skip: string | null } | null> {
-  const u = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
-  if (!u) return null;
-  if (isTestEmail(u.email)) return { email: u.email, skip: "test_user" };
-  const unsub = await db.adsEvent.findFirst({ where: { name: "email_unsubscribed", userId }, select: { id: true } });
-  return { email: u.email, skip: unsub ? "unsubscribed" : null };
-}
-
-async function alreadySent(db: Db, kind: GrowthKind, key: "giftId" | "referralId", id: string): Promise<boolean> {
-  const e = await db.adsEvent.findFirst({ where: { name: "email_sent", props: { path: [key], equals: id }, AND: { props: { path: ["kind"], equals: kind } } }, select: { id: true } });
-  return Boolean(e);
-}
-
 async function deliver(
   deps: GrowthDeps,
   m: { kind: GrowthKind; id: string; key: "giftId" | "referralId"; userId: string; workspaceId: string; runId: string | null; email: string; input: LifecycleEmailInput },
@@ -127,20 +114,61 @@ export async function growthEmailTick(deps: GrowthDeps): Promise<GrowthResult[]>
   const dryRun = env.LIFECYCLE_DRY_RUN === "1";
   const base = appUrl(env);
   const since = new Date(now.getTime() - LOOKBACK_MS);
+  const sentSince = new Date(since.getTime() - 3_600_000);
   const out: GrowthResult[] = [];
   const unsub = (userId: string) => `${base}/api/ads/email-unsubscribe?t=${signEmailToken({ p: "unsub", u: userId }, secret)}`;
 
-  const gifts = await deps.db.adsGift.findMany({ where: { status: "ready", source: { not: "outbound" }, createdAt: { gte: since }, runId: { not: null } }, orderBy: { createdAt: "asc" }, take: 100 });
-  for (const g of gifts) {
+  const [gifts, refs, recentSent] = await Promise.all([
+    deps.db.adsGift.findMany({ where: { status: "ready", source: { not: "outbound" }, createdAt: { gte: since }, runId: { not: null } }, orderBy: { createdAt: "asc" }, take: 100 }),
+    deps.db.adsReferral.findMany({ where: { status: "rewarded", rewardedAt: { gte: since }, rewardLedgerId: { not: null } }, orderBy: { rewardedAt: "asc" }, take: 100 }),
+    deps.db.adsEvent.findMany({ where: { name: "email_sent", createdAt: { gte: sentSince } }, select: { props: true } }),
+  ]);
+  const sentGiftIds = new Set<string>();
+  const sentRefIds = new Set<string>();
+  for (const e of recentSent) {
+    const p = (e.props && typeof e.props === "object" ? e.props : null) as { kind?: unknown; giftId?: unknown; referralId?: unknown } | null;
+    if (p?.kind === "gift_ready" && typeof p.giftId === "string") sentGiftIds.add(p.giftId);
+    else if (p?.kind === "referral_reward" && typeof p.referralId === "string") sentRefIds.add(p.referralId);
+  }
+  const unsentGifts = gifts.filter((g) => g.runId && !sentGiftIds.has(g.id)).slice(0, MAX_PER_TICK);
+  const unsentRefs = refs.filter((r) => r.rewardLedgerId && !sentRefIds.has(r.id)).slice(0, MAX_PER_TICK);
+  if (!unsentGifts.length && !unsentRefs.length) return [];
+
+  const wsIds = [...new Set(unsentRefs.map((r) => r.referrerWorkspaceId))];
+  const ledgerIds = [...new Set(unsentRefs.map((r) => r.rewardLedgerId!))];
+  const giftRunIds = [...new Set(unsentGifts.map((g) => g.runId!))];
+  const [wsRows, ledgerRows, runRows] = await Promise.all([
+    wsIds.length ? deps.db.adsWorkspace.findMany({ where: { id: { in: wsIds } }, select: { id: true, ownerId: true } }) : Promise.resolve([]),
+    ledgerIds.length ? deps.db.creditLedger.findMany({ where: { id: { in: ledgerIds } }, select: { id: true, delta: true, expiresAt: true } }) : Promise.resolve([]),
+    giftRunIds.length ? deps.db.adRun.findMany({ where: { id: { in: giftRunIds } }, select: { id: true, extraction: true, brandProfile: { select: { name: true } } } }) : Promise.resolve([]),
+  ]);
+  const wsMap = new Map(wsRows.map((w) => [w.id, w]));
+  const ledgerMap = new Map(ledgerRows.map((l) => [l.id, l]));
+  const runMap = new Map(runRows.map((r) => [r.id, r]));
+
+  const userIds = [...new Set([...unsentGifts.map((g) => g.senderUserId), ...wsRows.map((w) => w.ownerId)])];
+  const [users, unsubs] = await Promise.all([
+    userIds.length ? deps.db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } }) : Promise.resolve([]),
+    userIds.length ? deps.db.adsEvent.findMany({ where: { name: "email_unsubscribed", userId: { in: userIds } }, select: { userId: true } }) : Promise.resolve([]),
+  ]);
+  const userMap = new Map(users.map((u) => [u.id, u.email]));
+  const unsubSet = new Set(unsubs.map((u) => u.userId).filter((id): id is string => Boolean(id)));
+  const lookupRecipient = (userId: string): { email: string; skip: string | null } | null => {
+    const email = userMap.get(userId);
+    if (!email) return null;
+    if (isTestEmail(email)) return { email, skip: "test_user" };
+    return { email, skip: unsubSet.has(userId) ? "unsubscribed" : null };
+  };
+
+  for (const g of unsentGifts) {
     if (out.length >= MAX_PER_TICK || !g.runId) break;
-    if (await alreadySent(deps.db, "gift_ready", "giftId", g.id)) continue;
-    const r = await recipient(deps.db, g.senderUserId);
+    const r = lookupRecipient(g.senderUserId);
     if (!r) continue;
     if (r.skip) {
       out.push({ kind: "gift_ready", id: g.id, userId: g.senderUserId, status: "skipped", detail: r.skip });
       continue;
     }
-    const run = await deps.db.adRun.findUnique({ where: { id: g.runId }, select: { extraction: true, brandProfile: { select: { name: true } } } });
+    const run = runMap.get(g.runId);
     const ex = (run?.extraction && typeof run.extraction === "object" ? run.extraction : {}) as Record<string, unknown>;
     const brand = g.recipientName?.trim() || run?.brandProfile?.name?.trim() || (typeof ex.brandName === "string" ? ex.brandName : null);
     const thumbnails = await giftThumbs(deps.db, g.runId, base, secret, now);
@@ -153,14 +181,12 @@ export async function growthEmailTick(deps: GrowthDeps): Promise<GrowthResult[]>
     );
   }
 
-  const refs = await deps.db.adsReferral.findMany({ where: { status: "rewarded", rewardedAt: { gte: since }, rewardLedgerId: { not: null } }, orderBy: { rewardedAt: "asc" }, take: 100 });
-  for (const ref of refs) {
+  for (const ref of unsentRefs) {
     if (out.length >= MAX_PER_TICK || !ref.rewardLedgerId) break;
-    if (await alreadySent(deps.db, "referral_reward", "referralId", ref.id)) continue;
-    const ws = await deps.db.adsWorkspace.findUnique({ where: { id: ref.referrerWorkspaceId }, select: { ownerId: true } });
-    const ledger = await deps.db.creditLedger.findUnique({ where: { id: ref.rewardLedgerId }, select: { delta: true, expiresAt: true } });
+    const ws = wsMap.get(ref.referrerWorkspaceId);
+    const ledger = ledgerMap.get(ref.rewardLedgerId);
     if (!ws || !ledger?.expiresAt) continue;
-    const r = await recipient(deps.db, ws.ownerId);
+    const r = lookupRecipient(ws.ownerId);
     if (!r) continue;
     if (r.skip) {
       out.push({ kind: "referral_reward", id: ref.id, userId: ws.ownerId, status: "skipped", detail: r.skip });

@@ -118,67 +118,68 @@ export async function inspectComposition(dir: string, opts: { executablePath?: s
       const root = document.querySelector("[data-composition-id]");
       return Number(root?.getAttribute("data-duration")) || (tl ? tl.duration() : 0);
     });
-    const boxes: TextBox[] = [];
-    for (const t of sampleTimes(Math.min(duration || 15, 60))) {
-      if (opts.signal?.aborted) break;
-      const got = await page.evaluate((time: number) => {
+    const times = sampleTimes(Math.min(duration || 15, 60));
+    const boxes: TextBox[] = opts.signal?.aborted || !times.length
+      ? []
+      : await page.evaluate((sampleList: number[]) => {
         const w = window as unknown as { __timelines?: Record<string, { seek(t: number, s?: boolean): void; pause(): void }> };
-        for (const tl of Object.values(w.__timelines ?? {})) { tl.pause(); tl.seek(time, false); }
-        // Emulate the HyperFrames clip visibility for numeric data-start/data-duration.
-        for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-start][data-duration]"))) {
-          if (el.hasAttribute("data-composition-id")) continue;
-          const s = Number(el.getAttribute("data-start"));
-          const d = Number(el.getAttribute("data-duration"));
-          if (Number.isFinite(s) && Number.isFinite(d)) el.style.visibility = time >= s && time < s + d ? "" : "hidden";
-        }
+        const timelines = Object.values(w.__timelines ?? {});
+        const timedEls = Array.from(document.querySelectorAll<HTMLElement>("[data-start][data-duration]")).filter((el) => !el.hasAttribute("data-composition-id"));
         const root = (document.querySelector("[data-composition-id]") as HTMLElement | null) ?? document.body;
-        const rb = root.getBoundingClientRect();
-        const out: Array<{ text: string; x: number; y: number; w: number; h: number; pill: boolean }> = [];
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         const alpha = (c: string) => { const a = /rgba?\(([^)]+)\)/.exec(c)?.[1]?.split(",").map((s) => s.trim()); return a ? (a.length > 3 ? Number(a[3]) : 1) : 0; };
-        const byEl = new Map<Element, { text: string; x0: number; y0: number; x1: number; y1: number }>();
-        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-          const text = (n.textContent ?? "").trim();
-          const el = n.parentElement;
-          if (!el || text.length < 1 || ["SCRIPT", "STYLE", "TITLE"].includes(el.tagName)) continue;
-          let op = 1;
-          let hidden = false;
-          for (let e: Element | null = el; e; e = e.parentElement) {
-            const cs = getComputedStyle(e);
-            if (cs.display === "none" || cs.visibility === "hidden") { hidden = true; break; }
-            op *= Number(cs.opacity);
+        const results: Array<{ t: number; text: string; x: number; y: number; w: number; h: number; pill: boolean }> = [];
+        for (const time of sampleList) {
+          for (const tl of timelines) { tl.pause(); tl.seek(time, false); }
+          // Emulate the HyperFrames clip visibility for numeric data-start/data-duration.
+          for (const el of timedEls) {
+            const s = Number(el.getAttribute("data-start"));
+            const d = Number(el.getAttribute("data-duration"));
+            if (Number.isFinite(s) && Number.isFinite(d)) el.style.visibility = time >= s && time < s + d ? "" : "hidden";
           }
-          if (hidden || op < 0.25 || alpha(getComputedStyle(el).color) < 0.25) continue;
-          const range = document.createRange();
-          range.selectNodeContents(n);
-          for (const r of Array.from(range.getClientRects())) {
-            if (r.width < 2 || r.height < 2) continue;
-            // Group by the nearest block-level ancestor so word-split spans form one line.
-            let key: Element = el;
-            while (key.parentElement && key !== root && getComputedStyle(key).display.startsWith("inline")) key = key.parentElement;
-            const cur = byEl.get(key);
-            if (cur) { cur.text += ` ${text}`; cur.x0 = Math.min(cur.x0, r.left); cur.y0 = Math.min(cur.y0, r.top); cur.x1 = Math.max(cur.x1, r.right); cur.y1 = Math.max(cur.y1, r.bottom); }
-            else byEl.set(key, { text, x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
+          const rb = root.getBoundingClientRect();
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          const byEl = new Map<Element, { text: string; x0: number; y0: number; x1: number; y1: number }>();
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            const text = (n.textContent ?? "").trim();
+            const el = n.parentElement;
+            if (!el || text.length < 1 || ["SCRIPT", "STYLE", "TITLE"].includes(el.tagName)) continue;
+            let op = 1;
+            let hidden = false;
+            for (let e: Element | null = el; e; e = e.parentElement) {
+              const cs = getComputedStyle(e);
+              if (cs.display === "none" || cs.visibility === "hidden") { hidden = true; break; }
+              op *= Number(cs.opacity);
+            }
+            if (hidden || op < 0.25 || alpha(getComputedStyle(el).color) < 0.25) continue;
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            for (const r of Array.from(range.getClientRects())) {
+              if (r.width < 2 || r.height < 2) continue;
+              // Group by the nearest block-level ancestor so word-split spans form one line.
+              let key: Element = el;
+              while (key.parentElement && key !== root && getComputedStyle(key).display.startsWith("inline")) key = key.parentElement;
+              const cur = byEl.get(key);
+              if (cur) { cur.text += ` ${text}`; cur.x0 = Math.min(cur.x0, r.left); cur.y0 = Math.min(cur.y0, r.top); cur.x1 = Math.max(cur.x1, r.right); cur.y1 = Math.max(cur.y1, r.bottom); }
+              else byEl.set(key, { text, x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
+            }
           }
-        }
-        const sx = rb.width ? root.offsetWidth / rb.width : 1;
-        for (const [el, b] of byEl) {
-          const textOnly = b.text.replace(/\s+/g, " ").trim();
+          const sx = rb.width ? root.offsetWidth / rb.width : 1;
           const H = root.offsetHeight;
-          let pill = false;
-          for (let e: Element | null = el, i = 0; e && e !== root && i < 3; e = e.parentElement, i++) {
-            const cs = getComputedStyle(e);
-            const r = e.getBoundingClientRect();
-            const filled = alpha(cs.backgroundColor) > 0.3 || (cs.backgroundImage !== "none" && !cs.backgroundImage.includes("url(")) || (parseFloat(cs.borderTopWidth) >= 2 && cs.borderTopStyle !== "none" && parseFloat(cs.borderLeftWidth) >= 2);
-            const radius = parseFloat(cs.borderTopLeftRadius) || 0;
-            if (filled && r.height > 0 && r.height * sx < H * 0.16 && r.width < rb.width * 0.95 && radius >= r.height * 0.3 && textOnly.length <= 48) { pill = true; break; }
+          for (const [el, b] of byEl) {
+            const textOnly = b.text.replace(/\s+/g, " ").trim();
+            let pill = false;
+            for (let e: Element | null = el, i = 0; e && e !== root && i < 3; e = e.parentElement, i++) {
+              const cs = getComputedStyle(e);
+              const r = e.getBoundingClientRect();
+              const filled = alpha(cs.backgroundColor) > 0.3 || (cs.backgroundImage !== "none" && !cs.backgroundImage.includes("url(")) || (parseFloat(cs.borderTopWidth) >= 2 && cs.borderTopStyle !== "none" && parseFloat(cs.borderLeftWidth) >= 2);
+              const radius = parseFloat(cs.borderTopLeftRadius) || 0;
+              if (filled && r.height > 0 && r.height * sx < H * 0.16 && r.width < rb.width * 0.95 && radius >= r.height * 0.3 && textOnly.length <= 48) { pill = true; break; }
+            }
+            results.push({ t: time, text: textOnly, x: (b.x0 - rb.left) * sx, y: (b.y0 - rb.top) * sx, w: (b.x1 - b.x0) * sx, h: (b.y1 - b.y0) * sx, pill });
           }
-          out.push({ text: textOnly, x: (b.x0 - rb.left) * sx, y: (b.y0 - rb.top) * sx, w: (b.x1 - b.x0) * sx, h: (b.y1 - b.y0) * sx, pill });
         }
-        return out;
-      }, t);
-      for (const b of got) boxes.push({ t, ...b });
-    }
+        return results;
+      }, times);
     return { width, height, duration, boxes };
   } finally {
     clearTimeout(timer);

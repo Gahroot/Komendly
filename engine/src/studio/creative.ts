@@ -236,7 +236,10 @@ export async function compositionSheet(compDir: string, durationSec: number, sig
     const first = await sharp(join(out, files[0]!)).metadata();
     const tw = 480, th = Math.max(2, Math.round(tw * ((first.height ?? 1920) / (first.width ?? 1080))));
     const cols = 5, rows = Math.ceil(files.length / cols);
-    const tiles = await Promise.all(files.map(async (f, k) => ({ input: await sharp(join(out, f)).resize(tw, th, { fit: "contain", background: "#000" }).toBuffer(), left: (k % cols) * tw, top: Math.floor(k / cols) * th })));
+    const tiles = await Promise.all(files.map(async (f, k) => {
+      const { data, info } = await sharp(join(out, f)).resize(tw, th, { fit: "contain", background: "#000" }).raw().toBuffer({ resolveWithObject: true });
+      return { input: data, raw: { width: info.width, height: info.height, channels: info.channels }, left: (k % cols) * tw, top: Math.floor(k / cols) * th };
+    }));
     const jpeg = await sharp({ create: { width: tw * cols, height: th * rows, channels: 3, background: "#000" } }).composite(tiles).jpeg({ quality: 78 }).toBuffer();
     return { jpeg, times: times.slice(0, files.length) };
   } finally {

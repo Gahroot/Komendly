@@ -52,11 +52,13 @@ export interface WorkspacePlan {
 const appUrl = (env: NodeJS.ProcessEnv) => (env.LIFECYCLE_APP_URL || env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
 const utcDay = (d: Date) => d.toISOString().slice(0, 10);
 
-async function remakeCounts(db: Db, adIds: string[]): Promise<Map<string, number>> {
+async function loadRemakeCounts(db: Db): Promise<Map<string, number>> {
   const m = new Map<string, number>();
-  if (!adIds.length) return m;
-  const rows = await db.adsEvent.findMany({ where: { name: SS_REMAKE_EVENT, AND: [{ props: { path: ["live"], equals: true } }, { props: { path: ["queued"], equals: true } }] }, select: { props: true }, take: 2000 });
-  for (const r of rows) { const id = String(o(r.props).adId ?? ""); if (adIds.includes(id)) m.set(id, (m.get(id) ?? 0) + 1); }
+  const rows = await db.adsEvent.findMany({ where: { name: SS_REMAKE_EVENT, AND: [{ props: { path: ["live"], equals: true } }, { props: { path: ["queued"], equals: true } }] }, select: { props: true }, orderBy: { createdAt: "desc" }, take: 2000 });
+  for (const r of rows) {
+    const id = String(o(r.props).adId ?? "");
+    if (id) m.set(id, (m.get(id) ?? 0) + 1);
+  }
   return m;
 }
 
@@ -77,14 +79,22 @@ export async function subscriberSuccessTick(d: SubSuccessDeps): Promise<{ worksp
     select: { id: true, name: true, ownerId: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true, creditBalance: true, currentPeriodEnd: true },
     take: 500,
   })).filter((w) => isPaidWorkspace(w));
+  const ownerIds = [...new Set(wss.map((w) => w.ownerId))];
+  const [users, remakeCountMap, boostResultRows] = await Promise.all([
+    ownerIds.length ? d.db.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, email: true, name: true } }) : Promise.resolve([]),
+    wss.length ? loadRemakeCounts(d.db) : Promise.resolve(new Map<string, number>()),
+    wss.length ? d.db.adsEvent.findMany({ where: { name: SS_BOOST_RESULT_EVENT, createdAt: { gte: new Date(now.getTime() - 46 * DAY) } }, select: { props: true } }) : Promise.resolve([]),
+  ]);
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  const resultOf = new Map(boostResultRows.map((r) => [String(o(r.props).requestId ?? ""), String(o(r.props).status ?? "")]));
   const plans: WorkspacePlan[] = [];
   let drafts = 0;
   const errors: string[] = [];
   for (const ws of wss) {
     try {
-      const user = await d.db.user.findUnique({ where: { id: ws.ownerId }, select: { id: true, email: true, name: true } });
+      const user = userMap.get(ws.ownerId);
       if (!user || isTestEmail(user.email)) continue;
-      const p = await planWorkspace(d, env, now, { dry, remake, allowDraft: drafts < MAX_DRAFTS_PER_TICK }, ws, user);
+      const p = await planWorkspace(d, env, now, { dry, remake, allowDraft: drafts < MAX_DRAFTS_PER_TICK }, ws, user, { remakeCountMap, resultOf });
       if (p.drafted) drafts++;
       plans.push(p.plan);
     } catch (e) {
@@ -97,8 +107,9 @@ export async function subscriberSuccessTick(d: SubSuccessDeps): Promise<{ worksp
 }
 
 type Ws = { id: string; name: string; ownerId: string; adsPlan: string; subscriptionStatus: string; creditBalance: number; currentPeriodEnd: Date | null };
+type TickCache = { remakeCountMap: Map<string, number>; resultOf: Map<string, string> };
 
-async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Date, mode: { dry: boolean; remake: boolean; allowDraft: boolean }, ws: Ws, user: { id: string; email: string; name: string | null }): Promise<{ plan: WorkspacePlan; drafted: boolean }> {
+async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Date, mode: { dry: boolean; remake: boolean; allowDraft: boolean }, ws: Ws, user: { id: string; email: string; name: string | null }, cache: TickCache): Promise<{ plan: WorkspacePlan; drafted: boolean }> {
   const db = d.db;
   const since = (days: number) => new Date(now.getTime() - days * DAY);
   const who = { workspaceId: ws.id };
@@ -109,7 +120,7 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
     select: { id: true, kind: true, status: true, staticCount: true, motionCount: true, isTrial: true, completedAt: true, createdAt: true,
       ads: { select: { id: true, kind: true, status: true, visualBrief: true, qcReport: true, headline: true, createdAt: true } } },
   });
-  const counts = await remakeCounts(db, runs.flatMap((r) => r.ads.filter((a) => a.status === "failed" || a.status === "failed_qc").map((a) => a.id)));
+  const counts = cache.remakeCountMap;
   const fullness: FullnessPlan[] = [];
   const remakes: WorkspacePlan["remakes"] = [];
   for (const run of runs) {
@@ -200,8 +211,7 @@ async function planWorkspace(d: SubSuccessDeps, env: NodeJS.ProcessEnv, now: Dat
     db.creditLedger.findMany({ where: { workspaceId: ws.id, stripeRef: { startsWith: `${BOOST_REF_PREFIX}${ws.id}:` } }, select: { id: true, createdAt: true, delta: true, note: true, expiresAt: true, stripeRef: true } }),
     db.adsEvent.findMany({ where: { workspaceId: ws.id, name: SS_BOOST_REQUEST_EVENT, createdAt: { gte: since(45) } }, select: { id: true, createdAt: true, props: true } }),
   ]);
-  const reqResults = boostReqs.length ? await db.adsEvent.findMany({ where: { name: SS_BOOST_RESULT_EVENT, createdAt: { gte: since(46) } }, select: { props: true } }) : [];
-  const resultOf = new Map(reqResults.map((r) => [String(o(r.props).requestId ?? ""), String(o(r.props).status ?? "")]));
+  const resultOf = cache.resultOf;
   const grantedKeys = new Set(boostLedger.map((l) => l.stripeRef ?? ""));
   const boosts = [
     ...boostLedger.flatMap((l) => { const n = parseBoostNote(l.note); return n ? [{ at: l.createdAt, ...n }] : []; }),

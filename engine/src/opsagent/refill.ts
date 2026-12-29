@@ -31,15 +31,36 @@ export async function qcRefill(db: Db, dry: boolean, now: Date): Promise<{ reque
     select: { id: true, kind: true, runId: true, workspaceId: true, status: true, qcReport: true, visualBrief: true, run: { select: { kind: true, userId: true } } },
     orderBy: { updatedAt: "asc" }, take: 100,
   });
+  if (!ads.length) return { requeued: 0, skipped: 0 };
+  const adIds = ads.map((a) => a.id);
+  const srcIds = [...new Set(ads.map((a) => o(a.visualBrief).bonusOf).filter((x): x is string => typeof x === "string"))];
+  const [srcAssets, busyJobs, doneEvents] = await Promise.all([
+    srcIds.length ? db.adAsset.findMany({ where: { adId: { in: srcIds } }, distinct: ["adId"], select: { adId: true } }) : Promise.resolve([]),
+    db.adJob.findMany({ where: { adId: { in: adIds }, status: { in: ["queued", "running"] } }, distinct: ["adId"], select: { adId: true } }),
+    db.adsEvent.findMany({
+      where: {
+        name: OPS_ACTION_EVENT,
+        workspaceId: { in: paid },
+        AND: [{ props: { path: ["tool"], equals: "requeue_ad" } }, { props: { path: ["ok"], equals: true } }, { props: { path: ["dry"], equals: dry } }],
+      },
+      select: { props: true },
+    }),
+  ]);
+  const hasSrcAsset = new Set(srcAssets.map((a) => a.adId));
+  const busyAdIds = new Set(busyJobs.map((j) => j.adId).filter((id): id is string => Boolean(id)));
+  const doneCounts = new Map<string, number>();
+  for (const e of doneEvents) {
+    const adId = o(o(e.props).args).adId;
+    if (typeof adId === "string") doneCounts.set(adId, (doneCounts.get(adId) ?? 0) + 1);
+  }
   let requeued = 0, skipped = 0;
   for (const ad of ads) {
     if (requeued >= REFILL_MAX_PER_TICK) break;
     if (isFreeRun(ad.run) || o(ad.qcReport).replacedBy) { skipped++; continue; }
     const src = o(ad.visualBrief).bonusOf;
-    if (typeof src === "string" && (await db.adAsset.count({ where: { adId: src } })) === 0) { skipped++; continue; }
-    const busy = await db.adJob.count({ where: { adId: ad.id, status: { in: ["queued", "running"] } } });
-    if (busy) { skipped++; continue; }
-    const done = await db.adsEvent.count({ where: { name: OPS_ACTION_EVENT, AND: [{ props: { path: ["tool"], equals: "requeue_ad" } }, { props: { path: ["args", "adId"], equals: ad.id } }, { props: { path: ["ok"], equals: true } }, { props: { path: ["dry"], equals: dry } }] } });
+    if (typeof src === "string" && !hasSrcAsset.has(src)) { skipped++; continue; }
+    if (busyAdIds.has(ad.id)) { skipped++; continue; }
+    const done = doneCounts.get(ad.id) ?? 0;
     if (done >= MAX_AGENT_REQUEUES_PER_AD) { skipped++; continue; }
     const why = ad.status === "failed_qc" ? `failed QC: ${qcFailures(ad.qcReport).join("; ").slice(0, 300) || "?"}` : "render failed";
     let ok = true;

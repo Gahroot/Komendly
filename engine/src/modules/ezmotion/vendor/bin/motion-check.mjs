@@ -476,20 +476,35 @@ export async function measureFlow(file, signal, onFrame) {
     child.once("error", reject);
     child.once("close", (code) => resolveExit(code));
   });
-  let pending = Buffer.alloc(0);
+  let chunks = [];
+  let pendingBytes = 0;
   for await (const chunk of child.stdout) {
-    pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+    let source;
+    if (pendingBytes === 0 && chunk.length >= size) {
+      source = chunk;
+    } else {
+      chunks.push(chunk);
+      pendingBytes += chunk.length;
+      if (pendingBytes < size) continue;
+      source = Buffer.concat(chunks, pendingBytes);
+      chunks = [];
+      pendingBytes = 0;
+    }
     let offset = 0;
-    while (pending.length - offset >= size) {
-      const frame = pending.subarray(offset, offset + size);
+    while (source.length - offset >= size) {
+      const frame = source.subarray(offset, offset + size);
       meter.push(frame);
       onFrame?.(frame, grid);
       offset += size;
     }
-    pending = pending.subarray(offset);
+    if (offset < source.length) {
+      const rest = source.subarray(offset);
+      chunks.push(rest);
+      pendingBytes = rest.length;
+    }
   }
   const code = await exited;
-  if (code !== 0 || pending.length) throw new Error(`Flow decode failed: ${errors.trim()}`);
+  if (code !== 0 || pendingBytes) throw new Error(`Flow decode failed: ${errors.trim()}`);
   const measured = meter.finish();
   if (measured.frames < 2) throw new Error("Flow analysis decoded too few frames");
   return {
