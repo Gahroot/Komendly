@@ -103,8 +103,8 @@ export async function readStudioResearchMedia(sessionId: string, kind: string, t
     if (!referenceId.safeParse(target).success || (time === null && !isAudio)) throw assetNotFound();
     if (kind === "frame" && time !== null) return { bytes: await getReferenceFrame(target, time), contentType: "image/jpeg" };
     if (kind !== "inspection") throw assetNotFound();
-    const { audio, frames } = await readReferenceInspection(target, true);
-    const bytes = isAudio ? audio : frames.find((frame) => frame.timestampMs === time)?.jpeg;
+    const { audio, frames } = await readReferenceInspection(target, isAudio ? { audio: true } : { frameTimestampMs: time! });
+    const bytes = isAudio ? audio : frames[0]?.jpeg;
     if (!bytes) throw assetNotFound();
     return { bytes, contentType: isAudio ? "audio/mpeg" : "image/jpeg" };
   });

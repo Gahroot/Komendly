@@ -148,8 +148,21 @@ export function GooglePublishDialog({ runId, adIds }: { runId: string; adIds: st
   // While the campaign is being created, follow the job until Google answers.
   useEffect(() => {
     if (phase !== "sending") return;
-    const t = setInterval(() => void refresh(), JOB_POLL_MS);
-    return () => clearInterval(t);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (cancelled) return;
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        if (document.visibilityState === "visible") await refresh();
+        schedule();
+      }, JOB_POLL_MS);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [phase, refresh]);
   useEffect(() => {
     if (phase !== "sending" || !status) return;

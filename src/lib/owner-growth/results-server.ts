@@ -232,12 +232,12 @@ export async function syncStripe(workspaceId: string, deps: { fetch?: typeof fet
 export async function syncDueStripe(now = new Date(), limit = 25): Promise<number> {
   const due = await db.growthConnection.findMany({ where: { provider: "stripe", status: { in: ["connected", "error"] }, secretEnc: { not: null }, OR: [{ lastSyncAt: null }, { lastSyncAt: { lt: new Date(now.getTime() - 55 * 60_000) } }] }, select: { workspaceId: true }, take: limit, orderBy: { lastSyncAt: "asc" } });
   let n = 0;
-  for (const c of due) {
-    try {
-      await syncStripe(c.workspaceId, { now });
-      n++;
-    } catch (e) {
-      console.error("[owner-growth] stripe sync failed", c.workspaceId, e);
+  for (let i = 0; i < due.length; i += 4) {
+    const settled = await Promise.allSettled(due.slice(i, i + 4).map((c) => syncStripe(c.workspaceId, { now })));
+    for (let j = 0; j < settled.length; j++) {
+      const r = settled[j]!;
+      if (r.status === "fulfilled") n++;
+      else console.error("[owner-growth] stripe sync failed", due[i + j]!.workspaceId, r.reason);
     }
   }
   return n;

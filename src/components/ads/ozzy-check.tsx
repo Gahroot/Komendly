@@ -80,7 +80,8 @@ export function OzzyCheck({ title, previewKey }: { title: string; previewKey?: s
   useEffect(() => {
     if (screen !== "reading") return;
     let live = true;
-    const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const wait = (ms: number) => new Promise<void>((r) => { timers.push(setTimeout(r, ms)); });
     const words = (draft.bug ?? "").split(/\s+/).length;
     const ask = send({ answers: draft }).then((r) => (r.ok ? r.json() : null)).then((j: { id: string | null; extras: CheckExtras | null } | null) => { if (live && j) { setId(j.id); setExtras(j.extras); } }).catch(() => undefined);
     void Promise.all([Promise.race([ask, wait(MAX_READING_MS)]), wait(Math.min(5000, Math.max(MIN_READING_MS, words * READ_MS + 600)))]).then(() => {
@@ -88,7 +89,7 @@ export function OzzyCheck({ title, previewKey }: { title: string; previewKey?: s
       track("ad_check_result", { kind: checkResult(draft as CheckAnswers).kind });
       go("result");
     });
-    return () => { live = false; };
+    return () => { live = false; for (const t of timers) clearTimeout(t); };
   }, [screen, draft, go, send]);
 
   const complete = screen === "result" || screen === "plan" ? checkResult(draft as CheckAnswers) : null;
@@ -244,9 +245,13 @@ function Reading({ words, headingRef }: { words: string; headingRef: HeadingRef 
   const list = words.split(/\s+/).filter(Boolean);
   const [at, setAt] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setAt((n) => n + 1), READ_MS);
+    const limit = list.length + 4;
+    const t = setInterval(() => setAt((n) => {
+      if (n >= limit) { clearInterval(t); return n; }
+      return n + 1;
+    }), READ_MS);
     return () => clearInterval(t);
-  }, []);
+  }, [list.length]);
   const done = at > list.length + 3;
   return (
     <>

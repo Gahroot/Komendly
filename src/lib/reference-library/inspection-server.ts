@@ -28,22 +28,36 @@ export async function queueReferenceInspection(raw: z.input<typeof requestEviden
   return { ticket: job.id, status: job.status };
 }
 
-export async function readReferenceInspection(id: string, includeBinary = false) {
+export interface InspectionMediaFilter {
+  audio?: boolean;
+  frameTimestampMs?: number;
+}
+
+export async function readReferenceInspection(id: string, includeBinary: boolean | InspectionMediaFilter = false) {
   const { workspaceId } = await requireReferenceAccess();
   if (!inspectionId.safeParse({ id }).success) throw new AdsHttpError(404, "inspection_not_found", "This inspection is no longer available.");
+  const wantAllBinary = includeBinary === true;
+  const wantAudio = wantAllBinary || (typeof includeBinary === "object" && includeBinary.audio === true);
+  const frameTs = typeof includeBinary === "object" && typeof includeBinary.frameTimestampMs === "number" ? includeBinary.frameTimestampMs : undefined;
+  const wantFrameBytes = wantAllBinary || frameTs !== undefined;
   const now = new Date();
   const row = await prisma.referenceInspection.findFirst({
     where: { id, workspaceId, expiresAt: { gt: now }, reference: readyLibraryReference(now) }, select: {
       id: true, referenceId: true, revision: true, kind: true, status: true, reason: true, startMs: true, endMs: true, stepMs: true,
-      frames: { orderBy: { timestampMs: "asc" }, select: { timestampMs: true, jpeg: includeBinary } }, audio: includeBinary,
+      frames: {
+        where: frameTs !== undefined ? { timestampMs: frameTs } : undefined,
+        orderBy: { timestampMs: "asc" },
+        select: { timestampMs: true, jpeg: wantFrameBytes },
+      },
+      audio: wantAudio,
       reference: { select: { revision: true, publisher: { select: { allowAudio: true } } } },
     },
   });
   if (!row || row.revision !== row.reference.revision || (row.kind === "audio" && !row.reference.publisher.allowAudio)) throw new AdsHttpError(404, "inspection_not_found", "This inspection is no longer available.");
   return {
     id, referenceId: row.referenceId, kind: row.kind, requested: { startMs: row.startMs, endMs: row.endMs, stepMs: row.stepMs }, status: row.status, reason: row.reason,
-    frames: row.status === "ready" ? row.frames.map((f) => ({ timestampMs: f.timestampMs, path: path(id, f.timestampMs), jpeg: includeBinary ? f.jpeg : undefined })) : [],
+    frames: row.status === "ready" ? row.frames.map((f) => ({ timestampMs: f.timestampMs, path: path(id, f.timestampMs), jpeg: wantFrameBytes ? f.jpeg : undefined })) : [],
     audioPath: row.status === "ready" && row.kind === "audio" ? path(id, "audio") : null,
-    audio: includeBinary && row.kind === "audio" && row.status === "ready" ? row.audio : undefined,
+    audio: wantAudio && row.kind === "audio" && row.status === "ready" ? row.audio : undefined,
   };
 }

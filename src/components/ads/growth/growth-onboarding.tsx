@@ -31,8 +31,26 @@ export function GrowthOnboarding({ view, patch, busy, refresh, onConfirmed, star
   // Poll while the engine reads the site.
   useEffect(() => {
     if (ob.status !== "reading") return;
-    const t = setInterval(() => void refresh(), 4000);
-    return () => clearInterval(t);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
+    const schedule = () => {
+      if (cancelled || tries >= 60) return;
+      const delay = tries < 15 ? 4000 : tries < 35 ? 8000 : 15_000;
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        if (document.visibilityState === "visible") {
+          tries++;
+          await refresh();
+        }
+        schedule();
+      }, delay);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [ob.status, refresh]);
   const go = (s: SetupStep) => { setStep(s); window.scrollTo({ top: 0, behavior: "smooth" }); };
 

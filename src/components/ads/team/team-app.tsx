@@ -83,8 +83,21 @@ export function TeamApp({ initial, watch = null }: { initial: TeamStatus; watch?
   const settling = !!m && (m.state === "pending" || (m.status === "active" ? off : !off));
   useEffect(() => {
     if (!settling) return;
-    const t = setInterval(() => void refresh(), 30_000);
-    return () => clearInterval(t);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (cancelled) return;
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        if (document.visibilityState === "visible") await refresh();
+        schedule();
+      }, 30_000);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [settling, refresh]);
 
   return status.mandate
