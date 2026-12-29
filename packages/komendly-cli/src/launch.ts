@@ -256,10 +256,17 @@ export async function recordLocal(o: { url: string; aspect: LaunchAspect; log: (
       }
     });
     if (!home) throw new Error(`Couldn't open ${o.url}. Is your app running?`);
+    const usedSlugs = new Set<string>(["home"]);
     for (const url of pickTourPages(o.url, home.links)) {
       const path = new URL(url).pathname;
       o.log(`Recording ${path}…`);
-      const slug = path.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "page";
+      const base = path.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "page";
+      let slug = base;
+      for (let n = 2; usedSlugs.has(slug); n++) {
+        const suffix = `-${n}`;
+        slug = `${base.slice(0, 32 - suffix.length)}${suffix}`;
+      }
+      usedSlugs.add(slug);
       await clip(url, slug, `the ${path} page`, async (page, f, isStopped) => {
         await wait(1000);
         if (isStopped()) return;

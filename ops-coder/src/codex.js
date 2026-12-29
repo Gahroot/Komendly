@@ -44,7 +44,10 @@ export async function planUsage(creds, fetchImpl = fetch) {
       void res?.body?.cancel?.().catch(() => {});
       return null;
     }
-    const w = (await res.json())?.rate_limit?.primary_window;
+    const rl = (await res.json())?.rate_limit;
+    const windows = [rl?.primary_window, rl?.secondary_window].filter((x) => x && typeof x === 'object');
+    const w = windows.find((x) => Number(x.limit_window_seconds) === 604_800)
+      ?? windows.sort((a, b) => Number(b.limit_window_seconds || 0) - Number(a.limit_window_seconds || 0))[0];
     const pct = Number(w?.used_percent);
     return w && w.used_percent != null && Number.isFinite(pct) ? { pct } : null;
   } catch { return null; }

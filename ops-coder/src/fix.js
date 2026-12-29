@@ -59,7 +59,11 @@ export async function fixTask(task, deps) {
     if (srcChanged) {
       await repo.applyOnly(patchFile, testPaths);
       const r = await checks(planChecks(testPaths, areasFor(testPaths, '')).filter((s) => !s.tscFiles), { cfg, repoDir: repo.dir });
-      repro = r.ok ? 'WARNING: the new test also passes without the fix' : 'the new test fails without the fix (bug reproduced)';
+      repro = !r.results.length
+        ? 'unable to run repro test (no matching test command)'
+        : r.ok
+          ? 'WARNING: the new test also passes without the fix'
+          : 'the new test fails without the fix (bug reproduced)';
       await repo.applyAll(patchFile);
     }
     const result = await checks(steps, { cfg, repoDir: repo.dir });
@@ -113,7 +117,12 @@ async function shipLive(task, { cfg, repo, report, areas, steps = [], log = cons
   for (let attempt = 0; attempt < 2; attempt++) {
     await repo.git(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { auth: true });
     await repo.git(['checkout', '-q', '-f', '--detach', 'origin/main']);
-    await repo.revert(sha, revertMsg);
+    try {
+      await repo.revert(sha, revertMsg);
+    } catch (e) {
+      await repo.git(['revert', '--abort']).catch(() => {});
+      return { status: 'needs_human', commit: sha, note: `ROLLBACK NEEDED: ${why}; automatic revert failed (${String(e?.message || e).slice(0, 300)}). Revert ${sha} by hand.\n\n${report}` };
+    }
     rp = await repo.push();
     if (rp.ok || !rp.behind) break;
   }
