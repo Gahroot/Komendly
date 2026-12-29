@@ -5,7 +5,9 @@ import type { AdsWorkspace, User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { issueAdsRefund } from "./billing-admin";
 import { getAdsStripe } from "./billing-stripe";
+import { recordDeliveryIssue } from "./delivery-server";
 import { trackAdsEvent } from "./events";
+import { refundThreeMonths } from "./three-months-server";
 import { stopTeamFor } from "./team/stop";
 import { selfRefundEligibility, SELF_REFUND_MESSAGES, type SelfRefundEligibility, type SelfRefundReason } from "./self-refund-rules";
 
@@ -61,11 +63,13 @@ export async function runSelfRefund(ws: AdsWorkspace, user: Pick<User, "id" | "e
   const amountCents = charge.amount - charge.amount_refunded;
   const res = await issueAdsRefund({ workspaceId: ws.id, actorId: user.id, amountCents, credits: granted._sum.delta ?? 0, reason: `self_refund${reason ? `: ${reason}` : ""}`, viaStripe: true, chargeId: charge.id, idempotencyKey: `self_refund:${ws.id}:${pre.invoiceId}` });
   if (!res.ok) return { ok: false, error: "The refund didn't go through. Please try again in a minute." };
+  // The plan ends now, so months paid ahead go back too. A failure must not undo the refund that already went through: it is logged for a person.
+  const ahead = await refundThreeMonths(ws, user.id).catch(async (e) => { await recordDeliveryIssue("prepay_refund_failed", { workspaceId: ws.id, props: { userId: user.id } }, e); return 0; });
   // Ozzy's team stops at once (the charge.refunded webhook does the same, idempotently).
   await stopTeamFor(ws.id, { status: "stopped", reason: "refund", summary: "Your payment was refunded, so the team paused your ads." }).catch((e) => console.error("[ads/team] stop after self-refund failed", e));
   await trackAdsEvent("self_refund", { workspaceId: ws.id, userId: user.id, props: { reason, invoiceId: pre.invoiceId, amountCents, email: norm(user.email), cardFingerprint: fingerprint, plan: ws.adsPlan, refundId: res.refundId } });
   // Cancel now; the customer.subscription.deleted webhook records the churn. Mark it here too so the page is right at once.
   await stripe.subscriptions.cancel(ws.stripeSubscriptionId, { prorate: false }).catch(() => null);
   await prisma.adsWorkspace.update({ where: { id: ws.id }, data: { subscriptionStatus: "canceled", canceledAt: new Date() } });
-  return { ok: true, amountCents };
+  return { ok: true, amountCents: amountCents + ahead };
 }

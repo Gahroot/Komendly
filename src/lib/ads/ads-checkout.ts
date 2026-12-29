@@ -26,6 +26,8 @@ import { refuseIfShopifyBilled } from "@/lib/shopify/billing-mode";
 import { weekTrialEnds, WEEK_TRIAL_DAYS, WEEK_TRIAL_META, weekTrialTerms } from "@/lib/ads/week-trial";
 import { getWeekTrialState } from "@/lib/ads/week-trial-server";
 import { BOT_BLOCKED_MESSAGE, botDetected } from "@/lib/bot-check/server";
+import { viaThreeMonths } from "@/lib/ads/three-months";
+import { threeMonthsOn } from "@/lib/ads/three-months-server";
 import { CHECK_PLACEMENT } from "@/lib/ads/ozzy-check";
 import { normalizePageUrl } from "@/lib/ads/url-submit";
 
@@ -187,6 +189,9 @@ export async function adsCheckout(
     const packReturn = kind !== "topup" && placement === "post_download" && parsed.data.returnRunId
       ? (await prisma.adRun.findFirst({ where: { id: parsed.data.returnRunId, workspace: { OR: [{ id: ws.id }, { parentWorkspaceId: ws.id }] } }, select: { id: true } }))?.id ?? null
       : null;
+    const returnUrls = checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn, studioReturn, packReturn, checkSite: kind === "offer" && placement === CHECK_PLACEMENT ? normalizePageUrl(parsed.data.returnSite ?? "") : null });
+    // The $97 first month: once it is paid, the next 3 months are offered before the page they were going to.
+    if (offer?.key === LAUNCH_QUARTER.key && !weekTrial && (await threeMonthsOn())) returnUrls.success_url = viaThreeMonths(returnUrls.success_url, appUrl());
     const session = await stripe.checkout.sessions.create({
       mode: recurring ? "subscription" : "payment",
       customer: customerId,
@@ -201,7 +206,7 @@ export async function adsCheckout(
       ...(saveToken ? {} : savedCardOptions()),
       ...(launchCoupon ? { discounts: [{ coupon: launchCoupon }] } : unlockCredit && couponId ? { discounts: [{ coupon: couponId }] } : {}),
       ...(freeMonth || weekTrial ? { payment_method_collection: freeMonthCheckoutParams().payment_method_collection } : {}),
-      ...(saveToken ? { success_url: `${appUrl()}/ads/save/${saveToken}?checkout=success`, cancel_url: `${appUrl()}/ads/save/${saveToken}?checkout=canceled` } : checkoutReturnUrls({ base: appUrl(), kind, key, offerPlan: offer?.plan, unlockRunId, freeMonth, editReturn, studioReturn, packReturn, checkSite: kind === "offer" && placement === CHECK_PLACEMENT ? normalizePageUrl(parsed.data.returnSite ?? "") : null })),
+      ...(saveToken ? { success_url: `${appUrl()}/ads/save/${saveToken}?checkout=success`, cancel_url: `${appUrl()}/ads/save/${saveToken}?checkout=canceled` } : returnUrls),
     });
     const trade = await workspaceTrade(ws.id);
     const downsell = placement === "downsell" || placement === "unlock_pack";

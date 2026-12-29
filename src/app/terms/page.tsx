@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/legal/legal-page";
 import { EDIT_PASS_DAYS } from "@/lib/ads/edit-contract";
+import { THREE_MONTHS, THREE_MONTHS_PRICE_CENTS, THREE_MONTHS_WINDOW_HOURS } from "@/lib/ads/three-months";
 import { ADS_GUARANTEE_NAME, ADS_GUARANTEE_WHY, EDITOR_PASS, ADS_PLANS, ADS_TOPUPS, PLAN_PRICE_LOCK, PLAN_TERMS, LAUNCH_QUARTER, offerFirstPaymentCents } from "@/lib/ads/billing-config";
 import { FIRST_VIDEO_OFFER, formatUsd } from "@/lib/first-video-offer";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
@@ -55,7 +56,7 @@ const SECTIONS: readonly LegalSection[] = [
     title: "Subscriptions, renewal and cancellation",
     body: (
       <ul>
-        <li>Komendly Ads plans: {plans}. Launch offer: within {LAUNCH_QUARTER.windowHours} hours of your free ads, the first month of the Ozzy Ad Department plan is {formatUsd(offerFirstPaymentCents(LAUNCH_QUARTER))}; it then renews at {formatUsd(LAUNCH_QUARTER.priceCents)}/month. Some customers are offered {WEEK_TRIAL_DAYS} free days first: a card is required, nothing is charged that day, and the first-month price is charged when the free days end unless you cancel before then. We email you before that charge. One free week per customer. {PLAN_TERMS} {PLAN_PRICE_LOCK} Growth Autopilot is not on sale right now; anyone who already subscribed keeps their price for as long as they stay subscribed. Existing Launch Quarter subscribers keep their terms.</li>
+        <li>Komendly Ads plans: {plans}. Launch offer: within {LAUNCH_QUARTER.windowHours} hours of your free ads, the first month of the Ozzy Ad Department plan is {formatUsd(offerFirstPaymentCents(LAUNCH_QUARTER))}; it then renews at {formatUsd(LAUNCH_QUARTER.priceCents)}/month. Some customers are offered {WEEK_TRIAL_DAYS} free days first: a card is required, nothing is charged that day, and the first-month price is charged when the free days end unless you cancel before then. We email you before that charge. One free week per customer. Some customers are offered their next {THREE_MONTHS} months for {formatUsd(THREE_MONTHS_PRICE_CENTS)} within {THREE_MONTHS_WINDOW_HOURS} hours of their first payment: one payment that covers the {THREE_MONTHS} renewals after the first month, then the normal monthly price. If you cancel, the plan stays on until the months you paid for are over. {PLAN_TERMS} {PLAN_PRICE_LOCK} Growth Autopilot is not on sale right now; anyone who already subscribed keeps their price for as long as they stay subscribed. Existing Launch Quarter subscribers keep their terms.</li>
         <li>{EDITOR_PASS.name}: {formatUsd(EDITOR_PASS.priceCents)} one-time for {EDIT_PASS_DAYS} days of changing the words, colours, layout and photo of your ads, across your workspace. Every paid plan includes editing, so you do not need the pass on a plan. It does not renew, and it adds no credits. We may stop selling it at any time; a pass you have already bought runs to its end. A refunded pass ends when the refund is issued.</li>
         <li>Subscriptions renew automatically at the end of each period and Stripe charges the card on file until you cancel. Prices are in US dollars, plus any tax shown at checkout.</li>
         <li>You can cancel any time from your billing page. Cancelling stops future renewals; you keep access until the end of the period you have paid for. Apart from the guarantees below, we do not refund part-used periods.</li>
@@ -68,7 +69,7 @@ const SECTIONS: readonly LegalSection[] = [
     title: "Refund policy and money-back guarantees",
     body: (
       <>
-        <p><strong>Komendly Ads plans and launch offers: {ADS_GUARANTEE_NAME}.</strong> Use Ozzy&apos;s ads for 30 days. If you are not happy with the work, use &quot;Refund my first payment&quot; on your billing page within 30 days of your first payment: we refund it in full, end the plan and remove the credits it gave you. One refund per customer. {ADS_GUARANTEE_WHY}</p>
+        <p><strong>Komendly Ads plans and launch offers: {ADS_GUARANTEE_NAME}.</strong> Use Ozzy&apos;s ads for 30 days. If you are not happy with the work, use &quot;Refund my first payment&quot; on your billing page within 30 days of your first payment: we refund it in full (and the {THREE_MONTHS}-month payment too, if you made one), end the plan and remove the credits it gave you. One refund per customer. {ADS_GUARANTEE_WHY}</p>
         <p><strong>Testimonials {FIRST_VIDEO_OFFER.name}:</strong> looks real or it&apos;s free: a full refund on your {FIRST_VIDEO_OFFER.name} within 30 days.</p>
         <p>The guarantees cover the first payment only, once per customer. Renewals, top-up credit packs, testimonial video packs and later subscription payments are not refundable, except where the law gives you a right to a refund or we made a billing mistake. To ask for a refund, email us from your account address. Refunds go back to the original payment method through Stripe.</p>
       </>

@@ -41,6 +41,8 @@ import { syncAdsCheckout } from "@/lib/ads/billing-sync";
 import { isStudioLaunchOfferOpen, STUDIO_LAUNCH_OFFER } from "@/lib/hub/money-model";
 import { trackAdsEvent } from "@/lib/ads/events";
 import { getSelfRefundEligibility } from "@/lib/ads/self-refund";
+import { THREE_MONTHS_COPY, THREE_MONTHS_NOTE, THREE_MONTHS_PATH } from "@/lib/ads/three-months";
+import { threeMonthsOpen } from "@/lib/ads/three-months-server";
 import { LaunchGuideCard } from "@/components/ads/launch-guide-card";
 import { SelfRefundButton } from "./_components/self-refund-button";
 import { CancelSaveButton } from "./_components/cancel-save-button";
@@ -122,6 +124,9 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
     : null;
   const passOn = unlimitedPassActive(ws, now);
   const passBuyable = canBuyUnlimitedWeek(ws) && Boolean(priceIdFor(UNLIMITED_WEEK));
+  // The next 3 months for $397: still open for a day after joining, for anyone who skipped it or never saw it.
+  const threeMonths = paid && configured && !checkout && (await threeMonthsOpen(ws, now).catch(() => false));
+  const paidAhead = moneyRows.find((r) => r.note === THREE_MONTHS_NOTE);
   const refund = paid ? await getSelfRefundEligibility(ws, user, now) : null;
   // "Your pack is unlocked" only once Stripe confirmed the payment AND the unlock is on the account (not from ?bought= alone).
   const unlockNext = checkout === "success" && bought === UNLOCK_PACK.key && !paid && !ws.suspendedAt && returnState === "paid" && purchases.unlockedPack;
@@ -175,6 +180,13 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
         {returnState && returnState !== "paid" && (sync === "unpaid" || sync === "failed"
           ? <CheckoutPendingRefresh message={checkoutReturnMessage(returnState, false, bought)} />
           : <Notice tone={returnState === "failed" ? "warn" : "muted"}>{checkoutReturnMessage(returnState, false, bought)}</Notice>)}
+        {threeMonths && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary bg-primary/10 p-4">
+            <p className="font-medium">Your next 3 months: {THREE_MONTHS_COPY.compare.charAt(0).toLowerCase() + THREE_MONTHS_COPY.compare.slice(1)}</p>
+            <Button asChild><Link href={THREE_MONTHS_PATH}>See the offer</Link></Button>
+          </div>
+        )}
+        {paidAhead && paid && <Notice tone="muted">You paid for 3 extra months on {formatDate(paidAhead.createdAt).slice(0, 10)}. They pay for the 3 renewals after your first month.</Notice>}
         {joined && <LaunchGuideCard defaultOpen />}
         {ws.subscriptionStatus === "past_due" && ws.stripeCustomerId && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 p-4 text-sm">

@@ -12,6 +12,7 @@ export type DeliveryIssue =
   | "delivery_zip_partial" // a ZIP went out without some files (props.missing, props.restoring)
   | "delivery_error" // any other server error on the delivery path (props.where, props.message)
   | "checkout_sync_failed" // success-page fulfilment of a checkout session failed (webhook still retries)
+  | "prepay_refund_failed" // a guarantee refund went through but the 3 months paid ahead did not: refund it in Stripe
   | "checkout_unmatched"; // a paid ads checkout/invoice with no workspace we could find: nothing was granted
 
 /** Never throws (and logs to the console too, so it shows in Vercel logs). */

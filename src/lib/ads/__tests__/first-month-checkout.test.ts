@@ -10,6 +10,7 @@ const db = vi.hoisted(() => ({
   adsWorkspace: { update: vi.fn() },
   adsWorkspaceMember: { findFirst: vi.fn() },
   creditLedger: { findFirst: vi.fn() },
+  adsFeatureFlag: { findUnique: vi.fn() },
 }));
 const stripe = vi.hoisted(() => ({ checkout: { sessions: { create: vi.fn() } }, customers: { create: vi.fn() } }));
 const ws = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
@@ -83,7 +84,8 @@ describe("eligible: free ads finished inside the 72h window", () => {
     expect(p.discounts).toEqual([{ coupon: "coup_first" }]);
     expect(p.metadata).toMatchObject({ product: "ads", workspaceId: "w1", kind: "offer", plan: "ad_department", offer: "launch_department" });
     expect(JSON.stringify(p)).toContain("$97 today, then $197/month");
-    expect(p.success_url).toContain("/ads/billing?checkout=success");
+    // Paid: the next 3 months are offered first, then the page they were going to.
+    expect(p.success_url).toBe("https://www.komendly.com/ads/next-3?next=%2Fads%2Fbilling%3Fcheckout%3Dsuccess&session_id={CHECKOUT_SESSION_ID}");
   });
   it("from the no-sign-in save page: same $97, back to that page, and no saved card is ever shown", async () => {
     finishedFreeAds(1);

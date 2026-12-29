@@ -20,6 +20,8 @@ import { bfcmAnnualBonusFor, topupCreditsFor } from "./bfcm";
 import { recordDeliveryIssue } from "./delivery-server";
 import { isWeekTrialMeta, WEEK_TRIAL_CREDITS } from "./week-trial";
 import { recordWeekTrialStart } from "./week-trial-server";
+import { PREPAY_KIND } from "./three-months";
+import { grantThreeMonths, keepPaidMonths, reverseThreeMonths } from "./three-months-server";
 
 
 type Meta = Stripe.Metadata | null | undefined;
@@ -92,6 +94,8 @@ export async function fulfilCheckoutSession(s: Stripe.Checkout.Session) {
     // BFCM $9 unlock (metadata promo=bfcm): the stacked bonus credits ride on the same row, so a replay grants nothing.
     else if (pack) await grantTopup(ws.id, `checkout:${s.id}`, topupCreditsFor(pack, s.metadata), pack.key === UNLOCK_PACK.key ? UNLOCK_PACK_NOTE : undefined);
   }
+  // The next 3 months, paid ahead: credit on the Stripe account that pays the next three renewals.
+  if (s.mode === "payment" && s.metadata?.kind === PREPAY_KIND && s.payment_status === "paid") await grantThreeMonths(ws, s);
   if (s.mode === "subscription") {
     const plan = getPlan(s.metadata?.plan ?? "");
     await prisma.adsWorkspace.update({
@@ -255,6 +259,8 @@ async function onSubscriptionChanged(sub: Stripe.Subscription, deleted: boolean)
     await recordTeamHired(ws.id, ws.ownerId, { plan: plan.key, subscriptionId: sub.id, via: "subscription_update" });
   }
   // Ozzy's team: subscription over (canceled at period end, or now) -> stop and pause the campaign. Idempotent on retries.
+  // Cancelled with months still paid ahead: the plan runs until those months are over.
+  if (!deleted) await keepPaidMonths(ws, sub);
   if (status === "canceled") await stopTeamFor(ws.id, { status: "stopped", reason: "subscription_ended", summary: "Your team subscription ended, so the team paused your ads." });
   if (becameCanceled) {
     await trackAdsEvent("churned", {
@@ -271,11 +277,20 @@ async function onSubscriptionChanged(sub: Stripe.Subscription, deleted: boolean)
   }
 }
 
+/** A fully refunded "next 3 months" payment: its unused months come off the Stripe account. */
+async function refundedPrepay(ch: Stripe.Charge) {
+  const stripe = getAdsStripe(), pi = idOf(ch.payment_intent), customer = idOf(ch.customer);
+  if (!stripe || !pi || !customer) return;
+  const session = (await stripe.checkout.sessions.list({ payment_intent: pi, limit: 1 })).data[0];
+  if (session) await reverseThreeMonths(customer, session.id);
+}
+
 async function onChargeRefunded(ch: Stripe.Charge) {
   const ws = await findWorkspace(ch.metadata, idOf(ch.customer));
   if (!ws) return;
   // Ozzy's team: a full refund of a subscription payment (Stripe dashboard, admin or self-refund) pauses the campaign now.
-  if (ch.refunded && ch.metadata?.kind !== "topup") await stopTeamFor(ws.id, { status: "stopped", reason: "refund", summary: "Your payment was refunded, so the team paused your ads." });
+  if (ch.refunded && ch.metadata?.kind !== "topup" && ch.metadata?.kind !== PREPAY_KIND) await stopTeamFor(ws.id, { status: "stopped", reason: "refund", summary: "Your payment was refunded, so the team paused your ads." });
+  if (ch.refunded && ch.metadata?.kind === PREPAY_KIND) await refundedPrepay(ch);
   const refunds = (ch.refunds?.data ?? []).filter((r): r is Stripe.Refund & { id: string } => Boolean(r?.id));
   const refundIds = refunds.map((r) => r.id);
   const pack = ch.metadata?.kind === "topup" ? getTopup(ch.metadata.topup ?? "") : undefined;

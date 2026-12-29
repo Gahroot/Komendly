@@ -1,5 +1,6 @@
 // What the billing page and the account menu SAY about a customer's plan and payments, in plain words. Pure (no Prisma/Stripe),
 // so it is unit-tested and shared by the page, the menu and /api/ads/me. Real data only: nothing here invents a date or an amount.
+import { PREPAY_KIND } from "./three-months";
 import { getOffer, getPlan, getTopup, planDisplayName, UNLOCK_PACK_NOTE } from "./billing-config";
 
 /** "Jan 5" (adds the year when it is not this year). UTC, like every billing date on the page. */
@@ -120,6 +121,7 @@ function paymentLabel(name: string, p: Record<string, unknown>): string {
     const plan = typeof p.plan === "string" ? getPlan(p.plan) : undefined;
     return plan ? `${planDisplayName(plan)} renewal` : "Plan renewal";
   }
+  if (kind === PREPAY_KIND) return "Ozzy Ad Department, 3 months";
   if (kind === "topup") return getTopup(key)?.name ?? "Credit pack";
   if (kind === "offer") { const o = getOffer(key); const plan = o ? getPlan(o.plan) : undefined; return plan ? `${planDisplayName(plan)} first month` : "Plan first month"; }
   if (kind === "plan" || kind === "free_month") { const plan = getPlan(key); return plan ? planDisplayName(plan) : "Plan"; }
