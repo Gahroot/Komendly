@@ -33,6 +33,8 @@ type R = { ok: true; message?: string } | { ok: false; status: number; error: st
 const off: R = { ok: false, status: 503, error: "This isn't open yet. Please check back soon." };
 const tooMany: R = { ok: false, status: 429, error: "Too many requests. Please try again later." };
 
+const isUnique = (e: unknown) => (e as { code?: string })?.code === "P2002";
+
 export async function isOptedOut(email: string): Promise<boolean> {
   return Boolean(await prisma.adsEvent.findFirst({ where: { name: HUB_EVENTS.optout, props: { path: ["email"], equals: email.toLowerCase() } }, select: { id: true } }));
 }
@@ -48,11 +50,13 @@ export async function submitHub(kind: HubKind, raw: unknown, o: { ip: string; or
   if (!(await rateLimit(`hub_ip:${o.ip}`, 8, 3600)) || (email && !(await rateLimit(`hub_${kind}_email:${email}`, 3, 86_400)))) return tooMany;
   const props: Record<string, unknown> = { system: "creative_hubs", kind, status: "received", ipHash: hashIp(o.ip), ...d, consentAt: new Date().toISOString() };
   let name: string = HUB_EVENT;
+  let id: string | undefined;
   if (kind === "giveaway") {
     const g = currentGiveaway();
     if (!g) return { ok: false, status: 409, error: "There's no giveaway running right now." };
     if (await prisma.adsEvent.findFirst({ where: { name: GIVEAWAY_EVENT, AND: [{ props: { path: ["giveaway"], equals: g.key } }, { props: { path: ["email"], equals: email } }] }, select: { id: true } })) return { ok: true, message: "You're already entered. One entry per person." };
     name = GIVEAWAY_EVENT; props.giveaway = g.key; props.prize = g.prize;
+    id = `giveaway:${g.key}:${email.toLowerCase()}`;
   }
   if (kind === "reaction") { props.consent = { publish: d.publishConsent === true, at: props.consentAt, text: "v1: may publish quote with shown name" }; props.published = false; }
   if (kind === "nonprofit") { const c = checkNonprofit({ ein: String(d.ein), email, url: String(d.url) }); props.verification = c; props.status = c.status; }
@@ -60,7 +64,13 @@ export async function submitHub(kind: HubKind, raw: unknown, o: { ip: string; or
     name = HUB_EVENTS.takedown;
     await prisma.adsEvent.create({ data: { name: HUB_EVENTS.optout, props: { email, via: "takedown_form" } } });
   }
-  const ev = await prisma.adsEvent.create({ data: { name, userId: o.userId ?? null, props: props as never } });
+  let ev;
+  try {
+    ev = await prisma.adsEvent.create({ data: { ...(id ? { id } : {}), name, userId: o.userId ?? null, props: props as never } });
+  } catch (e) {
+    if (kind === "giveaway" && isUnique(e)) return { ok: true, message: "You're already entered. One entry per person." };
+    throw e;
+  }
   if (FULFILMENT_KINDS.has(kind)) await notifyOwner(kind, ev.id, d).catch((e) => console.error("[hubs] owner alert failed", e));
   if (kind === "nominate") await maybeSendNomineeEmail(ev.id, d, o.origin).catch((e) => console.error("[hubs] nominee email failed", e));
   return { ok: true };
@@ -78,7 +88,7 @@ async function notifyOwner(kind: HubKind, id: string, d: Record<string, string |
 
 /** The one honest "someone nominated you" email. Never when: flag off, no public email, opted out, already sent, gate says no. */
 async function maybeSendNomineeEmail(subId: string, d: Record<string, string | boolean>, origin: string) {
-  const to = typeof d.nomineeEmail === "string" ? d.nomineeEmail : "";
+  const to = typeof d.nomineeEmail === "string" ? d.nomineeEmail.trim().toLowerCase() : "";
   if (!to || !secret() || !(await outreachEnabled())) return;
   if (await isOptedOut(to)) return;
   if (!(await guardContact(to, "cold_email", "creative_outreach")).allowed) return; // contact ledger: no double-touch inside the cooldown
@@ -89,7 +99,12 @@ async function maybeSendNomineeEmail(subId: string, d: Record<string, string | b
   const gate = await reviewGate(webText, { system: "creative_outreach", kind: "email", itemKey: `nominee:${subId}`, content: `${mail.subject}\n\n${mail.text}`, facts: NOMINEE_FACTS, extraRules: ["Must carry a working opt-out link and the postal address.", "May say someone nominated the business; must not publish or claim anything else about it."] });
   await prisma.adsEvent.create({ data: { name: "review_gate", props: { system: "creative_outreach", kind: "email", itemKey: `nominee:${subId}`, approved: gate.approved, reasons: gate.verdict.reasons, attempt: 1 } } }).catch(() => {});
   if (!gate.approved) return;
-  await prisma.adsEvent.create({ data: { name: HUB_EVENTS.nomineeEmail, props: { to, subId } } }); // record first: fail closed (never twice)
+  try {
+    await prisma.adsEvent.create({ data: { id: `nominee_email:${to}`, name: HUB_EVENTS.nomineeEmail, props: { to, subId } } }); // record first: fail closed (never twice)
+  } catch (e) {
+    if (isUnique(e)) return;
+    throw e;
+  }
   const html = `<div style="font-family:sans-serif;white-space:pre-wrap;max-width:560px">${mail.text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</div>`;
   await sendAdsMail({ to, subject: mail.subject, text: mail.text, html, headers: unsubscribeHeaders(optOutUrl) });
 }
@@ -130,8 +145,13 @@ export async function finishChallenge(token: string, claimedMs: number, siteDoma
   if (now - p.s > 10 * 60_000) return null;
   if (await prisma.adsEvent.findFirst({ where: { name: HUB_EVENTS.challenge, props: { path: ["start"], equals: p.s } }, select: { id: true } })) return null; // one result per start token
   const ms = challengeMs(p.s, now, claimedMs);
-  const ev = await prisma.adsEvent.create({ data: { name: HUB_EVENTS.challenge, props: { ms, start: p.s, domain: siteDomain.slice(0, 80) } } });
-  return { id: ev.id, ms };
+  try {
+    const ev = await prisma.adsEvent.create({ data: { id: `challenge:${p.s}`, name: HUB_EVENTS.challenge, props: { ms, start: p.s, domain: siteDomain.slice(0, 80) } } });
+    return { id: ev.id, ms };
+  } catch (e) {
+    if (isUnique(e)) return null;
+    throw e;
+  }
 }
 export async function challengeResult(id: string) {
   const ev = await prisma.adsEvent.findUnique({ where: { id } });
@@ -141,7 +161,16 @@ export async function challengeResult(id: string) {
 
 // ---- Ads of a run (public via a capability ref) ----
 export async function readyAds(runId: string, onlyIds?: string[]) {
-  const ads = await prisma.ad.findMany({ where: { ...(onlyIds ? { id: { in: onlyIds } } : { runId }), status: "ready" }, orderBy: [{ runId: "asc" }, { index: "asc" }], take: 12, select: { id: true, headline: true, body: true, cta: true, assets: { select: { id: true, mime: true, ratio: true, width: true, height: true, expiresAt: true } } } });
+  const now = new Date();
+  const ads = await prisma.ad.findMany({
+    where: { ...(onlyIds ? { id: { in: onlyIds } } : { runId }), status: "ready" },
+    orderBy: [{ runId: "asc" }, { index: "asc" }],
+    take: 12,
+    select: {
+      id: true, headline: true, body: true, cta: true,
+      assets: { where: { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true, mime: true, ratio: true, width: true, height: true, expiresAt: true } },
+    },
+  });
   return ads.flatMap((a) => {
     const asset = a.assets.find((x) => x.mime.startsWith("image/") && x.ratio === "1:1") ?? a.assets.find((x) => x.mime.startsWith("image/"));
     return asset ? [{ id: a.id, headline: a.headline, body: a.body, cta: a.cta, assetId: asset.id, width: asset.width, height: asset.height }] : [];
@@ -170,7 +199,7 @@ export async function approvePack(token: string) {
   const run = await prisma.adRun.findUnique({ where: { id: p.r }, select: { id: true, userId: true, brandProfile: { select: { name: true } } } }).catch(() => null);
   if (!run) return null;
   const [ads, last] = await Promise.all([readyAds(run.id), prisma.adsEvent.findFirst({ where: { name: HUB_EVENTS.approval, runId: run.id }, orderBy: { createdAt: "desc" }, select: { props: true, createdAt: true } })]);
-  return { runId: run.id, brand: run.brandProfile?.name ?? "this business", ads, last: last ? { action: String((last.props as { action?: unknown }).action), at: last.createdAt } : null };
+  return { runId: run.id, ownerId: run.userId, brand: run.brandProfile?.name ?? "this business", ads, last: last ? { action: String((last.props as { action?: unknown }).action), at: last.createdAt } : null };
 }
 export async function submitApproval(token: string, i: { action: unknown; note: unknown; name: unknown }, ip: string, origin: string): Promise<R> {
   if (!(await hubsEnabled())) return off;
@@ -183,7 +212,7 @@ export async function submitApproval(token: string, i: { action: unknown; note: 
   if (action === "changes" && !note) return { ok: false, status: 400, error: "Tell us what to change." };
   if (!(await rateLimit(`approve_ip:${ip}`, 10, 3600)) || !(await rateLimit(`approve_run:${pack.runId}`, 30, 86_400))) return tooMany;
   await prisma.adsEvent.create({ data: { name: HUB_EVENTS.approval, runId: pack.runId, props: { action, note, name } } });
-  const owner = await prisma.user.findUnique({ where: { id: (await prisma.adRun.findUnique({ where: { id: pack.runId }, select: { userId: true } }))!.userId }, select: { id: true, email: true } });
+  const owner = await prisma.user.findUnique({ where: { id: pack.ownerId }, select: { id: true, email: true } });
   const opted = owner ? await prisma.adsEvent.findFirst({ where: { name: "email_unsubscribed", userId: owner.id }, select: { id: true } }) : null;
   if (owner?.email && !opted && secret()) {
     const base = appBaseUrl(origin);
@@ -241,7 +270,12 @@ export async function runBusinessOfTheDay(now = new Date()): Promise<string> {
   const gate = await reviewGate(webText, { system: "creative_publish", kind: "page", itemKey: `botd:${day}:${pick.slug}`, content: blurb, facts: `Business: ${pick.title}. Opted in via the showcase toggle. Owner's own words: ${pick.blurb || "(none)"}.` });
   await prisma.adsEvent.create({ data: { name: "review_gate", props: { system: "creative_publish", kind: "page", itemKey: `botd:${day}:${pick.slug}`, approved: gate.approved, reasons: gate.verdict.reasons, attempt: 1 } } }).catch(() => {});
   if (!gate.approved) return "review gate blocked";
-  await prisma.adsEvent.create({ data: { name: HUB_EVENTS.botd, props: { slug: pick.slug, day, blurb } } });
+  try {
+    await prisma.adsEvent.create({ data: { id: `botd:${day}`, name: HUB_EVENTS.botd, props: { slug: pick.slug, day, blurb } } });
+  } catch (e) {
+    if (isUnique(e)) return "already picked";
+    throw e;
+  }
   return `picked ${pick.slug}`;
 }
 export async function latestBotd(limit = 14) {
@@ -273,7 +307,13 @@ export async function publicMakeover(id: string) {
   const ev = await prisma.adsEvent.findUnique({ where: { id } }).catch(() => null);
   if (!ev || ev.name !== HUB_EVENTS.makeoverPublic) return null;
   const p = ev.props as { businessName: string; siteUrl: string; site: string; runId: string; basis: string; sourceUrl: string | null; caption: string };
-  const down = await prisma.adsEvent.findFirst({ where: { name: HUB_EVENTS.takedown, OR: [{ props: { path: ["ref"], string_contains: id } }, { props: { path: ["ref"], string_contains: p.site } }] }, select: { id: true } });
+  const takedowns = await prisma.adsEvent.findMany({ where: { name: HUB_EVENTS.takedown }, select: { props: true }, take: 500, orderBy: { createdAt: "desc" } });
+  const targetSite = p.site.toLowerCase();
+  const down = takedowns.some((t) => {
+    const ref = String((t.props as { ref?: unknown } | null)?.ref ?? "").trim();
+    if (!ref) return false;
+    return ref === id || ref.toLowerCase() === targetSite || domainOf(ref) === targetSite;
+  });
   return down ? null : { id, ...p };
 }
 

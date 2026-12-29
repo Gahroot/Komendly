@@ -115,7 +115,13 @@ export async function applyChargeUpdate(db: ShopifyDb, shopDomain: string, u: Su
       if (r.applied) granted += r.delta;
     }
     await db.shopifyCharge.update({ where: { id: charge.id }, data: { status, ...(u.periodEnd ? { periodEnd: u.periodEnd } : {}) } });
-    await db.adsWorkspace.update({ where: { id: shop.workspaceId }, data: { adsPlan: plan.key, subscriptionStatus: "active", canceledAt: null, ...(u.periodEnd ? { currentPeriodEnd: u.periodEnd } : {}) } });
+    const ws = await db.adsWorkspace.findUnique({ where: { id: shop.workspaceId }, select: { stripeSubscriptionId: true } });
+    const newerActive = !first && charge.activatedAt
+      ? await db.shopifyCharge.findFirst({ where: { shopDomain, status: "ACTIVE", id: { not: charge.id }, activatedAt: { gt: charge.activatedAt } }, select: { id: true } })
+      : null;
+    if (ws && !ws.stripeSubscriptionId && !newerActive) {
+      await db.adsWorkspace.update({ where: { id: shop.workspaceId }, data: { adsPlan: plan.key, subscriptionStatus: "active", canceledAt: null, ...(u.periodEnd ? { currentPeriodEnd: u.periodEnd } : {}) } });
+    }
     if (first) {
       const base = { workspaceId: shop.workspaceId, userId: shop.userId };
       const props = { system: SHOPIFY_SYSTEM, kind: "shopify", key: plan.key, chargeId: charge.chargeId, amountCents: charge.test ? 0 : plan.priceCents, currency: "usd", test: charge.test };
@@ -142,42 +148,52 @@ export interface WebhookInput { topic: string; shop: string; webhookId: string |
 
 /** Verified webhook dispatch. Idempotent per X-Shopify-Webhook-Id (and each handler is idempotent on its own). */
 export async function handleShopifyWebhook(db: ShopifyDb, w: WebhookInput, now: Date = new Date()): Promise<"processed" | "duplicate" | "ignored"> {
-  if (w.webhookId && (await db.shopifyWebhookEvent.findUnique({ where: { id: w.webhookId } }))) return "duplicate";
-  let result: "processed" | "ignored" = "processed";
-  switch (w.topic) {
-    case "app/uninstalled": {
-      const shop = await db.shopifyShop.findUnique({ where: { shopDomain: w.shop } });
-      if (shop && !shop.uninstalledAt) {
-        await db.shopifyShop.update({ where: { id: shop.id }, data: { uninstalledAt: now, accessTokenEnc: null, refreshTokenEnc: null, tokenExpiresAt: null } });
-        // Shopify cancels the app subscription on uninstall.
-        await db.shopifyCharge.updateMany({ where: { shopDomain: w.shop, status: { in: ["ACTIVE", "PENDING"] } }, data: { status: "CANCELLED" } });
-        await endShopifyPlanIfNoneActive(db, shop, now);
-        await trackAdsEvent("shopify_uninstalled", { workspaceId: shop.workspaceId, userId: shop.userId, props: { system: SHOPIFY_SYSTEM, shop: w.shop } });
-      }
-      break;
-    }
-    case "customers/data_request":
-    case "customers/redact":
-      // Komendly stores no Shopify customer data (scope read_products only): nothing to return or erase.
-      break;
-    case "shop/redact": {
-      await db.shopifyShop.updateMany({ where: { shopDomain: w.shop, redactedAt: null }, data: { redactedAt: now, name: null, email: null, accessTokenEnc: null, refreshTokenEnc: null, tokenExpiresAt: null, scopes: null } });
-      break;
-    }
-    case "app_subscriptions/update": {
-      const s = (w.payload.app_subscription ?? {}) as { admin_graphql_api_id?: string; status?: string; name?: string };
-      if (s.admin_graphql_api_id && s.status) await applyChargeUpdate(db, w.shop, { chargeId: s.admin_graphql_api_id, status: s.status, name: s.name }, now);
-      break;
-    }
-    default:
-      result = "ignored";
-  }
   if (w.webhookId) {
     try {
       await db.shopifyWebhookEvent.create({ data: { id: w.webhookId, topic: w.topic, shopDomain: w.shop } });
     } catch (e) {
-      if (!isUnique(e)) throw e;
+      if (isUnique(e)) return "duplicate";
+      throw e;
     }
+  }
+  let result: "processed" | "ignored" = "processed";
+  try {
+    switch (w.topic) {
+      case "app/uninstalled": {
+        const shop = await db.shopifyShop.findUnique({ where: { shopDomain: w.shop } });
+        if (shop) {
+          const claimed = await db.shopifyShop.updateMany({
+            where: { id: shop.id, uninstalledAt: null },
+            data: { uninstalledAt: now, accessTokenEnc: null, refreshTokenEnc: null, tokenExpiresAt: null },
+          });
+          if (claimed.count === 1) {
+            // Shopify cancels the app subscription on uninstall.
+            await db.shopifyCharge.updateMany({ where: { shopDomain: w.shop, status: { in: ["ACTIVE", "PENDING"] } }, data: { status: "CANCELLED" } });
+            await endShopifyPlanIfNoneActive(db, shop, now);
+            await trackAdsEvent("shopify_uninstalled", { workspaceId: shop.workspaceId, userId: shop.userId, props: { system: SHOPIFY_SYSTEM, shop: w.shop } });
+          }
+        }
+        break;
+      }
+      case "customers/data_request":
+      case "customers/redact":
+        // Komendly stores no Shopify customer data (scope read_products only): nothing to return or erase.
+        break;
+      case "shop/redact": {
+        await db.shopifyShop.updateMany({ where: { shopDomain: w.shop, redactedAt: null }, data: { redactedAt: now, name: null, email: null, accessTokenEnc: null, refreshTokenEnc: null, tokenExpiresAt: null, scopes: null } });
+        break;
+      }
+      case "app_subscriptions/update": {
+        const s = (w.payload.app_subscription ?? {}) as { admin_graphql_api_id?: string; status?: string; name?: string };
+        if (s.admin_graphql_api_id && s.status) await applyChargeUpdate(db, w.shop, { chargeId: s.admin_graphql_api_id, status: s.status, name: s.name }, now);
+        break;
+      }
+      default:
+        result = "ignored";
+    }
+  } catch (e) {
+    if (w.webhookId) await db.shopifyWebhookEvent.delete({ where: { id: w.webhookId } }).catch(() => undefined);
+    throw e;
   }
   return result;
 }

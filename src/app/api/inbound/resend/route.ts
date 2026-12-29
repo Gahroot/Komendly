@@ -39,6 +39,32 @@ export async function POST(request: NextRequest) {
     const dup = await prisma.adsEvent.findFirst({ where: { name: "email_replied", props: { path: ["emailId"], equals: emailId } }, select: { id: true } });
     if (dup) return NextResponse.json({ ok: true, duplicate: true });
 
+    const claimedId = `email_replied:${emailId}`;
+    const initialFrom = parseAddress(str(data.from) ?? "");
+    const initialTo = Array.isArray(data.to) ? data.to.map(String) : data.to ? [String(data.to)] : [];
+    try {
+      await prisma.adsEvent.create({
+        data: {
+          id: claimedId,
+          name: "email_replied",
+          props: {
+            emailId,
+            from: initialFrom.email,
+            fromName: initialFrom.name,
+            to: initialTo,
+            subject: str(data.subject) ?? "",
+            text: "",
+            receivedAt: str(data.created_at) ?? new Date().toISOString(),
+            fetched: false,
+            pending: true,
+          },
+        },
+      });
+    } catch (e) {
+      if ((e as { code?: string })?.code === "P2002") return NextResponse.json({ ok: true, duplicate: true });
+      throw e;
+    }
+
     const full = await fetchReceivedEmail(emailId);
     const fromRaw = str(full?.from) ?? str(data.from) ?? "";
     const { email: fromEmail, name: fromName } = parseAddress(fromRaw);
@@ -57,11 +83,11 @@ export async function POST(request: NextRequest) {
     const toList = Array.isArray(to) ? to.map(String) : to ? [String(to)] : [];
     const hdrs = full?.headers;
     const headers = Object.fromEntries(["auto-submitted", "precedence", "x-autoreply", "x-autorespond", "x-auto-response-suppress", "list-unsubscribe", "list-id", "x-komendly-auto"].map((k) => [k, headerValue(hdrs, k)]));
-    // Out-of-office / auto-responders are detected BEFORE the reply is stored: props.auto=true never stops the drips (lifecycle load.ts).
+    // Out-of-office / auto-responders are detected BEFORE the reply is finalized: props.auto=true never stops the drips (lifecycle load.ts).
     const autoReason = autoReplyReason({ subject, text: rawText, headers });
-    await prisma.adsEvent.create({
+    await prisma.adsEvent.update({
+      where: { id: claimedId },
       data: {
-        name: "email_replied",
         userId: user?.id ?? null,
         workspaceId: member?.workspaceId ?? null,
         props: {

@@ -20,12 +20,16 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 type Outcome = { status: "done" | "refused" | "needs_human" | "failed"; note: string };
 
 async function claim(resultEvent: string, requestId: string, workspaceId: string | null): Promise<string | null> {
-  return prisma.$transaction(async (tx) => {
-    const prior = await tx.adsEvent.findFirst({ where: { name: resultEvent, props: { path: ["requestId"], equals: requestId } }, select: { id: true } });
-    if (prior) return null;
-    const row = await tx.adsEvent.create({ data: { name: resultEvent, workspaceId, props: { requestId, status: "pending" } } });
-    return row.id;
-  }, { isolationLevel: "Serializable" }).catch(() => null);
+  const id = `${resultEvent}:${requestId}`;
+  const prior = await prisma.adsEvent.findFirst({ where: { name: resultEvent, props: { path: ["requestId"], equals: requestId } }, select: { id: true } });
+  if (prior) return null;
+  try {
+    await prisma.adsEvent.create({ data: { id, name: resultEvent, workspaceId, props: { requestId, status: "pending" } } });
+    return id;
+  } catch (e) {
+    if ((e as { code?: string })?.code === "P2002") return null;
+    throw e;
+  }
 }
 async function finish(id: string, requestId: string, out: Outcome & Record<string, unknown>): Promise<void> {
   await prisma.adsEvent.update({ where: { id }, data: { props: { requestId, ...out } as object } });
@@ -78,7 +82,19 @@ export async function opsExecutorTick(now = new Date()): Promise<{ refunds: Outc
     [OPS_REFUND_REQUEST_EVENT, OPS_REFUND_RESULT_EVENT, executeRefund, out.refunds],
     [OPS_GOODWILL_REQUEST_EVENT, OPS_GOODWILL_RESULT_EVENT, executeGoodwill, out.goodwill],
   ] as const) {
-    const reqs = await prisma.adsEvent.findMany({ where: { name: reqEvent, createdAt: { gte: since } }, orderBy: { createdAt: "asc" }, take: 10 });
+    const reqs = await prisma.$queryRaw<Array<{ id: string; workspaceId: string | null; createdAt: Date; props: unknown }>>`
+      SELECT r."id", r."workspaceId", r."createdAt", r."props"
+      FROM "AdsEvent" r
+      WHERE r."name" = ${reqEvent}
+        AND r."createdAt" >= ${since}
+        AND NOT EXISTS (
+          SELECT 1 FROM "AdsEvent" res
+          WHERE res."name" = ${resEvent}
+            AND (res."id" = ${resEvent} || ':' || r."id" OR res."props"->>'requestId' = r."id")
+        )
+      ORDER BY r."createdAt" ASC
+      LIMIT 10
+    `;
     for (const r of reqs) {
       const id = await claim(resEvent, r.id, r.workspaceId);
       if (!id) continue;
