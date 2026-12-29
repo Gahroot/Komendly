@@ -54,11 +54,12 @@ export async function opsAgentTick(d: OpsAgentDeps): Promise<{ ran: number; skip
   // Only tasks still open at their source are worked (a cleared incident or a healed pack drops out of intake).
   const openKeys = new Set(intake.keys);
   const refill = await qcRefill(d.db, dry, now).catch((e) => { log("warn", "ops agent qc refill failed", { error: errMsg(e) }); return null; });
-  const [rows, runRows, today] = await Promise.all([
-    d.db.adsEvent.findMany({ where: { name: OPS_TASK_EVENT, createdAt: { gte: new Date(now.getTime() - 45 * DAY) } }, select: { props: true, createdAt: true } }),
-    d.db.adsEvent.findMany({ where: { name: OPS_AGENT_RUN_EVENT, createdAt: { gte: new Date(now.getTime() - 45 * DAY) } }, select: { props: true, createdAt: true } }),
-    d.db.adsEvent.count({ where: { name: OPS_AGENT_RUN_EVENT, createdAt: { gte: new Date(now.getTime() - DAY) } } }),
+  const dayAgo = new Date(now.getTime() - DAY);
+  const [rows, runRows] = await Promise.all([
+    d.db.adsEvent.findMany({ where: { name: OPS_TASK_EVENT, createdAt: { gte: new Date(now.getTime() - 45 * DAY) } }, orderBy: { createdAt: "desc" }, take: 2000, select: { props: true, createdAt: true } }),
+    d.db.adsEvent.findMany({ where: { name: OPS_AGENT_RUN_EVENT, createdAt: { gte: new Date(now.getTime() - 45 * DAY) } }, orderBy: { createdAt: "desc" }, take: 2000, select: { props: true, createdAt: true } }),
   ]);
+  const today = runRows.filter((r) => r.createdAt >= dayAgo).length;
   // Owner alerts filed by the mail re-route (route.ts) have no source to re-check: open for 48h.
   for (const r of rows) { const p = o(r.props); if (p.kind === "owner_alert" && now.getTime() - r.createdAt.getTime() < 2 * DAY) openKeys.add(String(p.key)); }
   const tasks: { task: AgentTask; at: Date; createdAt: Date }[] = [];

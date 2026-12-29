@@ -1,5 +1,6 @@
 // Logo analysis in Node (sharp rasterises SVG/PNG/JPEG/WebP): legibility per background
 // and the logo's vivid brand hue. The logo itself is never recoloured.
+import { readFile } from "node:fs/promises";
 import sharp from "sharp";
 import { contrastRatio } from "./color";
 
@@ -28,11 +29,12 @@ const hex = (r: number, g: number, b: number) => `#${[r, g, b].map((v) => v.toSt
 
 export async function analyzeLogo(path: string): Promise<LogoInfo | null> {
   try {
-    const { data, info } = await sharp(path, { density: 144 })
-      .resize(160, 160, { fit: "inside" })
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
+    const buf = await readFile(path);
+    const [{ data, info }, trimmed, m] = await Promise.all([
+      sharp(buf, { density: 144 }).resize(160, 160, { fit: "inside" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
+      sharp(buf, { density: 288 }).ensureAlpha().trim({ threshold: 12 }).png().toBuffer({ resolveWithObject: true }).catch(() => null),
+      sharp(buf).metadata(),
+    ]);
     const samples: string[] = [];
     let transparent = 0;
     const buckets = new Map<string, { n: number; r: number; g: number; b: number }>();
@@ -52,17 +54,10 @@ export async function analyzeLogo(path: string): Promise<LogoInfo | null> {
     if (!samples.length) return null;
     const top = [...buckets.entries()].sort((x, y) => y[1].n - x[1].n || (x[0] < y[0] ? -1 : 1))[0]?.[1];
     const vivid = top && top.n >= samples.length * 0.05 ? hex(Math.round(top.r / top.n), Math.round(top.g / top.n), Math.round(top.b / top.n)) : null;
-    let uri: string | undefined;
-    let aspect: number | undefined;
-    try {
-      // Trim transparent / uniform margins so chips hug the mark (no wide empty bars).
-      const t = await sharp(path, { density: 288 }).ensureAlpha().trim({ threshold: 12 }).png().toBuffer({ resolveWithObject: true });
-      uri = `data:image/png;base64,${t.data.toString("base64")}`;
-      aspect = t.info.width / t.info.height;
-    } catch { /* keep original */ }
+    const uri = trimmed ? `data:image/png;base64,${trimmed.data.toString("base64")}` : undefined;
+    const aspect = trimmed ? trimmed.info.width / trimmed.info.height : undefined;
     // Fully opaque logo (e.g. favicon tile) carries its own background: it reads on anything.
     const opaque = transparent === 0;
-    const m = await sharp(path).metadata();
     const tiny = (m.width ?? 999) < 64 && (m.height ?? 999) < 64 && Math.abs((m.width ?? 1) / (m.height ?? 1) - 1) < 0.15;
     return { samples, vivid, uri, aspect, opaque, tiny };
   } catch {

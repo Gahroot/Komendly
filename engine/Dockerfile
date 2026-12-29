@@ -33,13 +33,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       fonts-liberation fonts-noto-core fonts-noto-color-emoji fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system app && useradd --system --gid app --create-home --home-dir /home/app app
-# yt-dlp (standalone x86_64 binary, no Python needed) for Studio "Remix any ad" links (studio_ingest). Latest release
-# on purpose: platforms change their players often. Found via YTDLP_PATH or PATH.
-ADD https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux /usr/local/bin/yt-dlp
-RUN chmod 0755 /usr/local/bin/yt-dlp
-COPY --from=whisper /w/build/bin/whisper-cli /usr/local/bin/whisper-cli
-COPY --from=whisper /opt/whisper/ /opt/whisper/
-ENV WHISPER_MODEL=/opt/whisper/ggml-small.en-q5_1.bin
 
 # EZ Motion agent (EZ Coder's Motion mode) for the animated ad; pinned. Its bundle brings HyperFrames 0.8.82.
 # 6.8.0: the agent that runs gpt-6.3-astra with video + audio perception (the read tool returns an .mp4's frames and
@@ -192,6 +185,15 @@ RUN ln -s /app/engine/node_modules /app/node_modules
 RUN SHELL_BIN=$(find /ms-playwright -type f \( -name headless_shell -o -name chrome-headless-shell \) | head -n1) \
     && test -n "$SHELL_BIN" && ln -s "$SHELL_BIN" /opt/headless-shell && /opt/headless-shell --version \
     && mkdir -p /opt/capped-bin && ln -s /app/engine/scripts/ffmpeg-capped.sh /opt/capped-bin/ffmpeg
+
+# Placed after npm ci and Playwright install so upstream yt-dlp releases never bust those heavy layers.
+# yt-dlp (standalone x86_64 binary, no Python needed) for Studio "Remix any ad" links (studio_ingest). Latest release
+# on purpose: platforms change their players often. Found via YTDLP_PATH or PATH.
+ADD https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux /usr/local/bin/yt-dlp
+RUN chmod 0755 /usr/local/bin/yt-dlp
+COPY --from=whisper /w/build/bin/whisper-cli /usr/local/bin/whisper-cli
+COPY --from=whisper /opt/whisper/ /opt/whisper/
+ENV WHISPER_MODEL=/opt/whisper/ggml-small.en-q5_1.bin
 
 USER app
 # Every `ffmpeg` called by name (the engine's own encodes, the Studio agent's commands) goes through the same thread cap:

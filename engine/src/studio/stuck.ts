@@ -142,8 +142,15 @@ export async function sweepStuckStudioTurns(db: Db, now: Date = new Date()): Pro
 async function unlockOrphanSessions(db: Db, now: Date): Promise<void> {
   const cutoff = new Date(now.getTime() - GRACE_MS);
   const rows = await db.studioSession.findMany({ where: { status: { in: ["queued", "working"] }, lastActivityAt: { lt: cutoff } }, select: { id: true }, take: 100 });
-  for (const r of rows) {
-    const live = await db.studioMessage.count({ where: { sessionId: r.id, role: "assistant", status: { in: ACTIVE } } });
-    if (live === 0) await db.studioSession.updateMany({ where: { id: r.id, status: { in: ["queued", "working"] } }, data: { status: "error", lastActivityAt: now } });
+  if (!rows.length) return;
+  const liveRows = await db.studioMessage.findMany({
+    where: { sessionId: { in: rows.map((r) => r.id) }, role: "assistant", status: { in: ACTIVE } },
+    distinct: ["sessionId"],
+    select: { sessionId: true },
+  });
+  const liveSet = new Set(liveRows.map((l) => l.sessionId));
+  const orphanIds = rows.map((r) => r.id).filter((id) => !liveSet.has(id));
+  if (orphanIds.length) {
+    await db.studioSession.updateMany({ where: { id: { in: orphanIds }, status: { in: ["queued", "working"] } }, data: { status: "error", lastActivityAt: now } });
   }
 }
