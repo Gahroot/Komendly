@@ -443,7 +443,12 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
   // Growth systems (own kill switch sys_<key> + cadence; they share Kly's sending capacity and every Kly gate).
   for (const key of KLY_SYSTEMS) {
     // Systems switched off since the last cycle start over when turned back on (no stale "already ran").
-    if (!(await systemEnabled(db, key))) {
+    const enabled = await systemEnabled(db, key).catch((e: unknown) => {
+      log("warn", "kly system flag check failed", { key, error: errMsg(e) });
+      return null;
+    });
+    if (enabled === null) continue;
+    if (!enabled) {
       delete state.growth.lastAt[key];
       continue;
     }

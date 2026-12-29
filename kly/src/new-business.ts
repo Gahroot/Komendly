@@ -127,13 +127,45 @@ export function ctQueryUrl(q: string, base = CRT_BASE): string {
 
 export type FetchCt = (url: string) => Promise<CtRow[]>;
 
+const MAX_CT_BYTES = 5 * 1024 * 1024;
+const CT_CYCLE_MS = 90_000;
+
 export const defaultFetchCt: FetchCt = async (url) => {
-  const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "Komendly-lead-finder/1.0 (+https://www.komendly.com)" }, signal: AbortSignal.timeout(90_000) });
+  const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "Komendly-lead-finder/1.0 (+https://www.komendly.com)" }, signal: AbortSignal.timeout(25_000) });
   if (!res.ok) {
     void res.body?.cancel?.().catch(() => {});
     throw new Error(`crt.sh ${res.status}`);
   }
-  const j = (await res.json()) as unknown;
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > MAX_CT_BYTES) {
+    void res.body?.cancel?.().catch(() => {});
+    throw new Error(`crt.sh response too large (${len} bytes)`);
+  }
+  let raw: string;
+  if (res.body?.getReader) {
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_CT_BYTES) {
+          void reader.cancel().catch(() => {});
+          throw new Error("crt.sh response exceeded 5 MB cap");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    raw = Buffer.concat(chunks, total).toString("utf8");
+  } else {
+    raw = await res.text();
+    if (Buffer.byteLength(raw, "utf8") > MAX_CT_BYTES) throw new Error("crt.sh response exceeded 5 MB cap");
+  }
+  const j = JSON.parse(raw) as unknown;
   return Array.isArray(j) ? (j as CtRow[]) : [];
 };
 
@@ -221,10 +253,18 @@ async function findNew(d: NewBizDeps, rt: NewBizRuntime, k: { kw: string; niche:
     if (cachedSender === undefined) cachedSender = await senderWorkspace(d.db, env);
     return cachedSender;
   };
+  const deadline = Date.now() + CT_CYCLE_MS;
   for (const domain of fresh) {
-    rememberSeen(rt.seen, domain);
+    if (Date.now() >= deadline) break;
     r.checked++;
-    const first = firstCertAt(await fetchCt(ctQueryUrl(domain)).catch(() => []));
+    let ctRows: CtRow[];
+    try {
+      ctRows = await fetchCt(ctQueryUrl(domain));
+    } catch {
+      continue;
+    }
+    rememberSeen(rt.seen, domain);
+    const first = firstCertAt(ctRows);
     if (!isNewSite(first, d.now)) { skip("not_new"); continue; }
     const site = await findOwnSiteEmail(`https://${domain}`, d.fetchPage).catch(() => null);
     if (!site?.email) { skip("no_public_email"); continue; }

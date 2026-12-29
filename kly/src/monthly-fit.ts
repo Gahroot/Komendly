@@ -74,7 +74,7 @@ export async function reserveMonthly(db:Db,l:OutboundLead,mailboxId:string,now:D
     const settings=await tx.klySettings.findUnique({where:{id:'kly'},select:{enabled:true,voiceEnabled:true,targetCountries:true,minLeadScore:true,minQualityScore:true}});
     const latest=await tx.adsEvent.findFirst({where:{name:{in:['ops_emergency_stop','ops_emergency_resume']}},orderBy:{createdAt:'desc'},select:{name:true}});
     if (!flags?.enabled || !settings?.enabled || latest?.name==='ops_emergency_stop' || settings.voiceEnabled || !settings.targetCountries.includes('US') || (l.score??0)<settings.minLeadScore || (l.adId && (l.qualityScore??0)<settings.minQualityScore))return 'skip';
-    if(await tx.outboundSuppression.count({where:{value:{in:[email,l.domain,email.split('@')[1]!]}}}) ||
+    if(await tx.outboundSuppression.count({where:{value:{in:[email,l.domain.toLowerCase(),email.split('@')[1]!],mode:'insensitive'}}}) ||
        await tx.user.count({where:{OR:[{email:{equals:email,mode:'insensitive'}},{email:{endsWith:domain,mode:'insensitive'}}]}}) ||
        await tx.outboundSend.count({where:{dryRun:false,OR:[{leadId:l.id},{toEmail:{equals:email,mode:'insensitive'}},{toEmail:{endsWith:domain,mode:'insensitive'},sentAt:{gte:cutoff}}]}}) ||
        await tx.adsEvent.count({where:{name:'ops_contact',createdAt:{gte:cutoff},OR:[{props:{path:['target'],equals:email}},{props:{path:['target'],equals:l.domain}},{props:{path:['target'],string_ends_with:domain}}]}}))return 'skip';

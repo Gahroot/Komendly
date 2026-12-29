@@ -161,7 +161,10 @@ export async function startHookAds(db: Db, o: StartOpts): Promise<number> {
   const orderBy = [{ score: "desc" as const }, { createdAt: "asc" as const }];
   const active = activeNiches();
   const first = o.leadIds ? [] : ((await db.outboundLead.findMany({ where: { ...where, niche: { in: active } }, orderBy, take: o.limit })) ?? []);
-  const leads = [...first, ...((await db.outboundLead.findMany({ where: { ...where, ...(o.leadIds ? {} : { niche: { notIn: active } }) }, orderBy, take: o.limit - first.length })) ?? [])].slice(0, o.limit);
+  const rest = first.length < o.limit
+    ? ((await db.outboundLead.findMany({ where: { ...where, ...(o.leadIds ? {} : { niche: { notIn: active } }) }, orderBy, take: o.limit - first.length })) ?? [])
+    : [];
+  const leads = [...first, ...rest].slice(0, o.limit);
   if (leads.length === 0) return 0;
   const sender = await senderWorkspace(db, env);
   if (!sender) throw new Error("kly: no sender workspace (set OUTBOUND_GIFT_WORKSPACE_ID or OUTBOUND_ADMIN_EMAIL)");
@@ -263,7 +266,10 @@ export async function syncLeadAds(d: SyncDeps): Promise<{ made: number; rejected
   const { db } = d;
   const now = d.now?.() ?? new Date();
   const r = { made: 0, rejected: 0, retried: 0, failed: 0 };
-  const leads = await db.outboundLead.findMany({ where: { status: "found", giftId: { not: null }, ...(d.leadIds ? { id: { in: d.leadIds } } : {}) } });
+  const leads = await db.outboundLead.findMany({
+    where: { status: "found", giftId: { not: null }, ...(d.leadIds ? { id: { in: d.leadIds } } : {}) },
+    ...(d.leadIds ? {} : { orderBy: { updatedAt: "asc" as const }, take: 25 }),
+  });
   const giftIds = [...new Set(leads.flatMap((l) => (l.giftId ? [l.giftId] : [])))];
   if (!giftIds.length) return r;
 
@@ -334,7 +340,12 @@ export async function syncLeadAds(d: SyncDeps): Promise<{ made: number; rejected
       const url = pickImageAssetUrl(d.base, l.giftToken, assetsByAd.get(ad.id));
       const img = url ? await (d.fetchImage ?? defaultImageFetcher)(url).catch(() => null) : null;
       if (!img) {
-        log("warn", "kly: ad image not fetchable for review", { leadId: l.id });
+        if (now.getTime() - gift.createdAt.getTime() > STUCK_MS) {
+          log("warn", "kly: ad image unfetchable over 2h, retrying/dropping", { leadId: l.id, giftId: gift.id });
+          (await retryOrDrop(db, l, "ad image unfetchable over 2h", "hook ad image unfetchable")) === "retry" ? r.retried++ : r.failed++;
+        } else {
+          log("warn", "kly: ad image not fetchable for review", { leadId: l.id });
+        }
         continue;
       }
       let verdict;
@@ -480,8 +491,10 @@ export async function syncOnClickRuns(db: Db, now: Date): Promise<number> {
       const adId = firstAdByRun.get(g.runId);
       if (adId) {
         const set = await db.outboundLead.updateMany({ where: { id: l.id, adId: null }, data: { adId } });
-        await db.adAsset.updateMany({ where: { ad: { runId: g.runId } }, data: { expiresAt: new Date(now.getTime() + ASSET_KEEP_MS) } });
-        if (set.count === 1) await bumpDaily(db, now, { giftsMade: 1 });
+        if (set.count === 1) {
+          await db.adAsset.updateMany({ where: { ad: { runId: g.runId } }, data: { expiresAt: new Date(now.getTime() + ASSET_KEEP_MS) } });
+          await bumpDaily(db, now, { giftsMade: 1 });
+        }
       }
     }
   }

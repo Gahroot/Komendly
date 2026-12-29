@@ -377,7 +377,16 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
   // Hard rule (autopilot plan): every email, first or follow-up, goes only to an address our own checker marked
   // "valid" (kly/src/verify.ts). catch_all / unknown / unchecked never get mail. With checking off, nothing is sent.
   if (!verifyEnabled()) return new Map();
-  const where = { purgedAt: null, email: { not: "" }, emailCheck: SENDABLE_CHECK, OR: [{ status: { in: ["ad_made", "queued"] }, step: 0, OR: [{ mailboxId: null }, { mailboxId: { in: mailboxIds } }] }, { status: "sent", step: 1, mailboxId: { in: mailboxIds } }], AND: [{ OR: [{ voiceStatus: null }, { voiceStatus: { notIn: [...VOICE_STOP_STATUSES] } }] }] };
+  const where = {
+    purgedAt: null,
+    email: { not: "" },
+    emailCheck: SENDABLE_CHECK,
+    OR: [
+      { status: { in: ["ad_made", "queued"] }, step: 0, AND: [{ OR: [{ mailboxId: null }, { mailboxId: { in: mailboxIds } }] }, { OR: [{ nextSendAt: null }, { nextSendAt: { lte: now } }] }] },
+      { status: "sent", step: 1, mailboxId: { in: mailboxIds } },
+    ],
+    AND: [{ OR: [{ voiceStatus: null }, { voiceStatus: { notIn: [...VOICE_STOP_STATUSES] } }] }],
+  };
   // Growth-system leads (time-sensitive: new sites, ready review videos) first, then the oldest classic leads.
   // Active-audience leads (online sellers since 3 Dec 2026) come next; older local/agency leads use the capacity left.
   const active = activeNiches();
@@ -389,7 +398,12 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
   ]);
   const seenIds = new Set<string>();
   const candidates = [...(sysLeads ?? []), ...(activeLeads ?? []), ...(classic ?? [])].filter((l) => !seenIds.has(l.id) && Boolean(seenIds.add(l.id)));
-  const sup = new Set((await db.outboundSuppression.findMany({ where: { value: { in: [...new Set(candidates.flatMap((l) => [l.email.toLowerCase(), l.domain]))] } }, select: { value: true } })).map((s) => s.value));
+  const supValues = [...new Set(candidates.flatMap((l) => [l.email.toLowerCase(), l.domain.toLowerCase()]).filter(Boolean))];
+  const sup = new Set(
+    supValues.length
+      ? (await db.outboundSuppression.findMany({ where: { value: { in: supValues, mode: "insensitive" } }, select: { value: true } })).map((s) => s.value.toLowerCase())
+      : [],
+  );
   const out = new Map<string, { lead: LeadRow; step: 1 | 2 }>();
   const taken = new Set<string>();
   const ready: Array<{ lead: LeadRow; step: 1 | 2 }> = [];
@@ -399,7 +413,7 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
     if (!isSendableCheck(l.emailCheck)) continue; // belt and braces on top of the query filter
     const step = nextStep(l, now, followUpDays * 86_400_000);
     if (!step || step > maxSteps || !inBusinessHours(now, l.timezone)) continue;
-    if (sup.has(l.email.toLowerCase()) || sup.has(l.domain)) {
+    if (sup.has(l.email.toLowerCase()) || sup.has(l.domain.toLowerCase())) {
       suppressedIds.push(l.id);
       continue;
     }
@@ -447,7 +461,10 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
   let c = await composeFor(db, deps.provider, cfg, lead, step, m.name, arms, prev?.subject ?? null);
   await addCost(db, lead.id, c.costMicros, now);
   if (c.error) {
-    await db.outboundLead.update({ where: { id: lead.id }, data: { error: `copy: ${c.error}` } });
+    await db.outboundLead.update({
+      where: { id: lead.id },
+      data: { error: `copy: ${c.error}`, ...(step === 1 ? { mailboxId: null, nextSendAt: new Date(now.getTime() + 60 * 60_000) } : {}) },
+    });
     return `refused: ${c.error}`;
   }
   let monthly = false;
@@ -455,7 +472,10 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
     const experiment = monthlyMail(c.ctx);
     if (experiment) {
       const status = await reserveMonthly(db,lead,mailboxId,now);
-      if (status === 'skip') return 'held: monthly contact guard';
+      if (status === 'skip') {
+        await db.outboundLead.updateMany({ where: { id: lead.id, mailboxId, step: 0 }, data: { mailboxId: null, nextSendAt: new Date(now.getTime() + 60 * 60_000) } });
+        return 'held: monthly contact guard';
+      }
       if (status === 'reserved') { monthly = true; c = experiment; }
     }
   }
@@ -465,8 +485,13 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
     await (deps.transport ?? smtpTransport)(m)({ from: `"${m.name}" <${m.address}>`, to: lead.email, subject: c.subject, text: c.text, html: c.html, messageId, headers });
   } catch (e) {
     const err = errMsg(e).slice(0, 300);
-    await db.outboundLead.update({ where: { id: lead.id }, data: { error: `smtp: ${err}` } });
-    if (!isSmtpAuthError(e)) return `smtp error: ${err}`;
+    const backoffAt = new Date(now.getTime() + 60 * 60_000);
+    const isAuth = isSmtpAuthError(e);
+    await db.outboundLead.update({
+      where: { id: lead.id },
+      data: { error: `smtp: ${err}`, ...(!isAuth && step === 1 ? { mailboxId: null, nextSendAt: backoffAt } : {}) },
+    });
+    if (!isAuth) return `smtp error: ${err}`;
     // The mailbox's login is bad, not the lead: give a first email back to the pool so another mailbox sends it.
     if (step === 1) await db.outboundLead.updateMany({ where: { id: lead.id, mailboxId, step: 0 }, data: { mailboxId: null } });
     const fails = (deps.authFails?.get(mailboxId) ?? 0) + 1;
@@ -483,7 +508,7 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
   const sendArms = monthly || lead.system ? [] : step === 1 ? [arms.used.subject, arms.used.body, arms.used.format] : [arms.used.followup, arms.used.format];
   await db.$transaction([
     db.outboundSend.create({ data: { leadId: lead.id, mailboxId, step, messageId, toEmail: lead.email, subject: c.subject, body: c.text, copySource: monthly ? "monthly-fit-dec26" : c.source, sentAt: now, kind: "sequence", armIds: sendArms.filter((x): x is string => Boolean(x)) } }),
-    db.outboundLead.update({ where: { id: lead.id }, data: { step, status: lead.status === "clicked" ? "clicked" : "sent", lastSentAt: now, error: null } }),
+    db.outboundLead.update({ where: { id: lead.id }, data: { step, status: lead.status === "clicked" ? "clicked" : "sent", lastSentAt: now, nextSendAt: null, error: null } }),
     db.outboundMailbox.update({ where: { id: mailboxId }, data: { lastSentAt: now, sentTotal: { increment: 1 } } }),
     // First cold send starts the 5 -> 10 -> 15 cold ramp (policy.ts coldRampLimit).
     db.outboundMailbox.updateMany({ where: { id: mailboxId, coldStartedAt: null }, data: { coldStartedAt: now } }),
