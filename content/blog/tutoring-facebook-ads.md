@@ -16,8 +16,9 @@ image:
   alt: "Illustration of tutoring facebook ads beside a schoolbook and a doorway into a lesson space"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "tutoring facebook ads"
 secondary_keywords:
   - "facebook ads for tutors"
