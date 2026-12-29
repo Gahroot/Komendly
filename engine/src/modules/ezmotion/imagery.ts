@@ -41,10 +41,14 @@ export function heroCrop(visual: { x: number; y: number; width: number; height: 
 
 /** Clean live screenshot of the landing page hero/product region (1440 wide, overlays hidden). Null on any failure. */
 export async function captureLiveHero(url: string, outPath: string, signal?: AbortSignal): Promise<Asset | null> {
+  if (signal?.aborted) return null;
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ args: ["--force-color-profile=srgb", "--disable-dev-shm-usage"] });
-  const abort = () => void browser.close();
+  const abort = () => void browser.close().catch(() => undefined);
+  const timer = setTimeout(abort, 45_000);
+  timer.unref();
   signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) abort();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
     await page.addInitScript("window.__name = (f) => f");
@@ -70,11 +74,12 @@ export async function captureLiveHero(url: string, outPath: string, signal?: Abo
       return { best, pageH: document.documentElement.scrollHeight };
     });
     const clip = heroCrop(found.best, Math.max(900, found.pageH));
-    await page.screenshot({ path: outPath, clip, fullPage: true });
+    await page.screenshot({ path: outPath, clip, fullPage: true, timeout: 15_000 });
     return { key: "live-hero", sourceUrl: url, kind: "screenshot", width: clip.width, height: clip.height, hasFace: false, path: outPath };
   } catch {
     return null;
   } finally {
+    clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
     await browser.close().catch(() => undefined);
   }

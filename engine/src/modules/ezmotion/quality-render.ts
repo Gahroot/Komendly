@@ -91,7 +91,7 @@ const SFX_PICKS: Array<[string, string]> = [["impact/impactSoft_medium_001.ogg",
  * A silent intro before the first beat is trimmed so beat 1 lands at t=0 (the hook hit); ./beats.json holds
  * the beat grid in video seconds. A few safe SFX go to ./sfx.
  */
-export async function bundleMusic(destDir: string, seed: string, env: NodeJS.ProcessEnv = process.env): Promise<{ track: string; cues?: string; beats?: number[]; sfx?: string[] } | null> {
+export async function bundleMusic(destDir: string, seed: string, env: NodeJS.ProcessEnv = process.env, signal?: AbortSignal): Promise<{ track: string; cues?: string; beats?: number[]; sfx?: string[] } | null> {
   const root = await motionBundleRoot(env);
   if (!root) return null;
   const dir = join(root, "assets", "music");
@@ -105,7 +105,7 @@ export async function bundleMusic(destDir: string, seed: string, env: NodeJS.Pro
   const first = cues?.beats?.[0]?.time ?? 0;
   const offset = first > 0.6 ? Math.round((first - 0.03) * 100) / 100 : 0;
   const ff = offset ? await ffmpegPath() : null;
-  const trimmed = ff ? (await run(ff, ["-y", "-v", "error", "-ss", String(offset), "-i", join(dir, pick), "-t", "40", "-c:a", "libmp3lame", "-b:a", "192k", join(destDir, "music.mp3")])).code === 0 : false;
+  const trimmed = ff ? (await run(ff, ["-y", "-v", "error", "-ss", String(offset), "-i", join(dir, pick), "-t", "40", "-c:a", "libmp3lame", "-b:a", "192k", join(destDir, "music.mp3")], { signal, timeoutMs: 60_000 })).code === 0 : false;
   if (!trimmed) await copyFile(join(dir, pick), join(destDir, "music.mp3"));
   const cue = join(dir, "cues", pick.replace(/\.mp3$/, ".music-cues.md"));
   const hasCues = !offset && (await copyFile(cue, join(destDir, "music-cues.md")).then(() => true, () => false));

@@ -114,7 +114,7 @@ export async function compositionDirFor(project: string, r: Ratio): Promise<stri
 async function loudness(input: string, output: string, signal?: AbortSignal): Promise<boolean> {
   const ff = await ffmpegPath();
   if (!ff) return false;
-  const r = await run(ff, ["-y", "-v", "error", "-i", input, "-map", "0:v", "-map", "0:a", "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.8:level=false", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", output], { signal });
+  const r = await run(ff, ["-y", "-v", "error", "-i", input, "-map", "0:v", "-map", "0:a", "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.8:level=false", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", output], { signal, timeoutMs: 120_000 });
   return r.code === 0;
 }
 
@@ -161,7 +161,7 @@ export async function runMotionAgent(input: MotionRenderInput, ratios: Ratio[], 
   if (facts.length) await writeFile(join(project, "brand", "facts.txt"), facts.map((f) => `- ${f}`).join("\n") + "\n");
   if (input.qcFeedback) await writeFile(join(project, "brand", "review.txt"), input.qcFeedback.slice(0, 2000) + "\n");
   await writeFile(join(project, "brand", "rules.txt"), motionRules(ratios[0] ?? "9:16") + "\n");
-  const music = process.env.EZMOTION_MUSIC === "0" ? null : await bundleMusic(join(project, "brand"), input.siteUrl).catch(() => null);
+  const music = process.env.EZMOTION_MUSIC === "0" ? null : await bundleMusic(join(project, "brand"), input.siteUrl, process.env, input.signal).catch(() => null);
   const briefOf = (review: boolean) => agentBrief({ url: input.siteUrl, brandName: brand.brandName, audience: input.brief?.audience, ratios, seconds, facts: facts.length > 0, review, music: !!music });
   await writeFile(join(root, "brief.txt"), briefOf(!!input.qcFeedback));
   const runner = join(HERE, "agent", "run-motion-agent.mjs");
@@ -178,6 +178,7 @@ export async function runMotionAgent(input: MotionRenderInput, ratios: Ratio[], 
     const kill = () => killTree(child.pid);
     const timer = setTimeout(kill, AGENT_TIMEOUT_MS);
     input.signal?.addEventListener("abort", kill, { once: true });
+    if (input.signal?.aborted) kill();
     let exitGrace: NodeJS.Timeout | null = null;
     let settled = false;
     const settle = (code: number | null) => {

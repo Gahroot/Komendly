@@ -824,6 +824,7 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
         void Promise.allSettled(pendingSteers).then(() => resolve(done));
       });
       turnAbort.signal.addEventListener("abort", kill, { once: true });
+      if (turnAbort.signal.aborted) kill();
       // An optional round (the taste rework) gets its own budget so it can't eat the time the delivery needs.
       budget = budgetMs ? setTimeout(() => { finished = true; done = { ...done, ok: false, error: "round budget used up" }; kill(); }, budgetMs) : null;
       child.on("close", (code) => {

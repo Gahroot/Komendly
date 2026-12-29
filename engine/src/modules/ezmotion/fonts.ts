@@ -3,6 +3,7 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { safeFetch } from "../../net/ssrf";
 
 export const VENDOR_DIR = fileURLToPath(new URL("./vendor/", import.meta.url));
 export const FALLBACK_FAMILY = "Mona Sans";
@@ -20,7 +21,8 @@ export interface ResolvedFonts {
   sources: Record<string, "vendored" | "source" | "google" | "fallback">;
 }
 
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+const MAX_FONT_BYTES = 5 * 1024 * 1024;
+const MAX_CSS_BYTES = 1024 * 1024;
 const safeName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 let vendoredCache: Promise<VendoredFont[]> | null = null;
@@ -36,14 +38,12 @@ function vendored(): Promise<VendoredFont[]> {
   return vendoredCache;
 }
 
-async function fetchBuf(url: string, signal: AbortSignal): Promise<Buffer | null> {
+async function fetchBuf(url: string, signal: AbortSignal, maxBytes = MAX_FONT_BYTES): Promise<Buffer | null> {
+  if (!/^https?:\/\//i.test(url)) return null;
   try {
-    const res = await fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
-    if (!res.ok) {
-      await res.body?.cancel().catch(() => {});
-      return null;
-    }
-    return Buffer.from(await res.arrayBuffer());
+    const res = await safeFetch(url, { maxBytes, timeoutMs: 8000, maxRedirects: 3, signal });
+    if (res.status < 200 || res.status >= 300) return null;
+    return res.body;
   } catch {
     return null;
   }
@@ -60,8 +60,8 @@ async function addVendored(v: VendoredFont, outDir: string): Promise<string> {
 
 async function addFromSource(family: string, url: string, outDir: string, signal: AbortSignal): Promise<string | null> {
   const ext = /\.(woff2|woff|ttf|otf)(\?|$)/i.exec(url)?.[1]?.toLowerCase();
-  if (!ext) return null;
-  const buf = await fetchBuf(url, signal);
+  if (!ext || !/^https?:\/\//i.test(url)) return null;
+  const buf = await fetchBuf(url, signal, MAX_FONT_BYTES);
   if (!buf || buf.length < 1000) return null;
   const file = `${safeName(family)}-src.${ext}`;
   await writeFile(join(outDir, file), buf);
@@ -71,7 +71,7 @@ async function addFromSource(family: string, url: string, outDir: string, signal
 
 async function addFromGoogle(family: string, outDir: string, signal: AbortSignal): Promise<string | null> {
   const q = encodeURIComponent(family).replace(/%20/g, "+");
-  const cssBuf = await fetchBuf(`https://fonts.googleapis.com/css2?family=${q}:wght@400;600;700;800&display=block`, signal);
+  const cssBuf = await fetchBuf(`https://fonts.googleapis.com/css2?family=${q}:wght@400;600;700;800&display=block`, signal, MAX_CSS_BYTES);
   if (!cssBuf) return null;
   let css = cssBuf.toString("utf8");
   // Keep latin subsets only (the last block per weight is latin in Google's ordering).
@@ -80,7 +80,7 @@ async function addFromGoogle(family: string, outDir: string, signal: AbortSignal
   css = latin.join("\n");
   const urls = [...new Set([...css.matchAll(/url\((https:[^)]+)\)/g)].map((m) => m[1]).filter((u): u is string => !!u))];
   if (!urls.length) return null;
-  const bufs = await Promise.all(urls.map((u) => fetchBuf(u, signal)));
+  const bufs = await Promise.all(urls.map((u) => fetchBuf(u, signal, MAX_FONT_BYTES)));
   if (bufs.some((b) => !b)) return null;
   const files = urls.map((u, i) => ({ u, file: `${safeName(family)}-g${i}.woff2`, buf: bufs[i]! }));
   await Promise.all(files.map((f) => writeFile(join(outDir, f.file), f.buf)));

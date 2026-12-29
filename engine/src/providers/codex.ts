@@ -46,6 +46,9 @@ export class CodexProvider implements AIProvider {
         { type: "text" as const, text: prompt },
         ...images.map((i) => ({ type: "image" as const, mediaType: i.mediaType, data: i.base64 })),
       ];
+      const timeoutMs = Number(process.env.CODEX_TEXT_TIMEOUT_MS);
+      const timeoutSignal = AbortSignal.timeout(Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 120_000);
+      const signal = req.signal ? AbortSignal.any([req.signal, timeoutSignal]) : timeoutSignal;
       let res;
       try {
         res = await stream({
@@ -59,7 +62,7 @@ export class CodexProvider implements AIProvider {
           ],
           thinking: req.reasoning ?? "low",
           promptCacheKey: "komendly-ads-engine",
-          signal: req.signal,
+          signal,
         }).response;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
