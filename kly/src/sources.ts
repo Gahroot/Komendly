@@ -91,6 +91,8 @@ export interface SourceCtx {
   onCost?: (micros: number) => void;
   /** Kly DB (overture reads its imported KlyPlace rows). */
   db?: Db;
+  /** Advisory candidate cap for this call so scarce sources do not mark excess rows used. */
+  limit?: number;
 }
 
 export interface LeadSource {

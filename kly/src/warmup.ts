@@ -421,7 +421,7 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
   const [sentG, recvG, pairs, domRows, domSent, pending] = await Promise.all([
     db.klyWarmupMessage.groupBy({ by: ["senderId"], where: { senderId: { in: senderIds }, sentAt: { gte: day } }, _count: { _all: true } }),
     db.klyWarmupMessage.groupBy({ by: ["recipientId"], where: { recipientId: { in: receiverIds }, sentAt: { gte: day } }, _count: { _all: true } }),
-    db.klyWarmupMessage.findMany({ where: { sentAt: { gte: day }, depth: 1 }, select: { senderId: true, recipientId: true } }),
+    db.klyWarmupMessage.findMany({ where: { sentAt: { gte: day }, depth: 1, senderId: { in: senderIds }, recipientId: { in: receiverIds } }, select: { senderId: true, recipientId: true } }),
     db.outboundDomain.findMany({ where: { domain: { in: senderDomains } }, select: { domain: true, createdAt: true } }),
     db.klyWarmupMessage.groupBy({ by: ["senderDomain"], where: { senderDomain: { in: senderDomains }, sentAt: { gte: day } }, _count: { _all: true } }),
     db.klyWarmupMessage.findMany({ where: { recipientId: { in: senderIds }, replyWanted: true, repliedAt: null, seenAt: { not: null }, sentAt: { gte: new Date(now.getTime() - 2 * DAY_MS) } }, orderBy: { sentAt: "asc" }, take: WARMUP_MAX_PER_TICK }),

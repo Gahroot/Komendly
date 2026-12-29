@@ -53,21 +53,30 @@ export function proposalContent(p: Proposal): Record<string, unknown> {
   }
 }
 
+function normalizeProposalKey(p: Proposal, content: Record<string, unknown>): string {
+  const cities = Array.isArray(content.cities) ? (content.cities as string[]) : [];
+  return p.dimension === "segment"
+    ? (cities.length === 1 ? `${String(content.niche)}|${cities[0]}` : String(content.niche))
+    : p.key.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+}
+
 /** Which proposals may be added: valid content, unique key, room in the dimension. */
 export function acceptProposals(props: readonly Proposal[], active: Record<string, number>, existingKeys: ReadonlySet<string>): Array<{ p: Proposal; content: Record<string, unknown> }> {
   const room = { ...active };
+  const seen = new Set(existingKeys);
   const out: Array<{ p: Proposal; content: Record<string, unknown> }> = [];
   let segments = 0;
   for (const p of props) {
     const content = proposalContent(p);
-    const cities = Array.isArray(content.cities) ? (content.cities as string[]) : [];
-    const key = p.dimension === "segment" ? (cities.length === 1 ? `${String(content.niche)}|${cities[0]}` : String(content.niche)) : p.key.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+    const key = normalizeProposalKey(p, content);
+    const fullKey = `${p.dimension}:${key}`;
     // gift_timing is a fixed two-way test, not something to invent new variants for.
-    if (p.dimension === "gift_timing" || checkArmContent(p.dimension, content) || existingKeys.has(`${p.dimension}:${key}`)) continue;
+    if (p.dimension === "gift_timing" || checkArmContent(p.dimension, content) || seen.has(fullKey)) continue;
     const limit = p.dimension === "segment" ? MAX_ACTIVE_SEGMENTS : MAX_ACTIVE;
     if ((room[p.dimension] ?? 0) >= limit) continue;
     if (p.dimension === "segment" && ++segments > 3) continue;
     room[p.dimension] = (room[p.dimension] ?? 0) + 1;
+    seen.add(fullKey);
     out.push({ p: { ...p, key }, content });
   }
   return out;
@@ -103,14 +112,19 @@ export async function strategistTick(db: Db, provider: AIProvider | null, now: D
   await addCost(db, null, r.costMicros, now);
   const active: Record<string, number> = {};
   for (const a of arms) active[a.dimension] = (active[a.dimension] ?? 0) + 1;
-  const candidateOr = r.out.newArms.map((p) => ({ dimension: p.dimension, key: p.key }));
+  const candidateOr = r.out.newArms.map((p) => ({ dimension: p.dimension, key: normalizeProposalKey(p, proposalContent(p)) }));
   const keys = new Set(
     candidateOr.length
       ? (await db.klyArm.findMany({ where: { OR: candidateOr }, select: { dimension: true, key: true } })).map((a) => `${a.dimension}:${a.key}`)
       : [],
   );
   for (const { p, content } of acceptProposals(r.out.newArms, active, keys)) {
-    await db.klyArm.create({ data: { dimension: p.dimension, key: p.key, content: content as Prisma.InputJsonValue, origin: "ai", rationale: p.rationale } });
+    try {
+      await db.klyArm.create({ data: { dimension: p.dimension, key: p.key, content: content as Prisma.InputJsonValue, origin: "ai", rationale: p.rationale } });
+    } catch (e) {
+      if ((e as { code?: string }).code === "P2002") continue;
+      throw e;
+    }
     await decide(db, p.dimension === "segment" ? "segment" : "arm_new", `New ${p.dimension} variant "${p.key}": ${p.rationale}`, { dimension: p.dimension, key: p.key });
   }
   await decide(db, "insight", r.out.insight || "No change today.", { arms: arms.length });

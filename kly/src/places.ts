@@ -153,10 +153,11 @@ export const overtureSource: LeadSource = {
     const db = ctx.db;
     if (!db) return [];
     const { name, state } = cityParts(city);
+    const take = Math.min(PLACES_PER_CALL, Math.max(1, ctx.limit ?? PLACES_PER_CALL));
     const rows = await db.klyPlace.findMany({
       where: { niche, cityKey: cityKey(name), ...(state ? { state } : {}), usedAt: null, NOT: { OR: [{ source: "adlib" }, { source: { startsWith: "signal:" } }] } }, // adlib + signal rows: adlibSource
       orderBy: [{ confidence: "desc" }, { id: "asc" }],
-      take: PLACES_PER_CALL,
+      take,
       select: { id: true, name: true, website: true, phone: true, city: true, state: true, lon: true, email: true },
     });
     if (rows.length) await db.klyPlace.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { usedAt: new Date(ctx.rt.now()) } });

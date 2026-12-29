@@ -150,7 +150,7 @@ export async function pushLeads(d: VoiceDeps, b: BridgeConfig, cfg: OutboundEnv,
     seen.add(l.id);
     const email = l.email.toLowerCase();
     // Never call legal businesses (niche, AI qualification flag, or name/domain keywords); cold email is unaffected.
-    const why = isLegalLead(l) ? "legal" : (email && isSuppressed(email, sup)) || sup.has(l.domain) ? "suppressed" : (email && customers.emails.has(email)) || customers.domains.has(l.domain) ? "existing_user" : null;
+    const why = isLegalLead(l) ? "legal" : (email && isSuppressed(email, sup)) || sup.has(l.domain.toLowerCase()) ? "suppressed" : (email && customers.emails.has(email)) || customers.domains.has(l.domain.toLowerCase()) ? "existing_user" : null;
     if (why) {
       let ids = rejectedByReason.get(why);
       if (!ids) rejectedByReason.set(why, (ids = []));
@@ -323,7 +323,7 @@ async function smsAlert(db: Db, summary: string, leadId: string, now: Date): Pro
 export async function sendVoiceGifts(d: VoiceDeps, cfg: OutboundEnv, now: Date): Promise<number> {
   const { db } = d;
   const leads = await db.outboundLead.findMany({
-    where: { voiceStatus: { in: [...GIFT_EVENTS] }, purgedAt: null, status: { notIn: ["unsubscribed", "complained", "bounced"] } },
+    where: { voiceStatus: { in: [...GIFT_EVENTS] }, voiceDeliveredAt: null, purgedAt: null, status: { notIn: ["unsubscribed", "complained", "bounced"] } },
     orderBy: { updatedAt: "asc" },
     take: 20,
   });
@@ -378,7 +378,7 @@ export async function sendVoiceGifts(d: VoiceDeps, cfg: OutboundEnv, now: Date):
     if (alreadyReplied.has(lead.id)) continue;
     if (!d.sendingLive || cfg.mailboxes.length === 0) continue;
     const to = (latestGiftEmail.get(lead.id) ?? lead.email).trim().toLowerCase();
-    if (!EMAIL_RE.test(to) || isSuppressed(to, sup) || sup.has(lead.domain)) continue;
+    if (!EMAIL_RE.test(to) || isSuppressed(to, sup) || sup.has(lead.domain.toLowerCase())) continue;
     // Verified addresses only: the promised gift goes to the lead's own checker-"valid" address, nothing else.
     if (!isSendableCheck(lead.emailCheck) || to !== lead.email.trim().toLowerCase()) continue;
     const row = lead.mailboxId ? mailboxById.get(lead.mailboxId) ?? null : null;

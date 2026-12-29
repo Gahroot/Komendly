@@ -305,10 +305,10 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
   res.candidates = leads.length;
   if (!leads.length) return res;
   const leadIds = leads.map((l) => l.id);
-  const supValues = [...new Set(leads.flatMap((l) => [l.email.toLowerCase(), l.domain]))];
+  const supValues = [...new Set(leads.flatMap((l) => [l.email.toLowerCase(), l.domain.toLowerCase()]).filter(Boolean))];
   const [sends, supRows] = await Promise.all([
     db.outboundSend.findMany({ where: { leadId: { in: leadIds }, dryRun: false, kind: { in: [SEQUENCE_KIND, HOT_FOLLOWUP_KIND] } }, orderBy: { sentAt: "asc" }, select: { leadId: true, kind: true, step: true, messageId: true, subject: true, mailboxId: true, sentAt: true } }),
-    db.outboundSuppression.findMany({ where: { value: { in: supValues } }, select: { value: true } }),
+    db.outboundSuppression.findMany({ where: { value: { in: supValues, mode: "insensitive" } }, select: { value: true } }),
   ]);
   const firstSend = new Map<string, NonNullable<HotFacts["firstSend"]>>();
   const hotSent = new Set<string>();
@@ -316,7 +316,7 @@ export async function hotFollowupTick(d: HotDeps): Promise<HotResult | null> {
     if (s.kind === HOT_FOLLOWUP_KIND) hotSent.add(s.leadId);
     else if (s.step === 1 && !firstSend.has(s.leadId)) firstSend.set(s.leadId, s);
   }
-  const sup = new Set(supRows.map((s) => s.value));
+  const sup = new Set(supRows.map((s) => s.value.toLowerCase()));
 
   const ready: Array<{ lead: LeadRow; at: Date; first: NonNullable<HotFacts["firstSend"]> }> = [];
   for (const lead of leads) {

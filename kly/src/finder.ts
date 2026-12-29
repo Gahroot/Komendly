@@ -553,7 +553,7 @@ export async function findLeads(deps: FinderDeps, req: { runId: string | null; n
         cands = await sourceById(id).find(req.niche, city, {
           rt, signal: deps.signal, known, runIndex: seg?.runs ?? 0, ai: deps.ai, env: deps.env, fetchText: deps.fetchText, onBlock,
           onCost: (m) => void addCost(db, null, m, clock()).catch(() => undefined),
-          fetchJson: deps.fetchJson, db,
+          fetchJson: deps.fetchJson, db, limit: Math.max(4, (req.count - created.length) * 3),
         });
       } catch (e) {
         log("warn", "outbound: place search failed", { source: id, city, error: errMsg(e) });
@@ -695,23 +695,33 @@ export async function defaultHasMx(domain: string, resolver: MxResolver = { reso
   if (cached && cached.expiresAt > now) return cached.ok;
   if (cached) mxCache.delete(key);
 
-  const missing = (e: unknown) => ["ENOTFOUND", "ENODATA", "ENOTIMP", "ESERVFAIL"].includes((e as { code?: string }).code ?? "") ? false : true;
+  const isMissing = (e: unknown) => ["ENOTFOUND", "ENODATA"].includes((e as { code?: string }).code ?? "");
+  const withTimeout = <T,>(p: Promise<T>): Promise<T> => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      p.finally(() => { if (t) clearTimeout(t); }),
+      new Promise<T>((_, rej) => {
+        t = setTimeout(() => rej(Object.assign(new Error("dns timeout"), { code: "ETIMEOUT" })), 10_000);
+        t.unref?.();
+      }),
+    ]);
+  };
   let ok: boolean | null = null;
   let cacheable = true;
   try {
-    const mx = await resolver.resolveMx(key);
+    const mx = await withTimeout(resolver.resolveMx(key));
     if (mx.some((r) => r.exchange && r.exchange !== ".")) ok = true;
   } catch (e) {
-    if (missing(e)) {
+    if (!isMissing(e)) {
       ok = true;
       cacheable = false;
     }
   }
   if (ok === null) {
     try {
-      ok = (await resolver.resolve4(key)).length > 0;
+      ok = (await withTimeout(resolver.resolve4(key))).length > 0;
     } catch (e) {
-      ok = missing(e);
+      ok = !isMissing(e);
       if (ok) cacheable = false;
     }
   }
