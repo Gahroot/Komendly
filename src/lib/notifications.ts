@@ -1,4 +1,7 @@
-import nodemailer from "nodemailer";
+import { lookup } from "node:dns/promises";
+import nodemailer, { type Transporter } from "nodemailer";
+import { esc } from "@/lib/ads/lifecycle/template";
+import { assertPublicHttpsUrl } from "@/lib/ops/security/url-guard";
 
 // Types
 export type NotificationType = "email" | "slack" | "discord" | "custom";
@@ -59,6 +62,50 @@ const getEmailConfig = (): EmailConfig | null => {
   };
 };
 
+let cachedTransport: { key: string; transport: Transporter } | null = null;
+function getTransporter(config: EmailConfig): Transporter {
+  const key = JSON.stringify([config.host, config.port, config.secure, config.auth.user, config.auth.pass]);
+  if (!cachedTransport || cachedTransport.key !== key) {
+    cachedTransport = { key, transport: nodemailer.createTransport(config) };
+  }
+  return cachedTransport.transport;
+}
+
+function safeHttpUrl(raw?: string): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+const resolveIps = async (host: string) => (await lookup(host, { all: true })).map((a) => a.address);
+
+async function postWebhookSafe(webhookUrl: string, headers: Record<string, string>, body: string): Promise<Response> {
+  let current = webhookUrl;
+  for (let hop = 0; hop <= 3; hop++) {
+    const u = await assertPublicHttpsUrl(current, resolveIps);
+    const res = await fetch(u.toString(), {
+      method: "POST",
+      headers,
+      body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status >= 300 && res.status < 400) {
+      void res.body?.cancel?.().catch(() => undefined);
+      const location = res.headers.get("location");
+      if (!location || hop === 3) throw new Error("Too many or invalid webhook redirects");
+      current = new URL(location, u).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new Error("Webhook redirect limit exceeded");
+}
+
 // Email Notification
 export async function sendEmailNotification(
   payload: NotificationPayload,
@@ -72,7 +119,7 @@ export async function sendEmailNotification(
     return false;
   }
 
-  const transporter = nodemailer.createTransport(emailConfig);
+  const transporter = getTransporter(emailConfig);
 
   const subject = getEmailSubject(payload);
   const html = getEmailHtml(payload);
@@ -126,16 +173,23 @@ function getEmailHtml(payload: NotificationPayload): string {
     margin-top: 16px;
   `;
 
+  const business = esc(payload.businessName || "your business");
+  const reviewer = payload.reviewerName ? esc(payload.reviewerName) : "";
+  const videoId = esc(payload.videoId);
+  const videoUrl = safeHttpUrl(payload.videoUrl);
+  const thumbUrl = safeHttpUrl(payload.thumbnailUrl);
+  const errMsg = payload.errorMessage ? esc(payload.errorMessage) : "";
+
   switch (payload.event) {
     case "video.completed":
       return `
         <div style="${baseStyles}">
           <h1 style="color: #10b981;">Your Video is Ready!</h1>
-          <p>Great news! Your testimonial video for <strong>${payload.businessName || "your business"}</strong> has been generated successfully.</p>
-          ${payload.reviewerName ? `<p>Reviewer: <strong>${payload.reviewerName}</strong></p>` : ""}
-          ${payload.thumbnailUrl ? `<img src="${payload.thumbnailUrl}" alt="Video Thumbnail" style="max-width: 100%; border-radius: 8px; margin: 16px 0;" />` : ""}
-          ${payload.videoUrl ? `<a href="${payload.videoUrl}" style="${buttonStyles}">View Your Video</a>` : ""}
-          <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">Video ID: ${payload.videoId}</p>
+          <p>Great news! Your testimonial video for <strong>${business}</strong> has been generated successfully.</p>
+          ${reviewer ? `<p>Reviewer: <strong>${reviewer}</strong></p>` : ""}
+          ${thumbUrl ? `<img src="${esc(thumbUrl)}" alt="Video Thumbnail" style="max-width: 100%; border-radius: 8px; margin: 16px 0;" />` : ""}
+          ${videoUrl ? `<a href="${esc(videoUrl)}" style="${buttonStyles}">View Your Video</a>` : ""}
+          <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">Video ID: ${videoId}</p>
         </div>
       `;
 
@@ -143,10 +197,10 @@ function getEmailHtml(payload: NotificationPayload): string {
       return `
         <div style="${baseStyles}">
           <h1 style="color: #ef4444;">Video Generation Failed</h1>
-          <p>Unfortunately, we encountered an issue while generating your testimonial video for <strong>${payload.businessName || "your business"}</strong>.</p>
-          ${payload.errorMessage ? `<p style="background: #fef2f2; padding: 12px; border-radius: 6px; color: #991b1b;">Error: ${payload.errorMessage}</p>` : ""}
+          <p>Unfortunately, we encountered an issue while generating your testimonial video for <strong>${business}</strong>.</p>
+          ${errMsg ? `<p style="background: #fef2f2; padding: 12px; border-radius: 6px; color: #991b1b;">Error: ${errMsg}</p>` : ""}
           <p>Please try again or contact support if the issue persists.</p>
-          <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">Video ID: ${payload.videoId}</p>
+          <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">Video ID: ${videoId}</p>
         </div>
       `;
 
@@ -154,9 +208,9 @@ function getEmailHtml(payload: NotificationPayload): string {
       return `
         <div style="${baseStyles}">
           <h1 style="color: #f59e0b;">Video is Processing</h1>
-          <p>Your testimonial video for <strong>${payload.businessName || "your business"}</strong> is currently being generated.</p>
+          <p>Your testimonial video for <strong>${business}</strong> is currently being generated.</p>
           <p>This usually takes a few minutes. We'll notify you when it's ready!</p>
-          <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">Video ID: ${payload.videoId}</p>
+          <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">Video ID: ${videoId}</p>
         </div>
       `;
 
@@ -164,8 +218,8 @@ function getEmailHtml(payload: NotificationPayload): string {
       return `
         <div style="${baseStyles}">
           <h1>Video Status Update</h1>
-          <p>Status: <strong>${payload.event}</strong></p>
-          <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">Video ID: ${payload.videoId}</p>
+          <p>Status: <strong>${esc(payload.event)}</strong></p>
+          <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">Video ID: ${videoId}</p>
         </div>
       `;
   }
@@ -179,12 +233,11 @@ export async function sendSlackNotification(
   const message = buildSlackMessage(payload);
 
   try {
-    const response = await fetch(webhookUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(message),
-      signal: AbortSignal.timeout(10_000),
-    });
+    const response = await postWebhookSafe(
+      webhookUrl,
+      { "Content-Type": "application/json" },
+      JSON.stringify(message)
+    );
     void response.body?.cancel?.().catch(() => undefined);
 
     if (!response.ok) {
@@ -291,12 +344,11 @@ export async function sendDiscordNotification(
   const embed = buildDiscordEmbed(payload);
 
   try {
-    const response = await fetch(webhookUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ embeds: [embed] }),
-      signal: AbortSignal.timeout(10_000),
-    });
+    const response = await postWebhookSafe(
+      webhookUrl,
+      { "Content-Type": "application/json" },
+      JSON.stringify({ embeds: [embed] })
+    );
     void response.body?.cancel?.().catch(() => undefined);
 
     if (!response.ok) {
@@ -363,12 +415,14 @@ function buildDiscordEmbed(payload: NotificationPayload): object {
     },
   };
 
-  if (payload.event === "video.completed" && payload.videoUrl) {
-    embed.url = payload.videoUrl;
+  const videoUrl = safeHttpUrl(payload.videoUrl);
+  if (payload.event === "video.completed" && videoUrl) {
+    embed.url = videoUrl;
   }
 
-  if (payload.thumbnailUrl) {
-    embed.thumbnail = { url: payload.thumbnailUrl };
+  const thumbUrl = safeHttpUrl(payload.thumbnailUrl);
+  if (thumbUrl) {
+    embed.thumbnail = { url: thumbUrl };
   }
 
   return embed;
@@ -380,14 +434,14 @@ export async function sendCustomWebhookNotification(
   webhookUrl: string
 ): Promise<boolean> {
   try {
-    const response = await fetch(webhookUrl, {
-      method: "POST",
-      headers: {
+    const response = await postWebhookSafe(
+      webhookUrl,
+      {
         "Content-Type": "application/json",
         "X-Komendly-Event": payload.event,
         "X-Komendly-Timestamp": payload.timestamp.toISOString(),
       },
-      body: JSON.stringify({
+      JSON.stringify({
         event: payload.event,
         data: {
           videoId: payload.videoId,
@@ -399,9 +453,8 @@ export async function sendCustomWebhookNotification(
           errorMessage: payload.errorMessage,
         },
         timestamp: payload.timestamp.toISOString(),
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
+      })
+    );
     void response.body?.cancel?.().catch(() => undefined);
 
     if (!response.ok) {

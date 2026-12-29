@@ -8,12 +8,21 @@
  */
 
 import { spawn } from "child_process";
+import { lookup } from "node:dns/promises";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
+import { Transform } from "stream";
 import { fal } from "@fal-ai/client";
 import { logger } from "@/lib/logger";
+import { assertPublicHttpsUrl } from "@/lib/ops/security/url-guard";
 import { configureFalClient } from "./sadtalker";
+
+const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+const MAX_STDERR_CHARS = 8_192;
+const FFMPEG_TIMEOUT_MS = 120_000;
+const FFPROBE_TIMEOUT_MS = 30_000;
+const resolveIps = async (host: string) => (await lookup(host, { all: true })).map((a) => a.address);
 
 // ============================================================================
 // Types
@@ -43,9 +52,7 @@ export interface ExtractFrameOptions {
  * Create a temporary directory for frame extraction
  */
 function createTempDir(): string {
-  const tempDir = path.join(os.tmpdir(), `fal-frame-${Date.now()}`);
-  fs.mkdirSync(tempDir, { recursive: true });
-  return tempDir;
+  return fs.mkdtempSync(path.join(os.tmpdir(), "fal-frame-"));
 }
 
 /**
@@ -60,12 +67,27 @@ function cleanupTempDir(tempDir: string): void {
 }
 
 /**
- * Download a video file from URL to local path
+ * Download a video file from URL to local path (SSRF-guarded, byte-capped)
  */
 async function downloadVideo(url: string, outputPath: string): Promise<void> {
   logger.debug({ url: url.substring(0, 50) + "...", outputPath }, "Downloading video for frame extraction");
 
-  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  let current = url;
+  let response: Response | null = null;
+  for (let hop = 0; hop <= 3; hop++) {
+    const safeUrl = await assertPublicHttpsUrl(current, resolveIps);
+    const res = await fetch(safeUrl.toString(), { redirect: "manual", signal: AbortSignal.timeout(60_000) });
+    if (res.status >= 300 && res.status < 400) {
+      void res.body?.cancel?.().catch(() => undefined);
+      const loc = res.headers.get("location");
+      if (!loc || hop === 3) throw new Error("Too many or invalid video redirects");
+      current = new URL(loc, safeUrl).toString();
+      continue;
+    }
+    response = res;
+    break;
+  }
+  if (!response) throw new Error("Failed to download video: no response");
   if (!response.ok) {
     void response.body?.cancel?.().catch(() => undefined);
     throw new Error(`Failed to download video: ${response.status} ${response.statusText}`);
@@ -73,12 +95,34 @@ async function downloadVideo(url: string, outputPath: string): Promise<void> {
   if (!response.body) {
     throw new Error("Failed to download video: empty response body");
   }
+  const contentLength = Number(response.headers.get("content-length") ?? 0);
+  if (contentLength > MAX_VIDEO_BYTES) {
+    void response.body.cancel?.().catch(() => undefined);
+    throw new Error("Failed to download video: exceeds max size");
+  }
+
+  let received = 0;
+  const limiter = new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      received += chunk.length;
+      if (received > MAX_VIDEO_BYTES) {
+        cb(new Error("Failed to download video: exceeds max size"));
+        return;
+      }
+      cb(null, chunk);
+    },
+  });
 
   const { pipeline } = await import("stream/promises");
   const { Readable } = await import("stream");
-  await pipeline(Readable.fromWeb(response.body as import("stream/web").ReadableStream), fs.createWriteStream(outputPath));
+  await pipeline(Readable.fromWeb(response.body as import("stream/web").ReadableStream), limiter, fs.createWriteStream(outputPath));
 
   logger.debug({ outputPath }, "Video downloaded successfully");
+}
+
+function appendCapped(cur: string, chunk: Buffer): string {
+  const next = cur + chunk.toString();
+  return next.length > MAX_STDERR_CHARS ? next.slice(-MAX_STDERR_CHARS) : next;
 }
 
 /**
@@ -95,20 +139,34 @@ async function getVideoDuration(videoPath: string): Promise<number> {
 
     let stdout = "";
     let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      ffprobe.kill("SIGKILL");
+      reject(new Error("FFprobe timed out"));
+    }, FFPROBE_TIMEOUT_MS);
+    timer.unref();
 
     ffprobe.stdout?.on("data", (data: Buffer) => {
-      stdout += data.toString();
+      stdout = appendCapped(stdout, data);
     });
 
     ffprobe.stderr?.on("data", (data: Buffer) => {
-      stderr += data.toString();
+      stderr = appendCapped(stderr, data);
     });
 
     ffprobe.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       reject(new Error(`FFprobe spawn error: ${err.message}`));
     });
 
     ffprobe.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       if (code === 0) {
         const duration = parseFloat(stdout.trim());
         if (isNaN(duration)) {
@@ -117,7 +175,7 @@ async function getVideoDuration(videoPath: string): Promise<number> {
           resolve(duration);
         }
       } else {
-        reject(new Error(`FFprobe exited with code ${code}: ${stderr}`));
+        reject(new Error(`FFprobe exited with code ${code}: ${stderr.slice(-500)}`));
       }
     });
   });
@@ -149,16 +207,30 @@ async function extractFrame(
     });
 
     let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      ffmpeg.kill("SIGKILL");
+      reject(new Error("FFmpeg frame extraction timed out"));
+    }, FFMPEG_TIMEOUT_MS);
+    timer.unref();
 
     ffmpeg.stderr?.on("data", (data: Buffer) => {
-      stderr += data.toString();
+      stderr = appendCapped(stderr, data);
     });
 
     ffmpeg.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       reject(new Error(`FFmpeg spawn error: ${err.message}`));
     });
 
     ffmpeg.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       if (code === 0) {
         logger.debug({ outputPath }, "Frame extracted successfully");
         resolve();

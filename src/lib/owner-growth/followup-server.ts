@@ -24,9 +24,17 @@ export async function sweepFollowUps(d: FollowUpDeps, o: { limit?: number } = {}
   const out: FollowUpSweep = { considered: 0, created: 0, cancelled: 0, waiting: 0, dryRunOnly: !live };
   const paused = new Set((await db.growthService.findMany({ where: { status: "paused" }, select: { workspaceId: true } })).map((s) => s.workspaceId));
   const firsts = await db.growthActionAttempt.findMany({
-    where: { workflow: INQUIRY_WORKFLOW, state: { in: ["sent", "confirmed"] }, mode: "live", sentAt: { gte: new Date(now - FOLLOW_UP_GIVE_UP_MS - 86_400_000), lt: new Date(now - FOLLOW_UP_AFTER_MS + 60_000) } },
-    orderBy: { sentAt: "asc" }, take: limit * 4, include: { opportunity: true },
+    where: {
+      workflow: INQUIRY_WORKFLOW,
+      state: { in: ["sent", "confirmed"] },
+      mode: "live",
+      sentAt: { gte: new Date(now - FOLLOW_UP_GIVE_UP_MS - 86_400_000), lt: new Date(now - FOLLOW_UP_AFTER_MS + 60_000) },
+      opportunity: { is: { mergedIntoId: null, attempts: { none: { workflow: FOLLOW_UP_WORKFLOW } } } },
+    },
+    orderBy: { sentAt: "asc" }, take: limit * 2, include: { opportunity: true },
   });
+  const policyCache = new Map<string, Awaited<ReturnType<typeof activeStanding>>>();
+  const briefCache = new Map<string, { brief: ReturnType<typeof parseBrief>; name: string }>();
   for (const first of firsts) {
     if (out.created >= limit) break;
     const opp = first.opportunityId ? first.opportunity : null;
@@ -35,7 +43,11 @@ export async function sweepFollowUps(d: FollowUpDeps, o: { limit?: number } = {}
     if (await db.growthActionAttempt.findUnique({ where: { idempotencyKey: key }, select: { id: true } })) continue;
     out.considered++;
     const sentAt = first.sentAt.getTime();
-    const policy = await activeStanding(db, opp.workspaceId, FOLLOW_UP_WORKFLOW);
+    let policy = policyCache.get(opp.workspaceId);
+    if (policy === undefined) {
+      policy = await activeStanding(db, opp.workspaceId, FOLLOW_UP_WORKFLOW);
+      policyCache.set(opp.workspaceId, policy);
+    }
     // Off = dry run, and only where an owner already granted a standing follow-up rule (otherwise no noise for owners).
     if (!live && !policy) continue;
     const group = await personGroup(db, opp.id);
@@ -60,10 +72,15 @@ export async function sweepFollowUps(d: FollowUpDeps, o: { limit?: number } = {}
     // Due. Quiet hours: wait for the next tick (the gate re-checks at send time and would otherwise ask the owner).
     const quiet = policy ? quietHoursSchema.safeParse(policy.quietHours) : null;
     if (policy && quiet?.success && inPolicyQuietHours(now, quiet.data)) { out.waiting++; continue; }
-    const service = await db.growthService.findUnique({ where: { workspaceId: opp.workspaceId }, select: { brief: true } });
-    const brief = parseBrief(service?.brief);
-    const name = await businessName(db, opp.workspaceId, brief);
-    const payload = followUpDraft(name, brief, oppAsNormalized(opp));
+    let meta = briefCache.get(opp.workspaceId);
+    if (!meta) {
+      const service = await db.growthService.findUnique({ where: { workspaceId: opp.workspaceId }, select: { brief: true } });
+      const brief = parseBrief(service?.brief);
+      const name = await businessName(db, opp.workspaceId, brief);
+      meta = { brief, name };
+      briefCache.set(opp.workspaceId, meta);
+    }
+    const payload = followUpDraft(meta.name, meta.brief, oppAsNormalized(opp));
     try {
       const a = await db.growthActionAttempt.create({
         data: {

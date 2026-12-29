@@ -82,18 +82,26 @@ export function planEmail(a: CheckAnswers, base: string): { subject: string; tex
 
 const label = <T,>(options: readonly { value: T; label: string }[], v: T) => options.find((o) => o.value === v)?.label ?? String(v);
 
-/** Saves the lead first, then mails. A mail problem never loses the lead or the page. */
+const isUnique = (e: unknown) => (e as { code?: string })?.code === "P2002";
+
+/** Saves the lead first (atomic per check), then mails. A mail problem never loses the lead or the page. */
 export async function saveCheckLead(check: { id: string; answers: CheckAnswers; preview: boolean }, lead: { email: string; website: string }, meta: Record<string, unknown>): Promise<void> {
   const { answers: a } = check;
+  const email = lead.email.trim().toLowerCase();
   const seen = await prisma.adsEvent.findFirst({ where: { name: OZZY_CHECK_EVENTS.lead, props: { path: ["checkId"], equals: check.id } }, select: { id: true } });
-  await prisma.adsEvent.create({ data: { name: OZZY_CHECK_EVENTS.lead, props: { checkId: check.id, ...lead, spend: a.spend, job: a.job, who: a.who, ...(check.preview ? { preview: true } : {}), ...meta } as object } });
-  if (seen) return; // one email per check
-  const domain = lead.email.split("@")[1] ?? "";
-  const suppressed = await prisma.outboundSuppression.findFirst({ where: { value: { in: [lead.email, domain] }, reason: { not: "existing_user" } }, select: { id: true } }).catch(() => null);
+  if (seen) return; // legacy row already sent for this check
+  try {
+    await prisma.adsEvent.create({ data: { id: `ozzy_check_lead:${check.id}`, name: OZZY_CHECK_EVENTS.lead, props: { checkId: check.id, email, website: lead.website, spend: a.spend, job: a.job, who: a.who, ...(check.preview ? { preview: true } : {}), ...meta } as object } });
+  } catch (e) {
+    if (isUnique(e)) return; // concurrent request already claimed and is mailing this check
+    throw e;
+  }
+  const domain = email.split("@")[1] ?? "";
+  const suppressed = await prisma.outboundSuppression.findFirst({ where: { value: { in: [email, domain] }, reason: { not: "existing_user" } }, select: { id: true } }).catch(() => null);
   const jobs: Promise<unknown>[] = [];
-  if (!suppressed) jobs.push(sendAdsMail({ to: lead.email, ...planEmail(a, appBaseUrl("https://www.komendly.com")) }));
+  if (!suppressed) jobs.push(sendAdsMail({ to: email, ...planEmail(a, appBaseUrl("https://www.komendly.com")) }));
   if (a.spend >= BIG_SPENDER_USD) {
-    const lines = [`Business: ${a.what}`, `Email: ${lead.email}`, `Website: ${lead.website || "none given"}`, `Spends on ads: ${label(SPEND_OPTIONS, a.spend)} a month`, `A job is worth: ${usd(a.job)}`, `Who runs the ads: ${label(WHO_OPTIONS, a.who)}`, `Customers last month: ${label(CUSTOMER_OPTIONS, a.customers)}`, `What bugs them: ${a.bug}`];
+    const lines = [`Business: ${a.what}`, `Email: ${email}`, `Website: ${lead.website || "none given"}`, `Spends on ads: ${label(SPEND_OPTIONS, a.spend)} a month`, `A job is worth: ${usd(a.job)}`, `Who runs the ads: ${label(WHO_OPTIONS, a.who)}`, `Customers last month: ${label(CUSTOMER_OPTIONS, a.customers)}`, `What bugs them: ${a.bug}`];
     jobs.push(sendAdsMail({ to: NOTIFY, subject: `${check.preview ? "[TEST] " : ""}Ad check: spends ${label(SPEND_OPTIONS, a.spend)} a month on ads`, text: lines.join("\n"), html: lines.map((l) => `<p>${esc(l)}</p>`).join("") }));
   }
   for (const r of await Promise.allSettled(jobs)) if (r.status === "rejected") console.error("[ozzy-check] saved, but an email failed", r.reason);
@@ -111,5 +119,10 @@ export async function openCheckOffer(workspace: { id: string; stripeSubscription
   ]);
   if (check?.name !== OZZY_CHECK_EVENTS.done || blocked) return;
   const until = new Date(check.createdAt.getTime() + CHECK_OFFER_HOURS * 3_600_000);
-  if (until > now) await prisma.adsEvent.create({ data: { name: "offer_extended", workspaceId: workspace.id, props: { until: until.toISOString(), by: "ozzy_check", checkId } } });
+  if (until <= now) return;
+  try {
+    await prisma.adsEvent.create({ data: { id: `ozzy_check_offer:${workspace.id}`, name: "offer_extended", workspaceId: workspace.id, props: { until: until.toISOString(), by: "ozzy_check", checkId } } });
+  } catch (e) {
+    if (!isUnique(e)) throw e;
+  }
 }

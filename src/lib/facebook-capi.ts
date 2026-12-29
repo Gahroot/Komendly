@@ -10,14 +10,8 @@ const {
   FacebookAdsApi,
 } = bizSdk;
 
-// Initialize with environment variables
-const ACCESS_TOKEN = process.env.FACEBOOK_ACCESS_TOKEN!;
-const PIXEL_ID = process.env.FACEBOOK_PIXEL_ID!;
-
-// Initialize the Facebook API
-if (ACCESS_TOKEN) {
-  FacebookAdsApi.init(ACCESS_TOKEN);
-}
+// Track the last token passed to FacebookAdsApi.init (env vars must be read inside functions on serverless).
+let initializedToken: string | null = null;
 
 export interface FacebookEventData {
   eventName: "Purchase" | "Lead" | "CompleteRegistration" | "Subscribe" | "InitiateCheckout" | "ViewContent" | string;
@@ -63,12 +57,18 @@ function hashValue(value: string): string {
  * Send a server-side event to Facebook Conversions API
  */
 export async function sendFacebookEvent(data: FacebookEventData): Promise<{ success: boolean; eventId?: string; error?: string }> {
-  if (!ACCESS_TOKEN || !PIXEL_ID) {
+  const accessToken = process.env.FACEBOOK_ACCESS_TOKEN;
+  const pixelId = process.env.FACEBOOK_PIXEL_ID;
+  if (!accessToken || !pixelId) {
     console.warn("Facebook CAPI not configured: missing ACCESS_TOKEN or PIXEL_ID");
     return { success: false, error: "Facebook CAPI not configured" };
   }
 
   try {
+    if (initializedToken !== accessToken) {
+      FacebookAdsApi.init(accessToken);
+      initializedToken = accessToken;
+    }
     const currentTimestamp = Math.floor(Date.now() / 1000);
 
     // Build UserData
@@ -140,7 +140,7 @@ export async function sendFacebookEvent(data: FacebookEventData): Promise<{ succ
     }
 
     // Generate event ID for deduplication if not provided
-    const eventId = data.eventId || `${data.eventName}_${currentTimestamp}_${Math.random().toString(36).substring(7)}`;
+    const eventId = data.eventId || `${data.eventName}_${currentTimestamp}_${crypto.randomUUID()}`;
 
     // Build ServerEvent
     const serverEvent = new ServerEvent()
@@ -156,7 +156,7 @@ export async function sendFacebookEvent(data: FacebookEventData): Promise<{ succ
     }
 
     // Create and send EventRequest
-    const eventRequest = new EventRequest(ACCESS_TOKEN, PIXEL_ID)
+    const eventRequest = new EventRequest(accessToken, pixelId)
       .setEvents([serverEvent]);
 
     // Send the event
