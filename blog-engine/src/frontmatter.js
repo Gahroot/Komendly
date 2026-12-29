@@ -4,7 +4,7 @@ import YAML from 'yaml';
 const one = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 export const slugify = (s) => one(s).toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
 
-export const ORDER = ['title', 'slug', 'description', 'date', 'updated', 'author', 'type', 'tags', 'image', 'published', 'status', 'approved_by',
+export const ORDER = ['title', 'slug', 'description', 'date', 'updated', 'author', 'type', 'tags', 'image', 'video', 'published', 'status', 'approved_by',
   'primary_keyword', 'secondary_keywords', 'answer', 'key_takeaways', 'competitors', 'cta', 'faq', 'sources', 'claims'];
 
 const isDate = (v) => v instanceof Date;

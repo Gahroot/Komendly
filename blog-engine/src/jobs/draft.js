@@ -8,7 +8,7 @@ import { githubConfigured } from '../github.js';
 import { openPostPr } from './publish.js';
 import { autoPublish, gateOne } from './gate.js';
 import { existingArticles, duplicateOf, relatedArticles } from '../existing.js';
-import { validatePost, AUTHOR, TYPES } from '../validator.js';
+import { validatePost, imageIssues, AUTHOR, TYPES } from '../validator.js';
 import { claimsLint } from '../claims.js';
 import { loadKnowledge, runtimeKnowledge } from '../knowledge.js';
 import { loadCompetitors, loadTopics, seedTopics, competitorFacts } from '../seed.js';
@@ -115,7 +115,7 @@ Unverifiable sources: ${JSON.stringify(dropped)}
 Current post JSON:
 ${JSON.stringify(post)}`, { env, db, job: 'draft', search: true });
   const next = buildPost(raw, { today: post.date, topic: { slug: post.slug, primary_keyword: post.primary_keyword, type: post.type, cta: post.cta, competitors: post.competitors } });
-  return { ...next, date: post.date, updated: post.updated || post.date, ...(post.image ? { image: post.image } : {}) };
+  return { ...next, date: post.date, updated: post.updated || post.date, ...(post.image && imageIssues(post.image).length === 0 ? { image: post.image } : {}) };
 }
 
 /** Next topic: resumable pending draft first, then open topics by priority (seed order), skipping duplicates. */

@@ -11,7 +11,7 @@ import * as GH from '../github.js';
 import { parsePost, serializePost, setApproval, dateIssues } from '../frontmatter.js';
 import { verifySources, isAcceptableUrl } from '../sources.js';
 import { complete, extractJson, llmConfigured } from '../llm.js';
-import { validatePost } from '../validator.js';
+import { validatePost, imageIssues } from '../validator.js';
 import { claimsLint } from '../claims.js';
 import { runtimeKnowledge } from '../knowledge.js';
 import { codexBlock } from '../codex.js';
@@ -31,9 +31,11 @@ export function findApproval(comments, owner) {
   return comments.find((c) => c.user && c.user.login.toLowerCase() === owner.toLowerCase() && /^\s*\/approve\b/m.test(c.body || '')) || null;
 }
 
+export const stripNulls = (s) => String(s ?? '').replace(/\u0000/g, '');
+
 // ---------- fact-check ----------
 export function pageText(html) {
-  const h = String(html);
+  const h = stripNulls(html);
   const pick = (re) => { const m = h.match(re); return m ? m[1] : ''; };
   const title = pick(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const metas = [...h.matchAll(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]*content=["']([^"']*)["']/gi)].map((m) => m[1]);
@@ -47,7 +49,7 @@ const TEXT_CONTENT_RE = /^(?:text\/(?:html|plain)|application\/xhtml\+xml)\b/i;
 
 async function readCappedSourceText(res, maxBytes = MAX_SOURCE_BYTES) {
   if (!res.body || typeof res.body.getReader !== 'function') {
-    return typeof res.text === 'function' ? (await res.text()).slice(0, maxBytes) : '';
+    return typeof res.text === 'function' ? stripNulls((await res.text()).slice(0, maxBytes)) : '';
   }
   const reader = res.body.getReader();
   const chunks = [];
@@ -69,7 +71,7 @@ async function readCappedSourceText(res, maxBytes = MAX_SOURCE_BYTES) {
   } finally {
     reader.releaseLock();
   }
-  return Buffer.concat(chunks, total).toString('utf8');
+  return stripNulls(Buffer.concat(chunks, total).toString('utf8'));
 }
 
 export async function fetchSourceText(url, fetchImpl = globalThis.fetch) {
@@ -100,13 +102,15 @@ export async function fetchSourceText(url, fetchImpl = globalThis.fetch) {
 export async function cachedSourceText(db, url, fetchImpl = globalThis.fetch) {
   if (!db) return fetchSourceText(url, fetchImpl);
   const hit = (await db.query("SELECT text FROM source_cache WHERE url = $1 AND fetched_at > now() - interval '7 days'", [url])).rows[0];
-  if (hit) return hit.text;
+  if (hit) return stripNulls(hit.text);
   const text = await fetchSourceText(url, fetchImpl);
   if (text) {
+    const clean = stripNulls(text);
     await db.query(
       'INSERT INTO source_cache (url, text, fetched_at) VALUES ($1, $2, now()) ON CONFLICT (url) DO UPDATE SET text = EXCLUDED.text, fetched_at = now()',
-      [url, text]
+      [url, clean]
     );
+    return clean;
   }
   return text;
 }
@@ -120,7 +124,7 @@ async function saveCheck(db, key, verdict, reason) {
   if (!db) return;
   await db.query(
     'INSERT INTO claim_checks (key, verdict, reason, checked_at) VALUES ($1, $2, $3, now()) ON CONFLICT (key) DO UPDATE SET verdict = EXCLUDED.verdict, reason = EXCLUDED.reason, checked_at = now()',
-    [key, verdict, String(reason || '').slice(0, 500)]
+    [key, verdict, stripNulls(reason).slice(0, 500)]
   );
 }
 
@@ -278,7 +282,7 @@ const defaultDeps = () => ({
 
 async function record(db, pr, { slugs = [], sha, outcome, mode = 'auto', checks = null, verdicts = null, detail = '' }) {
   await db.query('INSERT INTO gate_results (pr_number, slugs, head_sha, outcome, mode, checks, verdicts, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-    [pr.number, slugs.join(','), sha || null, outcome, mode, checks ? JSON.stringify(checks) : null, verdicts ? JSON.stringify(verdicts) : null, String(detail).slice(0, 4000)]);
+    [pr.number, slugs.join(','), sha || null, outcome, mode, checks ? stripNulls(JSON.stringify(checks)) : null, verdicts ? stripNulls(JSON.stringify(verdicts)) : null, stripNulls(detail).slice(0, 4000)]);
 }
 
 async function postFiles(pr, env, deps) {
@@ -356,14 +360,14 @@ async function reviseInCheckout(dir, posts, g, texts, { env, deps, db, round, br
       lint: [...detail('claims lint').split('; '), ...detail('validator').split('; ')].filter(Boolean),
       dropped: detail('sources resolve').split(', ').filter(Boolean), knowledge, completeImpl: deps.complete });
     const fin = await finalize({ ...next, slug, date: post.date }, { fetchImpl: deps.fetch, knowledge, competitors, knownSlugs });
-    const out = { ...fin.post, ...(post.image ? { image: post.image } : {}), slug, date: post.date, published: false, status: 'draft', approved_by: '' };
+    const out = { ...fin.post, ...(post.image && imageIssues(post.image).length === 0 ? { image: post.image } : {}), slug, date: post.date, published: false, status: 'draft', approved_by: '' };
     const serialized = serializePost(out);
     await writeFile(file, serialized);
     await db.query('UPDATE posts SET draft_md = $2, updated_at = now() WHERE slug = $1', [slug, serialized]);
     changed.push(slug);
   }
-  await deps.commitAndPush(dir, branch, `Auto-revise post from gate feedback (round ${round}/${maxRevisions(env)})`, env);
-  return { changed, sha: await deps.headSha(dir) };
+  const pushed = await deps.commitAndPush(dir, branch, `Auto-revise post from gate feedback (round ${round}/${maxRevisions(env)})`, env);
+  return { changed, sha: await deps.headSha(dir), pushed: Boolean(pushed) };
 }
 
 /** Owner /approve with AUTO_PUBLISH=false: approve + push, never merge. */
@@ -417,6 +421,7 @@ export async function processPr(db, pr, { env = process.env, deps: d = {}, log =
     else if (posts.length && rounds < maxRevisions(env) && revisable(g)) {
       try {
         const rv = await reviseInCheckout(dir, posts, g, texts, { env, deps, db, round: rounds + 1, branch: pr.head.ref });
+        if (!rv.pushed || rv.sha === sha) return { ...g, posts, sha, reviseError: 'auto-revision produced no new commit' };
         return { ...g, posts, sha: rv.sha, revised: rv.changed };
       } catch (e) {
         if (e && e.defer) throw e;
@@ -432,7 +437,8 @@ export async function processPr(db, pr, { env = process.env, deps: d = {}, log =
     await record(db, pr, { slugs, sha: res.sha, outcome: 'revised', checks: res.checks, verdicts: res.verdicts, detail: `round ${rounds + 1}: ${failing}` });
     await deps.gh('POST', `/repos/${repo}/issues/${pr.number}/comments`, { body: `**Auto-revising (round ${rounds + 1}/${maxRevisions(env)}).** The writer rewrote the post from the gate's feedback (failing: ${failing}). Re-checking now.\n\n${report}` }, env);
     const fresh = await deps.gh('GET', `/repos/${repo}/pulls/${pr.number}`, null, env);
-    return processPr(db, fresh && fresh.head ? fresh : { ...pr, head: { ...pr.head, sha: res.sha } }, { env, deps: d, log });
+    const nextPr = fresh && fresh.head && fresh.head.sha && fresh.head.sha !== pr.head.sha ? fresh : { ...pr, head: { ...pr.head, sha: res.sha } };
+    return processPr(db, nextPr, { env, deps: d, log });
   }
   if (!res.pass) {
     log.log(`[gate] PR #${pr.number} held`);

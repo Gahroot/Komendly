@@ -45,7 +45,7 @@ export function areasFor(paths, taskArea, shared = {}) {
 export const installDirsFor = (areas) => areas.map((x) => (x === 'web' ? '' : x));
 
 const isWebSource = (p) => /^src\/.*\.(ts|tsx)$/.test(p) && !isTestPath(p);
-const isWebTest = (p) => /^src\/.*__tests__\/.*\.test\.ts$/.test(p);
+const isWebTest = (p) => /^src\//.test(p) && isTestPath(p);
 
 /** Plan of commands: [{ area, label, cmd, args, cwd, tscFiles? }] */
 export function planChecks(paths, areas) {

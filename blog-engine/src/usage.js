@@ -22,10 +22,14 @@ async function readAuth(env) {
   return { accessToken: typeof t.access_token === 'string' ? t.access_token : null, accountId: typeof t.account_id === 'string' ? t.account_id : null };
 }
 
-/** Parses a wham/usage body -> { pct, resetAt: Date } from rate_limit.primary_window, or null. */
+/** Parses a wham/usage body -> { pct, resetAt: Date } from the weekly (7-day) rate_limit window, or null. */
 export function parseUsage(body, fetchedAt = Date.now()) {
-  const w = body && body.rate_limit && body.rate_limit.primary_window;
-  if (!w || typeof w !== 'object') return null;
+  const rl = body && body.rate_limit;
+  if (!rl || typeof rl !== 'object') return null;
+  const windows = [rl.primary_window, rl.secondary_window].filter((w) => w && typeof w === 'object');
+  const w = windows.find((x) => Number(x.limit_window_seconds) === 604_800)
+    ?? windows.sort((a, b) => Number(b.limit_window_seconds || 0) - Number(a.limit_window_seconds || 0))[0];
+  if (!w) return null;
   const pct = Number(w.used_percent);
   if (w.used_percent == null || !Number.isFinite(pct)) return null;
   let resetMs = null;

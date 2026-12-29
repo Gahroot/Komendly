@@ -32,7 +32,7 @@ export function imageIssues(image) {
   if (image === undefined || image === null || image === '') return [];
   if (typeof image !== 'object' || Array.isArray(image)) return ['image must be {src, alt, width, height}'];
   const e = [];
-  if (!/^\/blog\/[a-z0-9-]+\/[a-z0-9._-]+\.(jpe?g|png|webp)$/.test(String(image.src || ''))) e.push('image.src must be /blog/<slug>/<file>.jpg|png|webp');
+  if (!/^(?:\/blog\/[a-z0-9-]+|\/demo-films)\/[a-z0-9._-]+\.(jpe?g|png|webp)$/.test(String(image.src || ''))) e.push('image.src must be /blog/<slug>/<file>.jpg|png|webp or /demo-films/<file>.jpg|png|webp');
   const alt = String(image.alt || '').trim();
   if (!alt) e.push('image needs alt text');
   else if (GENERIC_ALT.test(alt) || /\.(jpe?g|png|webp|gif)$/i.test(alt) || words(alt) < 4) e.push(`image alt "${alt}" is too generic (describe what the image shows)`);
