@@ -53,11 +53,6 @@ sources:
     publisher: "Meta for Business"
     url: "https://www.facebook.com/business/inspiration"
     accessed: 2026-12-29
-  - id: 3
-    title: "Meta Ads Guide"
-    publisher: "Meta for Business"
-    url: "https://www.facebook.com/business/ads-guide/update"
-    accessed: 2026-12-29
   - id: 4
     title: "Tips for Using Ads Manager on Facebook and Instagram"
     publisher: "Meta for Business"
@@ -66,17 +61,15 @@ sources:
 claims:
   - text: "Worldwide Salon Marketing says its Chroma Hair Studio campaign starts with a balayage offer for first-time clients."
     source: 1
-  - text: "Worldwide Salon Marketing says it builds a landing page with a form, and salon staff call people who fill it in."
+  - text: "Worldwide Salon Marketing says it builds a page with a form, and salon staff call people who fill it in."
     source: 1
-  - text: "Worldwide Salon Marketing says it matches the ad message to the landing page and tests image and text combinations."
+  - text: "Worldwide Salon Marketing says it matches the ad message to the page and tests image and text pairs."
     source: 1
-  - text: "Meta’s Creative Centre advises advertisers to focus on the product or service, use high-resolution images and keep text clear."
+  - text: "Meta’s Creative Centre advises brands to focus on the product or service, use high-resolution images and keep text focused and clear."
     source: 2
-  - text: "The Meta Ads Guide covers image, video and carousel ad formats."
-    source: 3
-  - text: "The Meta Ads Guide provides design specifications and technical requirements for ad formats and placements."
-    source: 3
-  - text: "Meta advises advertisers to prepare ads before the day they want them to run because ads go through review."
+  - text: "Meta’s Creative Centre advises brands to pay attention to aspect ratios."
+    source: 2
+  - text: "Meta says ads go through review and advises brands to prepare them before launch day."
     source: 4
   - text: "Meta recommends a test and learn approach in Ads Manager."
     source: 4
@@ -92,7 +85,7 @@ Show the work that fits the service in the ad. For a cut, use a clear shot of th
 
 Get permission to use client photos in paid ads. Keep the hair color true. Use light that shows the work, and leave filters off. Label portfolio shots as examples of your salon’s work. Keep the promise tied to what you can book and quote.
 
-Meta’s Creative Centre advises brands to focus on the service, use clear images and keep text clear.[^2] Apply that advice with a short service name and a plain next step.
+Meta’s Creative Centre advises brands to focus on the product or service, use high-resolution images and keep text focused and clear.[^2] Apply that advice with a short service name and a plain next step.
 
 Use the **SCOPE check** for each ad:
 
@@ -191,7 +184,7 @@ For phone-led bookings, use the same offer in the staff’s call notes. Our guid
 
 Start with a still photo that shows the service well. Add motion only when it helps show the work. For a cut, try a slow turn that shows the shape. For balayage, try a short clip in steady light.
 
-The Meta Ads Guide covers image, video and carousel formats. It also lists design and file rules by format and placement.[^3] Check those rules for the places you plan to use on Facebook and Instagram.
+Meta’s Creative Centre advises brands to pay attention to aspect ratios.[^2] For your salon ads, check how each crop shows the hair, service name and terms.
 
 Try these creative briefs:
 
@@ -201,7 +194,7 @@ Try these creative briefs:
 | Color consult | Real consult scene | Stylist explains the next step | Fee and purpose stay clear |
 | Balayage | Rear view of salon work | Hair moves in steady light | Color stays true |
 
-Keep the service name and terms easy to read in each crop. Check each preview before you run the ad. If you use Advantage+ options in Meta Ads Manager, include them in your review.
+Keep the service name and terms easy to read in each crop. Check each preview before you run the ad. Read the words and watch each clip through to the end.
 
 ## How can you make 10 free ads from your salon website?
 
@@ -253,4 +246,4 @@ Meta recommends a test and learn approach in Ads Manager.[^4] Pair that with a s
 
 Read the questions people ask. If they keep asking what the price includes, make that line clearer. If they ask whether they booked a consult or color work, fix the next step.
 
-Build facebook ads for hairstylists around the visit your team can deliver. Use real work, clear terms and a booking path you have checked. Then use what you learn from those visits to plan the next set of ads.
+Build Facebook ads for hairstylists around the visit your team can deliver. Use real work, clear terms and a booking path you have checked. Then use what you learn from those visits to plan the next set of ads.
