@@ -70,8 +70,10 @@ async function liveAndLifecyclePages(d: OfferIntelDeps): Promise<PageText[]> {
   );
   const pages: PageText[] = settled.filter((x): x is PageText => x !== null);
   try {
-    const { readdirSync } = await import("node:fs");
-    const dir = join(process.cwd(), "src/lib/ads/lifecycle");
+    const { existsSync, readdirSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    const relDir = fileURLToPath(new URL("../../../src/lib/ads/lifecycle", import.meta.url));
+    const dir = existsSync(relDir) ? relDir : join(process.cwd(), "src/lib/ads/lifecycle");
     for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts"))) pages.push({ id: `src/lib/ads/lifecycle/${f}`, text: readFileSync(join(dir, f), "utf8") });
   } catch { /* lifecycle sources not in this image: live pages only */ }
   return pages;

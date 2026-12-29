@@ -754,12 +754,14 @@ export async function frameQa(compDir: string, opts: { projectDir?: string; sign
   const meta = await imageMeta(html, roots);
   let chromium: typeof import("playwright").chromium;
   try { ({ chromium } = await import("playwright")); } catch { return null; }
+  if (opts.signal?.aborted) return null;
   const browser = await chromium.launch({ args: ["--force-color-profile=srgb", "--disable-dev-shm-usage"] }).catch(() => null);
   if (!browser) return null;
   const timeoutMs = opts.timeoutMs ?? 120_000;
   const kill = () => void browser.close().catch(() => undefined);
   const timer = setTimeout(kill, timeoutMs);
   opts.signal?.addEventListener("abort", kill, { once: true });
+  if (opts.signal?.aborted) kill();
   try {
     const page = await browser.newPage({ viewport: { width, height } });
     const gsap = gsapPath();
