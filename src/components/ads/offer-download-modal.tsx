@@ -98,7 +98,7 @@ export function OfferDownloadModal({ runId, bonus, offerOpen, remainingMs, locke
           <>
             <DialogTitle>Downloaded. Want fresh ads every week?</DialogTitle>
             <DialogDescription>
-              Ozzy Ad Department is the do-it-yourself option. You get fresh ads from your own website every week and a coach for what&apos;s working. You post them yourself.{bonus?.locked ? " It also unlocks your bonus ads now." : ""}
+              With Ozzy Ad Department you get fresh ads from your own website every week and a coach for what&apos;s working. Ozzy sets the ones you pick up in your own Facebook ad account when you say OK.{bonus?.locked ? " It also unlocks your bonus ads now." : ""}
             </DialogDescription>
             <LaunchQuarterCard placement="post_download" bonus={bonus} remainingMs={remainingMs} runId={runId} />
           </>

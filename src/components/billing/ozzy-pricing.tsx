@@ -71,8 +71,8 @@ const DFY_FAQ_LEAD = [
 ] as const;
 
 const DIY_FAQ_LEAD = [
-  { q: `What does ${PUBLIC_OFFER.diyName} do?`, a: "Every Monday Ozzy makes fresh ads and a short video from your website, in every size, with the text to paste. Ozzy Ad Coach tells you what to keep and what to drop, and makes more like the winners. You post the ads yourself." },
-  { q: "Who posts the ads?", a: "You do. Download them and post them on Facebook and Instagram, or anywhere you advertise. If you pay to boost them, you pay Meta directly." },
+  { q: `What does ${PUBLIC_OFFER.diyName} do?`, a: "Every Monday Ozzy makes fresh ads and a short video from your website, in every size, with the text to paste. Ozzy Ad Coach tells you what to keep and what to drop, and makes more like the winners. Ozzy sets the ads you pick up in your own Facebook ad account when you say OK." },
+  { q: "Who posts the ads?", a: "Ozzy does, when you say OK. He sets the ads you pick up in your own Facebook ad account, paused until you turn them on. Or download them and post them anywhere you advertise. You pay Meta directly for ad spend." },
   { q: "How many leads will I get?", a: `${NO_GUARANTEE_LINE} The coach helps you see what works, so you can judge it yourself.` },
   { q: "What are the bonuses?", a: "A website check-up of the page your ads send people to. A 30-day ad plan: what to post, when, and what to test. A hook and caption library written for your brand. And 20x the usage of Starter for your own ads and Studio videos." },
   { q: `How does the ${PUBLIC_OFFER.diyFirstMonth} first month work?`, a: `Make your free ads first. Start within ${PUBLIC_OFFER.launchWindowHours} hours of getting them and your first month is ${PUBLIC_OFFER.diyFirstMonth}. After that it's ${PUBLIC_OFFER.diyPrice}/month. ${PLAN_PRICE_LOCK}` },

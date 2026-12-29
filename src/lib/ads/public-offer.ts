@@ -55,8 +55,8 @@ export const FOUNDING_SPOTS_LINE = AUTOPILOT_FOUNDING_LINE;
 export const HERO_INCLUDES = "fresh ads every week that we launch and run for you as Facebook and Instagram lead ads in your own Meta account. Daily checks pause ads that waste money. You get every lead by email within minutes and a plain-English report each week";
 /** "Ozzy Ad Department: $97 the first month, then $197/month" (the first month only within the launch window). */
 export const DIY_PRICE_LINE = `${PUBLIC_OFFER.diyName}: ${PUBLIC_OFFER.diyFirstMonth} the first month, then ${PUBLIC_OFFER.diyPrice}/month`;
-/** What the DIY plan includes (lower-case phrase). No claim that we launch or run ads. */
-export const DIY_INCLUDES = "fresh ads from your website every week and a coach that tells you what works. You post them yourself. Ozzy can also set up Google search ads in your own Google Ads account, paused until you press start";
+/** What the DIY plan includes (lower-case phrase). Ozzy sets ads up paused, the owner says OK; nobody here manages the ads for them. */
+export const DIY_INCLUDES = "fresh ads from your website every week and a coach that tells you what works. Ozzy sets the ads you pick up in your own Facebook ad account when you say OK, or you post them yourself. He can also set up Google search ads in your own Google Ads account, paused until you press start";
 
 /** Ad spend, always stated next to the offer. */
 export const AD_SPEND_LINE = "You pay your ad spend directly to Meta, not through Komendly. It stays inside the monthly limit you set.";
@@ -119,7 +119,7 @@ export const DIY_STEP_DOWN = {
   monthly: PUBLIC_OFFER.diyPrice,
   headline: "Prefer to post them yourself?",
   /** What changes versus the done-for-you plan. */
-  terms: `${DIY_INCLUDES}. We don't launch or run your ads.`,
+  terms: `${DIY_INCLUDES}. Nothing runs until you say OK.`,
 } as const;
 
 // ---- The ladder, by DELEGATED RESPONSIBILITY (Hormozi $100M Offers: one sentence each; $100M Money Models: anchor) ----

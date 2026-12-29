@@ -5,13 +5,13 @@ import { GUARANTEE_DAYS } from "../ads/billing-config";
 import { AD_SPEND_LINE, AUTOPILOT_SELLING, FREE_PACK_LINE, HERO_PRICE_LINE, LAUNCH_PRICE_NOTE, NO_GUARANTEE_LINE, PUBLIC_OFFER, UNLOCK_LINE } from "../ads/public-offer";
 
 // Growth Autopilot (done for you) is paused for new buyers (1 Dec 2026, AUTOPILOT_SELLING false): answers point to
-// Ozzy Ad Department (do it yourself, the customer posts the ads) and never offer to run ads. Flip the switch to restore.
+// Ozzy Ad Department (Ozzy sets ads up when the owner says OK) and never say a team manages the ads. Flip the switch to restore.
 const PRICE_ANSWER = AUTOPILOT_SELLING
   ? `${HERO_PRICE_LINE}. Do-it-yourself: ${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month.`
-  : `${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month: fresh ads from your website every week and a coach that tells you what's working, and you post the ads yourself. ${LAUNCH_PRICE_NOTE} Your price stays the same while you stay subscribed, and you can cancel anytime. Or unlock the rest of one pack for ${PUBLIC_OFFER.unlockPrice} once.`;
+  : `${PUBLIC_OFFER.diyName} is ${PUBLIC_OFFER.diyPrice}/month: fresh ads from your website every week and a coach that tells you what's working. Ozzy sets the ads you pick up in your own Facebook ad account when you say OK, or you post them yourself. ${LAUNCH_PRICE_NOTE} Your price stays the same while you stay subscribed, and you can cancel anytime. Or unlock the rest of one pack for ${PUBLIC_OFFER.unlockPrice} once.`;
 const META_ANSWER = AUTOPILOT_SELLING
   ? "For Growth Autopilot (done-for-you), you connect your Facebook Page and ad account directly on your team page via Meta sign-in — we never see your password, and ad spend always stays in your own Meta account. If you are stuck on a step, reply with a screenshot of where you are and we will walk you through it."
-  : "You post your ads yourself in your own Facebook and Instagram account, and the guide in your pack walks you through it step by step. We never need your password. If you are stuck on a step, reply with a screenshot of where you are and we will help. Ad spend always stays in your own Meta account.";
+  : "On Ozzy Ad Department you connect your Facebook ad account through Meta sign-in, and Ozzy sets the ads you pick up there. They stay paused until you say OK. You can also post your ads yourself; the guide in your pack walks you through it. We never need your password. If you are stuck on a step, reply with a screenshot of where you are and we will help. Ad spend always stays in your own Meta account.";
 const WORK_GUARANTEE = AUTOPILOT_SELLING ? "fresh ads made from your website, and for the done-for-you plan, ads launched and watched for you" : "fresh ads made from your website";
 
 export interface KbEntry { id: string; title: string; match: RegExp[]; answer: string }

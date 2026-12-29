@@ -27,7 +27,7 @@ export function productFacts(): string[] {
           `Main paid plan (done for you): ${HERO_PRICE_LINE}. ${HERO_OUTCOME} Includes ${HERO_INCLUDES}. ${FOUNDING_SPOTS_LINE} Ad spend is paid by the business directly to Meta and never goes over its monthly limit. No guaranteed results.`,
           `Do-it-yourself plan: ${DIY_PRICE_LINE} (first month only within ${PUBLIC_OFFER.launchWindowHours} hours of the free ads): ${DIY_INCLUDES}.`,
         ]
-      : [`Main paid plan (do it yourself, the business posts the ads): ${DIY_PRICE_LINE} (first month only within ${PUBLIC_OFFER.launchWindowHours} hours of the free ads): ${DIY_INCLUDES}. Price stays the same while subscribed. No guaranteed results.`]),
+      : [`Main paid plan (the business says OK before any ad runs): ${DIY_PRICE_LINE} (first month only within ${PUBLIC_OFFER.launchWindowHours} hours of the free ads): ${DIY_INCLUDES}. Price stays the same while subscribed. No guaranteed results.`]),
     `Free pack: ${FREE_PACK_LINE}. ${UNLOCK_LINE} (one free pack per website, device and network).`,
     `Other monthly plans: ${PLANS_FOR_SALE.filter((p) => p.key !== HERO_PLAN.key && p.key !== LEAD_PLAN.key && p.key !== DIY_PLAN.key).map((p) => `${p.name} ${usd(p.priceCents)}/month (${p.usageMultiple ? `${planUsageLine(p)}; 6 fresh ads every Monday; Ozzy Ad Coach${p.key === 'agency' ? '; 3 testimonial videos a month' : ''}` : `${p.monthlyCredits} credits`})`).join(', ')}.`,
     'Ad sizes: 4:5, 1:1 and 9:16. Ads cover all 5 awareness stages.',

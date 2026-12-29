@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAutoReply, classifyByRules, guardrailBlock, loopSkipReason, needsHuman, needsYouText, okUnanswered, parseCategory, replyKey, replySource, threadKey } from "../auto-reply";
+import { accountFacts, buildAutoReply, classifyByRules, guardrailBlock, loopSkipReason, needsHuman, needsYouText, okUnanswered, parseCategory, replyKey, replySource, threadKey } from "../auto-reply";
 import { buildReplyForward } from "../inbound";
 
 const ctx = { category: "how_to" as const, firstName: "Sam", runUrl: "https://x.test/ads/runs/r1", pricingUrl: "https://x.test/pricing", billingUrl: "https://x.test/ads/billing", paying: false };
@@ -117,5 +117,18 @@ describe("inbox needs-you helpers", () => {
     expect(okUnanswered("out_of_office")).toBe(true);
     expect(okUnanswered("other")).toBe(false);
     expect(okUnanswered("refund_request")).toBe(false);
+  });
+});
+
+describe("someone who already has their ads", () => {
+  it("interested: asks for the first month with one link to their own ads", () => {
+    const t = buildAutoReply({ category: "interested", firstName: null, runUrl: "https://x.test/ads/runs/r1", pricingUrl: "https://x.test/pricing", billingUrl: "b", paying: false, offerOpen: true, answer: "Ozzy can help." })!;
+    expect(t).toContain("$97 for the first month, then $197 a month");
+    expect(t).toContain("https://x.test/ads/runs/r1");
+    expect(t).not.toContain("https://x.test/pricing");
+  });
+  it("tells the AI what we already have, and nothing for a stranger", () => {
+    expect(accountFacts({ site: "a.com", adsReady: true, paying: false })).toMatch(/a\.com.*Never ask for their website/);
+    expect(accountFacts({ site: null, adsReady: false, paying: false })).toBe("");
   });
 });

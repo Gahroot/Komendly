@@ -7,7 +7,8 @@ import { gatewayText } from "@/lib/ai-gateway/client";
 import { kbAnswer } from "@/lib/ops/kb";
 import { withWritingRules } from "@/lib/writing-style";
 import { getSelfRefundEligibility } from "./self-refund";
-import { ANSWER_FACTS, AUTO_HEADER, buildAutoReply, CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, classifyByRules, guardrailBlock, loopSkipReason, needsHuman, needsYouText, okUnanswered, parseCategory, repliesTo, SENDER_WINDOW_MS, threadKey, type NeedsYouCause, type ReplyCategory } from "./auto-reply";
+import { getLaunchOfferState } from "./launch-offer";
+import { accountFacts, ANSWER_FACTS, AUTO_HEADER, buildAutoReply, CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, classifyByRules, guardrailBlock, loopSkipReason, needsHuman, needsYouText, okUnanswered, parseCategory, repliesTo, SENDER_WINDOW_MS, threadKey, type NeedsYouCause, type ReplyCategory } from "./auto-reply";
 
 export interface InboundReply {
   emailId: string;
@@ -80,19 +81,22 @@ export async function handleAutoReply(r: InboundReply, text: TextFn = webText): 
     if (blocked) { await needsYou("rate_limited", blocked); return { ...out, skipped: blocked }; }
 
     const base = (process.env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
-    const run = r.userId ? await prisma.adRun.findFirst({ where: { userId: r.userId }, orderBy: { createdAt: "desc" }, select: { id: true } }) : null;
-    const ctx = { category, firstName: (user?.name ?? r.fromName ?? "").trim().split(/\s+/)[0] || null, runUrl: run ? `${base}/ads/runs/${run.id}` : null, pricingUrl: `${base}/pricing`, billingUrl: `${base}/ads/billing`, paying, answer: null as string | null };
+    const run = r.userId ? await prisma.adRun.findFirst({ where: { userId: r.userId }, orderBy: { createdAt: "desc" }, select: { id: true, url: true, status: true, workspaceId: true } }) : null;
+    const adsReady = run?.status === "completed" || run?.status === "partial";
+    const offerOpen = !paying && adsReady && run ? (await getLaunchOfferState(run.workspaceId).catch(() => null))?.open ?? false : false;
+    const facts = `${ANSWER_FACTS}${accountFacts({ site: run ? run.url.replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "").replace(/[^a-z0-9.-]/gi, "").slice(0, 80) : null, adsReady, paying })}`;
+    const ctx = { category, firstName: (user?.name ?? r.fromName ?? "").trim().split(/\s+/)[0] || null, runUrl: run ? `${base}/ads/runs/${run.id}` : null, pricingUrl: `${base}/pricing`, billingUrl: `${base}/ads/billing`, paying, offerOpen, answer: null as string | null };
     if (category === "how_to" || category === "interested" || category === "objection") {
       // Deterministic knowledge-base answer first (src/lib/ops/kb.ts, facts from public-offer.ts); the model only answers what the KB does not cover.
       ctx.answer = kbAnswer(r.text)?.answer.slice(0, 600) ?? await text({
         system: withWritingRules("You write ONE short paragraph (max 60 words, plain text, no greeting, no sign-off, no links) answering a customer's email as Nolan, Komendly's founder. Warm, honest. Use ONLY the facts given. Never promise leads, sales or results. If unsure, say you'll check."),
-        prompt: `FACTS:\n${ANSWER_FACTS}\n\nTheir email:\n${r.text.slice(0, 2000)}`,
+        prompt: `FACTS:\n${facts}\n\nTheir email:\n${r.text.slice(0, 2000)}`,
       }).then((x) => x.text.trim().slice(0, 600) || null).catch(() => null);
     }
     const body = buildAutoReply(ctx);
     if (!body) { await needsYou("nothing_to_send", category); return { ...out, skipped: "nothing to send" }; }
 
-    const gate = await reviewGate(text, { system: "inbound_auto_reply", kind: "email", itemKey: `reply:${r.emailId}`, content: body, facts: ANSWER_FACTS });
+    const gate = await reviewGate(text, { system: "inbound_auto_reply", kind: "email", itemKey: `reply:${r.emailId}`, content: body, facts });
     await prisma.adsEvent.create({ data: { name: "review_gate", props: { system: "inbound_auto_reply", kind: "email", itemKey: `reply:${r.emailId}`, approved: gate.approved, reasons: gate.verdict.reasons, attempt: 1, ...(gate.style.length ? { style: gate.style } : {}) } } }).catch(() => {});
     if (!gate.approved || !gate.content) { await needsYou("review_gate_blocked", gate.verdict.reasons.join("; ").slice(0, 160) || null); return { ...out, skipped: "review gate blocked" }; }
 

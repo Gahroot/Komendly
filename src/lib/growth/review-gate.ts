@@ -14,7 +14,7 @@ import { styleNotes } from "../writing-style";
 // reviewer treats any offer of done-for-you / "we run your ads" as a wrong offer fact. Flip the switch to restore.
 const AUTOPILOT_RULE = AUTOPILOT_ON_SALE
   ? "Growth Autopilot is $297/month founding price, locked while subscribed (regular $497), 10 founding spots, and runs the customer's Meta lead ads"
-  : "Growth Autopilot (Ozzy's AI Marketing Team, done for you) is NOT for sale: anything offering it, its price or founding spots, or saying Komendly will run/launch the reader's ads, is a wrong offer fact";
+  : "Growth Autopilot (Ozzy's AI Marketing Team, done for you) is NOT for sale: anything offering it, its price or founding spots, or saying a Komendly team manages the reader's ads for them or that ads run without the reader's OK, is a wrong offer fact";
 
 /** Komendly hard rules (autopilot plan s5) + the true public offer. The reviewer rejects any breach. */
 export const HARD_RULES: readonly string[] = [
@@ -25,7 +25,7 @@ export const HARD_RULES: readonly string[] = [
   "Emails to people who did not opt in must carry a working opt-out and Komendly's postal identity; opted-out people are never contacted.",
   "No shaming a named business publicly: scores/teardowns about a specific business are private (noindex, token link) only.",
   "Community/forum content answers the question first; any Komendly mention is disclosed.",
-  `Offer facts must match exactly: Ozzy Ad Department is $97 the first month then $197/month, cancel anytime (do it yourself: fresh ads weekly + a coach, the customer posts them); ${AUTOPILOT_RULE}; free pack = 10 ads (20 for referred friends).`,
+  `Offer facts must match exactly: Ozzy Ad Department is $97 the first month then $197/month, cancel anytime (fresh ads weekly + a coach; Ozzy sets the ads the customer picks up in the customer's own Facebook ad account when they say OK, or the customer posts them); ${AUTOPILOT_RULE}; free pack = 10 ads (20 for referred friends).`,
   "No claim of Meta partnership, endorsement or affiliation unless the supplied facts say so.",
   "No misleading urgency, fake scarcity or hidden costs.",
 ];
@@ -68,7 +68,7 @@ export const REVIEW_JSON_SCHEMA = {
 export const PRODUCT_FACTS: readonly string[] = [
   "Komendly makes Facebook/Instagram (Meta) ads from a business's website; free remakes of a single ad via /remix are free.",
   "Ozzy Ad Department: $97 the first month, then $197/month, cancel anytime. Free pack: 10 ads. Referred friends get 20.",
-  "Ozzy Ad Department: fresh ads every week ('weekly drop') and Ozzy Ad Coach; the customer posts them." +
+  "Ozzy Ad Department: fresh ads every week ('weekly drop') and Ozzy Ad Coach. Ozzy sets the ads the customer picks up in their own Facebook ad account (paused until they say OK), or the customer posts them." +
     (AUTOPILOT_ON_SALE
       ? " Growth Autopilot (Ozzy's AI Marketing Team, $297/month founding price, 10 founding spots): the team runs the customer's Facebook and Instagram lead ads in their own Meta account; Meta connection set up with the customer on joining."
       : " Growth Autopilot (done for you) is paused: not offered to new customers. One-time option: $9 'Unlock this pack'."),

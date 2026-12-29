@@ -1,6 +1,6 @@
 // Inbound auto-responder, pure part (unit-tested): loop prevention, classification rules, guardrails, reply builder.
 // Server side (DB, AI, send): ./auto-reply-server.ts. Never imports Next/Prisma.
-import { AD_SPEND_LINE, AUTOPILOT_SELLING, DIY_INCLUDES, DIY_PRICE_LINE, FREE_PACK_LINE, HERO_PRICE_LINE, LAUNCH_PRICE_NOTE, NO_GUARANTEE_LINE, UNLOCK_LINE } from "./public-offer";
+import { AD_SPEND_LINE, AUTOPILOT_SELLING, DIY_INCLUDES, DIY_PRICE_LINE, FREE_PACK_LINE, HERO_PRICE_LINE, LAUNCH_PRICE_NOTE, NO_GUARANTEE_LINE, PUBLIC_OFFER, UNLOCK_LINE } from "./public-offer";
 import { ADS_GUARANTEE, ADS_GUARANTEE_WHY, GUARANTEE_DAYS } from "./billing-config";
 
 export const REPLY_CATEGORIES = ["support_problem", "refund_request", "how_to", "interested", "objection", "not_interested", "unsubscribe", "spam", "out_of_office", "billing", "angry_legal", "other"] as const;
@@ -103,8 +103,19 @@ export interface ReplyContext {
   pricingUrl: string;
   billingUrl: string;
   paying: boolean;
+  /** Not paying yet and the first-month price is still open for them. */
+  offerOpen?: boolean;
   /** AI-written answer paragraph for how_to/interested/objection (already facts-constrained); optional. */
   answer?: string | null;
+}
+
+/** For someone who already has their ads and can still get the first-month price. */
+const FIRST_MONTH_ASK = `Your ads are ready. Want Ozzy to set them up in your own Facebook ad account and make you fresh ones every week? It's ${PUBLIC_OFFER.diyFirstMonth} for the first month, then ${PUBLIC_OFFER.diyPrice} a month, and nothing runs until you say OK. Start here:`;
+
+/** What this sender already has, so the answer never asks for a website we have or offers free ads they already got. */
+export function accountFacts(a: { site: string | null; adsReady: boolean; paying: boolean }): string {
+  if (!a.site) return "";
+  return `\n\nABOUT THIS PERSON: ${a.paying ? "They are a paying customer." : "They are not paying yet."} We already have their website (${a.site})${a.adsReady ? " and their free ads are made" : " and their ads are being made"}. Never ask for their website and never offer them the free ads again.`;
 }
 
 /** Facts the AI answer may use (only public-offer facts). */
@@ -114,7 +125,7 @@ export const ANSWER_FACTS = [
   DIY_PRICE_LINE,
   ...(AUTOPILOT_SELLING
     ? [HERO_PRICE_LINE]
-    : [LAUNCH_PRICE_NOTE, `Ozzy Ad Department includes ${DIY_INCLUDES}. Price stays the same while subscribed; cancel anytime.`, UNLOCK_LINE, "We do not run or launch ads for new customers right now: never offer that."]),
+    : [LAUNCH_PRICE_NOTE, `Ozzy Ad Department includes ${DIY_INCLUDES}. Price stays the same while subscribed; cancel anytime.`, UNLOCK_LINE, "Nobody at Komendly manages ads for the customer, and no ad runs until the customer says OK: never say otherwise."]),
   AD_SPEND_LINE,
   NO_GUARANTEE_LINE,
   `${ADS_GUARANTEE} The refund covers the first payment, once per customer (${GUARANTEE_DAYS} days). ${ADS_GUARANTEE_WHY}`,
@@ -142,7 +153,7 @@ export function buildAutoReply(c: ReplyContext): string | null {
     case "how_to":
       return wrap([c.answer?.trim() || "Happy to help.", run, download, "What are you trying to do with your ads? That helps me point you the right way."]);
     case "interested":
-      return wrap([c.answer?.trim() || `${FREE_PACK_LINE}. Plans and prices are here: ${c.pricingUrl}`, `Plans and prices: ${c.pricingUrl}`, run, "What's the main thing you want your ads to do for your business?"]);
+      return wrap([c.answer?.trim() || `${FREE_PACK_LINE}. Plans and prices are here: ${c.pricingUrl}`, ...(c.runUrl && c.offerOpen ? [`${FIRST_MONTH_ASK} ${c.runUrl}`] : [`Plans and prices: ${c.pricingUrl}`, run, "What's the main thing you want your ads to do for your business?"])]);
     case "objection":
       return wrap([c.answer?.trim() || `Fair question. ${NO_GUARANTEE_LINE} There's a ${GUARANTEE_DAYS}-day refund guarantee on the first payment, and the free pack lets you see the ads first.`, `Plans and prices: ${c.pricingUrl}`, run, "What would you need to see to feel sure about it?"]);
     default:

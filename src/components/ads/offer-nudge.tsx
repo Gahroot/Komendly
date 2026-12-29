@@ -49,7 +49,7 @@ export function OfferNudge({ runId, ready, bonus, remainingMs, onDismiss, valueL
           </p>
         </div>
         <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">
-          {autopilot ? "You post them yourself. Rather do nothing? We can run them for you." : "You post them yourself, in every size, with the text to paste."}
+          {autopilot ? "You post them yourself. Rather do nothing? We can run them for you." : "Say OK and Ozzy sets them up in your own Facebook ad account. Or post them yourself, in every size."}
         </p>
         <ul className="grid gap-2 text-sm sm:grid-cols-3">
           <li className="flex items-start gap-2"><CalendarClock className="mt-0.5 size-4 shrink-0 text-primary" />6 fresh ads every Monday</li>
