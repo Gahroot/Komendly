@@ -1,10 +1,10 @@
 // DB loaders for the admin overview; all maths lives in metrics.ts.
 import { loadInternalIds } from "@/lib/internal-accounts";
 import { prisma } from "@/lib/prisma";
-import { ADS_TOPUPS, EDITOR_PASS_PRICE_CENTS } from "./billing-config";
+import { ADS_TOPUPS, EDITOR_PASS_PRICE_CENTS, planMonthlyCents } from "./billing-config";
 import { EDIT_PASS_NOTE } from "./edit-contract";
 import {
-  churnRate, computeMrr, failureRate, grossMargin, percentile,
+  churnRate, failureRate, grossMargin, percentile,
   runsPerDay, timeToFirstAdSeconds, trialConversionByCohort,
 } from "./metrics";
 
@@ -19,8 +19,12 @@ export async function loadAdsOverview(now: Date = new Date()) {
   const since30 = new Date(now.getTime() - 30 * DAY_MS);
   const since90 = new Date(now.getTime() - 90 * DAY_MS);
   const ws = { notIn: (await loadInternalIds()).workspaceIds };
-  const [subs, churned30, events, runs, adStatusCounts, adCost, topups, editorPasses] = await Promise.all([
-    prisma.adsWorkspace.findMany({ where: { id: ws }, select: { adsPlan: true, subscriptionStatus: true } }),
+  const [subGroups, churned30, events, runs, adStatusCounts, adCost, topups, editorPasses] = await Promise.all([
+    prisma.adsWorkspace.groupBy({
+      by: ["adsPlan", "subscriptionStatus"],
+      where: { id: ws, adsPlan: { not: "trial" }, subscriptionStatus: { in: ["active", "past_due"] } },
+      _count: { _all: true },
+    }),
     prisma.adsEvent.count({ where: { name: "churned", createdAt: { gte: since30 }, workspaceId: ws } }),
     prisma.adsEvent.findMany({
       where: { name: { in: ["trial_started", "paid_converted"] }, createdAt: { gte: since90 }, workspaceId: ws },
@@ -37,7 +41,13 @@ export async function loadAdsOverview(now: Date = new Date()) {
     prisma.creditLedger.count({ where: { reason: "topup", note: EDIT_PASS_NOTE, createdAt: { gte: since30 }, workspaceId: ws } }),
   ]);
 
-  const mrr = computeMrr(subs);
+  let activeSubscribers = 0;
+  let mrrCents = 0;
+  for (const g of subGroups) {
+    activeSubscribers += g._count._all;
+    mrrCents += planMonthlyCents(g.adsPlan) * g._count._all;
+  }
+  const mrr = { mrrCents, activeSubscribers, arpuCents: activeSubscribers ? Math.round(mrrCents / activeSubscribers) : 0 };
   const ttfa = timeToFirstAdSeconds(runs);
   let readyAds = 0, failedQcAds = 0;
   for (const row of adStatusCounts) {

@@ -47,8 +47,15 @@ export function ProposalCard({ b }: { b: ProposalBlock }) {
   const titleId = useId();
   const url = `/api/studio/captain/proposals/${encodeURIComponent(b.proposalId)}`;
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   const read = useCallback(async () => {
     const r = await api<CaptainProposalView>(url);
+    if (!mountedRef.current) return;
     setChecked(true);
     if (r.ok) {
       setView(r.data);
@@ -78,12 +85,25 @@ export function ProposalCard({ b }: { b: ProposalBlock }) {
   // Approved = the engine is executing it. Keep re-reading until it is executed or failed (bounded).
   useEffect(() => {
     if (view?.status !== "approved") return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let n = 0;
-    const t = setInterval(() => {
-      if (++n > POLL_MAX) return clearInterval(t);
-      void read();
-    }, POLL_MS);
-    return () => clearInterval(t);
+    const schedule = () => {
+      if (cancelled || n >= POLL_MAX) return;
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        if (document.visibilityState === "visible") {
+          n++;
+          await read();
+        }
+        schedule();
+      }, POLL_MS);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [view?.status, read]);
 
   useEffect(() => {

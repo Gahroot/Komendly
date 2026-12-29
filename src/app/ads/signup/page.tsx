@@ -24,15 +24,18 @@ export default async function AdsSignupPage({ searchParams }: { searchParams: Pr
   // Referred visitors (kmd_ref from /r/<code>, or ?ref=) see the 20-ad referral offer.
   const jar = await cookies();
   const code = jar.get(REFERRAL_COOKIE)?.value ?? ref?.toLowerCase();
-  const referrer = code ? await lookupReferralCode(code) : null;
-  // Kly prospects (claim link set kmd_kly): prefill the address we emailed and name their business.
   const klyToken = jar.get(KLY_COOKIE)?.value;
-  const lead = isKlyClaimToken(klyToken)
-    ? await prisma.outboundLead.findUnique({ where: { claimToken: klyToken }, select: { email: true, businessName: true, purgedAt: true, userId: true } }).catch(() => null)
-    : null;
+  const checkId = jar.get(OZZY_CHECK_COOKIE)?.value;
+  const [referrer, lead, rawCheckEmail] = await Promise.all([
+    code ? lookupReferralCode(code) : Promise.resolve(null),
+    isKlyClaimToken(klyToken)
+      ? prisma.outboundLead.findUnique({ where: { claimToken: klyToken }, select: { email: true, businessName: true, purgedAt: true, userId: true } }).catch(() => null)
+      : Promise.resolve(null),
+    checkLeadEmail(checkId),
+  ]);
   const kly = lead && !lead.purgedAt && !lead.userId ? { email: lead.email, business: cleanBusinessName(lead.businessName) } : null;
   // Finished Ozzy's ad check in this browser: don't ask for the same address twice.
-  const checkEmail = kly ? null : await checkLeadEmail(jar.get(OZZY_CHECK_COOKIE)?.value);
+  const checkEmail = kly ? null : rawCheckEmail;
   return (
     <AuthShell>
       <Suspense fallback={<div className="min-h-[60vh]" />}>

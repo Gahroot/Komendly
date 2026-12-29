@@ -28,7 +28,7 @@ export function checkKeyShape(raw: unknown): KeyCheck {
 async function get<T>(f: Fetch, key: string, path: string, params: Record<string, string>): Promise<T> {
   const u = new URL(`${STRIPE_API}${path}`);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-  const res = await f(u.toString(), { headers: { authorization: `Bearer ${key}`, "stripe-version": STRIPE_VERSION } });
+  const res = await f(u.toString(), { headers: { authorization: `Bearer ${key}`, "stripe-version": STRIPE_VERSION }, signal: AbortSignal.timeout(15_000) });
   const j = (await res.json().catch(() => ({}))) as T & { error?: { message?: string; type?: string } };
   if (res.status === 401 || res.status === 403) throw new StripeKeyError(`${path}: ${j.error?.message ?? res.status}`);
   if (!res.ok) throw new Error(`stripe ${path} ${res.status}: ${j.error?.message ?? "error"}`);

@@ -20,12 +20,13 @@ export default async function PayCheckPage({ searchParams }: { searchParams: Pro
   if (!site) redirect("/ads/app");
   const user = await getCurrentUser();
   if (!user) redirect(adsAuthHref("signup", { next: checkPayHref(site) }));
-  const ws = await getHomeWorkspace(user);
-  const check = await loadCheck((await cookies()).get(OZZY_CHECK_COOKIE)?.value);
+  const [ws, jar] = await Promise.all([getHomeWorkspace(user), cookies()]);
+  const check = await loadCheck(jar.get(OZZY_CHECK_COOKIE)?.value);
   if (check) await openCheckOffer(ws, check.id);
   // Already on a plan, or the price isn't open for them: the plans page tells the truth about what they can buy.
   const offer = await getLaunchOfferState(ws.id);
   if (ws.stripeSubscriptionId || !offer.open) redirect("/ads/billing");
-  const week = await getWeekTrialState(ws, new Date(), { offerOpen: true });
-  return <main className="flex justify-center px-4 py-12 sm:py-20"><div className="w-full max-w-md"><PayCheck site={site} freeAdsHref={startHref(site, "leads", true)} stopped={stopped === "1"} freeWeek={week.open} /></div></main>;
+  const isStopped = stopped === "1";
+  const week = isStopped ? await getWeekTrialState(ws, new Date(), { offerOpen: true }) : null;
+  return <main className="flex justify-center px-4 py-12 sm:py-20"><div className="w-full max-w-md"><PayCheck site={site} freeAdsHref={startHref(site, "leads", true)} stopped={isStopped} freeWeek={Boolean(week?.open)} /></div></main>;
 }

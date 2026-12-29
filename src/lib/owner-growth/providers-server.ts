@@ -88,7 +88,7 @@ export async function applyStageUpdate(workspaceId: string, u: StageUpdate, now 
 export const calcomWebhookUrl = (origin: string, workspaceId: string) => `${origin.replace(/\/$/, "")}/api/integrations/calcom/webhook/${workspaceId}`;
 
 async function calFetch(f: Fetch, key: string, path: string, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; json: Record<string, unknown> }> {
-  const res = await f(`${CALCOM_API}${path}`, { method: init.method ?? "GET", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: init.body ? JSON.stringify(init.body) : undefined });
+  const res = await f(`${CALCOM_API}${path}`, { method: init.method ?? "GET", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: init.body ? JSON.stringify(init.body) : undefined, signal: AbortSignal.timeout(15_000) });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, unknown> };
 }
 
@@ -172,6 +172,7 @@ async function tokenCall(env: QboEnv, f: Fetch, form: Record<string, string>): P
     method: "POST",
     headers: { authorization: `Basic ${Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64")}`, accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form).toString(),
+    signal: AbortSignal.timeout(15_000),
   });
   const j = (await res.json().catch(() => ({}))) as Partial<QboTokens> & { error?: string };
   if (res.status === 400 || res.status === 401) throw new QboAuthError(j.error ?? `token ${res.status}`);
@@ -210,7 +211,7 @@ async function qboGet<T>(env: QboEnv, c: GrowthConnection, path: string, deps: Q
   for (let attempt = 0; attempt < 2; attempt++) {
     const token = await qboAccessToken(env, c.id, deps);
     const sep = path.includes("?") ? "&" : "?";
-    const res = await f(`${env.apiBase}/v3/company/${encodeURIComponent(c.externalAccountId ?? "")}${path}${sep}minorversion=${QBO_MINOR_VERSION}`, { headers: { authorization: `Bearer ${token}`, accept: "application/json" } });
+    const res = await f(`${env.apiBase}/v3/company/${encodeURIComponent(c.externalAccountId ?? "")}${path}${sep}minorversion=${QBO_MINOR_VERSION}`, { headers: { authorization: `Bearer ${token}`, accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
     if (res.status === 401 && attempt === 0) {
       await db.growthConnection.update({ where: { id: c.id }, data: { tokenExpiresAt: new Date(0) } }); // force one refresh
       continue;
@@ -260,7 +261,7 @@ export async function disconnectQuickBooks(a: TeamAccess, deps: { fetch?: Fetch 
   const env = qboEnv();
   if (env && c.refreshTokenEnc) {
     try {
-      await (deps.fetch ?? fetch)(QBO_REVOKE_URL, { method: "POST", headers: { authorization: `Basic ${Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64")}`, accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ token: decryptToken(c.refreshTokenEnc, openKey()) }) });
+      await (deps.fetch ?? fetch)(QBO_REVOKE_URL, { method: "POST", headers: { authorization: `Basic ${Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64")}`, accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ token: decryptToken(c.refreshTokenEnc, openKey()) }), signal: AbortSignal.timeout(15_000) });
     } catch (e) {
       console.error("[owner-growth] quickbooks revoke failed", e);
     }
@@ -291,7 +292,7 @@ async function processQboPayment(env: QboEnv, c: GrowthConnection, p: QboPayment
   let email = emailOf(invoice);
   if (!email && p.CustomerRef?.value) email = emailOf(null, await getEntity<QboCustomer>(env, c, "Customer", p.CustomerRef.value, deps));
   const mode = modeOf(c);
-  const opps = email ? await db.growthOpportunity.findMany({ where: { workspaceId: c.workspaceId, mode, contactEmail: email }, select: { id: true, mode: true, contactEmail: true, receivedAt: true }, take: 50 }) : [];
+  const opps = email ? await db.growthOpportunity.findMany({ where: { workspaceId: c.workspaceId, mode, contactEmail: email }, orderBy: { receivedAt: "desc" }, select: { id: true, mode: true, contactEmail: true, receivedAt: true }, take: 50 }) : [];
   const invCreated = invoice?.MetaData?.CreateTime ? Date.parse(invoice.MetaData.CreateTime) : NaN;
   const reference = qboInvoiceLink(invoice ? { email: emailOf(invoice) ?? email, createdAt: Number.isFinite(invCreated) ? invCreated : null } : null, mode, opps.map((o) => ({ ...o, receivedAt: o.receivedAt.getTime() })));
   const input = qboPaymentToPayment(p, { mode, email, reference, now: now.getTime() });
@@ -420,11 +421,12 @@ export async function syncDueQuickBooks(now = new Date(), limit = 25): Promise<n
   if (!qboEnv()) return 0;
   const due = await db.growthConnection.findMany({ where: { provider: "quickbooks", status: { in: ["connected", "error"] }, refreshTokenEnc: { not: null }, OR: [{ lastSyncAt: null }, { lastSyncAt: { lt: new Date(now.getTime() - 55 * 60_000) } }] }, select: { workspaceId: true }, take: limit, orderBy: { lastSyncAt: "asc" } });
   let n = 0;
-  for (const c of due) {
-    try {
-      if (await syncQuickBooks(c.workspaceId, { now })) n++;
-    } catch (e) {
-      console.error("[owner-growth] quickbooks sync failed", c.workspaceId, e);
+  for (let i = 0; i < due.length; i += 4) {
+    const settled = await Promise.allSettled(due.slice(i, i + 4).map((c) => syncQuickBooks(c.workspaceId, { now })));
+    for (let j = 0; j < settled.length; j++) {
+      const r = settled[j]!;
+      if (r.status === "fulfilled" && r.value) n++;
+      else if (r.status === "rejected") console.error("[owner-growth] quickbooks sync failed", due[i + j]!.workspaceId, r.reason);
     }
   }
   return n;
