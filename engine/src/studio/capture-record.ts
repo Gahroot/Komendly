@@ -275,9 +275,9 @@ async function recordClip(context: BrowserContext, page: Page, vp: Viewport, o: 
     raceAc.abort();
     await cdp.send("Page.stopScreencast").catch(() => undefined);
     await cdp.detach().catch(() => undefined);
+    await Promise.allSettled(writes);
   }
   const endT = (frames[0]?.t ?? 0) + (Date.now() - started) / 1000;
-  await Promise.all(writes);
   if (frames.length < 2) return null;
   const list = join(dir, "list.ffconcat");
   await writeFile(list, frameConcat(frames, endT));

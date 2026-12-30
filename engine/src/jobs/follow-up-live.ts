@@ -39,11 +39,22 @@ async function loadState(db: Pick<Db, "adsEvent">, ws: string): Promise<Workflow
 }
 const defaultClient = (env: Env) => async (shop: string) => shopifyClient(shop, await clientCredentialsToken(shop, env));
 
+const followUpTransportCache = new Map<string, nodemailer.Transporter>();
+
 export function smtpSend(env: Env): SendFn {
   const url = env.FOLLOW_UP_SMTP_URL;
   const timeouts = { pool: true, maxConnections: 2, connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: 60_000 };
-  const transport = url ? nodemailer.createTransport(url, timeouts)
-    : env.SMTP_HOST ? nodemailer.createTransport({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 587), secure: Number(env.SMTP_PORT) === 465, ...timeouts, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } }) : null;
+  const key = url ? `url:${url}` : env.SMTP_HOST ? JSON.stringify([env.SMTP_HOST, Number(env.SMTP_PORT || 587), env.SMTP_USER, env.SMTP_PASS]) : null;
+  let transport: nodemailer.Transporter | null = null;
+  if (key) {
+    transport = followUpTransportCache.get(key) ?? null;
+    if (!transport) {
+      transport = url
+        ? nodemailer.createTransport(url, timeouts)
+        : nodemailer.createTransport({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 587), secure: Number(env.SMTP_PORT) === 465, ...timeouts, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } });
+      followUpTransportCache.set(key, transport);
+    }
+  }
   return async (m) => {
     if (!transport) return { status: "definitely_not_sent", retryAt: Date.now() + 15 * 60_000 };
     try {

@@ -21,7 +21,11 @@ if (!existsSync(media)) fail(`${media} not found`);
 
 const ffmpeg = process.env.HYPERFRAMES_FFMPEG_PATH?.trim() || (await findBinary("ffmpeg"));
 if (!ffmpeg) fail("ffmpeg not found");
-const ffprobe = ffmpeg.replace(/ffmpeg(\.exe)?$/, "ffprobe$1");
+const ffprobe =
+  process.env.HYPERFRAMES_FFPROBE_PATH?.trim() ||
+  (/ffmpeg(\.exe)?$/.test(ffmpeg) ? ffmpeg.replace(/ffmpeg(\.exe)?$/, "ffprobe$1") : null) ||
+  (await findBinary("ffprobe")) ||
+  "ffprobe";
 try {
   const keepArg = opt("--keep");
   const keepSrc = existsSync(keepArg) ? JSON.parse(await readFile(keepArg, "utf8")) : keepArg;
@@ -36,7 +40,7 @@ try {
     const kept = spoken.filter((w) => rawSpans.some(([s, e]) => w.start >= s - 0.05 && w.end <= e + 0.05)).length;
     if (spoken.length && kept / spoken.length < 0.75) fail(`this cut keeps only ${Math.round((100 * kept) / spoken.length)}% of what they said: a testimonial keeps the story ("start on <line>" = open on it, the rest follows). Use node kit/bin/testimonial.mjs work/testimonial.json`);
   }
-  const { stdout } = await run(ffprobe, ["-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", media]);
+  const { stdout } = await run(ffprobe, ["-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", media], { timeout: 30_000 });
   const info = JSON.parse(stdout);
   const duration = Number(info.format?.duration) || Infinity;
   const audio = (info.streams ?? []).some((s) => s.codec_type === "audio");

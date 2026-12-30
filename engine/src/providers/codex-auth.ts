@@ -65,6 +65,7 @@ export class CodexAuth {
   private loading: Promise<CodexCreds | null> | null = null;
   private refreshing: Promise<CodexCreds> | null = null;
   private lastError: string | null = null;
+  private lastErrorAt = 0;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
 
@@ -169,6 +170,7 @@ export class CodexAuth {
     if (!res.ok) {
       void res.body?.cancel?.().catch(() => undefined);
       this.lastError = `Codex token refresh failed (${res.status}); log in again`;
+      this.lastErrorAt = this.now();
       throw new Error(this.lastError);
     }
     const RefreshSchema = z.object({
@@ -179,6 +181,7 @@ export class CodexAuth {
     const parsed = RefreshSchema.safeParse(await res.json());
     if (!parsed.success) {
       this.lastError = "Codex token refresh returned an invalid payload";
+      this.lastErrorAt = this.now();
       throw new Error(this.lastError);
     }
     const d = parsed.data;
@@ -191,6 +194,7 @@ export class CodexAuth {
     if (!save) return next;
     this.creds = next;
     this.lastError = null;
+    this.lastErrorAt = 0;
     await this.persist(next);
     return next;
   }
@@ -228,9 +232,25 @@ export class CodexAuth {
   async health(): Promise<{ ok: boolean; message?: string }> {
     if (!this.configured) return { ok: false, message: "Codex login not configured" };
     try {
-      const c = await this.load();
+      let c = await this.load();
       if (!c) return { ok: false, message: "Codex login not configured" };
-      if (this.lastError) return { ok: false, message: this.lastError };
+      if (this.lastError && this.o.store) {
+        // Another worker (kly/ops-coder/engine restart) may have rotated fresh creds into the shared store.
+        const remote = await this.o.store.read().catch(() => null);
+        if (remote && (remote.refreshToken !== c.refreshToken || remote.expiresAt > c.expiresAt)) {
+          this.creds = remote;
+          this.lastError = null;
+          this.lastErrorAt = 0;
+          await this.persist(remote);
+          c = remote;
+        }
+      }
+      if (this.lastError) {
+        if (this.now() - this.lastErrorAt < 60_000) return { ok: false, message: this.lastError };
+        // Retry refresh after cooldown so transient 429/5xx errors do not poison the worker permanently.
+        await this.refresh();
+        return { ok: true };
+      }
       if (this.now() >= c.expiresAt - MIN_REFRESH_THRESHOLD_MS) await this.refresh();
       return { ok: true };
     } catch (e) {

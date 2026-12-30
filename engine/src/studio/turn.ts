@@ -54,12 +54,24 @@ import { ownWords, requestSoFar } from "./request";
 /** Run a kit script with this Node (no shell), 60 s cap. */
 function runNode(args: string[], cwd: string, signal?: AbortSignal): Promise<{ code: number; stderr: string }> {
   return new Promise((res) => {
-    const p = spawn(process.execPath, args, { cwd, stdio: ["ignore", "ignore", "pipe"], signal });
+    const p = spawn(process.execPath, args, { cwd, stdio: ["ignore", "ignore", "pipe"], detached: true });
     let err = "";
-    const t = setTimeout(() => p.kill("SIGKILL"), 60_000);
+    const killGroup = () => {
+      if (!p.pid) return;
+      try { process.kill(-p.pid, "SIGKILL"); } catch { try { p.kill("SIGKILL"); } catch { /* exited */ } }
+    };
+    const onAbort = () => killGroup();
+    const t = setTimeout(killGroup, 60_000);
+    t.unref();
+    if (signal?.aborted) killGroup();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    const cleanup = () => {
+      clearTimeout(t);
+      signal?.removeEventListener("abort", onAbort);
+    };
     p.stderr?.on("data", (d) => { err = (err + String(d)).slice(-2000); });
-    p.on("error", (e) => { clearTimeout(t); res({ code: -1, stderr: String(e) }); });
-    p.on("close", (code) => { clearTimeout(t); res({ code: code ?? -1, stderr: err }); });
+    p.on("error", (e) => { cleanup(); res({ code: -1, stderr: String(e) }); });
+    p.on("close", (code) => { cleanup(); res({ code: code ?? -1, stderr: err }); });
   });
 }
 
@@ -340,10 +352,9 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   const tick = setInterval(() => mapper.tick(), 150);
   const creds = ctx.provider.agentCredentials;
   let leased: Awaited<ReturnType<NonNullable<typeof creds>["lease"]>> | null = null;
-  // First video of a chat on Sol, edits of an existing video on Luna (see ./model-choice.ts).
-  const picked = pickStudioModel({ env: process.env, hasVideo: (await db.studioRender.count({ where: { sessionId } })) > 0 });
-  let model = picked.model;
-  const { thinking, edit: editTurn } = picked;
+  let model = pickStudioModel({ env: process.env, hasVideo: false }).model;
+  let thinking = pickStudioModel({ env: process.env, hasVideo: false }).thinking;
+  let editTurn = false;
   let sessionFile: string | null = null;
   /** Agent MP4s delivered as they are (kept out of the project snapshot). */
   const deliveredRels = new Set<string>();
@@ -355,6 +366,11 @@ export async function studioTurn(ctx: JobContext): Promise<unknown> {
   let recordUsageFn: (() => Promise<{ costMicros: number; inputTokens: number; outputTokens: number }>) | null = null;
   let usageRecorded = false;
   try {
+    // First video of a chat on Sol, edits of an existing video on Luna (see ./model-choice.ts).
+    const picked = pickStudioModel({ env: process.env, hasVideo: (await db.studioRender.count({ where: { sessionId } })) > 0 });
+    model = picked.model;
+    thinking = picked.thinking;
+    editTurn = picked.edit;
     // 1. Restore the project and the agent session.
     tm.phase("restore");
     const firstTurn = !session.agentStateKey;

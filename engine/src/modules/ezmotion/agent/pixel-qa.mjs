@@ -339,7 +339,10 @@ export function compositionSize(html) {
 export async function decodeGrey(video, { fps = MOTION_FPS, ffmpeg = process.env.HYPERFRAMES_FFMPEG_PATH || "ffmpeg", width, height } = {}) {
   let w = width, h = height;
   if (!w || !h) {
-    const p = await run(ffmpeg.replace(/ffmpeg$/, "ffprobe"), ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", video], { timeoutMs: 20_000 });
+    const ffprobe =
+      process.env.HYPERFRAMES_FFPROBE_PATH?.trim() ||
+      (/ffmpeg(\.exe)?$/.test(ffmpeg) ? ffmpeg.replace(/ffmpeg(\.exe)?$/, "ffprobe$1") : "ffprobe");
+    const p = await run(ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", video], { timeoutMs: 20_000 });
     [w, h] = p.stdout.toString().trim().split(",").map(Number);
     if (!(w > 0 && h > 0)) return null;
   }

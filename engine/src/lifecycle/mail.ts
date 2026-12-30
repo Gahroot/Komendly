@@ -24,9 +24,14 @@ export function smtpConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS);
 }
 
-export function createSmtpSender(env: NodeJS.ProcessEnv = process.env): SendMail {
+const transportCache = new Map<string, nodemailer.Transporter>();
+
+function getPooledTransporter(env: NodeJS.ProcessEnv): nodemailer.Transporter {
   const port = Number(env.SMTP_PORT || 587);
-  const transporter = nodemailer.createTransport({
+  const key = JSON.stringify([env.SMTP_HOST, port, env.SMTP_USER, env.SMTP_PASS]);
+  const existing = transportCache.get(key);
+  if (existing) return existing;
+  const created = nodemailer.createTransport({
     host: env.SMTP_HOST,
     port,
     secure: port === 465,
@@ -37,6 +42,12 @@ export function createSmtpSender(env: NodeJS.ProcessEnv = process.env): SendMail
     socketTimeout: 60_000,
     auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
   });
+  transportCache.set(key, created);
+  return created;
+}
+
+export function createSmtpSender(env: NodeJS.ProcessEnv = process.env): SendMail {
+  const transporter = getPooledTransporter(env);
   const from = env.SMTP_FROM || env.SMTP_USER;
   const defaultReplyTo = env.SMTP_REPLY_TO || undefined;
   return async (m) => {

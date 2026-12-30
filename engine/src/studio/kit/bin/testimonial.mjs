@@ -57,10 +57,14 @@ for (const v of variants) if (!["a", "b"].includes(v)) fail(`variant ${v}: use a
 
 const first = (...ps) => ps.find((p) => p && existsSync(p));
 const ffmpeg = process.env.HYPERFRAMES_FFMPEG_PATH?.trim() || (await findBinary("ffmpeg"));
-const ffprobe = ffmpeg?.replace(/ffmpeg(\.exe)?$/, "ffprobe$1");
+const ffprobe =
+  process.env.HYPERFRAMES_FFPROBE_PATH?.trim() ||
+  (ffmpeg && /ffmpeg(\.exe)?$/.test(ffmpeg) ? ffmpeg.replace(/ffmpeg(\.exe)?$/, "ffprobe$1") : null) ||
+  (await findBinary("ffprobe")) ||
+  "ffprobe";
 if (!ffmpeg) fail("ffmpeg not found");
 const node = (script, a) => run(process.execPath, [join(HERE, script), ...a], { maxBuffer: 1 << 26, timeout: 15 * 60_000 }).then((r) => JSON.parse(r.stdout.trim().split("\n").pop()));
-const size = async (f) => { const r = await run(ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", f]).catch(() => ({ stdout: "" })); const [w, h] = r.stdout.trim().split(",").map(Number); return w && h ? `${w}:${h}` : "1:1"; };
+const size = async (f) => { const r = await run(ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", f], { timeout: 30_000 }).catch(() => ({ stdout: "" })); const [w, h] = r.stdout.trim().split(",").map(Number); return w && h ? `${w}:${h}` : "1:1"; };
 
 // fonts: kit/fonts/<file>, kit/fonts/<dir>/<file> (installed kit) or the vendored library (source tree)
 const fontsDir = first(join(KIT, "fonts", "fonts.json")) ? join(KIT, "fonts") : join(VENDOR, "fonts");

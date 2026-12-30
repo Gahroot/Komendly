@@ -151,8 +151,10 @@ export async function installSiteComponents(o: {
     if (o.assertUrl) await o.assertUrl(o.url);
     const comps = await captureSiteComponents({ browser: await o.browser(), url: o.url, outDir: dir, ...(o.guard ? { guard: o.guard } : {}), ...(o.log ? { log: o.log } : {}) });
     const { readFile } = await import("node:fs/promises");
-    await Promise.all(comps.map(async (c) => o.storage.put(`${prefix}/${c.file}`, await readFile(join(dir, c.file)), "image/png")));
-    await o.storage.put(manifestKey, Buffer.from(JSON.stringify(comps)), "application/json");
+    if (comps.length > 0) {
+      await Promise.all(comps.map(async (c) => o.storage.put(`${prefix}/${c.file}`, await readFile(join(dir, c.file)), "image/png")));
+      await o.storage.put(manifestKey, Buffer.from(JSON.stringify(comps)), "application/json");
+    }
     return comps;
   } catch (e) {
     o.log?.("site components skipped", { error: e instanceof Error ? e.message.slice(0, 200) : String(e) });

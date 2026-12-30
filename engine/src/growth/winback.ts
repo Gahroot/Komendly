@@ -55,6 +55,10 @@ async function sendStep(d: WinbackDeps, c: WinbackCase, step: WinbackStep, user:
   const env = d.env ?? process.env;
   const secret = env.LIFECYCLE_EMAIL_SECRET ?? "";
   const base = appUrl(env);
+  if (!dryRun) {
+    const dup = await d.db.adsEvent.findFirst({ where: { name: "winback_email_sent", AND: [{ props: { path: ["caseKey"], equals: c.key } }, { props: { path: ["step"], equals: step } }] }, select: { id: true } });
+    if (dup) return "skipped";
+  }
   const run = c.billing === "ads" && c.workspaceId
     ? await d.db.adRun.findFirst({ where: { workspaceId: c.workspaceId, kind: { not: "gift" }, completedAt: { not: null } }, orderBy: { completedAt: "desc" }, select: { id: true } })
     : null;
@@ -86,8 +90,6 @@ async function sendStep(d: WinbackDeps, c: WinbackCase, step: WinbackStep, user:
     log("info", "winback email (dry run)", { userId: c.userId, step, source, reason, text: renderLifecycleText(input) });
     return "dry_run";
   }
-  const dup = await d.db.adsEvent.findFirst({ where: { name: "winback_email_sent", AND: [{ props: { path: ["caseKey"], equals: c.key } }, { props: { path: ["step"], equals: step } }] }, select: { id: true } });
-  if (dup) return "skipped";
   const claim = await d.db.adsEvent.create({ data: { name: "winback_email_sent", userId: c.userId, workspaceId: c.workspaceId, props: { system: WINBACK_SYSTEM, kind: c.kind, billing: c.billing, step, caseKey: c.key, discount: ctx.discount, subject: copy.subject, source } } });
   try {
     await d.send({ to: user.email, subject: copy.subject, text: renderLifecycleText(input), html: renderLifecycleHtml(input), headers: unsubscribeHeaders(unsubscribeUrl) });

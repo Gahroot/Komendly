@@ -180,9 +180,10 @@ export async function proofTick(d: ProofDeps): Promise<ProofTickResult> {
   return await finish();
 
   async function finish(): Promise<ProofTickResult> {
+    const sharedErrors = [...out.errors];
     for (const k of ["activation", "proof", "cancel_save", "guarantee_watch"] as SystemKey[]) {
       if (!on.get(k)) continue;
-      const e = [...(errs[k] ?? []), ...out.errors];
+      const e = [...(errs[k] ?? []), ...sharedErrors];
       await recordSystemRun(d.db, k, { ok: e.length === 0, outputs: out.sent[k] ?? 0, error: e.join("; ") || null }, now);
       out.errors.push(...(errs[k] ?? []));
     }

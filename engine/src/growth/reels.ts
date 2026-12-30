@@ -176,7 +176,7 @@ export async function reelsCycle(d: ReelsCycleDeps): Promise<{ created: string[]
     log("info", "reels: review gate rejected", { id, reasons: verdict.verdict.reasons });
     return { created: [], skipped: "review gate rejected" };
   }
-  const mp4 = await (d.render ?? renderReel)(script, undefined, d.fetch);
+  const mp4 = await (d.render ?? renderReel)(script, AbortSignal.timeout(300_000), d.fetch);
   const key = reelKey(id, "silent.mp4");
   const scriptKey = reelKey(id, "script.txt");
   await d.storage.put(key, mp4, "video/mp4");

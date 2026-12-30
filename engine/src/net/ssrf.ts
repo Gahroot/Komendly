@@ -27,6 +27,33 @@ function v4ToInt(ip: string): number {
   return ip.split(".").reduce((a, o) => (a << 8) + Number(o), 0) >>> 0;
 }
 
+function expandIpv6(ip: string): number[] | null {
+  const s = ip.toLowerCase();
+  const v4Tail = /:(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  let work = s;
+  if (v4Tail?.[1]) {
+    if (!net.isIPv4(v4Tail[1])) return null;
+    const octets = v4Tail[1].split(".").map(Number);
+    const hi = ((octets[0]! << 8) | octets[1]!).toString(16);
+    const lo = ((octets[2]! << 8) | octets[3]!).toString(16);
+    work = s.slice(0, v4Tail.index + 1) + `${hi}:${lo}`;
+  }
+  const halves = work.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":").filter(Boolean) : [];
+  const missing = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) return null;
+  const parts = [...left, ...Array<string>(missing).fill("0"), ...right];
+  if (parts.length !== 8) return null;
+  const nums = parts.map((p) => parseInt(p, 16));
+  return nums.every((n) => Number.isInteger(n) && n >= 0 && n <= 0xffff) ? nums : null;
+}
+
+function hextetsToIpv4(hi: number, lo: number): string {
+  return `${hi >>> 8}.${hi & 0xff}.${lo >>> 8}.${lo & 0xff}`;
+}
+
 export function isBlockedIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const n = v4ToInt(ip);
@@ -36,14 +63,24 @@ export function isBlockedIp(ip: string): boolean {
     });
   }
   if (net.isIPv6(ip)) {
-    const s = ip.toLowerCase();
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(s);
-    if (mapped?.[1]) return isBlockedIp(mapped[1]);
-    if (s === "::" || s === "::1") return true;
-    if (/^f[cd]/.test(s)) return true; // ULA fc00::/7
-    if (/^fe[89ab]/.test(s)) return true; // link-local fe80::/10
-    if (/^ff/.test(s)) return true; // multicast
-    if (s.startsWith("64:ff9b:") || s.startsWith("2001:db8:") || s.startsWith("fd00:ec2:")) return true;
+    const h = expandIpv6(ip);
+    if (!h) return true;
+    const isAllZero = (end: number) => h.slice(0, end).every((x) => x === 0);
+    // :: (unspecified) and ::1 (loopback)
+    if (isAllZero(7) && (h[7] === 0 || h[7] === 1)) return true;
+    // ::ffff:0:0/96 (IPv4-mapped IPv6, decimal or hex)
+    if (isAllZero(5) && h[5] === 0xffff) return isBlockedIp(hextetsToIpv4(h[6]!, h[7]!));
+    // ::/96 (deprecated IPv4-compatible IPv6)
+    if (isAllZero(6)) return isBlockedIp(hextetsToIpv4(h[6]!, h[7]!));
+    // 64:ff9b::/96 and 64:ff9b:1::/48 (NAT64)
+    if (h[0] === 0x64 && h[1] === 0xff9b) return true;
+    // 2002::/16 (6to4 embedding IPv4) and 2001::/32 (Teredo) and 2001:db8::/32 (documentation)
+    if (h[0] === 0x2002) return isBlockedIp(hextetsToIpv4(h[1]!, h[2]!));
+    if (h[0] === 0x2001 && (h[1] === 0 || h[1] === 0x0db8)) return true;
+    // ULA fc00::/7, link-local fe80::/10, multicast ff00::/8
+    if ((h[0]! & 0xfe00) === 0xfc00) return true;
+    if ((h[0]! & 0xffc0) === 0xfe80) return true;
+    if ((h[0]! & 0xff00) === 0xff00) return true;
     return false;
   }
   return true;
@@ -79,7 +116,7 @@ export async function assertPublicUrl(raw: string, resolve: Resolver = defaultRe
 /** fetch with SSRF checks on every redirect hop and size/time limits. */
 export async function safeFetch(
   url: string,
-  opts: { maxBytes?: number; timeoutMs?: number; maxRedirects?: number; resolve?: Resolver; signal?: AbortSignal } = {},
+  opts: { maxBytes?: number; timeoutMs?: number; maxRedirects?: number; resolve?: Resolver; signal?: AbortSignal; okOnly?: boolean } = {},
 ): Promise<{ url: string; status: number; contentType: string; body: Buffer }> {
   const maxBytes = opts.maxBytes ?? 10 * 1024 * 1024;
   const signal = AbortSignal.any([AbortSignal.timeout(opts.timeoutMs ?? 15_000), ...(opts.signal ? [opts.signal] : [])]);
@@ -91,6 +128,10 @@ export async function safeFetch(
       await res.body?.cancel().catch(() => undefined);
       current = new URL(res.headers.get("location") ?? "", current).toString();
       continue;
+    }
+    if (opts.okOnly && (res.ok === false || res.status < 200 || res.status >= 300)) {
+      await res.body?.cancel?.().catch(() => undefined);
+      return { url: current, status: res.status ?? 500, contentType: res.headers?.get?.("content-type") ?? "", body: Buffer.alloc(0) };
     }
     const len = Number(res.headers.get("content-length") ?? 0);
     if (len > maxBytes) {
