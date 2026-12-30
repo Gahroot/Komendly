@@ -15,8 +15,9 @@ image:
   alt: "Illustration of facebook ads for orthodontists shown as cards along a path through a practice visit"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ads for orthodontists"
 secondary_keywords:
   - "orthodontist facebook ads"
