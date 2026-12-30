@@ -164,7 +164,7 @@ describe("PR3 kly optimizations & bounds", () => {
     expect(findCalls[2]?.where.system).toBeNull();
     expect(findCalls[2]?.where.niche?.notIn).toEqual(active);
     expect(f.of("outboundLead", "updateMany")).toEqual([
-      { where: { id: { in: ["sup1", "sup2"] } }, data: { status: "unsubscribed" } },
+      { where: { id: { in: ["sup1", "sup2"] }, status: { notIn: ["signed_up", "paid"] } }, data: { status: "unsubscribed" } },
     ]);
     expect(f.of("outboundLead", "update")).toHaveLength(0);
     expect(plan.get("m1")?.lead.id).toBe("ok1");

@@ -115,14 +115,20 @@ export async function pollMailbox(d: InboundDeps, m: MailboxEnv): Promise<{ seen
           maxUid = Math.max(maxUid, msg.uid);
           seen++;
           fetched.push({ uid: msg.uid, raw: msg.source?.toString("utf8") ?? "" });
+          if (fetched.length >= 100) break;
         }
       }
     } finally {
       lock.release();
     }
   } finally {
-    if (connected) await client.logout().catch(() => client.close());
-    else client.close();
+    if (connected) {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        client.logout().catch(() => client.close()),
+        new Promise<void>((res) => { t = setTimeout(() => { client.close(); res(); }, 5_000); t.unref?.(); }),
+      ]).finally(() => { if (t) clearTimeout(t); });
+    } else client.close();
   }
   fetched.sort((a, b) => a.uid - b.uid);
   const warmupSecret = d.warmupSecret ?? warmupSecretOf();

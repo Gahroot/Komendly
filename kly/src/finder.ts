@@ -119,7 +119,7 @@ interface FetchJson {
 }
 
 const defaultFetchJson: FetchJson = async (url, init) => {
-  const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
+  const signal = init.signal ?? AbortSignal.timeout(20_000);
   const res = await fetch(url, { ...init, signal, headers: { "User-Agent": OSM_UA, ...init.headers } });
   if (!res.ok) {
     await res.body?.cancel().catch(() => undefined);

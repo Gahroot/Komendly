@@ -120,7 +120,7 @@ export async function pushLeads(d: VoiceDeps, b: BridgeConfig, cfg: OutboundEnv,
     where: { ...fresh, repliedAt: { not: null }, replyIntent: { in: ["interested", "question"] } },
     include: { sends: { where: { replied: true }, select: { replySnippet: true } } },
     orderBy: { repliedAt: "asc" },
-    take: 50,
+    take: 200,
   });
   const cold = await db.outboundLead.findMany({
     where: { ...fresh, phone: { not: null }, repliedAt: null, OR: [{ score: null }, { score: { gte: s.minLeadScore } }] },
@@ -323,7 +323,7 @@ async function smsAlert(db: Db, summary: string, leadId: string, now: Date): Pro
 export async function sendVoiceGifts(d: VoiceDeps, cfg: OutboundEnv, now: Date): Promise<number> {
   const { db } = d;
   const leads = await db.outboundLead.findMany({
-    where: { voiceStatus: { in: [...GIFT_EVENTS] }, voiceDeliveredAt: null, purgedAt: null, status: { notIn: ["unsubscribed", "complained", "bounced"] } },
+    where: { voiceStatus: { in: [...GIFT_EVENTS] }, voiceDeliveredAt: null, voiceDeliveredVia: null, purgedAt: null, status: { notIn: ["unsubscribed", "complained", "bounced", "failed"] } },
     orderBy: { updatedAt: "asc" },
     take: 20,
   });
@@ -371,16 +371,31 @@ export async function sendVoiceGifts(d: VoiceDeps, cfg: OutboundEnv, now: Date):
       }
       const hasEmail = Boolean(lead.email) || latestGiftEmail.has(lead.id);
       if (!hasEmail) {
-        await smsAlert(db, `Voice SMS gift delivery failed for lead ${lead.id} with no email to fall back to; retrying for 24 h.`, lead.id, now);
+        if (firstFail && now.getTime() - firstFail.getTime() >= SMS_RETRY_MS) {
+          await db.outboundLead.update({ where: { id: lead.id }, data: { voiceDeliveredVia: "sms_failed" } });
+        } else {
+          await smsAlert(db, `Voice SMS gift delivery failed for lead ${lead.id} with no email to fall back to; retrying for 24 h.`, lead.id, now);
+        }
         continue;
       }
     }
-    if (alreadyReplied.has(lead.id)) continue;
+    if (alreadyReplied.has(lead.id)) {
+      await db.outboundLead.update({ where: { id: lead.id }, data: { voiceDeliveredAt: now, voiceDeliveredVia: "email" } });
+      continue;
+    }
     if (!d.sendingLive || cfg.mailboxes.length === 0) continue;
     const to = (latestGiftEmail.get(lead.id) ?? lead.email).trim().toLowerCase();
-    if (!EMAIL_RE.test(to) || isSuppressed(to, sup) || sup.has(lead.domain.toLowerCase())) continue;
+    if (!EMAIL_RE.test(to) || isSuppressed(to, sup) || sup.has(lead.domain.toLowerCase())) {
+      await db.outboundLead.update({ where: { id: lead.id }, data: { voiceDeliveredVia: "skipped" } });
+      continue;
+    }
     // Verified addresses only: the promised gift goes to the lead's own checker-"valid" address, nothing else.
-    if (!isSendableCheck(lead.emailCheck) || to !== lead.email.trim().toLowerCase()) continue;
+    if (!isSendableCheck(lead.emailCheck) || to !== lead.email.trim().toLowerCase()) {
+      if (lead.emailCheck !== "pending" && lead.emailCheck !== "retry" && lead.emailCheck !== null) {
+        await db.outboundLead.update({ where: { id: lead.id }, data: { voiceDeliveredVia: "skipped" } });
+      }
+      continue;
+    }
     const row = lead.mailboxId ? mailboxById.get(lead.mailboxId) ?? null : null;
     const m = cfg.mailboxes.find((x) => x.address === row?.address) ?? cfg.mailboxes[0];
     if (!m) continue;

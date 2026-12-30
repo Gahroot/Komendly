@@ -131,7 +131,7 @@ export async function handleReply(d: ReplyDeps, x: { lead: Lead; sendId: string 
   if (action === "suppress") {
     await suppress(db, lead.email, "email", intent === "unsubscribe" ? "reply_stop" : "not_interested");
     if (c.fromAddress && emailDomain(c.fromAddress) === lead.domain) await suppress(db, lead.domain, "domain", "reply_stop");
-    await db.outboundLead.update({ where: { id: lead.id }, data: { status: "unsubscribed", repliedAt: lead.repliedAt ?? now, replyIntent: intent } });
+    await db.outboundLead.update({ where: { id: lead.id }, data: { status: lead.status === "signed_up" || lead.status === "paid" ? lead.status : "unsubscribed", repliedAt: lead.repliedAt ?? now, replyIntent: intent } });
     return `suppressed (${intent})`;
   }
   await db.outboundLead.update({ where: { id: lead.id }, data: { status: lead.status === "signed_up" || lead.status === "paid" ? lead.status : "replied", repliedAt: lead.repliedAt ?? now, replyIntent: intent } });

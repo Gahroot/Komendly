@@ -383,7 +383,15 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
     emailCheck: SENDABLE_CHECK,
     OR: [
       { status: { in: ["ad_made", "queued"] }, step: 0, AND: [{ OR: [{ mailboxId: null }, { mailboxId: { in: mailboxIds } }] }, { OR: [{ nextSendAt: null }, { nextSendAt: { lte: now } }] }] },
-      { status: "sent", step: 1, mailboxId: { in: mailboxIds } },
+      {
+        status: "sent",
+        step: 1,
+        mailboxId: { in: mailboxIds },
+        clickedAt: null,
+        repliedAt: null,
+        lastSentAt: { lte: new Date(now.getTime() - followUpDays * 86_400_000) },
+        OR: [{ nextSendAt: null }, { nextSendAt: { lte: now } }],
+      },
     ],
     AND: [{ OR: [{ voiceStatus: null }, { voiceStatus: { notIn: [...VOICE_STOP_STATUSES] } }] }],
   };
@@ -420,7 +428,7 @@ export async function assignLeads(db: Db, mailboxIds: string[], now: Date, follo
     ready.push({ lead: l, step });
   }
   if (suppressedIds.length) {
-    await db.outboundLead.updateMany({ where: { id: { in: suppressedIds } }, data: { status: "unsubscribed" } });
+    await db.outboundLead.updateMany({ where: { id: { in: suppressedIds }, status: { notIn: ["signed_up", "paid"] } }, data: { status: "unsubscribed" } });
   }
   // Two passes: first growth-system + active-audience (online) leads, then the rest with the mailboxes left over, so
   // every due online lead goes out before an older local/agency one and no mailbox idles while any lead is due.
@@ -463,7 +471,7 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
   if (c.error) {
     await db.outboundLead.update({
       where: { id: lead.id },
-      data: { error: `copy: ${c.error}`, ...(step === 1 ? { mailboxId: null, nextSendAt: new Date(now.getTime() + 60 * 60_000) } : {}) },
+      data: { error: `copy: ${c.error}`, nextSendAt: new Date(now.getTime() + 60 * 60_000), ...(step === 1 ? { mailboxId: null } : {}) },
     });
     return `refused: ${c.error}`;
   }
@@ -489,7 +497,7 @@ async function sendOne(deps: SenderDeps, cfg: OutboundEnv, m: StoredMailbox, mai
     const isAuth = isSmtpAuthError(e);
     await db.outboundLead.update({
       where: { id: lead.id },
-      data: { error: `smtp: ${err}`, ...(!isAuth && step === 1 ? { mailboxId: null, nextSendAt: backoffAt } : {}) },
+      data: { error: `smtp: ${err}`, ...(!isAuth ? { nextSendAt: backoffAt, ...(step === 1 ? { mailboxId: null } : {}) } : {}) },
     });
     if (!isAuth) return `smtp error: ${err}`;
     // The mailbox's login is bad, not the lead: give a first email back to the pool so another mailbox sends it.
