@@ -50,7 +50,7 @@ export async function git(cwd, args, env = process.env, { auth = false, timeoutM
   try {
     const { stdout } = await run('git', args, {
       cwd,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(auth ? gitAuthEnv(env) : {}) },
+      env: { ...env, GIT_TERMINAL_PROMPT: '0', ...(auth ? gitAuthEnv(env) : {}) },
       maxBuffer: 20 * 1024 * 1024,
       timeout: timeoutMs
     });

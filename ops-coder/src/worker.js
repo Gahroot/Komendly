@@ -81,14 +81,9 @@ export function createWorker({ pool, env = process.env, log = console, deps = {}
       const earlyBlock = politeBlock({ cfg, task: next, backoffUntil: state.backoffUntil, claimsToday, usage: null, engineQueue: 0 });
       if (earlyBlock) { state.lastBlock = `${next.key}: ${earlyBlock}`; return { skipped: earlyBlock }; }
 
-      const auth = deps.auth || createCodexAuth({ pool, env });
-      const creds = await auth.lease(cfg.codexTimeoutMs + 15 * 60_000);
-      const [usage, engineQueue] = await Promise.all([
-        (deps.planUsage || planUsage)(creds),
-        engineQueueDepth(pool),
-      ]);
-      const block = politeBlock({ cfg, task: next, backoffUntil: state.backoffUntil, claimsToday, usage, engineQueue });
-      if (block) { state.lastBlock = `${next.key}: ${block}`; return { skipped: block }; }
+      const engineQueue = await engineQueueDepth(pool);
+      const queueBlock = politeBlock({ cfg, task: next, backoffUntil: state.backoffUntil, claimsToday, usage: null, engineQueue });
+      if (queueBlock) { state.lastBlock = `${next.key}: ${queueBlock}`; return { skipped: queueBlock }; }
 
       const lock = await acquireLocks(pool, next.key);
       if (!lock) { state.lastBlock = 'another ops-coder holds the lock'; return { skipped: 'locked' }; }
@@ -99,9 +94,16 @@ export function createWorker({ pool, env = process.env, log = console, deps = {}
         for (const t of picked.exhausted) await addUpdate(pool, { key: t.key, status: 'failed', note: `gave up after ${cfg.maxClaims} attempts (the worker restarted or crashed mid-task)` });
         const fresh = picked.next;
         if (!fresh || fresh.key !== next.key) return { skipped: 'raced' };
-        state.current = next.key;
+
+        const auth = deps.auth || createCodexAuth({ pool, env });
+        const creds = await auth.lease(cfg.codexTimeoutMs + 15 * 60_000);
+        const usage = await (deps.planUsage || planUsage)(creds);
+        const block = politeBlock({ cfg, task: fresh, backoffUntil: state.backoffUntil, claimsToday, usage, engineQueue });
+        if (block) { state.lastBlock = `${fresh.key}: ${block}`; return { skipped: block }; }
+
+        state.current = fresh.key;
         state.lastBlock = null;
-        await addUpdate(pool, { key: next.key, status: 'claimed', note: `ops-coder ${cfg.dry ? '(DRY: pushes nothing)' : '(LIVE)'} working on it (attempt ${next.claims + 1})` });
+        await addUpdate(pool, { key: fresh.key, status: 'claimed', note: `ops-coder ${cfg.dry ? '(DRY: pushes nothing)' : '(LIVE)'} working on it (attempt ${fresh.claims + 1})` });
         state.sandbox = state.sandbox || (await (deps.resolveSandbox || resolveSandbox)(cfg, { env }));
         let out;
         try {

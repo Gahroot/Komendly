@@ -315,8 +315,12 @@ async function finish(db, pr, { env, deps, sha, slugs, mode }) {
     return hold(db, pr, { env, deps, slugs, sha, mode, why: `Merge failed: ${e.message.slice(0, 300)}` });
   }
   try { await deps.gh('DELETE', `/repos/${repo}/git/refs/heads/${pr.head.ref}`, null, env); } catch {}
-  for (const s of slugs) await db.query("UPDATE posts SET status = 'published', updated_at = now() WHERE slug = $1", [s]);
-  await record(db, pr, { slugs, sha, outcome: 'merged', mode, detail: `${ci.detail}; squash-merged` });
+  try {
+    for (const s of slugs) await db.query("UPDATE posts SET status = 'published', updated_at = now() WHERE slug = $1", [s]);
+    await record(db, pr, { slugs, sha, outcome: 'merged', mode, detail: `${ci.detail}; squash-merged` });
+  } catch (e) {
+    console.warn(`[gate] PR #${pr.number} merged, post-merge DB update failed: ${e.message.slice(0, 200)}`);
+  }
   try {
     const open = await deps.gh('GET', `/repos/${repo}/issues?state=open&labels=needs-review&per_page=100`, null, env);
     const iss = (open || []).find((i) => i.title === `Blog PR #${pr.number} held for review` && !i.pull_request);
@@ -360,7 +364,7 @@ async function reviseInCheckout(dir, posts, g, texts, { env, deps, db, round, br
       lint: [...detail('claims lint').split('; '), ...detail('validator').split('; ')].filter(Boolean),
       dropped: detail('sources resolve').split(', ').filter(Boolean), knowledge, completeImpl: deps.complete });
     const fin = await finalize({ ...next, slug, date: post.date }, { fetchImpl: deps.fetch, knowledge, competitors, knownSlugs });
-    const out = { ...fin.post, ...(post.image && imageIssues(post.image).length === 0 ? { image: post.image } : {}), slug, date: post.date, published: false, status: 'draft', approved_by: '' };
+    const out = { ...fin.post, ...(post.image && imageIssues(post.image).length === 0 ? { image: post.image } : {}), ...(post.video ? { video: post.video } : {}), slug, date: post.date, published: false, status: 'draft', approved_by: '' };
     const serialized = serializePost(out);
     await writeFile(file, serialized);
     await db.query('UPDATE posts SET draft_md = $2, updated_at = now() WHERE slug = $1', [slug, serialized]);

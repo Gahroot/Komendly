@@ -37,8 +37,8 @@ export function createRepo({ cfg, env = process.env, runner = run }) {
   const token = env.GITHUB_TOKEN;
   const gitEnv = (auth = false) => cleanEnv({ GIT_TERMINAL_PROMPT: '0', ...(auth ? authEnv(token) : {}) });
 
-  async function git(args, { auth = false, cwd = dir, allowFail = false, timeoutMs = 10 * 60_000 } = {}) {
-    const r = await runner('git', args, { cwd, env: gitEnv(auth), timeoutMs, ...owner });
+  async function git(args, { auth = false, cwd = dir, allowFail = false, timeoutMs = 10 * 60_000, maxOut } = {}) {
+    const r = await runner('git', args, { cwd, env: gitEnv(auth), timeoutMs, ...(maxOut != null ? { maxOut } : {}), ...owner });
     if (r.code !== 0 && !allowFail) throw new Error(`git ${args[0]} failed: ${scrub(tail(r.stderr || r.stdout, 600))}`);
     return { ...r, out: r.stdout.trim() };
   }
@@ -88,16 +88,17 @@ export function createRepo({ cfg, env = process.env, runner = run }) {
     /** Stages everything Codex changed; returns { files: [{path, add, del, binary, status}], patch }. */
     async staged() {
       await git(['add', '-A']);
-      const num = (await git(['diff', '--cached', '--numstat', '--no-renames', 'HEAD'])).out;
-      const ns = (await git(['diff', '--cached', '--name-status', '--no-renames', 'HEAD'])).out;
+      const num = (await git(['-c', 'core.quotePath=false', 'diff', '--cached', '--numstat', '--no-renames', 'HEAD'])).out;
+      const ns = (await git(['-c', 'core.quotePath=false', 'diff', '--cached', '--name-status', '--no-renames', 'HEAD'])).out;
       const status = Object.fromEntries(ns.split('\n').filter(Boolean).map((l) => { const [s, ...p] = l.split('\t'); return [p.join('\t'), s]; }));
       const files = num.split('\n').filter(Boolean).map((l) => {
         const [a, d, ...p] = l.split('\t');
         const f = p.join('\t');
         return { path: f, add: a === '-' ? 0 : Number(a), del: d === '-' ? 0 : Number(d), binary: a === '-', status: status[f] || 'M' };
       });
-      const patch = (await git(['diff', '--cached', '--binary', '--no-renames', 'HEAD'])).stdout;
-      return { files, patch };
+      const patchRes = await git(['-c', 'core.quotePath=false', 'diff', '--cached', '--binary', '--no-renames', 'HEAD'], { maxOut: 64_000_000 });
+      if (patchRes.truncated) throw new Error('staged diff exceeded 64 MB limit');
+      return { files, patch: patchRes.stdout };
     },
     /** Working tree = base + only the given files from `patch` (to prove a new test fails without the fix). */
     async applyOnly(patchFile, paths) {

@@ -373,10 +373,11 @@ async function download(ctx: Ctx): Promise<void> {
   if (type && !["render", "asset", "run"].includes(type)) throw new UsageError("--type must be render, asset or run.");
   const api = await apiFor(ctx);
   const enc = encodeURIComponent(id);
+  const safeId = basename(id) || "download";
   const attempts: Array<{ kind: "run" | "asset" | "render"; path: string; name: string }> = [
-    { kind: "run", path: `/api/ads/runs/${enc}/download`, name: `${id}-ads.zip` },
-    { kind: "asset", path: `/api/ads/assets/${enc}/download`, name: `asset-${id}` },
-    { kind: "render", path: `/api/studio/media?render=${enc}&kind=video&download=1`, name: `ozzy-${id}.mp4` },
+    { kind: "run", path: `/api/ads/runs/${enc}/download`, name: `${safeId}-ads.zip` },
+    { kind: "asset", path: `/api/ads/assets/${enc}/download`, name: `asset-${safeId}` },
+    { kind: "render", path: `/api/studio/media?render=${enc}&kind=video&download=1`, name: `ozzy-${safeId}.mp4` },
   ];
   const tries = type ? attempts.filter((a) => a.kind === type) : attempts;
   let lastError: unknown;

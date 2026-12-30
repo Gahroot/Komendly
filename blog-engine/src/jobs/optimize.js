@@ -64,6 +64,7 @@ Return JSON {"title" (<= 65 chars, keeps the primary keyword),"description" (120
     claims: [...(post.claims || []), ...(imp.new_claims || []).filter((c) => c && c.text)], published: false, status: 'draft', approved_by: '' }; // date kept; gate bumps updated
   const r = await d.openPr({ db, env, post: updated, fileText: serializePost(updated), kind: 'refresh', reason: cand.reason, file, log,
     notes: '\n\n**Note:** `published` is false until the gate approves; merging without approval would unpublish the post.' });
+  if (r.skipped) return { slug: cand.slug, ...r };
   await db.query('UPDATE optimize_suggestions SET used = true WHERE id = $1', [id]);
   if (r.number && autoPublish(env)) {
     try { r.gate = await d.gate({ db, env, log, number: r.number }); }

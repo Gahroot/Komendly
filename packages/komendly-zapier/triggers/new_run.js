@@ -13,7 +13,7 @@ const perform = async (z) => {
   const detailed = await Promise.all(
     list.slice(0, DETAILED).map((r) =>
       getRun(z, r.id).catch((err) => {
-        if (err && (err.status === 401 || err.status === 403 || err.name === 'AuthenticationError')) throw err;
+        if (err && (err.status === 401 || err.status === 403 || err.status === 429 || err.name === 'AuthenticationError' || err.name === 'ThrottledError')) throw err;
         return runFromSummary(r);
       }),
     ),

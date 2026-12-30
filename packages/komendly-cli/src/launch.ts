@@ -4,7 +4,7 @@
 // dependency, loaded on demand) driving the Chrome already installed here; nothing is downloaded.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rename } from "node:fs/promises";
+import { mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,8 +26,20 @@ export function isLocalUrl(raw: string): boolean {
   } catch {
     return false;
   }
-  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0.0.0.0" || !h.includes(".") && !h.includes(":")) return true;
+  let h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (h.startsWith("::ffff:")) {
+    const rest = h.slice(7);
+    if (rest.includes(".")) {
+      h = rest;
+    } else {
+      const hex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(rest);
+      if (hex && hex[1] && hex[2]) {
+        const hi = parseInt(hex[1], 16), lo = parseInt(hex[2], 16);
+        h = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+      }
+    }
+  }
+  if (h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0.0.0.0" || (!h.includes(".") && !h.includes(":"))) return true;
   if (/\.(local|internal|test|lan|home\.arpa)$/.test(h)) return true;
   const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
   if (m) {
@@ -160,9 +172,10 @@ const scrollTo = (y: number, ms: number) => `new Promise((res) => { const el = d
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-async function glide(page: PwPage, from: { x: number; y: number }, to: { x: number; y: number }, ms: number): Promise<void> {
+async function glide(page: PwPage, from: { x: number; y: number }, to: { x: number; y: number }, ms: number, isStopped: () => boolean = () => false): Promise<void> {
   const steps = Math.max(8, Math.round(ms / 16));
   for (let i = 1; i <= steps; i++) {
+    if (isStopped()) return;
     const k = i / steps < 0.5 ? 4 * (i / steps) ** 3 : 1 - (-2 * (i / steps) + 2) ** 3 / 2;
     await page.mouse.move(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k - Math.sin(Math.PI * k) * 40);
     await wait(16);
@@ -240,7 +253,7 @@ export async function recordLocal(o: { url: string; aspect: LaunchAspect; log: (
       await wait(1200);
       if (isStopped()) return;
       if (f.cta) {
-        await glide(page, cur, f.cta, 1300);
+        await glide(page, cur, f.cta, 1300, isStopped);
         if (isStopped()) return;
         await wait(1400);
         if (isStopped()) return;
@@ -249,7 +262,7 @@ export async function recordLocal(o: { url: string; aspect: LaunchAspect; log: (
       for (let i = 1; i <= 3 && max > 0; i++) {
         if (isStopped()) return;
         const y = Math.min(max, Math.round(i * vp.height * 0.9));
-        await Promise.all([page.evaluate(scrollTo(y, 1600)), glide(page, cur, { x: vp.width * (i % 2 ? 0.62 : 0.4), y: vp.height * 0.5 }, 1500)]);
+        await Promise.all([page.evaluate(scrollTo(y, 1600)), glide(page, cur, { x: vp.width * (i % 2 ? 0.62 : 0.4), y: vp.height * 0.5 }, 1500, isStopped)]);
         if (isStopped()) return;
         await wait(600);
         if (y >= max) break;
@@ -280,6 +293,9 @@ export async function recordLocal(o: { url: string; aspect: LaunchAspect; log: (
       }).catch(() => null);
     }
     await context.close();
+  } catch (err) {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    throw err;
   } finally {
     await browser.close().catch(() => undefined);
   }

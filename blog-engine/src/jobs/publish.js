@@ -40,10 +40,18 @@ export async function openPostPr({ db, env, post, fileText, dropped = [], kind =
   }, { env });
   if (!pushed) return { skipped: 'no changes' };
   const base = (await gh('GET', `/repos/${repo}`, null, env)).default_branch;
-  const pr = await gh('POST', `/repos/${repo}/pulls`, {
-    title: `${kind === 'refresh' ? 'Blog refresh' : 'Blog'}: ${post.title}`, head: branch, base,
-    body: prBody({ post, file, dropped, kind, reason, notes, auto: autoPublish(env) })
-  }, env);
+  const owner = repo.split('/')[0];
+  let pr;
+  try {
+    pr = await gh('POST', `/repos/${repo}/pulls`, {
+      title: `${kind === 'refresh' ? 'Blog refresh' : 'Blog'}: ${post.title}`, head: branch, base,
+      body: prBody({ post, file, dropped, kind, reason, notes, auto: autoPublish(env) })
+    }, env);
+  } catch (e) {
+    const existing = await gh('GET', `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`, null, env).catch(() => []);
+    if (existing && existing[0]) pr = existing[0];
+    else throw e;
+  }
   try { await gh('POST', `/repos/${repo}/issues/${pr.number}/labels`, { labels: ['blog-post'] }, env); } catch {}
   await db.query(
     `INSERT INTO posts (slug, title, primary_keyword, status, pr_number, pr_url, branch, kind, file) VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8)

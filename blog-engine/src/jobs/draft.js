@@ -95,7 +95,7 @@ For an unsourced claim: cite a DIFFERENT real page you open with web search, or 
 Current post JSON:
 ${JSON.stringify(post)}`, { env, db, job: 'draft', search: true });
   const next = buildPost(raw, { today, topic: { slug: post.slug, primary_keyword: post.primary_keyword, type: post.type, cta: post.cta, competitors: post.competitors } });
-  return { ...next, image_brief: next.image_brief || post.image_brief, ...(post.image ? { image: post.image } : {}) };
+  return { ...next, image_brief: next.image_brief || post.image_brief, ...(post.image ? { image: post.image } : {}), ...(post.video ? { video: post.video } : {}) };
 }
 
 /** Rewrite from the gate's feedback (verdicts, unlisted statements, lint, dead sources). */
@@ -115,7 +115,7 @@ Unverifiable sources: ${JSON.stringify(dropped)}
 Current post JSON:
 ${JSON.stringify(post)}`, { env, db, job: 'draft', search: true });
   const next = buildPost(raw, { today: post.date, topic: { slug: post.slug, primary_keyword: post.primary_keyword, type: post.type, cta: post.cta, competitors: post.competitors } });
-  return { ...next, date: post.date, updated: post.updated || post.date, ...(post.image && imageIssues(post.image).length === 0 ? { image: post.image } : {}) };
+  return { ...next, date: post.date, updated: post.updated || post.date, ...(post.image && imageIssues(post.image).length === 0 ? { image: post.image } : {}), ...(post.video ? { video: post.video } : {}) };
 }
 
 /** Next topic: resumable pending draft first, then open topics by priority (seed order), skipping duplicates. */
