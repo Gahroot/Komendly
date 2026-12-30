@@ -85,9 +85,15 @@ async function smtpSession(host: string, steps: (send: (line: string) => Promise
     flush();
   });
   const timer = setTimeout(() => sock.destroy(new Error("smtp timeout")), timeoutMs);
-  sock.on("error", (e) => failer?.(e));
-  sock.on("close", () => failer?.(new Error("smtp connection closed")));
-  const next = () => new Promise<Reply>((res, rej) => { waiter = res; failer = rej; flush(); });
+  let closedErr: Error | null = null;
+  sock.on("error", (e) => { closedErr = e; failer?.(e); });
+  sock.on("close", () => { closedErr ??= new Error("smtp connection closed"); failer?.(closedErr); });
+  const next = () => new Promise<Reply>((res, rej) => {
+    if (closedErr) { rej(closedErr); return; }
+    waiter = res;
+    failer = rej;
+    flush();
+  });
   try {
     await new Promise<void>((res, rej) => {
       const onConnect = () => { sock.off("error", onError); res(); };
@@ -154,6 +160,7 @@ async function cachedResolveMx(domain: string): Promise<Array<{ exchange: string
 
 /** Check one address. "blocked" = the server refused us (our IP), not the address: treat as unknown and back off. */
 export async function checkEmail(email: string, o: CheckOptions = {}): Promise<{ result: EmailCheck | "retry" | "blocked" | "skipped"; detail: string; provider?: string }> {
+  if (/[\r\n<>]/.test(email)) return { result: "invalid", detail: "invalid characters" };
   const domain = email.split("@")[1]?.toLowerCase() ?? "";
   if (!domain) return { result: "invalid", detail: "no domain" };
   let mxErr: unknown = null;
@@ -257,10 +264,13 @@ export async function verifyTick(db: Db, rt: VerifyRuntime, now: Date, check: ty
   for (const [verdict, ids] of grouped) {
     writes.push(db.outboundLead.updateMany({ where: { id: { in: ids } }, data: { emailCheck: verdict, emailCheckedAt: now } }));
   }
-  for (const u of invalidUpdates) {
-    writes.push(db.outboundLead.update({ where: { id: u.id }, data: { emailCheck: "invalid", emailCheckedAt: now, status: "failed", error: `email check: ${u.detail}`.slice(0, 300) } }));
-  }
   await Promise.all(writes);
+  for (let i = 0; i < invalidUpdates.length; i += 5) {
+    const chunk = invalidUpdates.slice(i, i + 5);
+    await Promise.all(chunk.map((u) =>
+      db.outboundLead.update({ where: { id: u.id }, data: { emailCheck: "invalid", emailCheckedAt: now, status: "failed", error: `email check: ${u.detail}`.slice(0, 300) } }),
+    ));
+  }
   if (blocked >= 2) {
     rt.pausedUntil = Date.now() + BLOCKED_PAUSE_MS;
     log("warn", "kly email check: Google refusing our checks, pausing 1h", { blocked });

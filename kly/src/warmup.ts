@@ -418,13 +418,12 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
   const senderIds = senders.map((b) => b.id);
   const receiverIds = receivers.map((b) => b.id);
   const senderDomains = [...new Set(senders.map((b) => b.domain))];
-  const [sentG, recvG, pairs, domRows, domSent, pending] = await Promise.all([
+  const [sentG, recvG, pairs, domRows, domSent] = await Promise.all([
     db.klyWarmupMessage.groupBy({ by: ["senderId"], where: { senderId: { in: senderIds }, sentAt: { gte: day } }, _count: { _all: true } }),
     db.klyWarmupMessage.groupBy({ by: ["recipientId"], where: { recipientId: { in: receiverIds }, sentAt: { gte: day } }, _count: { _all: true } }),
     db.klyWarmupMessage.findMany({ where: { sentAt: { gte: day }, depth: 1, senderId: { in: senderIds }, recipientId: { in: receiverIds } }, select: { senderId: true, recipientId: true } }),
     db.outboundDomain.findMany({ where: { domain: { in: senderDomains } }, select: { domain: true, createdAt: true } }),
     db.klyWarmupMessage.groupBy({ by: ["senderDomain"], where: { senderDomain: { in: senderDomains }, sentAt: { gte: day } }, _count: { _all: true } }),
-    db.klyWarmupMessage.findMany({ where: { recipientId: { in: senderIds }, replyWanted: true, repliedAt: null, seenAt: { not: null }, sentAt: { gte: new Date(now.getTime() - 2 * DAY_MS) } }, orderBy: { sentAt: "asc" }, take: WARMUP_MAX_PER_TICK }),
   ]);
   const sentToday = new Map(sentG.map((g) => [g.senderId, g._count._all]));
   const recvToday = new Map(recvG.map((g) => [g.recipientId, g._count._all]));
@@ -453,6 +452,10 @@ export async function warmupSendTick(d: WarmupDeps): Promise<{ sent: number; rep
     quota.set(b.id, q);
     domLeft.set(b.domain, left - q);
   }
+  const eligibleReplierIds = senderIds.filter((id) => (quota.get(id) ?? 0) > 0);
+  const pending = eligibleReplierIds.length
+    ? await db.klyWarmupMessage.findMany({ where: { recipientId: { in: eligibleReplierIds }, replyWanted: true, repliedAt: null, seenAt: { not: null }, sentAt: { gte: new Date(now.getTime() - 2 * DAY_MS) } }, orderBy: { sentAt: "asc" }, take: WARMUP_MAX_PER_TICK })
+    : [];
 
   const out: Outgoing[] = [];
   // Replies the receivers decided on (engagement pass), oldest first, within each replier's quota.
@@ -571,7 +574,12 @@ export async function engageMailbox(db: Db, m: StoredMailbox, s: WarmupSettings,
         if (act.read.length) await client.messageFlagsAdd(act.read, ["\\Seen"], { uid: true });
         if (act.star.length) await client.messageFlagsAdd(act.star, ["\\Flagged"], { uid: true });
         if (act.rescue.length) await client.messageMove(act.rescue, "INBOX", { uid: true });
-        if (act.file.length) await client.messageMove(act.file, WARMUP_FOLDER, { uid: true });
+        if (act.file.length) {
+          await client.messageMove(act.file, WARMUP_FOLDER, { uid: true }).catch((e: unknown) => {
+            upd.file = [];
+            log("warn", "kly warmup filing failed", { mailbox: m.address, folder: WARMUP_FOLDER, error: errMsg(e) });
+          });
+        }
         // Batched writes; placement only on first sighting (a rescued mail found in INBOX later stays "spam").
         const w = (idsIn: string[], data: Prisma.KlyWarmupMessageUpdateManyMutationInput) => (idsIn.length ? db.klyWarmupMessage.updateMany({ where: { id: { in: idsIn } }, data }) : null);
         await Promise.all([w(upd.inbox, { placement: "inbox" }), w(upd.spam, { placement: "spam" }), w(upd.seen, { seenAt: now }), w(upd.star, { flaggedAt: now }), w(upd.rescue, { rescuedAt: now }), w(upd.file, { filedAt: now }), w(upd.reply, { replyWanted: true })]);
@@ -584,8 +592,13 @@ export async function engageMailbox(db: Db, m: StoredMailbox, s: WarmupSettings,
       }
     }
   } finally {
-    if (connected) await client.logout().catch(() => client.close?.());
-    else client.close?.();
+    if (connected) {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        client.logout().catch(() => client.close?.()),
+        new Promise<void>((res) => { t = setTimeout(() => { client.close?.(); res(); }, 5_000); t.unref?.(); }),
+      ]).finally(() => { if (t) clearTimeout(t); });
+    } else client.close?.();
   }
   return r;
 }

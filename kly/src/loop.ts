@@ -521,7 +521,7 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
       if (r.sent || r.failed || r.changed.length) log("info", "kly warm-up", r);
     });
   }
-  await step(state, "mailbox upkeep", async () => {
+  await step(state, "maildoso sync", async () => {
     const token = env.MAILDOSO_API_TOKEN?.trim();
     if (token && now.getTime() - state.mail.lastMaildosoAt >= MAILDOSO_SYNC_EVERY_MS) {
       try {
@@ -533,11 +533,16 @@ export async function runTick(d: LoopDeps, state: LoopState): Promise<void> {
         throw e;
       }
     }
-    const changed = await domainHealthTick(db, [...new Set(boxes.map((b) => b.domain))], now);
-    if (changed.length) log("info", "kly domain health", { changed });
-    const capped = await domainCapTick(db, boxes, now);
-    if (capped.length) log("info", "kly domain caps", { capped });
-    state.mail.pool.closeIdle(Date.now());
+  });
+  await step(state, "mailbox upkeep", async () => {
+    try {
+      const changed = await domainHealthTick(db, [...new Set(boxes.map((b) => b.domain))], now);
+      if (changed.length) log("info", "kly domain health", { changed });
+      const capped = await domainCapTick(db, boxes, now);
+      if (capped.length) log("info", "kly domain caps", { capped });
+    } finally {
+      state.mail.pool.closeIdle(Date.now());
+    }
   });
   await step(state, "conversions", async () => {
     await syncConversions(db, now);

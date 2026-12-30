@@ -41,7 +41,7 @@ COPY src/lib/testimonial/contracts.ts src/lib/testimonial/contracts.ts
 COPY src/lib/ads/outbound/copy.ts src/lib/ads/outbound/policy.ts src/lib/ads/outbound/inbound.ts src/lib/ads/outbound/
 COPY engine/src/db.ts engine/src/db.ts
 COPY engine/src/providers/ engine/src/providers/
-COPY engine/src/queue/ engine/src/queue/
+COPY engine/src/queue/queue.ts engine/src/queue/backoff.ts engine/src/queue/fairness.ts engine/src/queue/task-budget.ts engine/src/queue/
 COPY engine/src/net/ engine/src/net/
 COPY engine/src/util/ engine/src/util/
 # The Codex provider also imports the engine's image-mime helper (and sharp, in kly/package.json).

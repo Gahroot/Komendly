@@ -44,7 +44,11 @@ function decodePart(ph: string, content: string): string {
       return content;
     }
   }
-  return /quoted-printable/i.test(ph) ? content.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))) : content;
+  if (!/quoted-printable/i.test(ph)) return content;
+  return content.replace(/=\r?\n/g, "").replace(/(?:=[0-9A-F]{2})+/gi, (seq) => {
+    const bytes = seq.match(/[0-9A-F]{2}/gi)!.map((h) => parseInt(h, 16));
+    return Buffer.from(bytes).toString("utf8");
+  });
 }
 
 function htmlText(html: string): string {
@@ -103,11 +107,12 @@ export function automatedReason(m: { from: string | null; subject: string; text:
 export function classifyInbound(raw: string): InboundClass {
   const sep = raw.search(/\r?\n\r?\n/);
   const head = sep === -1 ? raw : raw.slice(0, sep);
+  const body = sep === -1 ? "" : raw.slice(sep);
   const from = header(head, "From");
   const fromAddress = (from.match(/<([^>]+)>/)?.[1] ?? from.match(/[^\s<>"]+@[^\s<>"]+/)?.[0] ?? "").toLowerCase() || null;
   const subject = header(head, "Subject");
   const ctype = header(head, "Content-Type");
-  const refs = [...new Set(`${header(head, "In-Reply-To")} ${header(head, "References")} ${raw.match(/^Message-ID:.*$/gim)?.slice(1).join(" ") ?? ""}`.match(/<[^<>\s]+@[^<>\s]+>/g) ?? [])];
+  const refs = [...new Set(`${header(head, "In-Reply-To")} ${header(head, "References")} ${body.match(/^Message-ID:.*$/gim)?.join(" ") ?? ""}`.match(/<[^<>\s]+@[^<>\s]+>/g) ?? [])];
   const failed = raw.match(/^(?:Final-Recipient|Original-Recipient):\s*rfc822;\s*<?([^\s>]+@[^\s>]+)>?/im)?.[1] ?? header(head, "X-Failed-Recipients").split(",")[0]?.trim() ?? "";
   const text = textPart(raw, head);
   const snippet = replyText(text).replace(/\s+/g, " ").slice(0, 400);

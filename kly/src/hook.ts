@@ -361,6 +361,7 @@ export async function syncLeadAds(d: SyncDeps): Promise<{ made: number; rejected
         verdict = qualityGate(j.verdict, d.minQualityScore);
       } catch (e) {
         log("warn", "kly: quality judge failed", { leadId: l.id, error: errMsg(e) });
+        await db.outboundLead.update({ where: { id: l.id }, data: { error: `judge: ${errMsg(e)}`.slice(0, 300), updatedAt: now } }).catch(() => undefined);
         continue;
       }
       if (verdict.pass) {
@@ -371,6 +372,7 @@ export async function syncLeadAds(d: SyncDeps): Promise<{ made: number; rejected
         r.made++;
       } else if (l.voiceStatus && VOICE_GIFT_STATUSES.includes(l.voiceStatus) && afterReject(Math.max(l.giftAttempts, 1)) !== "regenerate") {
         // They said yes on the phone: after the one regeneration a weak ad is still sent (with a short note).
+        await db.adAsset.updateMany({ where: { adId: ad.id }, data: { expiresAt: new Date(now.getTime() + d.followUpDays * 86_400_000 + ASSET_KEEP_MS) } });
         await db.outboundLead.update({ where: { id: l.id }, data: { status: "ad_made", adId: ad.id, qualityScore: verdict.score, qualityNotes: `${WEAK_SENT_NOTE} ${verdict.notes}`.slice(0, 500), error: null } });
         dailyGiftsMade++;
         r.made++;

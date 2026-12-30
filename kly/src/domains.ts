@@ -31,9 +31,25 @@ export const BLOCKLISTS: ReadonlyArray<{ name: string; zone: string; testName: s
 /** Blocklist lookups go to the list's own authoritative servers (public/cloud resolvers get refused or NXDOMAIN). */
 const LIST_NS_TTL_MS = 6 * 3600_000;
 const listServers = new Map<string, { at: number; ips: Promise<string[]>; resolver?: Promise<InstanceType<typeof dnsp.Resolver> | null> }>();
+const DNS_TIMEOUT_MS = 6_000;
+async function withDnsTimeout<T>(p: Promise<T>, label: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, rej) => {
+        t = setTimeout(() => rej(new Error(`DNS timeout: ${label}`)), DNS_TIMEOUT_MS);
+        t.unref?.();
+      }),
+    ]);
+  } finally {
+    if (t) clearTimeout(t);
+  }
+}
+
 async function authoritativeIps(zone: string): Promise<string[]> {
-  const ns = (await dnsp.resolveNs(zone)).sort().slice(0, 4);
-  const ips = await Promise.all(ns.map((h) => dnsp.resolve4(h).then((a) => a[0] ?? null, () => null)));
+  const ns = (await withDnsTimeout(dnsp.resolveNs(zone), `NS ${zone}`)).sort().slice(0, 4);
+  const ips = await Promise.all(ns.map((h) => withDnsTimeout(dnsp.resolve4(h), `A ${h}`).then((a) => a[0] ?? null, () => null)));
   return ips.filter((x): x is string => Boolean(x));
 }
 async function listResolve4(zone: string, name: string): Promise<string[]> {
@@ -54,17 +70,17 @@ async function listResolve4(zone: string, name: string): Promise<string[]> {
   const r = await e.resolver;
   if (!r) {
     listServers.delete(zone);
-    return dnsp.resolve4(name);
+    return withDnsTimeout(dnsp.resolve4(name), `A ${name}`);
   }
   return r.resolve4(name);
 }
 
 export const systemResolver: Resolver = {
-  resolveMx: (n) => dnsp.resolveMx(n),
-  resolveTxt: (n) => dnsp.resolveTxt(n),
+  resolveMx: (n) => withDnsTimeout(dnsp.resolveMx(n), `MX ${n}`),
+  resolveTxt: (n) => withDnsTimeout(dnsp.resolveTxt(n), `TXT ${n}`),
   resolve4: (n) => {
     const list = BLOCKLISTS.find((b) => n.endsWith(`.${b.zone}`));
-    return list ? listResolve4(list.zone, n) : dnsp.resolve4(n);
+    return list ? listResolve4(list.zone, n) : withDnsTimeout(dnsp.resolve4(n), `A ${n}`);
   },
 };
 
