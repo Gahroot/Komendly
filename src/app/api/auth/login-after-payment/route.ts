@@ -1,19 +1,52 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSession, setSessionCookie } from "@/lib/auth";
+import { createSession, getCookieUser, setSessionCookie } from "@/lib/auth";
+import { rateLimit } from "@/lib/ads/abuse";
+import { getAdsStripe } from "@/lib/ads/billing-stripe";
+import { fingerprintFrom } from "@/lib/ads/run";
 import { prisma } from "@/lib/prisma";
+import { isReferenceLibraryStripeObject } from "@/lib/reference-library/billing-stripe";
 
-// This endpoint is called after successful payment to create a session
-// It verifies that the user has an active subscription before allowing login
+const SESSION_ID_RE = /^cs_(test|live)_\w+$/;
+const MAX_SESSION_AGE_SEC = 3600;
+
+// This endpoint is called after successful subscription checkout to create a session.
+// Requires the paid Stripe Checkout sessionId belonging to userId, within 1 hour, single-use.
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { userId } = body;
+    const ip = fingerprintFrom(request).ip ?? "unknown";
+    if (!(await rateLimit(`login_after_payment:${ip}`, 15, 600))) {
+      return NextResponse.json({ error: "Too many attempts. Please sign in normally." }, { status: 429 });
+    }
+    const body = (await request.json().catch(() => null)) as { userId?: unknown; sessionId?: unknown } | null;
+    const userId = typeof body?.userId === "string" ? body.userId : "";
+    const sessionId = typeof body?.sessionId === "string" ? body.sessionId : "";
 
-    if (!userId) {
+    if (!userId || !SESSION_ID_RE.test(sessionId)) {
       return NextResponse.json(
-        { error: "User ID is required" },
+        { error: "Valid user ID and checkout session ID are required" },
         { status: 400 }
       );
+    }
+
+    const existingCookieUser = await getCookieUser();
+    const stripe = getAdsStripe();
+    if (!stripe) {
+      return NextResponse.json({ error: "Billing is not configured" }, { status: 503 });
+    }
+
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    if (
+      isReferenceLibraryStripeObject(session) ||
+      session.mode !== "subscription" ||
+      session.payment_status !== "paid" ||
+      session.metadata?.userId !== userId
+    ) {
+      return NextResponse.json({ error: "Invalid checkout session" }, { status: 403 });
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (existingCookieUser?.id !== userId && nowSec - session.created > MAX_SESSION_AGE_SEC) {
+      return NextResponse.json({ error: "Checkout link expired. Please sign in with your email and password." }, { status: 403 });
     }
 
     // Get user and verify they have an active subscription
@@ -52,9 +85,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create session and set cookie
-    const token = await createSession(userId);
-    await setSessionCookie(token);
+    // If not already signed in as this user, atomically claim the session ID so it can only mint one session cookie.
+    if (existingCookieUser?.id !== userId) {
+      try {
+        await prisma.adsEvent.create({
+          data: { id: `login_after_payment:${sessionId}`, name: "login_after_payment", userId: user.id, props: { product: "testimonials" } },
+        });
+      } catch (e) {
+        if ((e as { code?: string })?.code === "P2002") {
+          return NextResponse.json({ error: "Checkout link already used. Please sign in with your email and password." }, { status: 403 });
+        }
+        throw e;
+      }
+      const token = await createSession(userId);
+      await setSessionCookie(token);
+    }
 
     return NextResponse.json({
       success: true,

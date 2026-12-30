@@ -182,6 +182,7 @@ model OAuthToken {
   grant OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
 
   @@index([grantId])
+  @@index([expiresAt])
 }
 
 model ApiKey {
@@ -243,7 +244,6 @@ model GeneratedVideo {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   review Review @relation(fields: [reviewId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
   @@index([reviewId])
   @@index([status])
   @@index([userId, status])
@@ -274,7 +274,6 @@ model ActorPreset {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
   @@index([userId, isDefault])
   @@index([category])
 }
@@ -296,7 +295,6 @@ model Webhook {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
   @@index([userId, active])
   @@index([type])
   @@index([active])
@@ -395,7 +393,6 @@ model FalCompositeVideo {
   actor  FalActor  @relation(fields: [actorId], references: [id])
   clips  FalClip[]
 
-  @@index([userId])
   @@index([reviewId])
   @@index([actorId])
   @@index([status])
@@ -634,6 +631,7 @@ model AdRun {
   jobs         AdJob[]
 
   @@index([workspaceId, createdAt])
+  @@index([userId])
   @@index([status])
   @@index([brandProfileId, createdAt])
 }
@@ -794,8 +792,9 @@ model AdsTrialClaim {
   emailHash   String
   createdAt   DateTime @default(now())
 
+  @@index([workspaceId])
   @@index([domainHash])
-  @@index([ipHash])
+  @@index([ipHash, createdAt])
   @@index([deviceHash])
   @@index([emailHash])
 }
@@ -814,6 +813,7 @@ model AbuseFlag {
 
   workspace AdsWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
+  @@index([workspaceId])
   @@index([status, createdAt])
 }
 
@@ -844,6 +844,7 @@ model AdsEvent {
   createdAt   DateTime @default(now())
 
   @@index([name, createdAt])
+  @@index([name, runId])
   @@index([workspaceId, name, createdAt])
   @@index([userId, name, createdAt])
 }
@@ -926,6 +927,7 @@ model EmailVerificationToken {
   createdAt DateTime  @default(now())
 
   @@index([userId])
+  @@index([expiresAt])
 }
 
 // Postgres-backed sliding-window rate limiter (billing/abuse worker). One row per hit.
@@ -935,6 +937,7 @@ model AdsRateLimit {
   createdAt DateTime @default(now())
 
   @@index([key, createdAt])
+  @@index([createdAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -1366,6 +1369,8 @@ model OutboundLead {
   @@index([niche, city])
   @@index([email])
   @@index([voiceStatus])
+  @@index([voicePushedAt])
+  @@index([emailCheck, status])
 }
 
 model OutboundSend {
@@ -2359,6 +2364,7 @@ model ContentItem {
 
   @@index([workspaceId, scheduledFor])
   @@index([status, scheduledFor])
+  @@index([planId])
 }
 
 /// Claim-before-send row per (item, channel), like KlySocialPost: created BEFORE the Graph call, so a restart or race can never double-post.
@@ -2507,6 +2513,7 @@ model ReferenceInspection {
   frames        InspectionFrame[]
 
   @@index([status, createdAt])
+  @@index([workspaceId])
   @@index([referenceId])
   @@index([expiresAt])
 }
@@ -2534,5 +2541,6 @@ model ReferenceSelection {
   removedAt   DateTime?
 
   @@unique([workspaceId, referenceId, momentId])
+  @@index([referenceId])
   @@index([workspaceId, removedAt, savedAt])
 }

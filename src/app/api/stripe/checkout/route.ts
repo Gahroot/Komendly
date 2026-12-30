@@ -5,7 +5,9 @@ import { subscriptionLineItem } from "@/lib/plan-pricing";
 import { PLAN_PRICE_VERSION } from "@/lib/stripe-config";
 import { prisma } from "@/lib/prisma";
 import { type PlanKey } from "@/lib/stripe-config";
-import { createSession, setSessionCookie } from "@/lib/auth";
+import { createSession, getCookieUser, setSessionCookie } from "@/lib/auth";
+import { rateLimit } from "@/lib/ads/abuse";
+import { fingerprintFrom } from "@/lib/ads/run";
 import { fulfilCreditPurchase } from "@/lib/credit-fulfilment";
 import { FIRST_VIDEO_OFFER, isLegacyTestimonialSubscriber } from "@/lib/first-video-offer";
 import { findOfferUser, startFirstVideoCheckout } from "@/lib/first-video-server";
@@ -165,9 +167,13 @@ export async function POST(request: NextRequest) {
 // Also syncs subscription data if webhook hasn't processed yet (race condition fix)
 export async function GET(request: NextRequest) {
   try {
+    const ip = fingerprintFrom(request).ip ?? "unknown";
+    if (!(await rateLimit(`stripe_checkout_get:${ip}`, 20, 600))) {
+      return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+    }
     const sessionId = request.nextUrl.searchParams.get("session_id");
 
-    if (!sessionId) {
+    if (!sessionId || !/^cs_(test|live)_\w+$/.test(sessionId)) {
       return NextResponse.json({ error: "Session ID required" }, { status: 400 });
     }
 
@@ -191,6 +197,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "User not found in session" }, { status: 400 });
     }
 
+    const cookieUser = await getCookieUser();
+    const isFreshSession = Math.floor(Date.now() / 1000) - session.created <= 1800;
+
     // One-time minutes (first-video offer / credit pack): fulfil here too, in case the webhook is late.
     // Same PaymentIntent id as the webhook, so whichever runs second is a no-op.
     if (session.mode === "payment" && session.metadata?.type === "credit_purchase") {
@@ -208,16 +217,28 @@ export async function GET(request: NextRequest) {
       if (result.status === "invalid") {
         return NextResponse.json({ error: "Invalid purchase" }, { status: 400 });
       }
-      // The session id is only known to the payer, so it is safe to sign them in here.
-      await setSessionCookie(await createSession(userId));
+      // Single-use auto-sign-in within 30 minutes of payment (or already signed in as this buyer).
+      let signedIn = cookieUser?.id === userId;
+      if (!signedIn && isFreshSession) {
+        try {
+          await prisma.adsEvent.create({
+            data: { id: `stripe_credit_login:${sessionId}`, name: "login_after_payment", userId, props: { product: "testimonials", kind: "credit_purchase" } },
+          });
+          await setSessionCookie(await createSession(userId));
+          signedIn = true;
+        } catch (e) {
+          if ((e as { code?: string })?.code !== "P2002") throw e;
+        }
+      }
       const buyer = await prisma.user.findUnique({
         where: { id: userId },
         select: { id: true, email: true, name: true, plan: true, subscriptionStatus: true, minutesLimit: true, bonusMinutes: true },
       });
+      const safeBuyer = buyer && !signedIn ? { id: buyer.id, plan: buyer.plan, subscriptionStatus: buyer.subscriptionStatus, minutesLimit: buyer.minutesLimit, bonusMinutes: buyer.bonusMinutes } : buyer;
       return NextResponse.json({
         success: true,
-        user: buyer,
-        purchase: { offer: session.metadata.offer ?? "credit_pack", minutes, amount: (session.amount_total ?? 0) / 100, signedIn: true },
+        user: safeBuyer,
+        purchase: { offer: session.metadata.offer ?? "credit_pack", minutes, amount: (session.amount_total ?? 0) / 100, signedIn },
       });
     }
 
@@ -295,9 +316,13 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const safeUser =
+      user && cookieUser?.id !== userId && !isFreshSession
+        ? { id: user.id, plan: user.plan, subscriptionStatus: user.subscriptionStatus, minutesLimit: user.minutesLimit, bonusMinutes: user.bonusMinutes }
+        : user;
     return NextResponse.json({
       success: true,
-      user,
+      user: safeUser,
     });
   } catch (error) {
     console.error("Error retrieving checkout session:", error);

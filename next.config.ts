@@ -77,7 +77,7 @@ const nextConfig: NextConfig = {
       },
       {
         // Public marketing pages only: never cache API, account or admin responses
-        source: "/((?!api|ads|admin|dashboard|checkout|oauth|\\.well-known|login|register|ozzy-lab|verify-email|test-video|r/|g/|u/|m/|gift/|ad-check/|free-audit|check-my-ads|free-ads/from/|makeover/takedown|approve/|api/hub/|partners/apply|studio|shopify|s/|lp/|_next).+)",
+        source: "/((?!api|ads|admin|dashboard|checkout|oauth|\\.well-known|login|register|ozzy-lab|verify-email|test-video|r/|g/|u/|m/|gift/|ad-check/|free-audit|check-my-ads|free-ads/from/|makeover/takedown|approve/|partners/apply|studio|shopify|s/|lp/|_next).+)",
         headers: [
           {
             key: "Cache-Control",
@@ -102,7 +102,24 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/makeover/takedown",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        // Dynamic/private/token routes excluded from public caching above
+        source: "/:area(check-my-ads|free-audit|approve|g|u|login|register|verify-email|ozzy-lab|test-video|shopify|lp)/:path*",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
+      {
+        source: "/:area(check-my-ads|free-audit|login|register|verify-email|ozzy-lab|test-video|shopify)",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
+      {
+        source: "/partners/apply/:path*",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/partners/apply",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
         // Black Friday landing (time-limited offer, real deadline): short cache so the offer disappears within a minute of it.
@@ -112,7 +129,7 @@ const nextConfig: NextConfig = {
       {
         // Done-for-you landing (time-limited New Year's offer): short cache so expired offer text clears promptly.
         source: "/done-for-you",
-        headers: [{ key: "Cache-Control", value: "public, max-age=0, s-maxage=60, must-revalidate" }],
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, s-maxage=60, must-revalidate" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
         source: "/:area(api|ads|admin|dashboard|checkout|studio|oauth|\\.well-known)/:path*",
@@ -165,19 +182,19 @@ const nextConfig: NextConfig = {
       },
       {
         // Private/transactional pages: never indexed, even if linked (robots.txt also disallows the private ones)
-        source: "/:area(admin|dashboard|checkout|studio|test-video|ozzy-lab|verify-email|login|register)/:path*",
+        source: "/:area(admin|dashboard|checkout|studio|test-video|ozzy-lab|verify-email|login|register|free-audit|approve|g|u|demo-sites)/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
-        source: "/:area(admin|dashboard|checkout|studio|test-video|ozzy-lab|verify-email|login|register)",
+        source: "/:area(admin|dashboard|checkout|studio|test-video|ozzy-lab|verify-email|login|register|free-audit)",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
-        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency|growth|save)/:path*",
+        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|gift|partner|coach|team|agency|growth|save|next-3|pay-check|running|meta|jobber|bfcm|forgot-password|reset-password|share|showcase)/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
-        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|partner|coach|team|agency|growth|save)",
+        source: "/ads/:area(app|billing|brands|runs|start|login|signup|refer|gifts|gift|partner|coach|team|agency|growth|save|next-3|pay-check|running|meta|jobber|bfcm|forgot-password|reset-password|share|showcase)",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {

@@ -43,4 +43,4 @@ Komendly contains multiple TypeScript workspaces in one repository. Verify every
   node scripts/build-ozzy-worker.mjs
   ```
   `src/components/ozzy/__tests__/sdf-worker.test.ts` fails if `public/ozzy/sdf-worker.js` or `src/components/ozzy/sdf/worker-version.ts` is stale.
-- Do not modify `prisma/schema.prisma` without ensuring generated Prisma client compatibility (`npx prisma generate`).
+- There is no `prisma/migrations`. When modifying `prisma/schema.prisma`, regenerate all three Prisma clients: `npx prisma generate` (root), `node scripts/prisma-generate.mjs` in `engine/`, and `node scripts/prisma-generate.mjs` in `kly/`, and ship concurrent index SQL under `docs/ops/` when changing indexes.

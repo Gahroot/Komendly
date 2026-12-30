@@ -174,8 +174,21 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith(prefix)
   );
 
-  // A client's landing page never gets Komendly's visitor cookies.
-  if (pathname.startsWith("/lp/")) return NextResponse.next();
+  // A client's landing page, redirects, unsubscribes, iframes, demo sites, and CSV downloads never get visitor cookies.
+  if (
+    pathname.startsWith("/lp/") ||
+    pathname.startsWith("/r/") ||
+    pathname.startsWith("/m/") ||
+    pathname.startsWith("/g/") ||
+    pathname.startsWith("/u/") ||
+    pathname.startsWith("/embed/") ||
+    pathname.startsWith("/shopify") ||
+    pathname.startsWith("/approve/") ||
+    pathname.startsWith("/demo-sites/") ||
+    pathname.endsWith(".csv")
+  ) {
+    return NextResponse.next();
+  }
 
   // Allow public routes and prefixes
   if (isPublicRoute || isPublicPrefix) {

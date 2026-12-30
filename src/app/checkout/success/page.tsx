@@ -69,7 +69,7 @@ function CheckoutSuccessContent() {
           transaction_id: sessionId,
         });
         // Meta Purchase only for subscriptions: one-time packs would train ads toward cheap one-off buyers.
-        if (!purchase) fetch("/api/facebook-capi", {
+        if (!purchase && user.email) fetch("/api/facebook-capi", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -85,12 +85,12 @@ function CheckoutSuccessContent() {
           }),
         }).catch(() => undefined);
 
-        // Subscriptions sign in via login-after-payment; one-time purchases are signed in by the verify call.
+        // Subscriptions sign in via login-after-payment (verified against sessionId); one-time purchases are signed in by the verify call.
         if (!purchase?.signedIn) {
           const login = await fetch("/api/auth/login-after-payment", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ userId: user.id }),
+            body: JSON.stringify({ userId: user.id, sessionId }),
           });
           if (!login.ok) throw new Error("We got your payment, but we couldn't sign you in. Please sign in with your email and password.");
         }
