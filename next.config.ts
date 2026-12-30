@@ -106,12 +106,20 @@ const nextConfig: NextConfig = {
       },
       {
         // Dynamic/private/token routes excluded from public caching above
-        source: "/:area(check-my-ads|free-audit|approve|g|u|login|register|verify-email|ozzy-lab|test-video|partners/apply|shopify|lp)/:path*",
+        source: "/:area(check-my-ads|free-audit|approve|g|u|login|register|verify-email|ozzy-lab|test-video|shopify|lp)/:path*",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
       {
-        source: "/:area(check-my-ads|free-audit|login|register|verify-email|ozzy-lab|test-video|partners/apply|shopify)",
+        source: "/:area(check-my-ads|free-audit|login|register|verify-email|ozzy-lab|test-video|shopify)",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
+      {
+        source: "/partners/apply/:path*",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/partners/apply",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
         // Black Friday landing (time-limited offer, real deadline): short cache so the offer disappears within a minute of it.
@@ -174,11 +182,11 @@ const nextConfig: NextConfig = {
       },
       {
         // Private/transactional pages: never indexed, even if linked (robots.txt also disallows the private ones)
-        source: "/:area(admin|dashboard|checkout|studio|test-video|ozzy-lab|verify-email|login|register|free-audit|approve|g|u|demo-sites|partners/apply)/:path*",
+        source: "/:area(admin|dashboard|checkout|studio|test-video|ozzy-lab|verify-email|login|register|free-audit|approve|g|u|demo-sites)/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
-        source: "/:area(admin|dashboard|checkout|studio|test-video|ozzy-lab|verify-email|login|register|free-audit|partners/apply)",
+        source: "/:area(admin|dashboard|checkout|studio|test-video|ozzy-lab|verify-email|login|register|free-audit)",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
