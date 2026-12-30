@@ -1,10 +1,11 @@
 // Build: bundle TS -> build/ (load unpacked from here), then zip it -> dist/komendly-extension.zip (Chrome Web Store upload).
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { zipSync } from "fflate";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const out = join(root, "build");
 const dist = join(root, "dist");
 rmSync(out, { recursive: true, force: true });

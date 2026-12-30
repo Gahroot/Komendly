@@ -222,7 +222,11 @@ test('repo auth uses GIT_CONFIG_* env vars and keeps token out of argv; areasFor
 
   assert.deepEqual(areasFor(['packages/komendly-cli/src/files.ts'], 'packages/komendly-cli'), ['packages/komendly-cli']);
   assert.deepEqual(areasFor(['packages/komendly-cli/src/files.ts'], 'web'), ['web', 'packages/komendly-cli']);
-  assert.deepEqual(planChecks(['packages/komendly-cli/src/files.ts'], ['packages/komendly-cli']).map((s) => [s.cmd, ...s.args, s.cwd]), [['npm', 'test', 'packages/komendly-cli']]);
+  assert.deepEqual(planChecks(['packages/komendly-cli/src/files.ts'], ['packages/komendly-cli']).map((s) => [s.cmd, ...s.args, s.cwd]), [
+    ['npm', 'run', 'typecheck', 'packages/komendly-cli'],
+    ['npm', 'run', 'build', 'packages/komendly-cli'],
+    ['npm', 'test', 'packages/komendly-cli'],
+  ]);
 
   // Verify install() hashes prisma/schema.prisma for prisma packages, not blog-engine.
   const tmp = await mkdtemp(path.join(tmpdir(), 'ops-repo-test-'));

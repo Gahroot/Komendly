@@ -1,5 +1,5 @@
 import { createWriteStream, openAsBlob } from "node:fs";
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -7,6 +7,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { Api, ApiError } from "./client.js";
 
 const TRANSFER_TIMEOUT_MS = 5 * 60_000;
+const MAX_REDIRECT_HOPS = 5;
 
 const MIMES: Record<string, string> = {
   ".mp4": "video/mp4",
@@ -100,30 +101,50 @@ export function filenameFromDisposition(header: string | null): string | undefin
 
 /**
  * GET an authenticated download route and save it into `outDir`. Redirects (302 to a presigned URL) are followed
- * manually WITHOUT the bearer key, so the key never leaves for the storage host.
+ * manually WITHOUT the bearer key when leaving the API origin, so the key never leaves for the storage host.
  */
 export async function downloadTo(api: Api, path: string, outDir: string, fallbackName: string, targetName?: string): Promise<{ path: string; bytes: number }> {
+  const apiOrigin = new URL(api.baseUrl).origin;
+  let currentUrl = new URL(path, api.baseUrl).toString();
   let res = await api.raw(path, { redirect: "manual", signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
-  if (res.status >= 300 && res.status < 400) {
+  let redirected = false;
+  let leftOrigin = false;
+  for (let hop = 0; res.status >= 300 && res.status < 400; hop++) {
     const location = res.headers.get("location");
     void res.body?.cancel().catch(() => undefined);
     if (!location) throw new ApiError("The download link was missing. Try again.", res.status, "no_location");
+    if (hop >= MAX_REDIRECT_HOPS) throw new ApiError("Too many download redirects. Try again.", res.status, "too_many_redirects");
+    redirected = true;
+    const nextUrl = new URL(location, currentUrl).toString();
+    const sameOrigin = new URL(nextUrl).origin === apiOrigin;
+    if (!sameOrigin) leftOrigin = true;
     try {
-      res = await api.fetch(new URL(location, api.baseUrl).toString(), { signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
+      res = !leftOrigin && sameOrigin && nextUrl.startsWith(apiOrigin)
+        ? await api.raw(nextUrl.slice(apiOrigin.length), { redirect: "manual", signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) })
+        : await api.fetch(nextUrl, { redirect: "manual", signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
     } catch {
       throw new ApiError("The download didn't go through. Check your connection and try again.", 0, "network");
     }
-    if (!res.ok) {
+    currentUrl = nextUrl;
+  }
+  if (!res.ok) {
+    if (redirected) {
       void res.body?.cancel().catch(() => undefined);
       throw new ApiError(`The download link failed (HTTP ${res.status}). Try again.`, res.status, "download_failed");
     }
-  } else if (!res.ok) {
     throw await api.errorFrom(res);
   }
   const name = targetName ?? filenameFromDisposition(res.headers.get("content-disposition")) ?? fallbackName;
   await mkdir(outDir, { recursive: true });
   const target = join(outDir, name);
+  const part = `${target}.part`;
   if (!res.body) throw new ApiError("The download was empty.", res.status, "empty");
-  await pipeline(Readable.fromWeb(res.body as unknown as NodeReadableStream<Uint8Array>), createWriteStream(target));
+  try {
+    await pipeline(Readable.fromWeb(res.body as unknown as NodeReadableStream<Uint8Array>), createWriteStream(part));
+    await rename(part, target);
+  } catch (err) {
+    await rm(part, { force: true }).catch(() => undefined);
+    throw err;
+  }
   return { path: target, bytes: (await stat(target)).size };
 }

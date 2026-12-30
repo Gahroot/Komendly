@@ -1,5 +1,6 @@
 // ops-coder: /api/health (no secrets) + a poll loop (OPS_CODER_POLL_MS, default 60 s). SCHEDULER=off = API only.
 import http from 'node:http';
+import { pathToFileURL } from 'node:url';
 import { createPool, flagOn } from './db.js';
 import { loadConfig } from './config.js';
 import { createWorker } from './worker.js';
@@ -24,7 +25,7 @@ export function createServer({ pool, worker, env = process.env }) {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const env = process.env;
   const pool = createPool(env.DATABASE_URL);
   const worker = createWorker({ pool, env });

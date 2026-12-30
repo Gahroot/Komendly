@@ -74,7 +74,7 @@ export async function runCodex(prompt, { cfg, cwd, creds, spawnRun = run, tmpPar
   const outFile = path.join(home, 'last-message.txt');
   try {
     const r = await spawnRun('codex', codexArgs(cfg, { cwd, outFile }), {
-      cwd, input: prompt, timeoutMs: cfg.codexTimeoutMs, ...owner,
+      cwd, input: prompt, timeoutMs: cfg.codexTimeoutMs, tailOnOverflow: true, ...owner,
       env: cleanEnv({ CODEX_HOME: home, NODE_OPTIONS: '--max-old-space-size=4096' }),
     });
     let eventError = '';

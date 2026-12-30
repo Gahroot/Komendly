@@ -58,7 +58,14 @@ export function planChecks(paths, areas) {
     const ts = paths.filter((p) => /^src\/.*\.(ts|tsx)$/.test(p));
     if (ts.length) steps.push({ area: 'web', label: 'tsc --noEmit (errors in touched files)', cmd: 'npx', args: ['tsc', '--noEmit', '--pretty', 'false'], cwd: '', tscFiles: ts });
   }
-  for (const s of SERVICE_DIRS) if (areas.includes(s)) steps.push({ area: s, label: `${s}: npm test`, cmd: 'npm', args: ['test'], cwd: s });
+  for (const s of SERVICE_DIRS) {
+    if (!areas.includes(s)) continue;
+    if (s === 'packages/komendly-cli') {
+      steps.push({ area: s, label: `${s}: npm run typecheck`, cmd: 'npm', args: ['run', 'typecheck'], cwd: s });
+      steps.push({ area: s, label: `${s}: npm run build`, cmd: 'npm', args: ['run', 'build'], cwd: s });
+    }
+    steps.push({ area: s, label: `${s}: npm test`, cmd: 'npm', args: ['test'], cwd: s });
+  }
   return steps;
 }
 

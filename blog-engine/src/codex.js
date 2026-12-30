@@ -146,7 +146,9 @@ export function runCodex(prompt, { env = process.env, timeoutMs: limitMs = timeo
       const childEnv = { PATH: env.PATH || process.env.PATH, HOME: env.HOME || process.env.HOME, CODEX_HOME: codexHome(env) };
       const { code, stdout, stderr, timedOut } = await new Promise((resolve, reject) => {
         const child = codexDeps.spawn('codex', codexArgs(env, outFile, cwd, { search }), { cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
-        let out = '', err = '', timedOut = false;
+        const MAX_OUT_BYTES = 2_000_000;
+        const outChunks = [];
+        let outBytes = 0, outTruncated = false, err = '', timedOut = false;
         const t = setTimeout(() => {
           timedOut = true;
           if (child.pid) {
@@ -154,10 +156,32 @@ export function runCodex(prompt, { env = process.env, timeoutMs: limitMs = timeo
           }
           child.kill('SIGKILL');
         }, limitMs);
-        child.stdout.on('data', (d) => { if (out.length < 2e6) out += d; });
+        child.stdout.on('data', (d) => {
+          const buf = Buffer.isBuffer(d) ? d : Buffer.from(d);
+          outChunks.push(buf);
+          outBytes += buf.byteLength;
+          while (outBytes > MAX_OUT_BYTES && outChunks.length > 1) {
+            outTruncated = true;
+            outBytes -= outChunks.shift().byteLength;
+          }
+          if (outBytes > MAX_OUT_BYTES) {
+            outTruncated = true;
+            const only = outChunks[0];
+            outChunks[0] = only.subarray(only.byteLength - MAX_OUT_BYTES);
+            outBytes = outChunks[0].byteLength;
+          }
+        });
         child.stderr.on('data', (d) => { if (err.length < 2e5) err += d; });
         child.on('error', (e) => { clearTimeout(t); reject(e); });
-        child.on('close', (c) => { clearTimeout(t); resolve({ code: c, stdout: out, stderr: err, timedOut }); });
+        child.on('close', (c) => {
+          clearTimeout(t);
+          let out = Buffer.concat(outChunks, outBytes).toString('utf8');
+          if (outTruncated) {
+            const nl = out.indexOf('\n');
+            out = nl === -1 ? '' : out.slice(nl + 1);
+          }
+          resolve({ code: c, stdout: out, stderr: err, timedOut });
+        });
         child.stdin.on('error', () => {});
         child.stdin.end(prompt);
       });

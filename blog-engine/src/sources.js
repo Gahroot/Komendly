@@ -5,13 +5,14 @@ const UA = 'Mozilla/5.0 (compatible; KomendlyBlogEngine-SourceCheck/1.0; +https:
 export const BLOCKED_HOSTS = ['bit.ly', 't.co', 'tinyurl.com', 'goo.gl', 'google.com', 'bing.com', 'duckduckgo.com', 'example.com', 'example.org',
   'localhost', 'komendly.com', 'chat.openai.com', 'chatgpt.com', 'pinterest.com', 'quora.com', 'medium.com'];
 
-const INTERNAL_HOST_RE = /(^|\.)(localhost|internal|local|localdomain|railway\.internal|metadata\.google\.internal)$/i;
+const INTERNAL_HOST_RE = /(^|\.)(localhost|internal|local|localdomain|railway\.internal|metadata\.google\.internal|nip\.io|sslip\.io|xip\.io|lvh\.me|localtest\.me)$/i;
 
 export function isAcceptableUrl(u) {
   try {
     const url = new URL(u);
     if (url.protocol !== 'https:' || url.username || url.password) return false;
-    const h = url.hostname.toLowerCase();
+    if (url.port && url.port !== '443') return false;
+    const h = url.hostname.toLowerCase().replace(/\.+$/, '');
     if (h.startsWith('[') || h.includes(':') || /^\d+\.\d+\.\d+\.\d+$/.test(h) || !h.includes('.')) return false;
     if (INTERNAL_HOST_RE.test(h)) return false;
     return !BLOCKED_HOSTS.some((b) => h === b || h.endsWith('.' + b));

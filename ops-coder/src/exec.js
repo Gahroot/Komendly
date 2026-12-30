@@ -18,24 +18,56 @@ export function runAs(cfg) {
 }
 
 /** Runs a command; never throws on a non-zero exit. Kills the whole process group on timeout. */
-export function run(cmd, args, { cwd, env, timeoutMs = 30 * 60_000, input, uid, gid, maxOut = 4_000_000 } = {}) {
+export function run(cmd, args, { cwd, env, timeoutMs = 30 * 60_000, input, uid, gid, maxOut = 4_000_000, tailOnOverflow = false } = {}) {
   return new Promise((resolve) => {
-    let stdout = '', stderr = '', timedOut = false;
+    const outChunks = [];
+    let outBytes = 0, stderr = '', timedOut = false, truncated = false;
     let child;
     try {
       child = spawn(cmd, args, { cwd, env: env || cleanEnv(), detached: true, stdio: ['pipe', 'pipe', 'pipe'], ...(uid != null ? { uid, gid } : {}) });
     } catch (e) {
-      resolve({ code: -1, stdout: '', stderr: String(e.message), timedOut: false });
+      resolve({ code: -1, stdout: '', stderr: String(e.message), timedOut: false, truncated: false });
       return;
     }
     const t = setTimeout(() => {
       timedOut = true;
       try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch {} }
     }, timeoutMs);
-    child.stdout.on('data', (d) => { if (stdout.length < maxOut) stdout += d; });
+    child.stdout.on('data', (d) => {
+      const buf = Buffer.isBuffer(d) ? d : Buffer.from(d);
+      if (tailOnOverflow) {
+        outChunks.push(buf);
+        outBytes += buf.byteLength;
+        while (outBytes > maxOut && outChunks.length > 1) {
+          truncated = true;
+          outBytes -= outChunks.shift().byteLength;
+        }
+        if (outBytes > maxOut) {
+          truncated = true;
+          const only = outChunks[0];
+          outChunks[0] = only.subarray(only.byteLength - maxOut);
+          outBytes = outChunks[0].byteLength;
+        }
+      } else if (outBytes < maxOut) {
+        const take = Math.min(buf.byteLength, maxOut - outBytes);
+        outChunks.push(take === buf.byteLength ? buf : buf.subarray(0, take));
+        outBytes += take;
+        if (take < buf.byteLength) truncated = true;
+      } else {
+        truncated = true;
+      }
+    });
     child.stderr.on('data', (d) => { if (stderr.length < maxOut) stderr += d; });
-    child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, stdout, stderr: stderr + String(e.message), timedOut }); });
-    child.on('close', (code) => { clearTimeout(t); resolve({ code: code ?? -1, stdout, stderr, timedOut }); });
+    child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, stdout: Buffer.concat(outChunks, outBytes).toString('utf8'), stderr: stderr + String(e.message), timedOut, truncated }); });
+    child.on('close', (code) => {
+      clearTimeout(t);
+      let stdout = Buffer.concat(outChunks, outBytes).toString('utf8');
+      if (tailOnOverflow && truncated) {
+        const nl = stdout.indexOf('\n');
+        stdout = nl === -1 ? '' : stdout.slice(nl + 1);
+      }
+      resolve({ code: code ?? -1, stdout, stderr, timedOut, truncated });
+    });
     child.stdin.on('error', () => {});
     child.stdin.end(input ?? '');
   });
