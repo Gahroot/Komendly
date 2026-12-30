@@ -36,6 +36,9 @@ const REFUSED_PREFIXES = [
   "/api/admin",
   "/api/auth/", // login/logout/register, profile + email changes, email verification
   "/api/ads/auth/",
+  "/api/ads-billing/", // charges, refunds, plan changes and billing portal are cookie-session only
+  "/api/ads/meta/disconnect", // ad-account disconnects are cookie-session only
+  "/api/ads/google/disconnect",
   "/api/ads/team/authorize", // ad spend authorization: a person signed in on komendly.com only
   "/api/ads/workspaces", // creating/renaming/switching workspaces is cookie-session only
 ];

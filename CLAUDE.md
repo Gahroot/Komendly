@@ -20,12 +20,12 @@ Paid SaaS on one Next.js app + one Postgres DB: **testimonials** (reviews → AI
 - `src/lib/video-queue.ts` is an in-memory Map: lost on restart and not shared across serverless instances.
 
 ## Gotchas
-- **The engine and kly Dockerfiles COPY a whitelist of individual shared files** (`src/lib/...`, and for kly also `engine/src/{db,providers,queue,net,util}`). A new import of a web/engine file passes tsc locally but crashes the Railway image (module not found). Add it to the COPY list. Packages used by shared files must also be in that service's `package.json`, because `/app/node_modules` is symlinked to the service's `node_modules`.
+- **The engine and kly Dockerfiles COPY a whitelist of individual shared files** (`src/lib/...`, `docs/ops/*.json`, `public/brand/`, and for kly also `engine/src/{db,providers,queue,net,util}` and `engine/src/storage/image-mime.ts`). A new import of a web/engine file passes tsc locally but crashes the Railway image (module not found). Add it to the COPY list. Packages used by shared files must also be in that service's `package.json`, because `/app/node_modules` is symlinked to the service's `node_modules`.
 - Files the engine imports (`src/lib/ads/contracts.ts`, `src/lib/studio/contracts.ts`, etc.) must stay pure TS + zod: no Next, Prisma or Node-only imports.
 - **The schema is shared by web, engine and kly. Ship schema changes together.** There is no `prisma/migrations`. Set both `DATABASE_URL` (pooled) and `POSTGRES_URL_NON_POOLING` (`directUrl`).
 - **Middleware does not enforce subscriptions.** It only checks that the cookie exists, and the `x-subscription-check` header it sets is on the response and read by nothing. Gated routes and pages must check the subscription in the DB.
 - **New public endpoints (webhooks, callbacks, share links) must be added to `publicPrefixes` in `src/middleware.ts`**, or they get a 401 and Stripe/FAL retry forever.
-- **Webhooks must call `request.text()` before signature verification.** FAL and video-status webhooks skip verification when their secret is unset.
+- **Webhooks must call `request.text()` before signature verification.** FAL and video-status webhooks fail closed with 503 when their secret is unset (enforced by `src/lib/__tests__/invariants.test.ts`).
 - **Credit-pack idempotency is `CreditPurchase.stripePaymentId @unique`.** The create must run before the minutes increment, so a replayed event throws first. Never make it an upsert.
 - Credit packs raise both `bonusMinutes` and `minutesLimit`, so a renewal reset of `minutesLimit` must add `bonusMinutes` back.
 - **Checkout success syncs the subscription directly** (a delayed webhook once left Pro users at 0 minutes). The webhook may process the same event, so both paths must stay idempotent.
@@ -34,7 +34,7 @@ Paid SaaS on one Next.js app + one Postgres DB: **testimonials** (reviews → AI
 - **Caching lives in `next.config.ts` `headers()`.** `/` is `private, no-store` (session + A/B variant). A new authenticated top-level route must be added to the exclusion regex there, or the CDN caches it publicly.
 - **OG image routes read fonts and images from disk.** Each new one needs an `outputFileTracingIncludes` entry (`src/lib/og/fonts/**`, `public/brand/**`), or it breaks only in production.
 - **What deploys:**
-  - `.vercelignore` drops `*.png` except `public/**` and `src/app/*.png`, and also drops `engine/`, `scripts/`, tests and `.env*`.
+  - `.vercelignore` drops `*.png` except `public/**` and `src/app/*.png`, root `/*.svg`/`/*.txt`, and also drops `engine/`, `kly/`, `blog-engine/`, `ops-coder/`, `packages/komendly-{cli,extension,zapier,wordpress}`, `scripts/`, tests, `tmp/`, `.claude/`, and `.env*`.
   - `.gitignore` ignores `*.mp4` except `public/**/*.mp4`. Vercel deploys from git, so site videos must live there.
 - **Kly safety:** sending needs `KlySettings.enabled`, AdsFeatureFlag `outbound` and `OUTBOUND_ENABLED=1`. Inbound replies, bounces and unsubscribes are still processed when it is off. Engine and kly are single-replica on purpose (ticks must not overlap).
 - **The VEO REFERENCE_2_VIDEO prompt must not describe appearance.** The reference image sets the look (`src/lib/fal-lipsync/veo3.ts`).
@@ -48,7 +48,7 @@ Paid SaaS on one Next.js app + one Postgres DB: **testimonials** (reviews → AI
   - `blog-engine/` and `ops-coder/`: `npm test`.
   - `packages/komendly-cli/`: `npm run typecheck`, `npm run build`, `npm test`.
 - **Engine/kly local runs:** neither auto-loads env, so run `set -a; . ../.env.local; set +a; npm run dev` first.
-- **Engine/kly Railway builds** use the **repo root as context**: `docker build -f engine/Dockerfile .` (same for `kly/`). The health check is `/healthz`; the engine runs on port 4100.
+- **Engine/kly Railway builds** use the **repo root as context**: `docker build -f engine/Dockerfile .` (same for `kly/`). The health check is `/healthz`; engine runs on port 4100, kly on port 4200. `blog-engine/` and `ops-coder/` use their subdirectory as Railway Root Directory (`dockerfilePath: "Dockerfile"`, health check `/api/health`).
 - **Scripts** (`npx tsx scripts/<x>.ts`) load env differently; check each file's header.
   - `ads-*`, `oauth-e2e`, `outbound-run`: source `.env.local` first.
   - `set-admin`, `experiment-readout`: use `--env-file=.env.local`.

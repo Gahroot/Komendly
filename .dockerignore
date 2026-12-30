@@ -6,7 +6,7 @@ coverage
 .git
 .env*
 generated-avatars
-public
+public/*
 content
 *.png
 *.svg

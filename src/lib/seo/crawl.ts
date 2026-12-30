@@ -10,6 +10,20 @@ export const PRIVATE_PATHS = [
   '/ads/start',
   '/ads/refer',
   '/ads/gifts',
+  '/ads/gift/',
+  '/ads/agency',
+  '/ads/growth',
+  '/ads/partner',
+  '/ads/next-3',
+  '/ads/pay-check',
+  '/ads/running',
+  '/ads/meta',
+  '/ads/jobber',
+  '/ads/bfcm',
+  '/ads/save/',
+  '/ads/share',
+  '/ads/showcase',
+  '/studio',
   '/approve/',
   '/ads/coach',
   '/ads/team',
@@ -17,10 +31,34 @@ export const PRIVATE_PATHS = [
   '/test-video',
   '/ozzy-lab',
   '/ad-check/',
+  '/free-audit',
 ] as const
 
 /** Crawlable but not worth indexing (auth forms, email confirmation): noindex via metadata/header, not robots.txt. */
-export const NOINDEX_PATHS = ['/login', '/register', '/ads/login', '/ads/signup', '/verify-email', '/r/', '/gift/', '/demo-sites/'] as const
+export const NOINDEX_PATHS = [
+  '/login',
+  '/register',
+  '/ads/login',
+  '/ads/signup',
+  '/ads/forgot-password',
+  '/ads/reset-password',
+  '/ads/share',
+  '/ads/next-3',
+  '/ads/pay-check',
+  '/check-my-ads',
+  '/done-for-you',
+  '/partners/apply',
+  '/verify-email',
+  '/r/',
+  '/m/',
+  '/g/',
+  '/u/',
+  '/s/',
+  '/gift/',
+  '/makeover/takedown',
+  '/embed/',
+  '/demo-sites/',
+] as const
 
 /** Search and AI answer-engine crawlers explicitly welcomed on public pages. */
 export const ALLOWED_BOTS = [

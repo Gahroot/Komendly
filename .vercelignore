@@ -1,11 +1,16 @@
 # Website2ads: the engine deploys to Railway, not Vercel
 engine
+# Kly cold-email worker: separate Railway service
+kly
 # Blog engine: separate Railway service
 blog-engine
 # ops-coder: separate Railway service
 ops-coder
-# Chrome extension: built and zipped locally, uploaded to the Chrome Web Store
+# Packages built/shipped separately (not part of the Next.js app)
 packages/komendly-extension
+packages/komendly-cli
+packages/komendly-zapier
+packages/komendly-wordpress
 **/__tests__
 **/*.test.ts
 **/*.test.tsx
@@ -17,6 +22,8 @@ tmp
 .env*
 tsconfig.tsbuildinfo
 *.png
+/*.svg
+/*.txt
 !public/**
 # App Router file icons (icon.png, apple-icon.png) must ship
 !src/app/*.png
