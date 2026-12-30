@@ -8,6 +8,7 @@ import { handleAutoReply } from "@/lib/ads/auto-reply-server";
 import { autoReplyReason } from "@/lib/ads/lifecycle/auto-reply-detect";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * Resend inbound webhook (email.received): replies to Nolan's emails land in /admin/ads/inbox as `email_replied`

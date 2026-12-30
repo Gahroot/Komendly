@@ -26,7 +26,7 @@ export interface AutoReplyOutcome { category: ReplyCategory | null; replied: str
 const PAYING = ["active", "trialing", "past_due"];
 
 /** AI text for the web app: through the AI gateway (Postgres -> engine -> owner's Codex subscription). Never an API key; throws (fail closed) when the gateway is off, slow or failing. docs/ops/ai-policy.md */
-export const webText: TextFn = (req) => gatewayText(req, { purpose: "web_text", requester: "web", timeoutMs: 40_000 });
+export const webText: TextFn = (req) => gatewayText(req, { purpose: "web_text", requester: "web", timeoutMs: 15_000 });
 
 export async function handleAutoReply(r: InboundReply, text: TextFn = webText): Promise<AutoReplyOutcome> {
   const out: AutoReplyOutcome = { category: null, replied: null, flagged: false, skipped: null };
@@ -81,14 +81,16 @@ export async function handleAutoReply(r: InboundReply, text: TextFn = webText): 
     if (blocked) { await needsYou("rate_limited", blocked); return { ...out, skipped: blocked }; }
 
     const base = (process.env.NEXT_PUBLIC_APP_URL || "https://www.komendly.com").replace(/\/$/, "");
-    const run = r.userId ? await prisma.adRun.findFirst({ where: { userId: r.userId }, orderBy: { createdAt: "desc" }, select: { id: true, url: true, status: true, workspaceId: true } }) : null;
+    const run = r.userId ? await prisma.adRun.findFirst({ where: { userId: r.userId, kind: { notIn: ["gift", "nurture"] } }, orderBy: { createdAt: "desc" }, select: { id: true, url: true, status: true, workspaceId: true } }) : null;
     const adsReady = run?.status === "completed" || run?.status === "partial";
     const offerOpen = !paying && adsReady && run ? (await getLaunchOfferState(run.workspaceId).catch(() => null))?.open ?? false : false;
-    const facts = `${ANSWER_FACTS}${accountFacts({ site: run ? run.url.replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "").replace(/[^a-z0-9.-]/gi, "").slice(0, 80) : null, adsReady, paying })}`;
+    const facts = `${ANSWER_FACTS}${accountFacts({ site: run ? run.url.replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "").replace(/[^a-z0-9.-]/gi, "").slice(0, 80) : null, adsReady, paying, runStatus: run?.status ?? null })}`;
     const ctx = { category, firstName: (user?.name ?? r.fromName ?? "").trim().split(/\s+/)[0] || null, runUrl: run ? `${base}/ads/runs/${run.id}` : null, pricingUrl: `${base}/pricing`, billingUrl: `${base}/ads/billing`, paying, offerOpen, answer: null as string | null };
     if (category === "how_to" || category === "interested" || category === "objection") {
-      // Deterministic knowledge-base answer first (src/lib/ops/kb.ts, facts from public-offer.ts); the model only answers what the KB does not cover.
-      ctx.answer = kbAnswer(r.text)?.answer.slice(0, 600) ?? await text({
+      // Deterministic knowledge-base answer first (src/lib/ops/kb.ts, facts from public-offer.ts); skip free_pack pitch if they already have a run.
+      const kb = kbAnswer(r.text);
+      const usableKb = kb && !(kb.id === "free_pack" && (run || adsReady || paying)) ? kb.answer.slice(0, 600) : null;
+      ctx.answer = usableKb ?? await text({
         system: withWritingRules("You write ONE short paragraph (max 60 words, plain text, no greeting, no sign-off, no links) answering a customer's email as Nolan, Komendly's founder. Warm, honest. Use ONLY the facts given. Never promise leads, sales or results. If unsure, say you'll check."),
         prompt: `FACTS:\n${facts}\n\nTheir email:\n${r.text.slice(0, 2000)}`,
       }).then((x) => x.text.trim().slice(0, 600) || null).catch(() => null);

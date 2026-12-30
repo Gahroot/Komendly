@@ -42,7 +42,7 @@ import { isStudioLaunchOfferOpen, STUDIO_LAUNCH_OFFER } from "@/lib/hub/money-mo
 import { trackAdsEvent } from "@/lib/ads/events";
 import { getSelfRefundEligibility } from "@/lib/ads/self-refund";
 import { THREE_MONTHS_COPY, THREE_MONTHS_NOTE, THREE_MONTHS_PATH } from "@/lib/ads/three-months";
-import { threeMonthsOpen } from "@/lib/ads/three-months-server";
+import { threeMonthsOpen, THREE_MONTHS_REVERSED_NOTE } from "@/lib/ads/three-months-server";
 import { LaunchGuideCard } from "@/components/ads/launch-guide-card";
 import { SelfRefundButton } from "./_components/self-refund-button";
 import { CancelSaveButton } from "./_components/cancel-save-button";
@@ -88,46 +88,53 @@ export default async function AdsBillingPage({ searchParams }: { searchParams: P
   const returnState = sync ? checkoutReturnState(sync) : null;
   // Credit history: money rows (packs, plans, refunds, bonuses) are read apart from the per-ad rows, so a busy month of ads can't push a purchase off the list.
   const perAd: ("reserve" | "release")[] = ["reserve", "release"];
-  const [moneyRows, adRows] = await Promise.all([
-    prisma.creditLedger.findMany({ where: { workspaceId: ws.id, reason: { notIn: perAd } }, orderBy: { createdAt: "desc" }, take: 50 }),
-    prisma.creditLedger.findMany({ where: { workspaceId: ws.id, reason: { in: perAd } }, orderBy: { createdAt: "desc" }, take: 30 }),
-  ]);
-  const ledger = [...moneyRows, ...adRows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  const payments = await loadPayments(ws.id);
-  const purchases = await loadPurchaseState(ws.id, now);
-  const paidByRef = new Map(payments.flatMap((p) => (p.ledgerRef ? [[p.ledgerRef, p.amountCents] as const] : [])));
-  const expiring = await expiringCredits(ws.id, ws.creditBalance);
-  const boosts = await activeBoosts(ws.id, now);
   const configured = isBillingConfigured();
   const paid = isPaidWorkspace(ws);
   const plan = getPlan(ws.adsPlan);
-  // The card reads the subscription from Stripe (cancel_at_period_end is not stored); if Stripe is slow or down it shows the stored text.
-  const live = paid && ws.stripeSubscriptionId ? await loadLiveSubscription(ws.stripeSubscriptionId) : null;
+  const [moneyRows, adRows, payments, purchases, expiring, boosts, live, autopilotSpots, firstPaidEvent, paidAheadRow, paidAheadReversed] = await Promise.all([
+    prisma.creditLedger.findMany({ where: { workspaceId: ws.id, reason: { notIn: perAd } }, orderBy: { createdAt: "desc" }, take: 50 }),
+    prisma.creditLedger.findMany({ where: { workspaceId: ws.id, reason: { in: perAd } }, orderBy: { createdAt: "desc" }, take: 30 }),
+    loadPayments(ws.id),
+    loadPurchaseState(ws.id, now),
+    expiringCredits(ws.id, ws.creditBalance),
+    activeBoosts(ws.id, now),
+    // The card reads the subscription from Stripe (cancel_at_period_end is not stored); if Stripe is slow or down it shows the stored text.
+    paid && ws.stripeSubscriptionId ? loadLiveSubscription(ws.stripeSubscriptionId) : Promise.resolve(null),
+    // Growth Autopilot founding spots matter only while it is on sale (AUTOPILOT_ON_SALE); its card is hidden from new buyers otherwise.
+    AUTOPILOT_ON_SALE ? foundingSpotsLeft(prisma) : Promise.resolve(0),
+    paid ? prisma.adsEvent.findFirst({ where: { workspaceId: ws.id, name: "paid_converted" }, orderBy: { createdAt: "asc" }, select: { createdAt: true, props: true } }) : Promise.resolve(null),
+    paid ? prisma.creditLedger.findFirst({ where: { workspaceId: ws.id, note: THREE_MONTHS_NOTE }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }) : Promise.resolve(null),
+    paid ? prisma.creditLedger.findFirst({ where: { workspaceId: ws.id, note: THREE_MONTHS_REVERSED_NOTE }, select: { id: true } }) : Promise.resolve(null),
+  ]);
+  const ledger = [...moneyRows, ...adRows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const paidByRef = new Map(payments.flatMap((p) => (p.ledgerRef ? [[p.ledgerRef, p.amountCents] as const] : [])));
   const card = planCardView({ paid, planName: plan ? planDisplayName(plan) : null, subscriptionStatus: ws.subscriptionStatus, currentPeriodEnd: ws.currentPeriodEnd, canceledAt: ws.canceledAt, trialUsedAt: ws.trialUsedAt, live, now, ...purchases });
   const launchOpen = !paid && !ws.suspendedAt && isStudioLaunchOfferOpen(ws.studioOfferReadyAt, now);
   if (launchOpen && offer === STUDIO_LAUNCH_OFFER.key && !checkout) await trackAdsEvent("studio_offer_viewed", { workspaceId: ws.id, userId: user.id, props: { offer: STUDIO_LAUNCH_OFFER.key } });
   const launchEndsAt = ws.studioOfferReadyAt ? new Date(ws.studioOfferReadyAt.getTime() + STUDIO_LAUNCH_OFFER.windowHours * 3_600_000) : null;
   const leftMin = launchEndsAt ? Math.max(0, Math.floor((launchEndsAt.getTime() - now.getTime()) / 60_000)) : 0;
   const growth = getPlan(STUDIO_LAUNCH_OFFER.plan);
-  // Growth Autopilot founding spots matter only while it is on sale (AUTOPILOT_ON_SALE); its card is hidden from new buyers otherwise.
-  const autopilotSpots = AUTOPILOT_ON_SALE ? await foundingSpotsLeft(prisma) : 0;
   const autopilotFull = autopilotSpots <= 0;
   const onDepartment = paid && Boolean(plan?.weeklyDrop);
   // Open launch offers ($97 first months) come first on billing, and first of all after a canceled Checkout.
-  const launchOffers = !paid && !ws.suspendedAt && configured
-    ? billingLaunchOffers({ department: await getLaunchOfferState(ws.id, now), autopilot: await getAutopilotLaunchState(ws.id, now), autopilotSpotsLeft: autopilotSpots, paid, suspended: false, configured, declined: checkout === "canceled" ? declined : null, buyable: (o) => Boolean(priceIdFor(o) && offerCouponId(o)) })
+  const [deptState, autoState] = !paid && !ws.suspendedAt && configured
+    ? await Promise.all([getLaunchOfferState(ws.id, now), getAutopilotLaunchState(ws.id, now)])
+    : [null, null];
+  const launchOffers = deptState && autoState
+    ? billingLaunchOffers({ department: deptState, autopilot: autoState, autopilotSpotsLeft: autopilotSpots, paid, suspended: false, configured, declined: checkout === "canceled" ? declined : null, buyable: (o) => Boolean(priceIdFor(o) && offerCouponId(o)) })
     : [];
   // Weekly-drop plan buyers: the engine starts this week's drop right after subscribing (weekly-drop.ts first_drop).
   const joined = returnState === "paid" && onDepartment;
-  const joinedHref = joined
-    ? joinedRunHref(await prisma.adRun.findFirst({ where: { workspaceId: ws.id, isTrial: false }, orderBy: { createdAt: "desc" }, select: { id: true, createdAt: true } }), new Date(now.getTime() - 3_600_000))
-    : null;
   const passOn = unlimitedPassActive(ws, now);
   const passBuyable = canBuyUnlimitedWeek(ws) && Boolean(priceIdFor(UNLIMITED_WEEK));
   // The next 3 months for $397: still open for a day after joining, for anyone who skipped it or never saw it.
-  const threeMonths = paid && configured && !checkout && (await threeMonthsOpen(ws, now).catch(() => false));
-  const paidAhead = moneyRows.find((r) => r.note === THREE_MONTHS_NOTE);
-  const refund = paid ? await getSelfRefundEligibility(ws, user, now) : null;
+  const paidAhead = paidAheadRow && !paidAheadReversed ? paidAheadRow : null;
+  const [joinedRun, threeMonths, refund] = await Promise.all([
+    joined ? prisma.adRun.findFirst({ where: { workspaceId: ws.id, isTrial: false }, orderBy: { createdAt: "desc" }, select: { id: true, createdAt: true } }) : Promise.resolve(null),
+    paid && configured && !checkout ? threeMonthsOpen(ws, now, { paid: firstPaidEvent, bought: Boolean(paidAheadRow) }).catch(() => false) : Promise.resolve(false),
+    paid ? getSelfRefundEligibility(ws, user, now, null, { first: firstPaidEvent }) : Promise.resolve(null),
+  ]);
+  const joinedHref = joined ? joinedRunHref(joinedRun, new Date(now.getTime() - 3_600_000)) : null;
   // "Your pack is unlocked" only once Stripe confirmed the payment AND the unlock is on the account (not from ?bought= alone).
   const unlockNext = checkout === "success" && bought === UNLOCK_PACK.key && !paid && !ws.suspendedAt && returnState === "paid" && purchases.unlockedPack;
   const autoKey = autoCheckoutPlan({ plan: pickedPlan, paid, checkout, suspended: Boolean(ws.suspendedAt), configured });

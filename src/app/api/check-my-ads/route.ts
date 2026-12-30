@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/ads/abuse";
 import { CheckAnswers, OZZY_CHECK_COOKIE, OZZY_CHECK_EVENTS } from "@/lib/ads/ozzy-check";
 import { checkExtras, checkOpen, saveCheck } from "@/lib/ads/ozzy-check-server";
+import { dailyCap } from "@/lib/growth/free-tools";
 import { fingerprintFrom } from "@/lib/ads/run";
 import { firstTouchFrom } from "@/lib/ads/giveaway-server";
 import { BOT_UA } from "@/lib/ads/pricing-funnel";
@@ -31,9 +32,10 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Please answer every question." }, { status: 400 });
   // Over the limit the visitor still sees their answer (the page works it out itself); we only skip saving and the AI.
   if (!(await rateLimit(`ozzy-check:${ip}`, 10, 3600))) return NextResponse.json({ id: null, extras: null });
+  const aiAllowed = await rateLimit("ozzy-check:daily", dailyCap(process.env), 86_400);
   const [id, extras] = await Promise.all([
     saveCheck(parsed.data, meta).catch((error) => { console.error("[ozzy-check] could not save", error); return null; }),
-    checkExtras(parsed.data),
+    aiAllowed ? checkExtras(parsed.data) : Promise.resolve(null),
   ]);
   const res = NextResponse.json({ id, extras });
   if (id) res.cookies.set(OZZY_CHECK_COOKIE, id, { path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 60 * 24 * 30 });

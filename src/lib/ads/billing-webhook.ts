@@ -2,12 +2,12 @@
 import type Stripe from "stripe";
 import { recordOfferConversions } from "@/lib/offer-intel/server";
 import { prisma } from "@/lib/prisma";
-import { annualCredits, EDITOR_PASS, intervalFromPriceId, getOffer, getPlan, getTopup, offerCreditsFor, UNLOCK_PACK, UNLOCK_PACK_NOTE, UNLIMITED_WEEK, offerFromPriceId, planFromPriceId, TEAM_PLAN_KEYS, type AdsLaunchOffer } from "./billing-config";
+import { annualCredits, EDITOR_PASS, intervalFromPriceId, getOffer, getPlan, getTopup, offerCreditsFor, offerFirstPaymentCents, UNLOCK_PACK, UNLOCK_PACK_NOTE, UNLIMITED_WEEK, offerFromPriceId, planFromPriceId, TEAM_PLAN_KEYS, type AdsLaunchOffer } from "./billing-config";
 import { applyCreditMutation, endUnlimitedWeek, grantEditorPass, grantSubscriptionCredits, grantTopup, grantUnlimitedWeek, refundCredits, upgradeTopUpCredits, voidEditorPass } from "./credits";
 import { trackAdsEvent } from "./events";
 import { adsPaymentAlert } from "./payment-alert";
 import { getAdsStripe } from "./billing-stripe";
-import { commissionsForStripeEvent } from "./commissions";
+import { amountExclTax, commissionsForStripeEvent } from "./commissions";
 import { isTrialStartInvoice, recordFreeMonthClaim, statusAfterCheckout } from "./referral-billing";
 import { STUDIO_LAUNCH_OFFER } from "@/lib/hub/money-model";
 import { grantPlanTestimonials, planTestimonialsFor } from "@/lib/hub/plan-testimonials";
@@ -166,6 +166,8 @@ export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
   const offer = invoiceOffer(inv);
   const planKey = offer?.plan ?? invoicePlanKey(inv);
   const plan = planKey ? getPlan(planKey) : undefined;
+  const balanceApplied = (inv.ending_balance ?? 0) - (inv.starting_balance ?? 0);
+  const paidByCredit = inv.total > 0 && inv.amount_paid === 0 && balanceApplied > 0;
   if (!ws || !plan) {
     if (inv.amount_paid > 0 && sub.metadata?.product === "ads") await recordDeliveryIssue("checkout_unmatched", { workspaceId: ws?.id ?? null, props: { invoiceId: inv.id, plan: planKey ?? null, workspaceFound: Boolean(ws), amountCents: inv.amount_paid } });
     return;
@@ -180,12 +182,16 @@ export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
     const weekTrial = isTrialStartInvoice(inv) && isWeekTrialMeta(sub.metadata);
     await grantSubscriptionCredits(ws.id, inv.id, weekTrial ? WEEK_TRIAL_CREDITS : periodCredits(inv, plan, offer, inv.billing_reason === "subscription_create"));
   } else if (inv.billing_reason === "subscription_update" && inv.amount_paid > 0) {
-    // Paid upgrade mid-period (e.g. Starter -> Agency, monthly -> yearly): top up to the new period's credits now.
-    const lastGrant = await prisma.creditLedger.findFirst({ where: { workspaceId: ws.id, reason: "subscription_grant" }, orderBy: { createdAt: "desc" }, select: { delta: true } });
-    const extra = upgradeTopUpCredits(periodCredits(inv, plan, offer, false), lastGrant?.delta ?? 0);
+    // Paid upgrade mid-period (e.g. Starter -> Agency, monthly -> yearly): sum all grants in this period so multi-step upgrades don't over-grant.
+    const lastExpire = await prisma.creditLedger.findFirst({ where: { workspaceId: ws.id, reason: "expire" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    const periodGrants = await prisma.creditLedger.aggregate({
+      where: { workspaceId: ws.id, reason: "subscription_grant", ...(lastExpire ? { createdAt: { gt: lastExpire.createdAt } } : {}) },
+      _sum: { delta: true },
+    });
+    const extra = upgradeTopUpCredits(periodCredits(inv, plan, offer, false), periodGrants._sum.delta ?? 0);
     if (extra > 0) await applyCreditMutation({ workspaceId: ws.id, reason: "subscription_grant", delta: extra, stripeRef: inv.id, note: `upgrade to ${plan.key} (+${extra})` });
   }
-  await grantInvoiceExtras(inv, ws, plan.key, offer);
+  await grantInvoiceExtras(inv, ws, plan.key, offer, paidByCredit);
   const periodEnd = inv.lines?.data?.[0]?.period?.end;
   await prisma.adsWorkspace.update({
     where: { id: ws.id },
@@ -197,13 +203,27 @@ export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
     },
   });
   if (isTrialStartInvoice(inv)) return; // free-month trial: $0, not a conversion yet
-  // Renewal-period report: queue one row per paid renewal invoice (unique key = replay-safe); the owner-growth cron sends it behind sys_renewal_report. Never blocks billing.
-  if (inv.billing_reason === "subscription_cycle" && inv.amount_paid > 0 && inv.livemode) {
+  // Renewal-period report: queue one row per paid renewal invoice (including credit-covered prepaid renewals); the owner-growth cron sends it behind sys_renewal_report.
+  if (inv.billing_reason === "subscription_cycle" && (inv.amount_paid > 0 || paidByCredit) && inv.livemode) {
     await import("@/lib/owner-growth/report-server").then((m) => m.queueRenewalReport(ws.id, inv.id!)).catch((e) => console.error("[ads-billing] renewal report not queued", inv.id, e instanceof Error ? e.message : e));
   }
   const already = await prisma.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: ws.id } });
-  if (!already) await trackAdsEvent("paid_converted", { id: `paid_converted:${ws.id}`, workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, ...(offer ? { offer: offer.key } : {}), invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
-  else if (inv.billing_reason === "subscription_cycle") await trackOncePer("renewed", "invoiceId", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
+  if (!already) {
+    // Coupon offers (like $97 launch_department) ride on the plan's Stripe price, so invoiceOffer() skips them to keep
+    // periodCredits() full; record the offer key on paid_converted separately so the $397 3-month offer can open.
+    const metaOffer = getOffer(sub.metadata?.offer ?? "");
+    const netPaid = amountExclTax(inv.amount_paid, inv.total_taxes);
+    const convertedOffer =
+      offer ??
+      (metaOffer?.couponEnv &&
+      metaOffer.plan === plan.key &&
+      (inv.billing_reason === "subscription_create" || isWeekTrialMeta(sub.metadata)) &&
+      inv.amount_paid > 0 &&
+      netPaid <= offerFirstPaymentCents(metaOffer)
+        ? metaOffer
+        : undefined);
+    await trackAdsEvent("paid_converted", { id: `paid_converted:${ws.id}`, workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, ...(convertedOffer ? { offer: convertedOffer.key } : {}), invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
+  } else if (inv.billing_reason === "subscription_cycle") await trackOncePer("renewed", "invoiceId", { workspaceId: ws.id, userId: ws.ownerId, props: { plan: plan.key, invoiceId: inv.id, amountCents: inv.amount_paid, livemode: inv.livemode } });
   // A free week that turned into a customer: its checkout was $0, so the first real payment is the "purchased" (payments list, Meta Purchase).
   if (!already && inv.amount_paid > 0 && inv.billing_reason === "subscription_cycle" && isWeekTrialMeta(sub.metadata)) {
     await trackOncePer("purchased", "invoiceId", { workspaceId: ws.id, userId: ws.ownerId, props: { invoiceId: inv.id, subscriptionId: idOf(sub.subscription), kind: "offer", key: "week_trial", mode: "subscription", amountCents: inv.amount_paid, currency: inv.currency ?? "usd", livemode: inv.livemode } });
@@ -216,8 +236,8 @@ export async function fulfilPaidInvoice(inv: Stripe.Invoice) {
 }
 
 /** Studio launch bonus (first paid invoice) + plan testimonials (every paid period of Scale/Agency). Idempotent per invoice. */
-async function grantInvoiceExtras(inv: Stripe.Invoice, ws: { id: string; ownerId: string }, planKey: Parameters<typeof planTestimonialsFor>[0], offer: AdsLaunchOffer | undefined) {
-  if (!inv.id || inv.amount_paid <= 0) return; // $0 (free-month trial start) invoices earn nothing extra
+async function grantInvoiceExtras(inv: Stripe.Invoice, ws: { id: string; ownerId: string }, planKey: Parameters<typeof planTestimonialsFor>[0], offer: AdsLaunchOffer | undefined, paidByCredit = false) {
+  if (!inv.id || (inv.amount_paid <= 0 && !paidByCredit)) return; // $0 (free-month trial start) invoices earn nothing extra
   const meta = inv.parent?.subscription_details?.metadata;
   // BFCM annual prepay: bonus credits once, on the first yearly invoice (own stripeRef: idempotent on webhook replays).
   const bfcmBonus = bfcmAnnualBonusFor(meta, inv.billing_reason, invoiceIsAnnual(inv), inv.amount_paid);
@@ -277,12 +297,12 @@ async function onSubscriptionChanged(sub: Stripe.Subscription, deleted: boolean)
   }
 }
 
-/** A fully refunded "next 3 months" payment: its unused months come off the Stripe account. */
-async function refundedPrepay(ch: Stripe.Charge) {
+/** A fully refunded "next 3 months" payment: its unused months come off the Stripe account and extended cancel_at pulls back. */
+async function refundedPrepay(ch: Stripe.Charge, workspaceId: string) {
   const stripe = getAdsStripe(), pi = idOf(ch.payment_intent), customer = idOf(ch.customer);
   if (!stripe || !pi || !customer) return;
   const session = (await stripe.checkout.sessions.list({ payment_intent: pi, limit: 1 })).data[0];
-  if (session) await reverseThreeMonths(customer, session.id);
+  if (session) await reverseThreeMonths(customer, session.id, workspaceId);
 }
 
 async function onChargeRefunded(ch: Stripe.Charge) {
@@ -290,7 +310,7 @@ async function onChargeRefunded(ch: Stripe.Charge) {
   if (!ws) return;
   // Ozzy's team: a full refund of a subscription payment (Stripe dashboard, admin or self-refund) pauses the campaign now.
   if (ch.refunded && ch.metadata?.kind !== "topup" && ch.metadata?.kind !== PREPAY_KIND) await stopTeamFor(ws.id, { status: "stopped", reason: "refund", summary: "Your payment was refunded, so the team paused your ads." });
-  if (ch.refunded && ch.metadata?.kind === PREPAY_KIND) await refundedPrepay(ch);
+  if (ch.refunded && ch.metadata?.kind === PREPAY_KIND) await refundedPrepay(ch, ws.id);
   const refunds = (ch.refunds?.data ?? []).filter((r): r is Stripe.Refund & { id: string } => Boolean(r?.id));
   const refundIds = refunds.map((r) => r.id);
   const pack = ch.metadata?.kind === "topup" ? getTopup(ch.metadata.topup ?? "") : undefined;

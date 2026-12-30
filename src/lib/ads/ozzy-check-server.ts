@@ -10,7 +10,7 @@ import {
 } from "./ozzy-check";
 
 const NOTIFY = "nolan@prestyj.com";
-const AI_TIMEOUT_MS = 14_000;
+const AI_TIMEOUT_MS = 9_000;
 
 /** Open to everyone once the flag is on; before that, only with a preview key (AdsFeatureFlag "ozzy_check_preview:<key>"). */
 export async function checkOpen(key: unknown): Promise<"live" | "preview" | null> {
@@ -64,7 +64,9 @@ export async function loadCheck(id: unknown): Promise<{ id: string; answers: Che
 /** The address they gave at the end of the check, for the sign-up form in the same browser. */
 export async function checkLeadEmail(id: unknown): Promise<string | null> {
   if (!isCheckId(id)) return null;
-  const row = await prisma.adsEvent.findFirst({ where: { name: OZZY_CHECK_EVENTS.lead, props: { path: ["checkId"], equals: id } }, orderBy: { createdAt: "desc" }, select: { props: true } }).catch(() => null);
+  const row =
+    (await prisma.adsEvent.findUnique({ where: { id: `ozzy_check_lead:${id}` }, select: { props: true } }).catch(() => null)) ??
+    (await prisma.adsEvent.findFirst({ where: { name: OZZY_CHECK_EVENTS.lead, props: { path: ["checkId"], equals: id } }, orderBy: { createdAt: "desc" }, select: { props: true } }).catch(() => null));
   const email = (row?.props as { email?: unknown } | null)?.email;
   return typeof email === "string" ? email : null;
 }
@@ -88,10 +90,13 @@ const isUnique = (e: unknown) => (e as { code?: string })?.code === "P2002";
 export async function saveCheckLead(check: { id: string; answers: CheckAnswers; preview: boolean }, lead: { email: string; website: string }, meta: Record<string, unknown>): Promise<void> {
   const { answers: a } = check;
   const email = lead.email.trim().toLowerCase();
-  const seen = await prisma.adsEvent.findFirst({ where: { name: OZZY_CHECK_EVENTS.lead, props: { path: ["checkId"], equals: check.id } }, select: { id: true } });
-  if (seen) return; // legacy row already sent for this check
+  const leadId = `ozzy_check_lead:${check.id}`;
+  const seen =
+    (await prisma.adsEvent.findUnique({ where: { id: leadId }, select: { id: true } })) ??
+    (await prisma.adsEvent.findFirst({ where: { name: OZZY_CHECK_EVENTS.lead, props: { path: ["checkId"], equals: check.id } }, select: { id: true } }));
+  if (seen) return; // already sent for this check (including legacy rows)
   try {
-    await prisma.adsEvent.create({ data: { id: `ozzy_check_lead:${check.id}`, name: OZZY_CHECK_EVENTS.lead, props: { checkId: check.id, email, website: lead.website, spend: a.spend, job: a.job, who: a.who, ...(check.preview ? { preview: true } : {}), ...meta } as object } });
+    await prisma.adsEvent.create({ data: { id: leadId, name: OZZY_CHECK_EVENTS.lead, props: { checkId: check.id, email, website: lead.website, spend: a.spend, job: a.job, who: a.who, ...(check.preview ? { preview: true } : {}), ...meta } as object } });
   } catch (e) {
     if (isUnique(e)) return; // concurrent request already claimed and is mailing this check
     throw e;
@@ -109,15 +114,17 @@ export async function saveCheckLead(check: { id: string; answers: CheckAnswers; 
 
 /**
  * Someone who finished the check can buy the first month before making free ads: opens the normal offer window (offer_extended)
- * until CHECK_OFFER_HOURS after the check. Once per workspace, never for anyone who already paid or started a free week.
+ * until CHECK_OFFER_HOURS after the check. Once per workspace, never for anyone who already paid, started a free week, or already had a trial offer.
  */
-export async function openCheckOffer(workspace: { id: string; stripeSubscriptionId: string | null }, checkId: string, now = new Date()): Promise<void> {
-  if (workspace.stripeSubscriptionId) return;
-  const [check, blocked] = await Promise.all([
+export async function openCheckOffer(workspace: { id: string; stripeSubscriptionId: string | null; trialUsedAt?: Date | null }, checkId: string, now = new Date()): Promise<void> {
+  if (workspace.stripeSubscriptionId || workspace.trialUsedAt) return;
+  const { getLaunchOfferReadyAt } = await import("./launch-offer");
+  const [check, blocked, readyAt] = await Promise.all([
     prisma.adsEvent.findUnique({ where: { id: checkId }, select: { name: true, createdAt: true } }),
     prisma.adsEvent.findFirst({ where: { workspaceId: workspace.id, OR: [{ name: { in: ["purchased", "paid_converted", "week_trial_started"] } }, { name: "offer_extended", props: { path: ["by"], equals: "ozzy_check" } }] }, select: { id: true } }),
+    getLaunchOfferReadyAt(workspace.id),
   ]);
-  if (check?.name !== OZZY_CHECK_EVENTS.done || blocked) return;
+  if (check?.name !== OZZY_CHECK_EVENTS.done || blocked || readyAt) return;
   const until = new Date(check.createdAt.getTime() + CHECK_OFFER_HOURS * 3_600_000);
   if (until <= now) return;
   try {

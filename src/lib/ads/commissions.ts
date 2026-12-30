@@ -205,7 +205,8 @@ export async function commissionsForStripeEvent(event: Stripe.Event): Promise<vo
       await recordPartnerCommission(prisma, { workspaceId: ws, paymentId: inv.id, amountCents: amountExclTax(inv.amount_paid, inv.total_taxes), paidAt });
     } else if (event.type === "checkout.session.completed") {
       const s = event.data.object;
-      if (s.metadata?.product !== "ads" || s.mode !== "payment" || s.metadata?.kind !== "topup" || s.payment_status !== "paid") return;
+      const isPayable = s.metadata?.kind === "topup" || s.metadata?.kind === "prepay";
+      if (s.metadata?.product !== "ads" || s.mode !== "payment" || !isPayable || s.payment_status !== "paid") return;
       const ws = await wsFor(s.metadata?.workspaceId, idOf(s.customer));
       if (!ws) return;
       const amount = Math.max(0, (s.amount_total ?? 0) - (s.total_details?.amount_tax ?? 0));
@@ -215,10 +216,10 @@ export async function commissionsForStripeEvent(event: Stripe.Event): Promise<vo
       const pi = idOf(ch.payment_intent);
       if (!pi) return;
       const ids = [pi];
-      const key = process.env.STRIPE_SECRET_KEY;
-      if (key) {
-        const { default: StripeCtor } = await import("stripe");
-        const payments = await new StripeCtor(key).invoicePayments.list({ payment: { type: "payment_intent", payment_intent: pi }, limit: 5 });
+      const { getAdsStripe } = await import("./billing-stripe");
+      const stripe = getAdsStripe();
+      if (stripe) {
+        const payments = await stripe.invoicePayments.list({ payment: { type: "payment_intent", payment_intent: pi }, limit: 5 });
         for (const p of payments.data) {
           const inv = idOf(p.invoice);
           if (inv) ids.push(inv);

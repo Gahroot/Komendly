@@ -142,11 +142,12 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
   const { plan, minutes: minutesLimit } = resolved;
   const totalMinutesLimit = minutesLimit + (existingUser?.bonusMinutes ?? 0);
 
-  // Get period dates from subscription (with validation)
+  // Get period dates from subscription item (Stripe API 2025+) with legacy top-level fallback
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const subData = subscription as any;
-  const periodStart = subData.current_period_start as number | undefined;
-  const periodEnd = subData.current_period_end as number | undefined;
+  const item = subscription.items?.data?.[0];
+  const periodStart = (item?.current_period_start ?? subData.current_period_start) as number | undefined;
+  const periodEnd = (item?.current_period_end ?? subData.current_period_end) as number | undefined;
   const periodStartDate = periodStart ? new Date(periodStart * 1000) : new Date();
   const periodEndDate = periodEnd ? new Date(periodEnd * 1000) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
@@ -198,11 +199,12 @@ async function handleSubscriptionUpdate(subscription: Stripe.Subscription) {
     return;
   }
 
-  // Get period dates from subscription (with validation)
+  // Get period dates from subscription item (Stripe API 2025+) with legacy top-level fallback
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const subData = subscription as any;
-  const periodStart = subData.current_period_start as number | undefined;
-  const periodEnd = subData.current_period_end as number | undefined;
+  const item = subscription.items?.data?.[0];
+  const periodStart = (item?.current_period_start ?? subData.current_period_start) as number | undefined;
+  const periodEnd = (item?.current_period_end ?? subData.current_period_end) as number | undefined;
   const periodStartDate = periodStart ? new Date(periodStart * 1000) : new Date();
   const periodEndDate = periodEnd ? new Date(periodEnd * 1000) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 

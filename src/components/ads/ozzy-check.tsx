@@ -37,6 +37,7 @@ export function OzzyCheck({ title, previewKey }: { title: string; previewKey?: s
   const [id, setId] = useState<string | null>(null);
   const [extras, setExtras] = useState<CheckExtras | null>(null);
   const [website, setWebsite] = useState("");
+  const [emailed, setEmailed] = useState(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
 
@@ -138,7 +139,7 @@ export function OzzyCheck({ title, previewKey }: { title: string; previewKey?: s
                 <h2 id="fix-title" className="font-display text-2xl font-medium">Do this first: {lowerFirst(complete.fix.title)}</h2>
                 <p className="mt-2 text-lg leading-relaxed">{complete.fix.text}</p>
               </section>
-              <PlanForm id={id} previewKey={previewKey} website={website} setWebsite={setWebsite} ideas={extras?.ideas.length ?? 0} onDone={() => go("plan")} />
+              <PlanForm id={id} previewKey={previewKey} website={website} setWebsite={setWebsite} ideas={extras?.ideas.length ?? 0} onDone={(sent) => { setEmailed(sent); go("plan"); }} />
               <ProofCard who="max" placement="ad_check_result" className="mt-10 w-full text-left" />
               <button type="button" className="check__back" onClick={back}>Back</button>
             </>
@@ -147,7 +148,7 @@ export function OzzyCheck({ title, previewKey }: { title: string; previewKey?: s
           {screen === "plan" && complete ? (
             <>
               <h1 ref={heading} tabIndex={-1} className="check__q font-display mt-4">Your ad plan</h1>
-              <p className="check__hint">Do it yourself, or hand it to Ozzy. We’re emailing you a copy too.</p>
+              <p className="check__hint">{emailed ? "Do it yourself, or hand it to Ozzy. We’re emailing you a copy too." : "Do it yourself, or hand it to Ozzy."}</p>
               <a href="#fix" className="spellbar__cta check__cta mt-6">Have Ozzy do it for me</a>
               <ol className="check__steps mt-9">
                 {[complete.fix, ...complete.more].map((s, i) => (
@@ -263,7 +264,7 @@ function Reading({ words, headingRef }: { words: string; headingRef: HeadingRef 
   );
 }
 
-function PlanForm({ id, previewKey, website, setWebsite, ideas, onDone }: { id: string | null; previewKey?: string; website: string; setWebsite: (v: string) => void; ideas: number; onDone: () => void }) {
+function PlanForm({ id, previewKey, website, setWebsite, ideas, onDone }: { id: string | null; previewKey?: string; website: string; setWebsite: (v: string) => void; ideas: number; onDone: (sent: boolean) => void }) {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -274,12 +275,12 @@ function PlanForm({ id, previewKey, website, setWebsite, ideas, onDone }: { id: 
     if (bad) { setError(bad); return; }
     setBusy(true); setError(null);
     // Their check couldn't be saved (our problem, not theirs): give them the plan anyway.
-    if (!id) { onDone(); return; }
+    if (!id) { onDone(false); return; }
     try {
       const r = await fetch("/api/check-my-ads/plan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, email, website, ...(previewKey ? { key: previewKey } : {}) }) });
       if (!r.ok) { setError(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? "That didn't send. Please try again."); setBusy(false); return; }
       track("ad_check_lead", {});
-      onDone();
+      onDone(true);
     } catch { setError("We couldn't connect. Check your internet and try again."); setBusy(false); }
   }
   return (

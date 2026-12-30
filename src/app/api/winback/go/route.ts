@@ -67,7 +67,7 @@ async function resume(p: WinbackLink, discount: boolean) {
   let customerId = ws.stripeCustomerId;
   if (!customerId) {
     const user = await prisma.user.findUnique({ where: { id: p.u }, select: { email: true } });
-    const c = await stripe.customers.create({ email: user?.email, name: ws.name, metadata: { product: "ads", workspaceId: ws.id } });
+    const c = await stripe.customers.create({ email: user?.email, name: ws.name, metadata: { product: "ads", workspaceId: ws.id } }, { idempotencyKey: `cust:ws:${ws.id}` });
     customerId = c.id;
     await prisma.adsWorkspace.update({ where: { id: ws.id }, data: { stripeCustomerId: customerId } });
   }

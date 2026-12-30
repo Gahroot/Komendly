@@ -254,11 +254,12 @@ export async function GET(request: NextRequest) {
       if (resolved) {
         const { plan, minutes: minutesLimit } = resolved;
         const totalMinutesLimit = minutesLimit + user.bonusMinutes;
-        // Access subscription period timestamps (Stripe returns Unix seconds)
+        // Access subscription period timestamps from item (Stripe API 2025+) with legacy top-level fallback
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const subData = subscription as any;
-        const periodStart = subData.current_period_start as number | undefined;
-        const periodEnd = subData.current_period_end as number | undefined;
+        const item = subscription.items?.data?.[0];
+        const periodStart = (item?.current_period_start ?? subData.current_period_start) as number | undefined;
+        const periodEnd = (item?.current_period_end ?? subData.current_period_end) as number | undefined;
 
         // Validate timestamps exist before converting to Date
         const periodStartDate = periodStart ? new Date(periodStart * 1000) : new Date();

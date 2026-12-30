@@ -78,43 +78,52 @@ export async function startRun(input: StartRunInput, ctx: { user: User; workspac
   const fpHashes = { clientIpHash: fp.ip ? sha256(fp.ip) : null, deviceHash: fp.deviceId ? sha256(fp.deviceId) : null };
 
   if (isTrial) {
-    // One in-flight trial at a time: send the user back to it instead of starting another.
-    const existing = await prisma.adRun.findFirst({
-      where: { workspaceId: workspace.id, isTrial: true, kind: { not: "gift" }, status: { notIn: ["failed", "canceled"] } },
-      select: { id: true, status: true, url: true },
+    const eligibility = await checkTrialEligibility(user.id, workspace.id, url, fp);
+    const staticCountForTrial = await trialStaticCountFor(workspace.id, trialStaticCount()); // 20 for referred workspaces
+    const trialResult = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`trial_start:${workspace.id}`}))`;
+      // One in-flight trial at a time: send the user back to it instead of starting another.
+      const existing = await tx.adRun.findFirst({
+        where: { workspaceId: workspace.id, isTrial: true, kind: { not: "gift" }, status: { notIn: ["failed", "canceled"] } },
+        select: { id: true, status: true, url: true },
+      });
+      if (existing && !CONFIRMED_STATUSES.includes(existing.status)) return { kind: "resumed" as const, runId: existing.id };
+      if (existing) return { kind: "already_confirmed" as const, existing };
+      if (!eligibility.ok) return { kind: "blocked" as const };
+      const created = await tx.adRun.create({
+        data: {
+          workspaceId: workspace.id,
+          userId: user.id,
+          brandProfileId: brand?.id,
+          url,
+          goal,
+          status: "extracting",
+          isTrial: true,
+          staticCount: staticCountForTrial,
+          motionCount: TRIAL_GRANT.motion,
+          ratios: TRIAL_RATIOS,
+          awarenessMix: TRIAL_AWARENESS_MIX,
+          ...fpHashes,
+          trialClaim: claimJson(trialHashes(user.email, target, fp)),
+        },
+      });
+      return { kind: "created" as const, run: created };
     });
-    if (existing && !CONFIRMED_STATUSES.includes(existing.status)) return { runId: existing.id, resumed: true };
-    if (existing) {
+    if (trialResult.kind === "resumed") return { runId: trialResult.runId, resumed: true };
+    if (trialResult.kind === "already_confirmed") {
       // Confirmed by the engine's auto-confirm sweeper, which doesn't claim the trial: claim it now and block.
-      await recordTrialClaim(workspace.id, user.id, existing.url, fp);
-      await markTrialUsed(workspace.id, existing.id);
+      await recordTrialClaim(workspace.id, user.id, trialResult.existing.url, fp);
+      await markTrialUsed(workspace.id, trialResult.existing.id);
       throw new AdsHttpError(402, "trial_used", TRIAL_REASON_MESSAGES.trial_used ?? "Free trial already used.");
     }
-    const eligibility = await checkTrialEligibility(user.id, workspace.id, url, fp);
-    if (!eligibility.ok) {
+    if (trialResult.kind === "blocked" || !eligibility.ok) {
       // Recorded so lifecycle emails don't tell a refused user "your free ads are waiting" (and to measure the rules).
-      await trackAdsEvent("trial_blocked", { workspaceId: workspace.id, userId: user.id, props: { reason: eligibility.reason, domain } }).catch(() => undefined);
+      await trackAdsEvent("trial_blocked", { workspaceId: workspace.id, userId: user.id, props: { reason: eligibility.ok ? "trial_used" : eligibility.reason, domain } }).catch(() => undefined);
       // Network-only block (shared /24): a confirmed email unlocks it (abuse.ts decideTrial), so say that instead of "pick a plan".
-      if (eligibility.reason === "ip_used" && !user.emailVerifiedAt) throw new AdsHttpError(402, "ip_used", IP_USED_VERIFY_MESSAGE, { unlock: "verify_email" });
-      throw new AdsHttpError(402, eligibility.reason, TRIAL_REASON_MESSAGES[eligibility.reason] ?? "Free trial unavailable.");
+      if (!eligibility.ok && eligibility.reason === "ip_used" && !user.emailVerifiedAt) throw new AdsHttpError(402, "ip_used", IP_USED_VERIFY_MESSAGE, { unlock: "verify_email" });
+      throw new AdsHttpError(402, eligibility.ok ? "trial_used" : eligibility.reason, TRIAL_REASON_MESSAGES[eligibility.ok ? "trial_used" : eligibility.reason] ?? "Free trial unavailable.");
     }
-    const run = await prisma.adRun.create({
-      data: {
-        workspaceId: workspace.id,
-        userId: user.id,
-        brandProfileId: brand?.id,
-        url,
-        goal,
-        status: "extracting",
-        isTrial: true,
-        staticCount: await trialStaticCountFor(workspace.id, trialStaticCount()), // 20 for referred workspaces
-        motionCount: TRIAL_GRANT.motion,
-        ratios: TRIAL_RATIOS,
-        awarenessMix: TRIAL_AWARENESS_MIX,
-        ...fpHashes,
-        trialClaim: claimJson(trialHashes(user.email, target, fp)),
-      },
-    });
+    const run = trialResult.run;
     await enqueueJob({ type: "extract", runId: run.id, workspaceId: workspace.id, priority: PRIORITY.trial, payload: { ...extractExtra, url } });
     await trackAdsEvent("trial_started", { workspaceId: workspace.id, userId: user.id, runId: run.id, props: { domain, goal } });
     await markGiftClaimed(workspace.id, user.id);
@@ -166,7 +175,7 @@ export async function startRun(input: StartRunInput, ctx: { user: User; workspac
   });
   if (unlimited) {
     // Double-click race: the older run wins, this one is dropped.
-    const firsts = await prisma.adRun.findMany({ where: inProgress, orderBy: { createdAt: "asc" }, select: { id: true }, take: maxAtOnce });
+    const firsts = await prisma.adRun.findMany({ where: inProgress, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true }, take: maxAtOnce });
     if (!firsts.some((r) => r.id === run.id)) {
       await prisma.adRun.delete({ where: { id: run.id } });
       throw new AdsHttpError(409, "busy", UNLIMITED_BUSY_MESSAGE);

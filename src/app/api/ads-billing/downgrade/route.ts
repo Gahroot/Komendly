@@ -37,7 +37,11 @@ export async function POST() {
       return NextResponse.json({ error: "This plan can't be switched here. Use Manage subscription.", code: "not_eligible" }, { status: 409 });
     }
     // No proration: they already paid this month for the bigger plan; Starter's price starts at the next renewal invoice.
-    await stripe.subscriptions.update(sub.id, { items: [{ id: item.id, price: targetPrice }], proration_behavior: "none", cancel_at_period_end: false }, { idempotencyKey: `cancel_save:${sub.id}:${currentPrice}:${targetPrice}` });
+    await stripe.subscriptions.update(
+      sub.id,
+      { items: [{ id: item.id, price: targetPrice }], proration_behavior: "none", cancel_at_period_end: false, cancel_at: null },
+      { idempotencyKey: `cancel_save:${sub.id}:${currentPrice}:${targetPrice}:${item.current_period_end ?? 0}` },
+    );
     await prisma.adsWorkspace.update({ where: { id: ws.id }, data: { adsPlan: target.key } });
     await prisma.adsEvent.create({ data: { name: CANCEL_SAVE_EVENT, workspaceId: ws.id, userId: user.id, props: { from: current.key, to: target.key, subscriptionId: sub.id } } });
     return NextResponse.json({ ok: true, plan: target.key });
