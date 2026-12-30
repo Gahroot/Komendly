@@ -195,26 +195,6 @@ export async function runMotionAgent(input: MotionRenderInput, ratios: Ratio[], 
     // Leftover grandchildren can hold the pipes open after the agent exits: reap them and stop waiting.
     child.on("exit", (code) => { killTree(child.pid); exitGrace = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); settle(code); }, 5_000); });
   });
-  let res = await spawnAgent(join(root, "brief.txt"));
-  let log = res.stderr;
-  // Deterministic gate: step the composition in Chrome; text in the Reels UI bands or button-shaped
-  // CTAs go back to the agent as a review (EZMOTION_SAFEZONE_RETRIES, default 1).
-  const lead = ratios[0] ?? "9:16";
-  let safeZone: AgentRun["safeZone"];
-  const retries = Number(process.env.EZMOTION_SAFEZONE_RETRIES ?? 1);
-  for (let pass = 0; ; pass++) {
-    const dir = await compositionDirFor(project, lead);
-    if (!dir || input.signal?.aborted) break;
-    const rep = await checkSafeZones(dir, lead, { signal: input.signal });
-    safeZone = { ...rep, passes: pass + 1 };
-    if (rep.ok || pass >= retries || Date.now() - started > AGENT_TIMEOUT_MS * 0.75) break;
-    const prior = input.qcFeedback ? `${input.qcFeedback.slice(0, 1200)}\n\n` : "";
-    await writeFile(join(project, "brand", "review.txt"), `${prior}${safeZoneReview(rep.issues)}\n`);
-    await writeFile(join(root, `brief-fix${pass + 1}.txt`), `${briefOf(true)} Edit the existing ./${ratioDir(lead)}/index.html in place; keep what works.`);
-    res = await spawnAgent(join(root, `brief-fix${pass + 1}.txt`));
-    log += res.stderr;
-  }
-  await writeFile(join(root, "agent.log"), log).catch(() => undefined);
   const adoptAuth = async () => {
     if (!creds || !leased) return;
     try {
@@ -225,7 +205,32 @@ export async function runMotionAgent(input: MotionRenderInput, ratios: Ratio[], 
       }
     } catch { /* unchanged */ }
   };
-  await adoptAuth();
+  let res!: Awaited<ReturnType<typeof spawnAgent>>;
+  let log = "";
+  // Deterministic gate: step the composition in Chrome; text in the Reels UI bands or button-shaped
+  // CTAs go back to the agent as a review (EZMOTION_SAFEZONE_RETRIES, default 1).
+  const lead = ratios[0] ?? "9:16";
+  let safeZone: AgentRun["safeZone"];
+  const retries = Number(process.env.EZMOTION_SAFEZONE_RETRIES ?? 1);
+  try {
+    res = await spawnAgent(join(root, "brief.txt"));
+    log = res.stderr;
+    for (let pass = 0; ; pass++) {
+      const dir = await compositionDirFor(project, lead);
+      if (!dir || input.signal?.aborted) break;
+      const rep = await checkSafeZones(dir, lead, { signal: input.signal });
+      safeZone = { ...rep, passes: pass + 1 };
+      if (rep.ok || pass >= retries || Date.now() - started > AGENT_TIMEOUT_MS * 0.75) break;
+      const prior = input.qcFeedback ? `${input.qcFeedback.slice(0, 1200)}\n\n` : "";
+      await writeFile(join(project, "brand", "review.txt"), `${prior}${safeZoneReview(rep.issues)}\n`);
+      await writeFile(join(root, `brief-fix${pass + 1}.txt`), `${briefOf(true)} Edit the existing ./${ratioDir(lead)}/index.html in place; keep what works.`);
+      res = await spawnAgent(join(root, `brief-fix${pass + 1}.txt`));
+      log += res.stderr;
+    }
+    await writeFile(join(root, "agent.log"), log).catch(() => undefined);
+  } finally {
+    await adoptAuth();
+  }
   const files: Partial<Record<Ratio, string>> = {};
   const renderErrors: string[] = [];
   const usedDirs: string[] = [];

@@ -32,10 +32,15 @@ const pauseSec = Number(opt("--pause") ?? 0.35);
 const out = resolve(opt("--out") ?? `${media.replace(/\.[^./]+$/, "")}.words.json`);
 
 const tmp = await mkdtemp(join(tmpdir(), "transcribe-"));
+const ffprobe =
+  process.env.HYPERFRAMES_FFPROBE_PATH?.trim() ||
+  (/ffmpeg(\.exe)?$/.test(ffmpeg) ? ffmpeg.replace(/ffmpeg(\.exe)?$/, "ffprobe$1") : null) ||
+  (await findBinary("ffprobe")) ||
+  "ffprobe";
 try {
   const wav = join(tmp, "a.wav");
-  await run(ffmpeg, ["-v", "error", "-y", "-i", media, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], { maxBuffer: 1 << 24 });
-  const { stdout: dur } = await run(ffmpeg.replace(/ffmpeg(\.exe)?$/, "ffprobe$1"), ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", wav]).catch(() => ({ stdout: "" }));
+  await run(ffmpeg, ["-v", "error", "-y", "-i", media, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], { maxBuffer: 1 << 24, timeout: 5 * 60_000 });
+  const { stdout: dur } = await run(ffprobe, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", wav], { timeout: 30_000 }).catch(() => ({ stdout: "" }));
   const duration = Number(dur.trim()) || null;
   const dtw = dtwPreset(model);
   // --fillers: a prompt that nudges whisper to write "um"/"uh" instead of dropping them. Off by default: it made word

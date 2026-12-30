@@ -149,11 +149,37 @@ export function sliceAudioArgs(input: string, start: number, end: number, output
   return ["-hide_banner", "-y", "-i", input, "-ss", f3(start), "-to", f3(end), "-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", output];
 }
 
-export function runBinary(bin: string, args: readonly string[], signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
+export function runBinary(bin: string, args: readonly string[], signal?: AbortSignal, timeoutMs = 300_000): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const p = spawn(bin, args, { signal, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"], detached: true });
     let stdout = "";
     let stderr = "";
+    let settled = false;
+    const killGroup = () => {
+      if (!p.pid) return;
+      try { process.kill(-p.pid, "SIGKILL"); } catch { try { p.kill("SIGKILL"); } catch { /* exited */ } }
+    };
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      fn();
+    };
+    const onAbort = () => {
+      killGroup();
+      done(() => reject(signal?.reason instanceof Error ? signal.reason : new Error(`${bin} aborted`)));
+    };
+    const timer = setTimeout(() => {
+      killGroup();
+      done(() => reject(new Error(`${bin} timed out after ${timeoutMs}ms`)));
+    }, timeoutMs);
+    timer.unref();
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
     p.stdout.on("data", (d: Buffer) => {
       stdout += d.toString();
       if (stdout.length > 2_000_000) stdout = stdout.slice(-1_000_000);
@@ -162,8 +188,8 @@ export function runBinary(bin: string, args: readonly string[], signal?: AbortSi
       stderr += d.toString();
       if (stderr.length > 2_000_000) stderr = stderr.slice(-1_000_000);
     });
-    p.on("error", reject);
-    p.on("close", (code) => (code === 0 ? resolve({ stdout, stderr }) : reject(new Error(`${bin} exited ${code}: ${stderr.slice(-1500)}`))));
+    p.on("error", (err) => done(() => reject(err)));
+    p.on("close", (code) => done(() => (code === 0 ? resolve({ stdout, stderr }) : reject(new Error(`${bin} exited ${code}: ${stderr.slice(-1500)}`)))));
   });
 }
 

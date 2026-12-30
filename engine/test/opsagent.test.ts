@@ -91,9 +91,9 @@ describe("qc refill ownership", () => {
       creditLedger: { findMany: async () => [{ workspaceId: "sub" }, { workspaceId: "unlock" }] },
       adsWorkspace: { findMany: async (q: { where: { subscriptionStatus: { in: string[] } } }) => { expect(q.where.subscriptionStatus.in).toEqual([...SUBSCRIBER_STATUSES]); return [{ id: "sub" }]; } },
       ad: { findMany: async (q: { where: { workspaceId: { in: string[] } } }) => { adQueries.push(q.where.workspaceId.in); return [{ id: "a1", kind: "static", runId: "r1", workspaceId: "unlock", status: "failed_qc", qcReport: { checks: [{ name: "x", pass: false, detail: "d" }] }, visualBrief: null, run: { kind: "standard", userId: "u" } }]; } },
-      adJob: { count: async () => 0 },
-      adAsset: { count: async () => 1 },
-      adsEvent: { count: async () => 0, create: async (x: unknown) => { created.push(x); } },
+      adJob: { count: async () => 0, findMany: async () => [] },
+      adAsset: { count: async () => 1, findMany: async () => [] },
+      adsEvent: { count: async () => 0, findMany: async () => [], create: async (x: unknown) => { created.push(x); } },
       $transaction: async () => { throw new Error("dry must not write"); },
     };
     const r = await qcRefill(db as never, true, new Date("2026-11-30T21:00:00Z"));

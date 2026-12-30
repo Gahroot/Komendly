@@ -41,7 +41,7 @@ function vendored(): Promise<VendoredFont[]> {
 async function fetchBuf(url: string, signal: AbortSignal, maxBytes = MAX_FONT_BYTES): Promise<Buffer | null> {
   if (!/^https?:\/\//i.test(url)) return null;
   try {
-    const res = await safeFetch(url, { maxBytes, timeoutMs: 8000, maxRedirects: 3, signal });
+    const res = await safeFetch(url, { maxBytes, timeoutMs: 8000, maxRedirects: 3, signal, okOnly: true });
     if (res.status < 200 || res.status >= 300) return null;
     return res.body;
   } catch {

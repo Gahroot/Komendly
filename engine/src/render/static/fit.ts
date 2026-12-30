@@ -13,8 +13,11 @@ export async function inPageFit(families: string[]): Promise<FitReport> {
     Promise.all(families.map((f) => document.fonts.load(`800 64px "${f}"`).catch(() => []))),
     new Promise((r) => setTimeout(r, 8000)),
   ]);
-  await document.fonts.ready;
-  await Promise.all([...document.images].map((i) => (i.complete ? null : new Promise((r) => { i.onload = r; i.onerror = r; }))));
+  await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 5000))]);
+  await Promise.race([
+    Promise.all([...document.images].map((i) => (i.complete ? null : new Promise((r) => { i.onload = r; i.onerror = r; })))),
+    new Promise((r) => setTimeout(r, 5000)),
+  ]);
 
   const safe = document.querySelector<HTMLElement>(".safe");
   const fits = [...document.querySelectorAll<HTMLElement>("[data-fit]")];

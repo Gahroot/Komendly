@@ -42,6 +42,9 @@ export function heroCrop(visual: { x: number; y: number; width: number; height: 
 /** Clean live screenshot of the landing page hero/product region (1440 wide, overlays hidden). Null on any failure. */
 export async function captureLiveHero(url: string, outPath: string, signal?: AbortSignal): Promise<Asset | null> {
   if (signal?.aborted) return null;
+  const { assertPublicUrl } = await import("../../net/ssrf");
+  await assertPublicUrl(url);
+  const { guardRoute } = await import("../../jobs/extract/crawl");
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ args: ["--force-color-profile=srgb", "--disable-dev-shm-usage"] });
   const abort = () => void browser.close().catch(() => undefined);
@@ -50,7 +53,9 @@ export async function captureLiveHero(url: string, outPath: string, signal?: Abo
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    await context.route("**/*", guardRoute);
+    const page = await context.newPage();
     await page.addInitScript("window.__name = (f) => f");
     await page.goto(url, { waitUntil: "networkidle", timeout: 30_000 }).catch(() => undefined);
     await page.addStyleTag({ content: HIDE_OVERLAYS }).catch(() => undefined);
