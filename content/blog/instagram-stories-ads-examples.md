@@ -16,8 +16,9 @@ image:
   alt: "Illustration of Instagram Stories ads examples with shop, service, and gift cards linked into an animated sequence."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "instagram stories ads examples"
 secondary_keywords:
   - "instagram story ad examples"
