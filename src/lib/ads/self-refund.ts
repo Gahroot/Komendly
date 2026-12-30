@@ -20,11 +20,27 @@ async function priorSelfRefund(userId: string, email: string, cardFingerprint: s
   return Boolean(await prisma.adsEvent.findFirst({ where: { name: "self_refund", OR: or }, select: { id: true } }));
 }
 
-export async function getSelfRefundEligibility(ws: AdsWorkspace, user: Pick<User, "id" | "email">, now: Date = new Date(), cardFingerprint: string | null = null): Promise<SelfRefundEligibility> {
-  const first = await prisma.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: ws.id }, orderBy: { createdAt: "asc" }, select: { props: true, createdAt: true } });
+export async function getSelfRefundEligibility(
+  ws: AdsWorkspace,
+  user: Pick<User, "id" | "email">,
+  now: Date = new Date(),
+  cardFingerprint: string | null = null,
+  preloaded?: {
+    first?: { props: unknown; createdAt: Date } | null;
+    workspaceRefunds?: number;
+  },
+): Promise<SelfRefundEligibility> {
+  const [first, workspaceRefunds, prior] = await Promise.all([
+    preloaded && "first" in preloaded
+      ? Promise.resolve(preloaded.first)
+      : prisma.adsEvent.findFirst({ where: { name: "paid_converted", workspaceId: ws.id }, orderBy: { createdAt: "asc" }, select: { props: true, createdAt: true } }),
+    preloaded && "workspaceRefunds" in preloaded
+      ? Promise.resolve(preloaded.workspaceRefunds!)
+      : prisma.adsRefund.count({ where: { workspaceId: ws.id } }),
+    priorSelfRefund(user.id, user.email, cardFingerprint),
+  ]);
   const props = (first?.props ?? {}) as { invoiceId?: unknown; amountCents?: unknown };
   const firstPaid = first && typeof props.invoiceId === "string" && typeof props.amountCents === "number" ? { invoiceId: props.invoiceId, amountCents: props.amountCents, at: first.createdAt } : null;
-  const [workspaceRefunds, prior] = await Promise.all([prisma.adsRefund.count({ where: { workspaceId: ws.id } }), priorSelfRefund(user.id, user.email, cardFingerprint)]);
   return selfRefundEligibility({ firstPaid, subscriptionLive: Boolean(ws.stripeSubscriptionId) && LIVE.includes(ws.subscriptionStatus), workspaceRefunds, priorSelfRefund: prior, now });
 }
 
@@ -55,9 +71,11 @@ export async function runSelfRefund(ws: AdsWorkspace, user: Pick<User, "id" | "e
   const charge = await chargeForInvoice(stripe, pre.invoiceId);
   if (!charge || !charge.paid || charge.refunded) return { ok: false, error: "We couldn't find that payment. Please try again later." };
   const fingerprint = charge.payment_method_details?.card?.fingerprint ?? null;
-  // Second check with the card: one refund per card, even across accounts.
-  const withCard = await getSelfRefundEligibility(ws, user, new Date(), fingerprint);
-  if (!withCard.ok) return { ok: false, error: SELF_REFUND_MESSAGES[withCard.reason] };
+  // Second check with the card: one refund per card, even across accounts (only re-checks fingerprint if present).
+  if (fingerprint) {
+    const cardDup = await prisma.adsEvent.findFirst({ where: { name: "self_refund", props: { path: ["cardFingerprint"], equals: fingerprint } }, select: { id: true } });
+    if (cardDup) return { ok: false, error: SELF_REFUND_MESSAGES.already_refunded };
+  }
   // Claw back what that invoice granted (plan credits + launch bonus), clamped at 0 by refundCredits.
   const granted = await prisma.creditLedger.aggregate({ where: { workspaceId: ws.id, stripeRef: { in: [pre.invoiceId, `offer_bonus:${pre.invoiceId}`] }, delta: { gt: 0 } }, _sum: { delta: true } });
   const amountCents = charge.amount - charge.amount_refunded;
@@ -67,7 +85,7 @@ export async function runSelfRefund(ws: AdsWorkspace, user: Pick<User, "id" | "e
   const ahead = await refundThreeMonths(ws, user.id).catch(async (e) => { await recordDeliveryIssue("prepay_refund_failed", { workspaceId: ws.id, props: { userId: user.id } }, e); return 0; });
   // Ozzy's team stops at once (the charge.refunded webhook does the same, idempotently).
   await stopTeamFor(ws.id, { status: "stopped", reason: "refund", summary: "Your payment was refunded, so the team paused your ads." }).catch((e) => console.error("[ads/team] stop after self-refund failed", e));
-  await trackAdsEvent("self_refund", { workspaceId: ws.id, userId: user.id, props: { reason, invoiceId: pre.invoiceId, amountCents, email: norm(user.email), cardFingerprint: fingerprint, plan: ws.adsPlan, refundId: res.refundId } });
+  await trackAdsEvent("self_refund", { id: `self_refund:${ws.id}:${pre.invoiceId}`, workspaceId: ws.id, userId: user.id, props: { reason, invoiceId: pre.invoiceId, amountCents, threeMonthsRefundedCents: ahead, email: norm(user.email), cardFingerprint: fingerprint, plan: ws.adsPlan, refundId: res.refundId } });
   // Cancel now; the customer.subscription.deleted webhook records the churn. Mark it here too so the page is right at once.
   await stripe.subscriptions.cancel(ws.stripeSubscriptionId, { prorate: false }).catch(() => null);
   await prisma.adsWorkspace.update({ where: { id: ws.id }, data: { subscriptionStatus: "canceled", canceledAt: new Date() } });

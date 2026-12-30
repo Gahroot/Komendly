@@ -95,14 +95,29 @@ async function isSuppressed(user: Pick<User, "id" | "email">, kind: GiveawayEmai
 
 const sentWhere = (userId: string, kind: GiveawayEmailKind) => ({ name: GIVEAWAY_EVENTS.emailSent, userId, props: { path: ["kind"], equals: kind } });
 
-/** One giveaway email, claimed (AdsEvent giveaway_email_sent) before sending; the claim is dropped if the send fails. */
+async function findManyChunked<T>(ids: string[], size: number, fn: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
+  if (ids.length === 0) return [];
+  if (ids.length <= size) return fn(ids);
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += size) out.push(...(await fn(ids.slice(i, i + size))));
+  return out;
+}
+
+/** One giveaway email, claimed atomically (AdsEvent giveaway_email_sent) before sending; the claim is dropped if the send fails. */
 export async function sendGiveawayEmail(kind: GiveawayEmailKind, user: Pick<User, "id" | "email">, o: { drawnAt?: Date; skipFlagCheck?: boolean; precheckedSuppressed?: boolean } = {}): Promise<"sent" | "off" | "no_secret" | "already" | "suppressed"> {
   if (!o.skipFlagCheck && !(await giveawayEmailsEnabled())) return "off";
   const secret = process.env.LIFECYCLE_EMAIL_SECRET;
   if (!secret) return "no_secret";
   if (await prisma.adsEvent.findFirst({ where: sentWhere(user.id, kind), select: { id: true } })) return "already";
   if (o.precheckedSuppressed ?? (await isSuppressed(user, kind))) return "suppressed";
-  const claim = await prisma.adsEvent.create({ data: { name: GIVEAWAY_EVENTS.emailSent, userId: user.id, props: { giveaway: GIVEAWAY_KEY, kind } } });
+  const claimId = `giveaway_email:${GIVEAWAY_KEY}:${user.id}:${kind}`;
+  let claim: { id: string };
+  try {
+    claim = await prisma.adsEvent.create({ data: { id: claimId, name: GIVEAWAY_EVENTS.emailSent, userId: user.id, props: { giveaway: GIVEAWAY_KEY, kind } } });
+  } catch (e) {
+    if ((e as { code?: string })?.code === "P2002") return "already";
+    throw e;
+  }
   const appUrl = appBaseUrl("https://www.komendly.com");
   const unsubscribeUrl = `${appUrl}/api/ads/email-unsubscribe?t=${signEmailToken({ p: "unsub", u: user.id }, secret)}`;
   const input = giveawayEmail(kind, { appUrl, unsubscribeUrl, postalAddress: process.env.OUTBOUND_POSTAL_ADDRESS || DEFAULT_POSTAL_ADDRESS, drawnAt: o.drawnAt });
@@ -128,10 +143,10 @@ export async function runGiveawayEmails(now: Date = new Date()): Promise<Giveawa
   const userIds = [...new Set(entries.flatMap((e) => (e.userId ? [e.userId] : [])))];
   const wsIds = [...new Set(entries.flatMap((e) => (e.workspaceId ? [e.workspaceId] : [])))];
   const [users, workspaces, unsubs, sent] = await Promise.all([
-    prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } }),
-    prisma.adsWorkspace.findMany({ where: { id: { in: wsIds } }, select: { id: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true } }),
-    prisma.adsEvent.findMany({ where: { name: "email_unsubscribed", userId: { in: userIds } }, select: { userId: true } }),
-    prisma.adsEvent.findMany({ where: { name: GIVEAWAY_EVENTS.emailSent, userId: { in: userIds } }, select: { userId: true, props: true } }),
+    findManyChunked(userIds, 5000, (chunk) => prisma.user.findMany({ where: { id: { in: chunk } }, select: { id: true, email: true } })),
+    findManyChunked(wsIds, 5000, (chunk) => prisma.adsWorkspace.findMany({ where: { id: { in: chunk } }, select: { id: true, adsPlan: true, subscriptionStatus: true, suspendedAt: true } })),
+    findManyChunked(userIds, 5000, (chunk) => prisma.adsEvent.findMany({ where: { name: "email_unsubscribed", userId: { in: chunk } }, select: { userId: true } })),
+    findManyChunked(userIds, 5000, (chunk) => prisma.adsEvent.findMany({ where: { name: GIVEAWAY_EVENTS.emailSent, userId: { in: chunk } }, select: { userId: true, props: true } })),
   ]);
   const wsOf = new Map(entries.map((e) => [e.userId, e.workspaceId]));
   const wsById = new Map(workspaces.map((w) => [w.id, w]));

@@ -88,7 +88,7 @@ async function resumeAds(p: ResumePayload, discount: boolean) {
   if (offer?.couponEnv && !launchCoupon) return go("/ads/pricing", p.st);
   let customerId = ws.stripeCustomerId;
   if (!customerId) {
-    const customer = await stripe.customers.create({ email: user.email, name: ws.name, metadata: { product: "ads", workspaceId: ws.id } });
+    const customer = await stripe.customers.create({ email: user.email, name: ws.name, metadata: { product: "ads", workspaceId: ws.id } }, { idempotencyKey: `cust:ws:${ws.id}` });
     customerId = customer.id;
     await prisma.adsWorkspace.update({ where: { id: ws.id }, data: { stripeCustomerId: customerId } });
   }

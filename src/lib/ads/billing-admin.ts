@@ -39,7 +39,8 @@ export async function issueAdsRefund(input: {
   const row = stripeRefundId
     ? await prisma.adsRefund.upsert({ where: { stripeRefundId }, create: createData, update: {} })
     : await prisma.adsRefund.create({ data: createData });
-  const res = input.credits > 0 ? await refundCredits(ws.id, row.id, input.credits, input.actorId) : { delta: 0 };
-  if (-res.delta !== row.credits) await prisma.adsRefund.update({ where: { id: row.id }, data: { credits: -res.delta } });
+  const refundKey = row.stripeRefundId ?? row.id;
+  const res = input.credits > 0 ? await refundCredits(ws.id, refundKey, input.credits, input.actorId) : { applied: true, delta: 0 };
+  if (res.applied && -res.delta !== row.credits) await prisma.adsRefund.update({ where: { id: row.id }, data: { credits: -res.delta } });
   return { ok: true, refundId: row.id, stripeRefundId, creditsClawedBack: -res.delta };
 }

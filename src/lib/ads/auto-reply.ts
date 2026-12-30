@@ -113,9 +113,17 @@ export interface ReplyContext {
 const FIRST_MONTH_ASK = `Your ads are ready. Want Ozzy to set them up in your own Facebook ad account and make you fresh ones every week? It's ${PUBLIC_OFFER.diyFirstMonth} for the first month, then ${PUBLIC_OFFER.diyPrice} a month, and nothing runs until you say OK. Start here:`;
 
 /** What this sender already has, so the answer never asks for a website we have or offers free ads they already got. */
-export function accountFacts(a: { site: string | null; adsReady: boolean; paying: boolean }): string {
-  if (!a.site) return "";
-  return `\n\nABOUT THIS PERSON: ${a.paying ? "They are a paying customer." : "They are not paying yet."} We already have their website (${a.site})${a.adsReady ? " and their free ads are made" : " and their ads are being made"}. Never ask for their website and never offer them the free ads again.`;
+export function accountFacts(a: { site: string | null; adsReady: boolean; paying: boolean; runStatus?: string | null }): string {
+  const statusText = a.paying ? "They are a paying customer." : "They are not paying yet.";
+  if (!a.site) return a.paying ? `\n\nABOUT THIS PERSON: ${statusText}` : "";
+  const runNote = a.adsReady
+    ? " and their free ads are made"
+    : a.runStatus === "failed" || a.runStatus === "canceled"
+      ? " (their last ad run did not finish)"
+      : a.runStatus === "awaiting_confirm"
+        ? " and their ad run is waiting for them to confirm"
+        : " and their ads are being made";
+  return `\n\nABOUT THIS PERSON: ${statusText} We already have their website (${a.site})${runNote}. Never ask for their website and never offer them the free ads again.`;
 }
 
 /** Facts the AI answer may use (only public-offer facts). */

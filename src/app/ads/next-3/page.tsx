@@ -20,12 +20,13 @@ export default async function NextThreePage({ searchParams }: { searchParams: Pr
   const onward = continueHref(next, first);
   const user = await getCurrentUser();
   if (!user) redirect(onward);
-  const synced = sessionId ? await syncAdsCheckout(sessionId, (await getHomeWorkspace(user)).id) : "skipped";
+  let ws = await getHomeWorkspace(user);
+  const synced = sessionId ? await syncAdsCheckout(sessionId, ws.id) : "skipped";
   if (added) {
     if (synced === "skipped") redirect(onward);
     return <Shell><ThreeMonthsOffer state={synced === "fulfilled" ? "added" : "pending"} next={next} onward={onward} /></Shell>;
   }
-  const ws = await getHomeWorkspace(user);
+  if (synced === "fulfilled") ws = await getHomeWorkspace(user);
   if (!(await threeMonthsOpen(ws).catch(() => false))) redirect(onward);
   await trackAdsEvent("upsell_shown", { workspaceId: ws.id, userId: user.id, props: { key: THREE_MONTHS_KEY, placement: "after_first_month" } });
   return <Shell><ThreeMonthsOffer state="offer" next={next} onward={onward} sessionId={sessionId} /></Shell>;

@@ -45,7 +45,12 @@ const SESSION = "session_id={CHECKOUT_SESSION_ID}";
 /** After the $97: this offer first, then the page the buyer was going to. Same-origin success URLs only. */
 export function viaThreeMonths(successUrl: string, base: string): string {
   if (!successUrl.startsWith(`${base}/`)) return successUrl;
-  const next = successUrl.slice(base.length).replace(SESSION, "").replace(/[?&]$/, "");
+  const next = successUrl
+    .slice(base.length)
+    .replace(SESSION, "")
+    .replace(/\?&/, "?")
+    .replace(/&&+/g, "&")
+    .replace(/[?&]$/, "");
   return `${base}${THREE_MONTHS_PATH}?next=${encodeURIComponent(next)}&${SESSION}`;
 }
 /** The page the buyer was going to, with the paid $97 session put back so that page confirms the payment as before. */

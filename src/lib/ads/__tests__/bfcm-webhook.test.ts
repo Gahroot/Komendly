@@ -12,7 +12,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     adsWorkspace: { findUnique: vi.fn(async () => ({ id: "w1", ownerId: "u1", stripeCustomerId: "cus_1", subscriptionStatus: "none", adsPlan: "trial" })), update: vi.fn(async (a: unknown) => { h.updates.push(a); return {}; }) },
     adsEvent: { findFirst: vi.fn(async () => ({ id: "e" })) },
-    adsRefund: { findFirst: vi.fn(async () => null), upsert: vi.fn(async () => ({})) },
+    adsRefund: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []), upsert: vi.fn(async () => ({})) },
     creditLedger: { findFirst: vi.fn(async () => null) },
   },
 }));

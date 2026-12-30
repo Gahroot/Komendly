@@ -7,13 +7,21 @@ import { BfcmBanner } from "@/components/ads/bfcm-offer";
 import { BFCM_ENDS_AT, BFCM_UNLOCK_BONUS_CREDITS, isBfcmActive } from "@/lib/ads/bfcm";
 import { UNLOCK_PACK } from "@/lib/ads/billing-config";
 import { signedOutStartHref } from "@/lib/ads/auth-flow";
+import { syncAdsCheckout } from "@/lib/ads/billing-sync";
+import { getHomeWorkspace } from "@/lib/ads/workspace";
 
 export const metadata = { title: { absolute: "Starting your ads" }, robots: { index: false, follow: false } };
 
 export default async function AdsStartPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  if (!(await getCurrentUser())) {
+  const params = await searchParams;
+  const user = await getCurrentUser();
+  if (!user) {
     // New people arrive here from ads and shared links: sign-up first (it resumes /ads/start?url=... afterwards).
-    redirect(signedOutStartHref(await searchParams));
+    redirect(signedOutStartHref(params));
+  }
+  if (params.checkout === "success" && params.session_id) {
+    const ws = await getHomeWorkspace(user);
+    await syncAdsCheckout(params.session_id, ws.id).catch(() => null);
   }
   return (
     <div className="min-h-screen bg-background text-foreground">
