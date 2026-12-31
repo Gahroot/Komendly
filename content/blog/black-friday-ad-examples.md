@@ -16,8 +16,9 @@ image:
   alt: "Illustration of black friday ad examples arranged beside a gift set, service tools, a phone and a calendar."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "black friday ad examples"
 secondary_keywords:
   - "black friday advertising"
