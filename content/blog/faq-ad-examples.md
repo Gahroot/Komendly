@@ -16,8 +16,9 @@ image:
   alt: "Illustration of FAQ ad examples shown as paired question and picture cards beside a house, clock, tools, and delivery box."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "faq ad examples"
 secondary_keywords:
   - "question and answer ads"
