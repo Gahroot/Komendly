@@ -99,7 +99,7 @@ claims:
     source: 1
   - text: "As of January 2027, Arcads' help page directs readers to in-app pricing for current prices."
     source: 2
-  - text: "Arcads documents a 72-hour trial that requires a card and starts the Starter monthly plan automatically unless canceled."
+  - text: "As of January 2027, Arcads documents a 72-hour trial that requires a card and starts the Starter monthly plan automatically unless canceled."
     source: 2
   - text: "Arcads lists Workflows and AI captions on Creator and higher plans."
     source: 2
@@ -145,11 +145,11 @@ Start with this list. The last column gives my pick for each job. Treat it as a 
 
 | Tool | Price | Free trial or plan | Formats | My best-for verdict |
 | --- | --- | --- | --- | --- |
-| Arcads | As of January 2027, its help page points to in-app pricing.[^2] | 72-hour trial; card required; Starter starts unless canceled.[^2] | AI-actor video.[^1] | Ads that need a speaker |
+| Arcads | As of January 2027, its help page points to in-app pricing.[^2] | As of January 2027, a 72-hour trial; card required; Starter starts unless canceled.[^2] | AI-actor video.[^1] | Ads that need a speaker |
 | Creatify | As of January 2027, Standard displays $10/month beside a crossed-out $15/month; check the billing term.[^4] | As of January 2027, a free plan with watermarked exports.[^4] | Product-link video with AI avatars.[^3] | Video drafts from product pages |
 | Pippit | As of January 2027, Starter displays USD101/year.[^7] | As of January 2027, a free plan with no card required.[^7] | AI-avatar video and UGC templates.[^6] | Hands-on template work |
 | Icon | As of January 2027, $1,000/month after 3 days.[^5] | As of January 2027, $0 due today.[^5] | Human-made UGC video.[^5] | Hiring a team for human creator ads |
-| Komendly | Ozzy Ad Department: $97 the first month, only within 72 hours of the free ads, then $197/month | 10 free ads made from your website, no card required | Static and animated ads | Testing a visual offer |
+| Komendly | Check current plans on the pricing page | 10 free ads made from your website, no card required | Static and animated ads | Testing a visual offer |
 
 Check the charge and billing term before you pay. Compare the full cost you agree to spend. Plan for the full annual bill if you choose a yearly term. For Komendly's plans, see [pricing](/pricing).
 
