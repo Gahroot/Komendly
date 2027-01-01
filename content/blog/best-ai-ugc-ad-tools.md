@@ -3,7 +3,7 @@ title: "Best Tools for AI UGC Ads: Arcads, Creatify & Pippit"
 slug: "best-ai-ugc-ad-tools"
 description: "Compare tools for AI UGC ads, from Arcads and Creatify to Pippit and Icon. Check prices, weigh the trade-offs and plan your first ad test."
 date: 2026-11-12
-updated: 2026-11-30
+updated: 2027-01-01
 author: "Nolan Grout"
 type: "listicle"
 tags:
@@ -16,8 +16,9 @@ image:
   alt: "Illustration of four vertical phone screens with faceless presenter silhouettes, comparing AI UGC video ad tools"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "ai ugc ads"
 secondary_keywords:
   - "ai ugc video generator"
