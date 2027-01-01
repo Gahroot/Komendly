@@ -15,8 +15,9 @@ image:
   alt: "Illustration of UGC ads without creators shown through product photos, an avatar portrait, and review cards beside a phone."
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "ugc ads without creators"
 secondary_keywords:
   - "ai ugc ads"
