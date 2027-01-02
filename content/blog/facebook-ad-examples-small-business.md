@@ -16,8 +16,9 @@ image:
   alt: "Illustration of Facebook ad examples for small business shown as trade cards leading toward a shop front"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "facebook ad examples small business"
 secondary_keywords:
   - "facebook ad ideas"
