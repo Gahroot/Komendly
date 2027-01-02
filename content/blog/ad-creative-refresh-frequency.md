@@ -16,8 +16,9 @@ image:
   alt: "Illustration of an ad creative refresh with a hand swapping a worn shop window card for a fresh design"
   width: 1600
   height: 900
-published: false
-status: "draft"
+published: true
+status: "approved"
+approved_by: "auto-review (Komendly blog engine)"
 primary_keyword: "how often to refresh ad creatives"
 secondary_keywords:
   - "ad fatigue frequency"
