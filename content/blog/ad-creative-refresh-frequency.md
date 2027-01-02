@@ -55,7 +55,7 @@ sources:
   - id: 3
     title: "Marketing API Reference: Ad Account, Insights"
     publisher: "Meta for Developers"
-    url: "https://developers.facebook.com/docs/marketing-api/reference/ad-account/insights/"
+    url: "https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/ad-account/insights"
     accessed: 2027-01-02
 claims:
   - text: "Meta says creative fatigue happens when an audience sees the same ad creative too many times."
@@ -64,7 +64,7 @@ claims:
     source: 1
   - text: "Meta defines frequency as the average number of times each person sees an ad and marks the metric as estimated."
     source: 3
-  - text: "Meta defines inline link click-through rate as the percentage of times people see an ad and perform an inline link click."
+  - text: "For inline link CTR, Meta reports how often Accounts Center accounts see an ad and make an inline link click, as a percentage."
     source: 3
   - text: "Meta defines cost per action result as the average amount paid for each action tied to the advertiser's objective."
     source: 3
@@ -136,7 +136,7 @@ Meta links overexposure to the same creative with falling engagement and higher 
 
 Start with a past period when the ad meets your goal. Save that report as your base. Compare the next review with it.
 
-Meta defines inline link CTR as the share of ad views that lead to an inline link click.[^3] Use the same click measure at each review.
+For inline link CTR, Meta reports how often Accounts Center accounts see an ad and make an inline link click, as a percentage.[^3] Use the same click measure at each review.
 
 For a lead or sales goal, track cost per result beside it. Meta defines cost per action result as the average amount paid for each action tied to your goal.[^3]
 
